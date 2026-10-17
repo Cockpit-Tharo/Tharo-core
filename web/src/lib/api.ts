@@ -1,9 +1,9 @@
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 
-export async function getAuthToken(): Promise<string> {
-  if (cachedToken) return cachedToken;
-  if (typeof window !== 'undefined') {
+export async function getAuthToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedToken) return cachedToken;
+  if (!forceRefresh && typeof window !== 'undefined') {
     const stored = localStorage.getItem('tharo_jwt_token');
     if (stored) {
       cachedToken = stored;
@@ -53,18 +53,29 @@ export function getStoredTenantId(): string | null {
 }
 
 export async function apiClient<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = await getAuthToken();
+  let token = await getAuthToken();
   const tenantId = getStoredTenantId();
 
-  const headers: Record<string, string> = {
+  const buildHeaders = (authToken: string): Record<string, string> => ({
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
     ...((options.headers as Record<string, string>) || {}),
-  };
+  });
 
-  const res = await fetch(path, { ...options, headers });
-  const data = await res.json().catch(() => ({}));
+  let res = await fetch(path, { ...options, headers: buildHeaders(token) });
+  let data = await res.json().catch(() => ({}));
+
+  // Auto-refresh on expired token and retry once
+  if (res.status === 401 && (data.error?.includes('expired') || data.error?.includes('Authentication'))) {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('tharo_jwt_token');
+    }
+    cachedToken = null;
+    token = await getAuthToken(true);
+    res = await fetch(path, { ...options, headers: buildHeaders(token) });
+    data = await res.json().catch(() => ({}));
+  }
 
   if (!res.ok) {
     throw new Error(data.error || `HTTP error ${res.status}`);
