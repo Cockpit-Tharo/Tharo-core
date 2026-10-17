@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment and Local Secrets
+.env
+.env*.local
+**/.env
+**/.env*.local
+!.env.example
+!**/.env.example
+
+# Build Outputs
+dist/
+**/dist/
+.next/
+**/.next/
+build/
+**/build/
+out/
+**/out/
+
+# Caches and Diagnostics
+.cache/
+**/.cache/
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# OS & Editor Files
+.DS_Store
+**/.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Agent skills cache & generated agent files
+.agents/
+skills-lock.json
+AGENTS.md
+**/AGENTS.md
+
+# Scratch files
+kernel-os/lastans.md

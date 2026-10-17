@@ -1,0 +1,106 @@
+export type TabType = 'chats' | 'segments' | 'templates' | 'simulator' | 'calendar' | 'broadcast';
+
+export interface Channel {
+  channelId: string;
+  label: string;
+  displayPhoneNumber: string;
+  qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
+  messagingLimitTier?: string;
+  isDefault?: boolean;
+}
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  vertical: 'dental' | 'salon' | 'real_estate' | 'general';
+  planTier: string;
+  walletBalance: number;
+  channelsCount: number;
+  channels: Channel[];
+}
+
+export interface IntentData {
+  intent: string;
+  label: string;
+  confidence: number;
+  priority: 'urgent' | 'high' | 'medium' | 'low';
+}
+
+export interface Customer {
+  _id: string;
+  tenantId: string;
+  name: string;
+  whatsappName?: string;
+  phone: string;
+  tags: string[];
+  chatStatus: 'open' | 'awaiting_reply' | 'resolved' | 'expired';
+  leadStage: string;
+  chatQueue?: string;
+  slaBreached?: boolean;
+  optOut?: boolean;
+  lastMessageReceivedAt?: string;
+  lastInteraction?: string;
+  customFields?: Record<string, string>;
+  unreadCount?: number;
+}
+
+export interface Message {
+  _id: string;
+  tenantId: string;
+  customerId: string;
+  phoneNumberId?: string;
+  channelLabel?: string;
+  senderName?: string;
+  senderType: 'customer' | 'agent' | 'bot' | 'system';
+  direction: 'inbound' | 'outbound';
+  isInternalNote: boolean;
+  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button';
+  status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
+  content: string;
+  whatsappMessageId?: string;
+  intentData?: IntentData;
+  createdAt: string;
+}
+
+export interface TemplateComponent {
+  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
+  format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+  text?: string;
+  buttons?: {
+    type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
+    text: string;
+    url?: string;
+    phone_number?: string;
+  }[];
+}
+
+export interface MetaTemplate {
+  _id: string;
+  name: string;
+  displayName?: string;
+  language: string;
+  category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+  status: 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED';
+  bodyVariableCount: number;
+  headerType?: string;
+  hasButtons: boolean;
+  components: TemplateComponent[];
+  syncedAt?: string;
+}
+
+export interface Snippet {
+  _id: string;
+  code: string;
+  title: string;
+  category?: string;
+  content: string;
+}
+
+export interface AvailableSlot {
+  slotStart: string;
+  slotEnd: string;
+  formattedTime: string;
+  isAvailable: boolean;
+  resourceId: string;
+}

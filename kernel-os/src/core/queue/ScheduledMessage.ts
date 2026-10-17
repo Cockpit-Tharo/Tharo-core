@@ -1,0 +1,77 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IScheduledMessage extends Document {
+  tenantId: mongoose.Types.ObjectId;
+  customerId: mongoose.Types.ObjectId;
+  channelPhoneNumberId?: string; // Specific branch number to send from
+  recipientPhone: string;
+
+  campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
+
+  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'custom';
+  scheduledAt: Date;
+  status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
+
+  payload: {
+    templateName?: string;
+    templateLanguage?: string;
+    components?: any[];
+    customText?: string;
+    mediaUrl?: string;
+    interactive?: any;
+  };
+
+  lockedAt?: Date;       // Timestamp when a ticker node claims the job
+  attempts: number;
+  maxAttempts: number;
+  lastError?: string;
+  executedAt?: Date;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ScheduledMessageSchema = new Schema<IScheduledMessage>({
+  tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
+  channelPhoneNumberId: { type: String },
+  recipientPhone: { type: String, required: true },
+  campaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign', index: true },
+
+  jobType: {
+    type: String,
+    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'custom'],
+    required: true,
+    index: true
+  },
+  scheduledAt: { type: Date, required: true, index: true },
+  status: {
+    type: String,
+    enum: ['pending', 'processing', 'sent', 'failed', 'cancelled'],
+    default: 'pending',
+    index: true
+  },
+
+  payload: {
+    templateName: { type: String },
+    templateLanguage: { type: String, default: 'en' },
+    components: { type: [Schema.Types.Mixed], default: [] },
+    customText: { type: String },
+    mediaUrl: { type: String },
+    interactive: { type: Schema.Types.Mixed }
+  },
+
+  lockedAt: { type: Date },
+  attempts: { type: Number, default: 0 },
+  maxAttempts: { type: Number, default: 3 },
+  lastError: { type: String },
+  executedAt: { type: Date }
+}, { timestamps: true });
+
+// CRITICAL INDEX: Used by the 1-minute ticker to query and lock due jobs atomically in < 1ms
+ScheduledMessageSchema.index({ status: 1, scheduledAt: 1 });
+
+// Automated TTL index: Completed/Cancelled jobs are purged after 30 days to keep DB under 512MB
+ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+
+export default mongoose.model<IScheduledMessage>('ScheduledMessage', ScheduledMessageSchema);

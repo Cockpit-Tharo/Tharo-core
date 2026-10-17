@@ -1,0 +1,643 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import { Customer, Message, Tenant, MetaTemplate } from '@/types';
+import { apiClient } from '@/lib/api';
+import {
+  Search,
+  Check,
+  CheckCheck,
+  Lock,
+  Send,
+  FileText,
+  MousePointerClick,
+  FileSpreadsheet,
+  AlertTriangle,
+  Clock,
+  Sparkles,
+  User,
+  Phone,
+  Info,
+  CheckCircle2,
+  ChevronDown,
+  Layers,
+  Filter
+} from 'lucide-react';
+import { SnippetsModal } from './SnippetsModal';
+import { QuickButtonsModal } from './QuickButtonsModal';
+import { PdfModal } from './PdfModal';
+import { CustomerDrawer } from './CustomerDrawer';
+import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
+
+interface ChatsViewProps {
+  tenant: Tenant | null;
+  activeCustomer: Customer | null;
+  onSelectCustomer: (customer: Customer | null) => void;
+  onRefreshWallet: () => void;
+  onOpenTemplates: () => void;
+}
+
+export const ChatsView: React.FC<ChatsViewProps> = ({
+  tenant,
+  activeCustomer,
+  onSelectCustomer,
+  onRefreshWallet,
+  onOpenTemplates,
+}) => {
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedQueue, setSelectedQueue] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [inputText, setInputText] = useState('');
+  const [isInternalNote, setIsInternalNote] = useState(false);
+  const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+
+  // Modals
+  const [isSnippetsOpen, setIsSnippetsOpen] = useState(false);
+  const [isButtonsOpen, setIsButtonsOpen] = useState(false);
+  const [isPdfOpen, setIsPdfOpen] = useState(false);
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Fetch customers list
+  const fetchCustomers = async () => {
+    if (!tenant) return;
+    setIsLoadingCustomers(true);
+    try {
+      let url = `/api/customers?tenantId=${tenant.id}&limit=100`;
+      if (selectedQueue === 'urgent') {
+        url += `&queue=urgent`;
+      } else if (selectedQueue === 'sla') {
+        url += `&slaBreached=true`;
+      } else if (selectedQueue === 'resolved') {
+        url += `&status=resolved`;
+      } else {
+        url += `&status=open`;
+      }
+      if (searchQuery.trim()) {
+        url += `&search=${encodeURIComponent(searchQuery.trim())}`;
+      }
+
+      const res = await apiClient(url);
+      setCustomers(res.customers || []);
+
+      // If active customer not set or no longer exists, select first
+      if (!activeCustomer && res.customers && res.customers.length > 0) {
+        onSelectCustomer(res.customers[0]);
+      }
+    } catch (err) {
+      console.error('Failed to fetch customers:', err);
+    } finally {
+      setIsLoadingCustomers(false);
+    }
+  };
+
+  // Fetch active conversation messages
+  const fetchMessages = async (custId: string) => {
+    setIsLoadingMessages(true);
+    try {
+      const url = tenant ? `/api/customers/${custId}/messages?tenantId=${tenant.id}` : `/api/customers/${custId}/messages`;
+      const res = await apiClient(url);
+      setMessages(res.messages || []);
+    } catch (err) {
+      console.error('Failed to fetch messages:', err);
+    } finally {
+      setIsLoadingMessages(false);
+    }
+  };
+
+  // Fetch approved templates for dispatch modal
+  const fetchTemplates = async () => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`);
+      setApprovedTemplates(res.templates || []);
+    } catch (err) {
+      console.error('Failed to load templates for chat:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchCustomers();
+    fetchTemplates();
+  }, [tenant, selectedQueue]);
+
+  useEffect(() => {
+    if (activeCustomer) {
+      fetchMessages(activeCustomer._id);
+    } else {
+      setMessages([]);
+    }
+  }, [activeCustomer?._id]);
+
+  useEffect(() => {
+    // Scroll to bottom when messages update
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Compute 24-hour window status
+  const get24HourStatus = () => {
+    if (!activeCustomer || !activeCustomer.lastMessageReceivedAt) {
+      return { isOpen: false, text: '24h Window Closed: Template Required', hoursLeft: 0 };
+    }
+    const lastReceived = new Date(activeCustomer.lastMessageReceivedAt).getTime();
+    const now = Date.now();
+    const diffHours = (now - lastReceived) / (1000 * 60 * 60);
+
+    if (diffHours < 24) {
+      const remaining = Math.max(0, Math.floor(24 - diffHours));
+      return {
+        isOpen: true,
+        text: `24h Window Active (${remaining}h remaining)`,
+        hoursLeft: remaining,
+      };
+    } else {
+      return { isOpen: false, text: '24h Window Expired: Template Required', hoursLeft: 0 };
+    }
+  };
+
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!tenant || !activeCustomer || !inputText.trim() || isSending) return;
+
+    setIsSending(true);
+    const content = inputText.trim();
+    setInputText('');
+
+    try {
+      if (isInternalNote) {
+        // Post internal note
+        await apiClient(`/api/customers/${activeCustomer._id}/notes?tenantId=${tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({ note: content, tenantId: tenant.id }),
+        });
+      } else {
+        // Send WhatsApp outbound message
+        await apiClient('/api/messages/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            tenantId: tenant.id,
+            customerId: activeCustomer._id,
+            to: activeCustomer.phone,
+            customText: content,
+          }),
+        });
+        onRefreshWallet();
+      }
+
+      await fetchMessages(activeCustomer._id);
+      await fetchCustomers();
+    } catch (err: any) {
+      alert(err.message || 'Failed to send message.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
+  const windowStatus = get24HourStatus();
+
+  return (
+    <div className="flex-1 flex overflow-hidden bg-white select-none">
+      {/* ── COLUMN 1 & 2: QUEUES & CONVERSATION LIST ── */}
+      <div className="w-80 md:w-96 border-r border-[#e9edef] flex flex-col h-full bg-[#f0f2f5]/40 shrink-0">
+        {/* Top Header / Channel Selector */}
+        <div className="h-[54px] px-3.5 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[#008069]" />
+            <span className="text-[14px] font-semibold text-[#111b21]">Queues & Inbox</span>
+          </div>
+          <span className="text-[11px] font-medium text-[#54656f] bg-white px-2 py-0.5 rounded-full border border-[#d1d7db]">
+            {customers.length} Contacts
+          </span>
+        </div>
+
+        {/* Apple Segmented Queue Pills */}
+        <div className="p-2.5 bg-white border-b border-[#e9edef]">
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'urgent', label: 'Urgent' },
+              { id: 'sla', label: 'SLA Breached' },
+              { id: 'resolved', label: 'Resolved' },
+            ].map((q) => (
+              <button
+                key={q.id}
+                onClick={() => setSelectedQueue(q.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition ${
+                  selectedQueue === q.id
+                    ? 'bg-[#008069] text-white shadow-xs'
+                    : 'bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]'
+                }`}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Search Box */}
+          <div className="relative mt-2">
+            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
+              <Search className="w-3.5 h-3.5" />
+            </span>
+            <input
+              type="text"
+              placeholder="Search or start new chat..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069]"
+            />
+          </div>
+        </div>
+
+        {/* Customer Feed */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60">
+          {isLoadingCustomers ? (
+            <div className="p-8 text-center text-xs text-[#8696a0]">Loading contacts...</div>
+          ) : customers.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#8696a0]">
+              No conversations in this queue.
+            </div>
+          ) : (
+            customers.map((c) => {
+              const isSelected = activeCustomer?._id === c._id;
+              const initial = (c.name || c.phone || 'C').charAt(0).toUpperCase();
+
+              return (
+                <div
+                  key={c._id}
+                  onClick={() => onSelectCustomer(c)}
+                  className={`p-3 flex items-start gap-3 cursor-pointer transition ${
+                    isSelected ? 'bg-[#ebebeb]' : 'hover:bg-[#f5f6f6] bg-white'
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-full bg-[#008069]/10 text-[#008069] border border-[#008069]/20 flex items-center justify-center font-bold text-sm shrink-0">
+                    {initial}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between mb-0.5">
+                      <span className="text-xs font-semibold text-[#111b21] truncate">
+                        {c.name || c.phone}
+                      </span>
+                      {c.lastInteraction && (
+                        <span className="text-[10px] text-[#8696a0] shrink-0 font-mono">
+                          {new Date(c.lastInteraction).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[#54656f]">
+                      <span className="truncate text-[11px]">{c.phone}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {c.slaBreached && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 text-red-700">
+                            SLA
+                          </span>
+                        )}
+                        {c.leadStage && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[#e9edef] text-[#54656f] uppercase">
+                            {c.leadStage}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* ── COLUMN 3: ACTIVE CONVERSATION THREAD ── */}
+      {activeCustomer ? (
+        <div className="flex-1 flex flex-col h-full bg-[#efeae2] relative min-w-0">
+          {/* Thread Header */}
+          <div className="h-[54px] px-4 border-b border-[#d1d7db] bg-[#f0f2f5] flex items-center justify-between shrink-0 select-none shadow-xs">
+            {/* Customer Info */}
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <div className="text-xs font-bold text-[#111b21] flex items-center gap-2">
+                  <span>{activeCustomer.name}</span>
+                  <span className="text-[11px] font-normal text-[#54656f] font-mono">
+                    {activeCustomer.phone}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-[10px]">
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-full ${
+                      windowStatus.isOpen
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        windowStatus.isOpen ? 'bg-emerald-600' : 'bg-amber-600'
+                      }`}
+                    ></span>
+                    <span>{windowStatus.text}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Action Bar */}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setIsSnippetsOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                title="Canned Shortcuts"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#008069]" />
+                <span className="hidden sm:inline">Snippets</span>
+              </button>
+
+              <button
+                onClick={() => setIsButtonsOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                title="Interactive Buttons"
+              >
+                <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
+                <span className="hidden sm:inline">Buttons</span>
+              </button>
+
+              <button
+                onClick={() => setIsPdfOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                title="Send PDF Document"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
+                <span className="hidden sm:inline">PDF Receipt</span>
+              </button>
+
+              <button
+                onClick={() => setIsTemplateModalOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-xs transition"
+                title="Send Approved Template"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Template</span>
+              </button>
+
+              <button
+                onClick={() => setIsDrawerOpen(!isDrawerOpen)}
+                className={`p-1.5 rounded-md border border-[#d1d7db] transition ${
+                  isDrawerOpen ? 'bg-white text-[#008069]' : 'text-[#54656f] hover:bg-white'
+                }`}
+                title="Toggle Contact Profile"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Message Stream */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {isLoadingMessages ? (
+              <div className="text-center text-xs text-[#54656f] py-8">Loading messages...</div>
+            ) : messages.length === 0 ? (
+              <div className="text-center text-xs text-[#54656f] py-12">
+                No messages yet. Send a message or dispatch an approved template below.
+              </div>
+            ) : (
+              messages.map((m) => {
+                const isOutbound = m.direction === 'outbound';
+                const isInternal = m.isInternalNote;
+
+                if (isInternal) {
+                  return (
+                    <div
+                      key={m._id}
+                      className="max-w-md mx-auto p-3 bg-amber-50 border border-amber-200 rounded-xl shadow-xs text-xs"
+                    >
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 mb-1">
+                        <Lock className="w-3 h-3 text-amber-700" />
+                        <span>Internal Note (Team only)</span>
+                        <span className="text-[10px] text-amber-700 font-mono ml-auto">
+                          {new Date(m.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-amber-950 whitespace-pre-wrap">{m.content}</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={m._id}
+                    className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}
+                  >
+                    <div
+                      className={`max-w-[70%] p-2.5 rounded-lg shadow-xs text-xs leading-relaxed relative ${
+                        isOutbound
+                          ? 'bg-[#d9fdd3] text-[#111b21] rounded-tr-none'
+                          : 'bg-white text-[#111b21] rounded-tl-none border border-[#e9edef]'
+                      }`}
+                    >
+                      {/* Sender Info for Inbound */}
+                      {!isOutbound && m.senderType && m.senderType !== 'customer' && (
+                        <div className="text-[10px] font-semibold text-[#008069] mb-1">
+                          {m.senderType.toUpperCase()}
+                        </div>
+                      )}
+
+                      {/* Content */}
+                      <p className="whitespace-pre-wrap break-words">{m.content}</p>
+
+                      {/* Timestamp & Status Checkmarks */}
+                      <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] font-mono select-none">
+                        <span>
+                          {new Date(m.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        {isOutbound && (
+                          <span>
+                            {m.status === 'read' ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
+                            ) : m.status === 'delivered' ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-[#667781]" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 text-[#667781]" />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Composer Footer */}
+          <div className="p-3 bg-[#f0f2f5] border-t border-[#d1d7db] shrink-0">
+            {/* Mode Switch: Internal Note vs Customer Message */}
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsInternalNote(false)}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition ${
+                    !isInternalNote
+                      ? 'bg-[#008069] text-white shadow-xs'
+                      : 'bg-white text-[#54656f] border border-[#d1d7db] hover:bg-[#e9edef]'
+                  }`}
+                >
+                  WhatsApp Reply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsInternalNote(true)}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition ${
+                    isInternalNote
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'bg-white text-[#54656f] border border-[#d1d7db] hover:bg-[#e9edef]'
+                  }`}
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Internal Note</span>
+                </button>
+              </div>
+
+              {!windowStatus.isOpen && !isInternalNote && (
+                <div className="text-[11px] text-amber-800 font-medium flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Free-form replies disabled. Use template button.</span>
+                </div>
+              )}
+            </div>
+
+            {/* Input Box & Action */}
+            <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+              <textarea
+                rows={2}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  isInternalNote
+                    ? 'Write a private note for team members...'
+                    : windowStatus.isOpen
+                    ? 'Type a WhatsApp message (Enter to send, Shift+Enter for newline)...'
+                    : 'Customer window closed. Click Template button above to re-engage...'
+                }
+                disabled={!windowStatus.isOpen && !isInternalNote}
+                className="flex-1 px-3 py-2 text-xs bg-white border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed"
+              />
+
+              <button
+                type="submit"
+                disabled={
+                  (!windowStatus.isOpen && !isInternalNote) ||
+                  !inputText.trim() ||
+                  isSending
+                }
+                className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
+                }`}
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center bg-[#f0f2f5] text-[#54656f] p-8 text-center">
+          <div className="w-16 h-16 rounded-full bg-white flex items-center justify-center shadow-xs border border-[#e9edef] mb-3">
+            <User className="w-8 h-8 text-[#008069]" />
+          </div>
+          <h3 className="text-base font-semibold text-[#111b21] mb-1">No Conversation Selected</h3>
+          <p className="text-xs text-[#54656f] max-w-sm">
+            Select a conversation from the left queue to view messages, send replies, or dispatch templates.
+          </p>
+        </div>
+      )}
+
+      {/* ── COLUMN 4: CUSTOMER CRM PROFILE DRAWER ── */}
+      {activeCustomer && isDrawerOpen && (
+        <CustomerDrawer
+          customer={activeCustomer}
+          tenant={tenant}
+          onClose={() => setIsDrawerOpen(false)}
+          onCustomerUpdated={(updated) => {
+            onSelectCustomer(updated);
+            fetchCustomers();
+          }}
+        />
+      )}
+
+      {/* Canned Snippets Modal */}
+      {isSnippetsOpen && (
+        <SnippetsModal
+          tenant={tenant}
+          onSelectSnippet={(text) => setInputText((prev) => (prev ? `${prev} ${text}` : text))}
+          onClose={() => setIsSnippetsOpen(false)}
+        />
+      )}
+
+      {/* Interactive Quick Buttons Modal */}
+      {isButtonsOpen && (
+        <QuickButtonsModal
+          tenant={tenant}
+          customer={activeCustomer}
+          onClose={() => setIsButtonsOpen(false)}
+          onSuccess={() => {
+            if (activeCustomer) fetchMessages(activeCustomer._id);
+            onRefreshWallet();
+          }}
+        />
+      )}
+
+      {/* PDF Receipt Modal */}
+      {isPdfOpen && (
+        <PdfModal
+          tenant={tenant}
+          customer={activeCustomer}
+          onClose={() => setIsPdfOpen(false)}
+          onSuccess={() => {
+            if (activeCustomer) fetchMessages(activeCustomer._id);
+            onRefreshWallet();
+          }}
+        />
+      )}
+
+      {/* Template Dispatch Modal */}
+      {isTemplateModalOpen && (
+        <DispatchTemplateModal
+          tenant={tenant}
+          templates={approvedTemplates}
+          defaultTemplate={approvedTemplates[0] || null}
+          activeCustomer={activeCustomer}
+          onClose={() => setIsTemplateModalOpen(false)}
+          onSuccess={() => {
+            if (activeCustomer) fetchMessages(activeCustomer._id);
+            onRefreshWallet();
+          }}
+        />
+      )}
+    </div>
+  );
+};

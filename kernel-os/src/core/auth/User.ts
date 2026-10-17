@@ -1,0 +1,66 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
+
+export interface IUser extends Document {
+  // Identity
+  name: string;
+  email: string;
+  passwordHash: string;
+
+  // Tenant Scoping (null for SUPER_ADMIN)
+  tenantId: mongoose.Types.ObjectId | null;
+  
+  // RBAC
+  role: UserRole;
+  assignedQueues: string[]; // e.g. ['Support', 'Billing']
+  
+  // Status
+  isActive: boolean;
+  isOnline: boolean;
+  lastLogin?: Date;
+  
+  // Refresh token rotation (single-device invalidation)
+  refreshTokenHash?: string;
+  
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UserSchema = new Schema<IUser>({
+  name: { type: String, required: true, trim: true },
+  email: { 
+    type: String, 
+    required: true, 
+    unique: true, 
+    lowercase: true, 
+    trim: true 
+  },
+  passwordHash: { type: String, required: true },
+  
+  tenantId: { 
+    type: Schema.Types.ObjectId, 
+    ref: 'Tenant', 
+    default: null, 
+    index: true 
+  },
+  
+  role: {
+    type: String,
+    enum: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'],
+    default: 'AGENT'
+  },
+  assignedQueues: [{ type: String }],
+  
+  isActive: { type: Boolean, default: true },
+  isOnline: { type: Boolean, default: false },
+  lastLogin: { type: Date },
+  
+  refreshTokenHash: { type: String, select: false } // Never returned by default
+}, { timestamps: true });
+
+// Compound index: fast agent lookup per tenant
+UserSchema.index({ tenantId: 1, role: 1 });
+UserSchema.index({ tenantId: 1, isActive: 1 });
+
+export default mongoose.model<IUser>('User', UserSchema);

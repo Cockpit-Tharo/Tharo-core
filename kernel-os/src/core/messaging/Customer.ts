@@ -1,0 +1,84 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ICustomer extends Document {
+  tenantId: mongoose.Types.ObjectId;
+  lastChannelPhoneNumberId?: string; // Specific branch number they interacted with
+  channelLabel?: string;             // e.g. "Andheri Branch"
+  
+  // Identity
+  name: string;
+  whatsappName?: string;             // Push name received from Meta Webhook
+  phone: string;                     // Normalized E.164 (+919876543210)
+  email?: string;
+
+  // Assignment & Team
+  assignedTo?: mongoose.Types.ObjectId;
+  collaborators: mongoose.Types.ObjectId[];
+  tags: string[];
+
+  // Dynamic Custom Fields (Supplied by IVerticalAdapter)
+  // Dental: toothNumber, allergies, chiefComplaint
+  // Real Estate: propertyType, budgetRange, siteVisitDate
+  // Salon: preferredStylist, hairTexture
+  customFields: Map<string, any>;
+
+  // Lifecycle & Pipeline State
+  chatStatus: 'open' | 'awaiting_reply' | 'resolved' | 'expired';
+  leadStage: string;                 // e.g. 'new_lead' | 'consultation_booked' | 'won'
+  chatQueue: string;                 // Department routing (e.g. 'Support', 'Billing')
+
+  // Operational Timestamps & Edge Cases
+  botMutedUntil?: Date;              // CoEx Human Takeover Lock (45-min snooze)
+  lastMessageReceivedAt?: Date;      // Critical for Smart 24-Hour Cost Window
+  lastMessageSentAt?: Date;
+  lastInteraction: Date;
+  slaBreached: boolean;
+  optOut: boolean;                   // Triggered if customer says 'STOP'
+  isDeleted: boolean;
+  deletedAt?: Date;
+  
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CustomerSchema = new Schema<ICustomer>({
+  tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  lastChannelPhoneNumberId: { type: String, index: true },
+  channelLabel: { type: String },
+
+  name: { type: String, required: true, trim: true },
+  whatsappName: { type: String, trim: true },
+  phone: { type: String, required: true, trim: true, index: true },
+  email: { type: String, trim: true, lowercase: true },
+
+  assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
+  collaborators: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  tags: [{ type: String, index: true }],
+
+  customFields: { type: Map, of: Schema.Types.Mixed, default: {} },
+
+  chatStatus: {
+    type: String,
+    enum: ['open', 'awaiting_reply', 'resolved', 'expired'],
+    default: 'open',
+    index: true
+  },
+  leadStage: { type: String, default: 'new_lead', index: true },
+  chatQueue: { type: String, default: 'General' },
+
+  botMutedUntil: { type: Date },
+  lastMessageReceivedAt: { type: Date },
+  lastMessageSentAt: { type: Date },
+  lastInteraction: { type: Date, default: Date.now },
+  slaBreached: { type: Boolean, default: false, index: true },
+  optOut: { type: Boolean, default: false },
+  isDeleted: { type: Boolean, default: false, index: true },
+  deletedAt: { type: Date }
+}, { timestamps: true });
+
+// Compound index guaranteeing phone uniqueness per tenant
+CustomerSchema.index({ tenantId: 1, phone: 1 }, { unique: true });
+CustomerSchema.index({ tenantId: 1, chatStatus: 1 });
+CustomerSchema.index({ tenantId: 1, leadStage: 1 });
+
+export default mongoose.model<ICustomer>('Customer', CustomerSchema);

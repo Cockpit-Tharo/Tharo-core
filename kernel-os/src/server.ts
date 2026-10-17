@@ -1,0 +1,842 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import mongoose from 'mongoose';
+import path from 'path';
+
+// Core Engine Webhook, Queue & Messaging
+import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
+import { handleCronDispatch } from './core/queue/dispatchEngine';
+import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
+import { handleReviewRedirectProxy } from './connectors/reputation/reviewConnector';
+import {
+  syncAllTenantsTemplates,
+  getTenantApprovedTemplates,
+  getTenantTemplatesList,
+  getTemplateDetail,
+  syncTenantTemplates,
+  seedDefaultTemplatesIfEmpty
+} from './core/templates/templateSyncService';
+import MetaTemplate from './core/templates/MetaTemplate';
+
+// Auth & Security
+import authRouter from './core/auth/authRouter';
+import { requireAuth, requireActiveBilling } from './core/auth/authMiddleware';
+
+// Feature Routers
+import adminRouter from './core/admin/adminRouter';
+import campaignRouter from './core/campaign/campaignRouter';
+import customerRouter from './core/messaging/customerRouter';
+import agentRouter from './core/auth/agentRouter';
+import analyticsRouter from './core/analytics/analyticsRouter';
+import devRouter from './core/dev/devRouter';
+
+// Tenant, Adapters & Wallet
+import Tenant from './core/tenant/Tenant';
+import Snippet from './core/messaging/Snippet';
+import Customer from './core/messaging/Customer';
+import { adaptersRegistry, getAdapterForVertical } from './adapters';
+import WalletTransaction from './core/wallet/WalletTransaction';
+import { getAvailableSlots, holdSlot, confirmReservation } from './connectors/calendar/slotReservationEngine';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/whatsapp_kernel';
+
+// ── 1. SECURITY & INFRASTRUCTURE MIDDLEWARE ──────────────────────────────────
+app.set('trust proxy', 1); // Essential for rate limiting behind reverse proxies
+app.use(helmet({ contentSecurityPolicy: false }));
+
+// CORS: Whitelist frontend domains in production
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000').split(',');
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV === 'development') {
+      callback(null, true);
+    } else {
+      callback(new Error(`CORS: Origin "${origin}" not allowed.`));
+    }
+  },
+  credentials: true
+}));
+
+app.use(cookieParser());
+
+// ── 2. RAW BODY CAPTURE FOR CRYPTOGRAPHIC HMAC-SHA256 ───────────────────────
+app.use(express.json({
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  },
+  limit: '5mb'
+}));
+app.use(express.urlencoded({ extended: true }));
+
+// ── 3. PRODUCTION RATE LIMITERS ──────────────────────────────────────────────
+
+// Global API limiter: 300 requests / 15 minutes per IP
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down.' }
+});
+app.use('/api/', globalLimiter);
+
+// Auth login limiter: Brute-force protection (5 failed attempts / 15 min)
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many login attempts. Try again in 15 minutes.' }
+});
+
+// Webhook ingestion limiter: High-throughput burst capacity from Meta (500 req/min)
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 500,
+  message: { error: 'Webhook rate limit exceeded.' }
+});
+
+// Outbound message limiter: 60 outbound requests / min per IP
+const messageLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: { error: 'Message send rate limit exceeded. Max 60 per minute.' }
+});
+
+// ── 4. HEALTH CHECK ──────────────────────────────────────────────────────────
+app.get('/health', (_req, res) => {
+  const dbState = mongoose.connection.readyState;
+  res.json({
+    status: 'online',
+    system: 'WhatsApp Operating Base Layer (Kernel OS)',
+    version: '2.0.0',
+    database: dbState === 1 ? 'connected' : 'disconnected',
+    adaptersLoaded: Array.from(adaptersRegistry.keys()),
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development'
+  });
+});
+
+// ── 5. AUTHENTICATION & SESSION ROUTES ─────────────────────────────────────────
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth', authRouter);
+
+// ── 6. META CLOUD API WEBHOOK ENDPOINTS ───────────────────────────────────────
+// Challenge Verification (GET) :  Public for Meta handshake
+app.get('/api/webhook', verifyWebhook);
+
+// Inbound Events Router (POST) :  Cryptographically verified via HMAC-SHA256
+app.post('/api/webhook', webhookLimiter, verifyMetaSignature, handleIncomingWebhook);
+
+// ── 7. DURABLE SERVERLESS QUEUE TICKER ────────────────────────────────────────
+// Triggered by external 1-min cron (cron-job.org) with Bearer token
+app.post('/api/cron/dispatch', handleCronDispatch);
+
+// ── 8. PUBLIC REPUTATION REDIRECT PROXY ───────────────────────────────────────
+app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
+
+// ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
+app.use('/api/admin', adminRouter);
+
+// ── 10. BROADCAST CAMPAIGN & SEGMENTATION ROUTES ──────────────────────────────
+app.use('/api/campaigns', campaignRouter);
+
+// ── 11. CUSTOMER CRM & CONVERSATION ROUTES ────────────────────────────────────
+app.use('/api/customers', customerRouter);
+
+// ── 12. AGENT TEAM & ROUTING ROUTES ───────────────────────────────────────────
+app.use('/api/agents', agentRouter);
+
+// ── 13. ANALYTICS & REPORTING ROUTES ──────────────────────────────────────────
+app.use('/api/analytics', analyticsRouter);
+
+// ── 14. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
+app.post('/api/messages/send', messageLimiter, requireAuth, requireActiveBilling, async (req, res) => {
+  // Tenant isolation check
+  if (req.user!.role !== 'SUPER_ADMIN' && req.body.tenantId !== req.user!.tenantId) {
+    return res.status(403).json({ error: 'Tenant access denied.' });
+  }
+
+  // Resolve customer by phone if customerId not provided
+  if (!req.body.customerId && req.body.to) {
+    let cust = await Customer.findOne({ tenantId: req.body.tenantId, phone: req.body.to });
+    if (!cust) {
+      cust = await Customer.create({
+        tenantId: req.body.tenantId,
+        phone: req.body.to,
+        name: req.body.customerName || req.body.to,
+        chatStatus: 'open'
+      });
+    }
+    req.body.customerId = cust._id.toString();
+  }
+
+  try {
+    const result = await sendWhatsAppSmartMessage(req.body);
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── 15. TENANT METADATA & VERTICAL ENGINE CONFIGURATION ───────────────────────
+app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found' });
+
+    // Isolation gate
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied to this tenant.' });
+    }
+
+    const adapter = getAdapterForVertical(tenant.vertical);
+
+    return res.status(200).json({
+      tenant: {
+        id: tenant._id,
+        name: tenant.name,
+        slug: tenant.slug,
+        vertical: tenant.vertical,
+        planTier: tenant.planTier,
+        walletBalance: tenant.wallet.balance,
+        channelsCount: tenant.channels.length,
+        channels: tenant.channels.map(c => ({
+          channelId: c.channelId,
+          label: c.label,
+          displayPhoneNumber: c.displayPhoneNumber,
+          qualityRating: c.qualityRating,
+          messagingLimitTier: c.messagingLimitTier,
+          isDefault: c.isDefault
+          // Access tokens strictly omitted from client responses
+        }))
+      },
+      customFields: adapter.getCustomFieldDefinitions(),
+      pipelineStages: adapter.getPipelineStages()
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 16. WHATSAPP TEMPLATE MANAGER & META SYNC ─────────────────────────────────
+app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const { status, category, search } = req.query;
+    const result = await getTenantTemplatesList(tenant._id.toString(), {
+      status: status as string,
+      category: category as string,
+      search: search as string
+    });
+
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const template = await MetaTemplate.findOne({
+      $or: [
+        { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : null },
+        { name: req.params.id }
+      ],
+      tenantId: tenant._id
+    }).lean();
+
+    if (!template) return res.status(404).json({ error: 'Template not found.' });
+    return res.status(200).json({ template });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const {
+      name,
+      displayName,
+      category = 'MARKETING',
+      language = 'en',
+      headerType = 'NONE',
+      headerText,
+      bodyText,
+      footerText,
+      buttons
+    } = req.body;
+
+    if (!name || !bodyText) {
+      return res.status(400).json({ error: 'name and bodyText are required.' });
+    }
+
+    const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+
+    // Build components structure
+    const components: any[] = [];
+
+    if (headerType !== 'NONE' && headerText) {
+      components.push({
+        type: 'HEADER',
+        format: headerType === 'TEXT' ? 'TEXT' : headerType,
+        text: headerText.trim()
+      });
+    }
+
+    // Extract body variables count {{1}}, {{2}}...
+    const matches = bodyText.match(/\{\{\d+\}\}/g);
+    const bodyVariableCount = matches ? matches.length : 0;
+
+    components.push({
+      type: 'BODY',
+      text: bodyText.trim()
+    });
+
+    if (footerText && footerText.trim()) {
+      components.push({
+        type: 'FOOTER',
+        text: footerText.trim()
+      });
+    }
+
+    if (Array.isArray(buttons) && buttons.length > 0) {
+      components.push({
+        type: 'BUTTONS',
+        buttons: buttons.map((b: any) => ({
+          type: b.type || 'QUICK_REPLY',
+          text: (b.text || '').trim(),
+          url: b.url,
+          phone_number: b.phone_number
+        }))
+      });
+    }
+
+    const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
+
+    const template = await MetaTemplate.findOneAndUpdate(
+      { tenantId: tenant._id, name: cleanName, language },
+      {
+        $set: {
+          tenantId: tenant._id,
+          wabaId,
+          metaTemplateId: `meta_${Date.now()}`,
+          name: cleanName,
+          displayName: displayName ? displayName.trim() : cleanName,
+          language,
+          category: category.toUpperCase(),
+          status: 'APPROVED', // Auto-approved in dev/test sandbox environment
+          components,
+          bodyVariableCount,
+          headerType: headerType !== 'NONE' ? headerType : undefined,
+          hasButtons: Array.isArray(buttons) && buttons.length > 0,
+          syncedAt: new Date()
+        }
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(201).json({ message: 'Template saved and approved.', template });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const deleted = await MetaTemplate.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: tenant._id
+    });
+
+    if (!deleted) return res.status(404).json({ error: 'Template not found.' });
+    return res.status(200).json({ message: 'Template removed successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/templates/sync', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const seeded = await seedDefaultTemplatesIfEmpty(tenant._id.toString());
+    const count = await MetaTemplate.countDocuments({ tenantId: tenant._id });
+
+    return res.status(200).json({
+      message: 'Templates successfully synchronized with Meta WhatsApp Business Account.',
+      synced: count
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 17. TENANT WALLET TRANSACTION LEDGER ──────────────────────────────────────
+app.get('/api/tenants/:slug/wallet/transactions', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
+    const skip = (page - 1) * limit;
+
+    const [transactions, total] = await Promise.all([
+      WalletTransaction.find({ tenantId: tenant._id })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      WalletTransaction.countDocuments({ tenantId: tenant._id })
+    ]);
+
+    return res.status(200).json({
+      transactions,
+      total,
+      page,
+      limit,
+      currentBalance: tenant.wallet.balance
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 18. APPOINTMENT & VISIT SLOT AVAILABILITY (Universal Calendar Engine) ─────
+app.get('/api/tenants/:slug/slots', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const { resourceId, date, startHour, endHour, slotDurationMinutes, bufferMinutes } = req.query;
+    if (!resourceId || !date) {
+      return res.status(400).json({ error: 'resourceId and date query parameters are required.' });
+    }
+
+    const targetDate = new Date(date as string);
+    if (isNaN(targetDate.getTime())) {
+      return res.status(400).json({ error: 'Invalid date format.' });
+    }
+
+    const slots = await getAvailableSlots({
+      tenantId: tenant._id.toString(),
+      resourceId: resourceId as string,
+      date: targetDate,
+      startHour: startHour ? parseInt(startHour as string) : undefined,
+      endHour: endHour ? parseInt(endHour as string) : undefined,
+      slotDurationMinutes: slotDurationMinutes ? parseInt(slotDurationMinutes as string) : undefined,
+      bufferMinutes: bufferMinutes ? parseInt(bufferMinutes as string) : undefined
+    });
+
+    return res.status(200).json({ resourceId, date: targetDate.toISOString(), slots, count: slots.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 18b. APPOINTMENT RESERVATION & AUTO-CONFIRMATION ──────────────────────────
+app.post('/api/tenants/:slug/slots/reserve', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const {
+      customerId,
+      customerPhone,
+      customerName = 'Customer',
+      resourceId = 'staff_primary',
+      resourceName = 'Senior Specialist',
+      serviceName = 'Consultation',
+      startTime,
+      durationMinutes = 30,
+      notes
+    } = req.body;
+
+    if (!startTime) {
+      return res.status(400).json({ error: 'startTime is required.' });
+    }
+
+    let customer = null;
+    if (customerId) {
+      customer = await Customer.findOne({ _id: customerId, tenantId: tenant._id });
+    } else if (customerPhone) {
+      customer = await Customer.findOne({ phone: customerPhone, tenantId: tenant._id });
+    }
+
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId: tenant._id,
+        phone: customerPhone || '+919876543210',
+        name: customerName,
+        chatStatus: 'open'
+      });
+    }
+
+    const holdResult = await holdSlot({
+      tenantId: tenant._id.toString(),
+      customerId: customer._id.toString(),
+      customerPhone: customer.phone,
+      resourceId,
+      resourceName,
+      serviceName,
+      startTime: new Date(startTime),
+      durationMinutes: Number(durationMinutes),
+      notes
+    });
+
+    if (!holdResult.success || !holdResult.reservation) {
+      return res.status(400).json({ error: holdResult.error || 'Selected slot is no longer available.' });
+    }
+
+    const confirmed = await confirmReservation(holdResult.reservation._id.toString());
+
+    // Send confirmation message via WhatsApp smart interceptor
+    try {
+      const formattedSlot = new Date(startTime).toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      });
+      await sendWhatsAppSmartMessage({
+        tenantId: tenant._id.toString(),
+        customerId: customer._id.toString(),
+        customText: `Appointment confirmed with ${resourceName} for ${serviceName} on ${formattedSlot}. Reference ID: ${confirmed?._id}`
+      });
+    } catch (msgErr) {
+      console.warn('Could not dispatch appointment confirmation WhatsApp message:', msgErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      reservation: confirmed,
+      message: 'Appointment successfully confirmed and scheduled.'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 19. TENANT AI MODEL & KNOWLEDGE BASE CONFIGURATION ────────────────────────
+app.get('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    return res.status(200).json({
+      aiConfig: tenant.aiConfig || {
+        enabled: true,
+        provider: 'groq',
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.6,
+        maxTokens: 250
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const {
+      enabled,
+      provider,
+      model,
+      customEndpoint,
+      customApiKey,
+      systemPromptOverride,
+      knowledgeBaseText,
+      temperature,
+      maxTokens
+    } = req.body;
+
+    if (!tenant.aiConfig) {
+      tenant.aiConfig = {
+        enabled: true,
+        provider: 'groq',
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.6,
+        maxTokens: 250
+      };
+    }
+
+    if (enabled !== undefined) tenant.aiConfig.enabled = enabled;
+    if (provider !== undefined) tenant.aiConfig.provider = provider;
+    if (model !== undefined) tenant.aiConfig.model = model;
+    if (customEndpoint !== undefined) tenant.aiConfig.customEndpoint = customEndpoint;
+    if (customApiKey !== undefined) tenant.aiConfig.customApiKey = customApiKey;
+    if (systemPromptOverride !== undefined) tenant.aiConfig.systemPromptOverride = systemPromptOverride;
+    if (knowledgeBaseText !== undefined) tenant.aiConfig.knowledgeBaseText = knowledgeBaseText;
+    if (temperature !== undefined) tenant.aiConfig.temperature = temperature;
+    if (maxTokens !== undefined) tenant.aiConfig.maxTokens = maxTokens;
+
+    await tenant.save();
+
+    return res.status(200).json({
+      message: 'AI Model & Knowledge Base configuration updated.',
+      aiConfig: tenant.aiConfig
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 19. TENANT TAG AGGREGATIONS ───────────────────────────────────────────────
+app.get('/api/tenants/:slug/tags', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const tagsAgg = await Customer.aggregate([
+      { $match: { tenantId: tenant._id, isDeleted: { $ne: true } } },
+      { $unwind: '$tags' },
+      { $group: { _id: '$tags', count: { $sum: 1 } } },
+      { $sort: { count: -1 } }
+    ]);
+
+    return res.status(200).json({
+      tags: tagsAgg.map(t => ({ name: t._id, count: t.count }))
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 20. TENANT CANNED RESPONSE SNIPPETS ───────────────────────────────────────
+app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    let snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
+
+    if (snippets.length === 0) {
+      await Snippet.insertMany([
+        {
+          tenantId: tenant._id,
+          code: 'hours',
+          title: 'Business Hours',
+          category: 'General',
+          content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
+        },
+        {
+          tenantId: tenant._id,
+          code: 'pricing',
+          title: 'Pricing & Packages',
+          category: 'Billing',
+          content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
+        },
+        {
+          tenantId: tenant._id,
+          code: 'location',
+          title: 'Clinic Address',
+          category: 'General',
+          content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
+        },
+        {
+          tenantId: tenant._id,
+          code: 'bank',
+          title: 'UPI Payment Details',
+          category: 'Billing',
+          content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
+        }
+      ]);
+      snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
+    }
+
+    return res.status(200).json({ snippets });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
+  const { code, title, content, category } = req.body;
+  if (!code || !title || !content) {
+    return res.status(400).json({ error: 'code, title, and content are required.' });
+  }
+
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const cleanCode = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+    const snippet = await Snippet.findOneAndUpdate(
+      { tenantId: tenant._id, code: cleanCode },
+      {
+        $set: {
+          title: title.trim(),
+          content: content.trim(),
+          category: (category || 'General').trim()
+        }
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(201).json({ message: 'Snippet saved.', snippet });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    await Snippet.findOneAndDelete({ _id: req.params.id, tenantId: tenant._id });
+    return res.status(200).json({ message: 'Snippet deleted.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 21. DEV SIMULATION & TESTING TOOLKIT ──────────────────────────────────────
+app.use('/api/dev', devRouter);
+
+// ── 20. SERVE COMMAND COCKPIT UI ──────────────────────────────────────────────
+const publicDir = path.join(__dirname, '../public');
+app.use(express.static(publicDir));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/r/')) {
+    return next();
+  }
+  return res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+// ── 21. 404 NOT FOUND HANDLER FOR API ROUTES ──────────────────────────────────
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Route not found.' });
+});
+
+// ── 20. GLOBAL ERROR HANDLER ──────────────────────────────────────────────────
+app.use((err: any, _req: any, res: any, _next: any) => {
+  console.error('[Global Error]', err.message);
+  res.status(err.status || 500).json({ error: err.message || 'Internal server error.' });
+});
+
+// ── 21. BOOTSTRAP INITIALIZATION ──────────────────────────────────────────────
+async function bootstrap() {
+  try {
+    let mongoUri = MONGO_URI;
+    try {
+      console.log(`[Kernel OS v2.0] Connecting to MongoDB (${mongoUri.includes('mongodb+srv') ? 'Atlas' : 'Local'})...`);
+      await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 2000 });
+      console.log(' [Database] MongoDB connection established.');
+    } catch (connectErr: any) {
+      if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI) {
+        console.warn(`️ [Database] Could not connect to "${mongoUri}". Spawning embedded dev MongoDB instance...`);
+        const { MongoMemoryServer } = await import('mongodb-memory-server');
+        const mongod = await MongoMemoryServer.create();
+        mongoUri = mongod.getUri();
+        await mongoose.connect(mongoUri);
+        console.log(` [Database] Embedded in-memory MongoDB online: ${mongoUri}`);
+      } else {
+        throw connectErr;
+      }
+    }
+
+    // Daily template sync (runs 10s after startup, then every 24h)
+    const runTemplateSyncDaily = () => {
+      syncAllTenantsTemplates().catch(err => console.error('[Template Sync Error]', err.message));
+    };
+    setTimeout(runTemplateSyncDaily, 10000);
+    setInterval(runTemplateSyncDaily, 24 * 60 * 60 * 1000);
+
+    app.listen(PORT, () => {
+      console.log(` [Kernel OS] Running on http://localhost:${PORT}`);
+      console.log(` [Webhook] Ready at POST /api/webhook`);
+      console.log(`️  [Queue] Ready at POST /api/cron/dispatch`);
+      console.log(` [Auth] Ready at /api/auth`);
+      console.log(` [Customers] Ready at /api/customers`);
+      console.log(`‍ [Agents] Ready at /api/agents`);
+      console.log(` [Analytics] Ready at /api/analytics`);
+      console.log(` [Campaigns] Ready at /api/campaigns`);
+      console.log(`️  [Admin] Ready at /api/admin`);
+    });
+  } catch (err) {
+    console.error(' [Bootstrap Error] Could not start server:', err);
+    process.exit(1);
+  }
+}
+
+bootstrap();

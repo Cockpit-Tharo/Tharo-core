@@ -1,0 +1,107 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IMessage extends Document {
+  tenantId: mongoose.Types.ObjectId;
+  customerId: mongoose.Types.ObjectId;
+  phoneNumberId?: string; // Branch/Channel phone number ID
+  channelLabel?: string;  // e.g., 'Andheri Branch'
+  
+  senderId?: mongoose.Types.ObjectId;
+  senderName?: string;
+  senderType: 'customer' | 'agent' | 'bot' | 'system' | 'coex_mobile_app';
+
+  direction: 'inbound' | 'outbound';
+  isInternalNote: boolean; // Yellow message bubbles visible only to staff
+
+  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button' | 'reaction';
+  status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'received';
+
+  content: string;
+  transcription?: string; // Auto-populated by Groq Whisper for voice notes
+
+  // Persistent Media (Cloudflare R2 Storage Vault)
+  mediaUrl?: string;      // Persistent Cloudflare CDN URL
+  mediaId?: string;       // Ephemeral Meta ID (expires after 30 days)
+  mimeType?: string;
+  fileName?: string;
+
+  // Meta Message Tracking
+  whatsappMessageId?: string;
+  contextMessageId?: string; // ID of message being replied to
+
+  // Reactions & Interactive Metadata
+  customerReaction?: string;
+  agentReaction?: string;
+  interactiveData?: {
+    actionId?: string;
+    actionTitle?: string;
+    description?: string;
+    flowResponse?: any;
+    rawPayload?: any;
+  };
+  intentData?: {
+    intent?: string;
+    label?: string;
+    confidence?: number;
+    priority?: string;
+  };
+
+  isDeleted: boolean;
+  deletedAt?: Date;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const MessageSchema = new Schema<IMessage>({
+  tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
+  phoneNumberId: { type: String, index: true },
+  channelLabel: { type: String },
+
+  senderId: { type: Schema.Types.ObjectId, ref: 'User' },
+  senderName: { type: String },
+  senderType: {
+    type: String,
+    enum: ['customer', 'agent', 'bot', 'system', 'coex_mobile_app'],
+    default: 'customer'
+  },
+
+  direction: { type: String, enum: ['inbound', 'outbound'], required: true },
+  isInternalNote: { type: Boolean, default: false, index: true },
+
+  messageType: {
+    type: String,
+    enum: ['text', 'image', 'document', 'audio', 'video', 'template', 'interactive', 'button', 'reaction'],
+    default: 'text'
+  },
+  status: {
+    type: String,
+    enum: ['queued', 'sent', 'delivered', 'read', 'failed', 'received'],
+    default: 'queued',
+    index: true
+  },
+
+  content: { type: String, required: true },
+  transcription: { type: String },
+
+  mediaUrl: { type: String },
+  mediaId: { type: String },
+  mimeType: { type: String },
+  fileName: { type: String },
+
+  whatsappMessageId: { type: String, index: true },
+  contextMessageId: { type: String },
+
+  customerReaction: { type: String },
+  agentReaction: { type: String },
+  interactiveData: { type: Schema.Types.Mixed },
+  intentData: { type: Schema.Types.Mixed },
+  isDeleted: { type: Boolean, default: false, index: true },
+  deletedAt: { type: Date }
+}, { timestamps: true });
+
+// Compound indexes for rapid conversation history queries
+MessageSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
+
+export default mongoose.model<IMessage>('Message', MessageSchema);

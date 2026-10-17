@@ -1,0 +1,144 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IWhatsAppChannel {
+  channelId: string;          // e.g., 'andheri_branch' | 'sales_desk'
+  label: string;              // 'Andheri Clinic' | 'Primary Sales Line'
+  wabaId: string;             // Meta WhatsApp Business Account ID
+  phoneNumberId: string;      // Specific Meta Phone Number ID (Indexed for Webhook routing)
+  displayPhoneNumber: string; // E.164 formatted string (+919004402797)
+  accessToken: string;        // Encrypted Meta System User Token
+  webhookVerifyToken: string; // Custom token per channel if needed
+  qualityRating: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
+  messagingLimitTier: 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'UNLIMITED';
+  isDefault: boolean;
+  assignedQueues: string[];
+}
+
+export interface ITenant extends Document {
+  name: string;
+  slug: string;
+  vertical: 'dental' | 'salon' | 'clinic' | 'real_estate' | 'retail' | 'general';
+  planTier: 'standard_pro' | 'enterprise';
+  billingStatus: 'active' | 'past_due' | 'cancelled';
+  
+  // Entitlements based on subscription
+  entitlements: {
+    maxWhatsAppNumbers: number;  // 1 for standard_pro, >1 for enterprise
+    maxAgentSeats: number;       // 5 for standard_pro, unlimited for enterprise
+    hasMultiBranchRouting: boolean;
+    hasCustomDomainAdapter: boolean;
+    hasVoiceTranscription: boolean;
+  };
+
+  // Multi-Number Architecture Hub
+  channels: IWhatsAppChannel[];
+
+  // In-App Prepaid "Meta Credits Wallet" to eliminate provider financial liability
+  wallet: {
+    balance: number;             // Balance in INR (e.g. 500.00)
+    currency: string;
+    autoRechargeEnabled: boolean;
+    thresholdAlertPaise: number;
+  };
+
+  // Operational Guardrails
+  settings: {
+    slaThresholdMinutes: number;
+    autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
+    humanTakeoverMuteMinutes: number; // Default 45 mins on physical phone reply
+    businessHours: {
+      start: string; // "09:00"
+      end: string;   // "20:00"
+      timezone: string;
+    };
+  };
+
+  // Custom AI / Training & Model Configuration
+  aiConfig?: {
+    enabled: boolean;
+    provider: 'groq' | 'openai' | 'custom';
+    model: string;
+    customEndpoint?: string;
+    customApiKey?: string;
+    systemPromptOverride?: string;
+    knowledgeBaseText?: string;
+    temperature: number;
+    maxTokens: number;
+  };
+
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
+  channelId: { type: String, required: true },
+  label: { type: String, required: true },
+  wabaId: { type: String, required: true },
+  phoneNumberId: { type: String, required: true, index: true },
+  displayPhoneNumber: { type: String, required: true },
+  accessToken: { type: String, required: true },
+  webhookVerifyToken: { type: String, default: 'kernel_verify_token' },
+  qualityRating: { type: String, enum: ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'], default: 'GREEN' },
+  messagingLimitTier: { type: String, default: 'TIER_250' },
+  isDefault: { type: Boolean, default: false },
+  assignedQueues: [{ type: String }]
+}, { _id: false });
+
+const TenantSchema = new Schema<ITenant>({
+  name: { type: String, required: true },
+  slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  vertical: { 
+    type: String, 
+    enum: ['dental', 'salon', 'clinic', 'real_estate', 'retail', 'general'], 
+    default: 'general' 
+  },
+  planTier: { 
+    type: String, 
+    enum: ['standard_pro', 'enterprise'], 
+    default: 'standard_pro' 
+  },
+  billingStatus: { 
+    type: String, 
+    enum: ['active', 'past_due', 'cancelled'], 
+    default: 'active' 
+  },
+  entitlements: {
+    maxWhatsAppNumbers: { type: Number, default: 1 },
+    maxAgentSeats: { type: Number, default: 5 },
+    hasMultiBranchRouting: { type: Boolean, default: false },
+    hasCustomDomainAdapter: { type: Boolean, default: true },
+    hasVoiceTranscription: { type: Boolean, default: true }
+  },
+  channels: [WhatsAppChannelSchema],
+  wallet: {
+    balance: { type: Number, default: 0.0 },
+    currency: { type: String, default: 'INR' },
+    autoRechargeEnabled: { type: Boolean, default: false },
+    thresholdAlertPaise: { type: Number, default: 5000 } // Alert when balance < ₹50
+  },
+  settings: {
+    slaThresholdMinutes: { type: Number, default: 15 },
+    autoAssignPolicy: { type: String, enum: ['round_robin', 'manual', 'skill_based'], default: 'round_robin' },
+    humanTakeoverMuteMinutes: { type: Number, default: 45 },
+    businessHours: {
+      start: { type: String, default: '09:00' },
+      end: { type: String, default: '20:00' },
+      timezone: { type: String, default: 'Asia/Kolkata' }
+    }
+  },
+  aiConfig: {
+    enabled: { type: Boolean, default: true },
+    provider: { type: String, enum: ['groq', 'openai', 'custom'], default: 'groq' },
+    model: { type: String, default: 'llama-3.3-70b-versatile' },
+    customEndpoint: { type: String },
+    customApiKey: { type: String },
+    systemPromptOverride: { type: String },
+    knowledgeBaseText: { type: String },
+    temperature: { type: Number, default: 0.6 },
+    maxTokens: { type: Number, default: 250 }
+  },
+  active: { type: Boolean, default: true }
+}, { timestamps: true });
+
+export default mongoose.model<ITenant>('Tenant', TenantSchema);

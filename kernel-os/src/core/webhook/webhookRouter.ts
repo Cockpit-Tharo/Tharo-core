@@ -1,0 +1,530 @@
+import { Request, Response } from 'express';
+import crypto from 'crypto';
+import Tenant from '../tenant/Tenant';
+import Customer from '../messaging/Customer';
+import Message from '../messaging/Message';
+import WebhookDeadLetter from './WebhookDeadLetter';
+import { transcribeAudioStream } from '../voice/whisperService';
+import { streamMediaToR2 } from '../media/r2StorageService';
+import { broadcastRealtimeEvent } from '../events/pusherService';
+import { getAdapterForVertical } from '../../adapters';
+import { handleAIAutoReply } from '../ai/aiReplyEngine';
+import MetaTemplate from '../templates/MetaTemplate';
+import { getActiveSession } from '../session/sessionService';
+import { classifyMessageIntent } from '../messaging/intentClassifier';
+
+const META_APP_SECRET = process.env.META_APP_SECRET || '';
+const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
+
+/**
+ * 1. Meta Webhook Subscription Challenge Verification (GET /api/webhook)
+ */
+export const verifyWebhook = (req: Request, res: Response) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && token === META_WEBHOOK_VERIFY_TOKEN) {
+    console.log('[Meta Webhook] Successfully verified webhook challenge.');
+    return res.status(200).send(challenge);
+  }
+
+  return res.status(403).json({ error: 'Webhook verification token mismatch' });
+};
+
+/**
+ * 2. HMAC-SHA256 Security Verification Middleware
+ */
+export const verifyMetaSignature = (req: Request, res: Response, next: Function) => {
+  if (!META_APP_SECRET) {
+    // If running in development without app secret configured, pass through with warning
+    console.warn('[Security Warning] META_APP_SECRET not configured. Skipping HMAC check.');
+    return next();
+  }
+
+  const signatureHeader = req.headers['x-hub-signature-256'] as string;
+  if (!signatureHeader) {
+    return res.status(403).json({ error: 'Missing X-Hub-Signature-256 header' });
+  }
+
+  const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+  const expectedHash = crypto
+    .createHmac('sha256', META_APP_SECRET)
+    .update(rawBody)
+    .digest('hex');
+
+  const expectedSignature = `sha256=${expectedHash}`;
+  if (!crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expectedSignature))) {
+    console.error('[Security Alert] Invalid Webhook HMAC-SHA256 Signature detected!');
+    return res.status(403).json({ error: 'Invalid HMAC signature' });
+  }
+
+  next();
+};
+
+/**
+ * Core Payload Processor: Decoupled for standard webhook ingestion AND dead-letter replay
+ */
+export async function processWebhookPayload(payload: any) {
+  const { object, entry } = payload;
+  if (object !== 'whatsapp_business_account' || !entry || !entry[0]) return;
+
+  for (const e of entry) {
+    for (const change of (e.changes || [])) {
+      // ── QUALITY RATING UPDATE WEBHOOK ──────────────────────────────────────
+      if (change.field === 'phone_number_quality_update') {
+        const val = change.value;
+        if (val && val.display_phone_number) {
+          const cleanPhone = val.display_phone_number.replace(/[^0-9+]/g, '');
+          const tenant = await Tenant.findOne({
+            'channels.displayPhoneNumber': { $in: [cleanPhone, val.display_phone_number] }
+          });
+          if (tenant) {
+            const channel = tenant.channels.find(c =>
+              c.displayPhoneNumber === cleanPhone || c.displayPhoneNumber === val.display_phone_number
+            );
+            if (channel) {
+              const quality = val.event === 'FLAGGED' ? 'YELLOW' : (val.current_limit ? 'GREEN' : 'UNKNOWN');
+              channel.qualityRating = quality as any;
+              await tenant.save();
+              await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                channelId: channel.channelId,
+                displayPhoneNumber: channel.displayPhoneNumber,
+                qualityRating: channel.qualityRating
+              });
+              console.log(`[Meta Quality Guard] Updated quality for ${channel.displayPhoneNumber} to ${quality}`);
+            }
+          }
+        }
+        continue;
+      }
+
+      // ── TEMPLATE APPROVAL STATUS UPDATE WEBHOOK ────────────────────────────
+      if (change.field === 'message_template_status_update') {
+        const val = change.value;
+        if (val && val.message_template_id) {
+          await MetaTemplate.findOneAndUpdate(
+            { metaTemplateId: val.message_template_id },
+            {
+              status: val.event,
+              rejectionReason: val.reason,
+              syncedAt: new Date()
+            }
+          );
+          console.log(`[Meta Template Guard] Template ${val.message_template_name} updated to ${val.event}`);
+        }
+        continue;
+      }
+
+      if (change.field !== 'messages' || !change.value) continue;
+
+      const value = change.value;
+      const metadata = value.metadata;
+      if (!metadata || !metadata.phone_number_id) continue;
+
+      const incomingPhoneNumberId = metadata.phone_number_id;
+
+      // MULTI-TENANT RESOLUTION: Find tenant and specific channel by phoneNumberId
+      const tenant = await Tenant.findOne({ 'channels.phoneNumberId': incomingPhoneNumberId });
+      if (!tenant) {
+        console.warn(`[Router] No tenant registered for Meta Phone Number ID: ${incomingPhoneNumberId}`);
+        continue;
+      }
+
+      const channel = tenant.channels.find(c => c.phoneNumberId === incomingPhoneNumberId);
+      if (!channel) continue;
+
+      // ── A. HANDLE STATUS UPDATES (sent, delivered, read, failed) ────────────────
+      if (value.statuses && value.statuses[0]) {
+        const statusObj = value.statuses[0];
+        const wamid = statusObj.id;
+        const newStatus = statusObj.status;
+
+        if (wamid && newStatus) {
+          const updated = await Message.findOneAndUpdate(
+            { whatsappMessageId: wamid, tenantId: tenant._id },
+            { status: newStatus }
+          );
+
+          if (updated) {
+            await broadcastRealtimeEvent(tenant._id.toString(), 'message:status_updated', {
+              messageId: updated._id,
+              whatsappMessageId: wamid,
+              status: newStatus
+            });
+          }
+        }
+      }
+
+      // ── B. HANDLE INCOMING MESSAGES (Customer or Echo) ───────────────────────────
+      if (value.messages && value.messages[0]) {
+        const messageObj = value.messages[0];
+
+        // 1. DEDUPLICATION: Prevent duplicate database records on Meta retries
+        const existing = await Message.findOne({ whatsappMessageId: messageObj.id });
+        if (existing) {
+          console.log(`[Router] Duplicate message ${messageObj.id} ignored.`);
+          continue;
+        }
+
+        let fromPhone = messageObj.from;
+        if (!fromPhone.startsWith('+')) fromPhone = '+' + fromPhone;
+
+        const now = new Date();
+
+        // 2. FIND OR UPSERT CUSTOMER IDENTITY
+        let customer = await Customer.findOne({ tenantId: tenant._id, phone: fromPhone });
+        if (!customer) {
+          customer = await Customer.create({
+            tenantId: tenant._id,
+            name: messageObj.profile?.name || fromPhone,
+            whatsappName: messageObj.profile?.name,
+            phone: fromPhone,
+            lastChannelPhoneNumberId: incomingPhoneNumberId,
+            channelLabel: channel.label,
+            lastMessageReceivedAt: now,
+            lastInteraction: now,
+            chatStatus: 'open'
+          });
+        } else {
+          customer.lastMessageReceivedAt = now;
+          customer.lastInteraction = now;
+          customer.lastChannelPhoneNumberId = incomingPhoneNumberId;
+          customer.channelLabel = channel.label;
+          if (customer.chatStatus === 'resolved' || customer.chatStatus === 'expired') {
+            customer.chatStatus = 'open';
+          }
+          await customer.save();
+        }
+
+        // 3. COEX DETECTION (Echo messages sent from official WhatsApp mobile app)
+        const isCoExEcho = !!(messageObj as any).is_echo;
+        if (isCoExEcho) {
+          console.log(`[CoEx] Outbound echo detected from mobile app for ${fromPhone}. Activating 45-min bot snooze.`);
+          customer.botMutedUntil = new Date(now.getTime() + (tenant.settings.humanTakeoverMuteMinutes || 45) * 60 * 1000);
+          customer.chatStatus = 'open';
+          await customer.save();
+
+          await Message.create({
+            tenantId: tenant._id,
+            customerId: customer._id,
+            phoneNumberId: incomingPhoneNumberId,
+            channelLabel: channel.label,
+            senderType: 'coex_mobile_app',
+            senderName: 'Owner (Mobile App)',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: messageObj.text?.body || '[Media sent from phone]',
+            whatsappMessageId: messageObj.id
+          });
+          continue;
+        }
+
+        // 4. PROCESS MESSAGE CONTENT & MEDIA PRESERVATION (Cloudflare R2)
+        let content = '';
+        let mediaUrl: string | undefined;
+        let transcription: string | undefined;
+        let interactiveData: any = undefined;
+
+        if (messageObj.type === 'text') {
+          content = messageObj.text?.body || '';
+        } else if (messageObj.type === 'audio') {
+          const mediaId = messageObj.audio?.id;
+          content = '[Voice Note]';
+
+          // Stream to Cloudflare R2 Vault and Transcribe with Groq Whisper
+          if (mediaId) {
+            const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaId, 'audio/ogg');
+            mediaUrl = r2Result.publicUrl;
+            transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
+            content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
+          }
+        } else if (['image', 'document', 'video'].includes(messageObj.type)) {
+          const mediaMeta = messageObj[messageObj.type];
+          content = mediaMeta?.caption || `[${messageObj.type.toUpperCase()}]`;
+
+          if (mediaMeta?.id) {
+            const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaMeta.id, mediaMeta.mime_type || 'image/jpeg');
+            mediaUrl = r2Result.publicUrl;
+          }
+        } else if (messageObj.type === 'interactive') {
+          const inter = messageObj.interactive;
+          if (inter?.type === 'button_reply') {
+            content = inter.button_reply?.title || '[Button Clicked]';
+            interactiveData = {
+              actionId: inter.button_reply?.id,
+              actionTitle: inter.button_reply?.title,
+              rawPayload: inter
+            };
+          } else if (inter?.type === 'list_reply') {
+            content = inter.list_reply?.title || '[Menu Selected]';
+            interactiveData = {
+              actionId: inter.list_reply?.id,
+              actionTitle: inter.list_reply?.title,
+              description: inter.list_reply?.description,
+              rawPayload: inter
+            };
+          } else if (inter?.type === 'nfm_reply') {
+            content = '[WhatsApp Flow Completed]';
+            try {
+              const flowData = JSON.parse(inter.nfm_reply?.response_json || '{}');
+              interactiveData = {
+                actionId: 'flow_submission',
+                actionTitle: 'WhatsApp Flow Completed',
+                flowResponse: flowData,
+                rawPayload: inter
+              };
+            } catch {
+              interactiveData = { rawPayload: inter };
+            }
+          } else {
+            content = '[Interactive Selection]';
+          }
+        }
+
+        // Check for STOP opt-out
+        if (content.trim().toUpperCase() === 'STOP') {
+          customer.optOut = true;
+          await customer.save();
+        }
+
+        // Intent Classification & Automatic Tagging
+        const intentResult = classifyMessageIntent(transcription || content);
+        if (intentResult.autoTags && intentResult.autoTags.length > 0) {
+          const existingTags = customer.tags || [];
+          let tagsModified = false;
+          for (const t of intentResult.autoTags) {
+            if (!existingTags.includes(t)) {
+              existingTags.push(t);
+              tagsModified = true;
+            }
+          }
+          if (tagsModified) {
+            customer.tags = existingTags;
+            await customer.save();
+          }
+        }
+
+        // 5. SAVE MESSAGE RECORD
+        const savedMsg = await Message.create({
+          tenantId: tenant._id,
+          customerId: customer._id,
+          phoneNumberId: incomingPhoneNumberId,
+          channelLabel: channel.label,
+          senderType: 'customer',
+          senderName: customer.name,
+          direction: 'inbound',
+          messageType: messageObj.type,
+          status: 'received',
+          content,
+          transcription,
+          mediaUrl,
+          mediaId: messageObj[messageObj.type]?.id,
+          interactiveData,
+          intentData: {
+            intent: intentResult.intent,
+            label: intentResult.label,
+            confidence: intentResult.confidence,
+            priority: intentResult.priority
+          },
+          whatsappMessageId: messageObj.id,
+          contextMessageId: messageObj.context?.id
+        });
+
+        // 6. BROADCAST REAL-TIME EVENT TO UI
+        await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+          customer: {
+            id: customer._id,
+            name: customer.name,
+            phone: customer.phone,
+            chatStatus: customer.chatStatus,
+            channelLabel: customer.channelLabel
+          },
+          message: savedMsg
+        });
+
+        console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
+
+        // 7. MULTI-STEP SESSION & DOMAIN ADAPTER ORCHESTRATION
+        const isBotMuted = customer.botMutedUntil && new Date(customer.botMutedUntil) > now;
+        if (!isBotMuted && content) {
+          try {
+            const adapter = getAdapterForVertical(tenant.vertical);
+
+            // A. Check for Active Conversational Session
+            const activeSession = await getActiveSession(tenant._id.toString(), customer._id.toString());
+            let sessionHandled = false;
+
+            if (activeSession && adapter.onSessionStep) {
+              const stepResult = await adapter.onSessionStep({
+                session: activeSession,
+                input: {
+                  text: content,
+                  actionId: interactiveData?.actionId,
+                  payload: interactiveData
+                },
+                customer,
+                tenant
+              });
+
+              if (stepResult) {
+                sessionHandled = true;
+                console.log(`[Session Engine] Advanced session ${activeSession._id} for customer ${customer.phone}`);
+              }
+            }
+
+            // B. Interactive Reply Hook (Buttons / Lists / Flows)
+            if (interactiveData && adapter.onInteractiveReply) {
+              await adapter.onInteractiveReply({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                actionId: interactiveData.actionId || '',
+                title: interactiveData.actionTitle || '',
+                payload: interactiveData,
+                session: activeSession
+              });
+            }
+
+            // C. Inbound Media Hook (Images, Floor Plans, Prescriptions, PDFs)
+            if (['image', 'document', 'video'].includes(messageObj.type) && mediaUrl && adapter.onMediaReceived) {
+              await adapter.onMediaReceived({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                mediaType: messageObj.type,
+                mediaUrl,
+                mimeType: messageObj[messageObj.type]?.mime_type,
+                caption: messageObj[messageObj.type]?.caption
+              });
+            }
+
+            // D. Contextual NLP Intent Parsing (if not already handled by an active session step)
+            if (!sessionHandled) {
+              const recentMessages = await Message.find({
+                customerId: customer._id,
+                tenantId: tenant._id,
+                isDeleted: { $ne: true }
+              })
+                .sort({ createdAt: -1 })
+                .limit(5)
+                .lean();
+
+              const parsedIntent = await adapter.parseInboundIntent(content, {
+                customer,
+                recentMessages: recentMessages.reverse(),
+                tenant
+              });
+
+              if (parsedIntent && parsedIntent.intent && parsedIntent.intent !== 'general_query') {
+                console.log(`[Domain Adapter] Parsed intent "${parsedIntent.intent}" (confidence: ${parsedIntent.confidence}) for customer ${customer.phone}`);
+                
+                let modifiedCustomer = false;
+                if (parsedIntent.extractedEntities && Object.keys(parsedIntent.extractedEntities).length > 0) {
+                  if (!customer.customFields) customer.customFields = new Map();
+                  for (const [key, val] of Object.entries(parsedIntent.extractedEntities)) {
+                    customer.customFields.set(key, val);
+                  }
+                  modifiedCustomer = true;
+                }
+
+                // Dynamic pipeline stage transition driven by adapter (Domain-Agnostic Core)
+                if (parsedIntent.targetStage && customer.leadStage !== parsedIntent.targetStage) {
+                  const previousStage = customer.leadStage;
+                  customer.leadStage = parsedIntent.targetStage;
+                  modifiedCustomer = true;
+
+                  if (adapter.onStageChanged) {
+                    await adapter.onStageChanged({
+                      tenantId: tenant._id.toString(),
+                      customerId: customer._id.toString(),
+                      fromStage: previousStage,
+                      toStage: parsedIntent.targetStage
+                    });
+                  }
+                }
+
+                if (modifiedCustomer) {
+                  await customer.save();
+                }
+
+                // Broadcast intent event to UI
+                await broadcastRealtimeEvent(tenant._id.toString(), 'customer:intent_parsed', {
+                  customerId: customer._id,
+                  intent: parsedIntent.intent,
+                  confidence: parsedIntent.confidence,
+                  entities: parsedIntent.extractedEntities
+                });
+              }
+            }
+          } catch (adapterErr: any) {
+            console.error('[Adapter Intent Parsing Error]', adapterErr.message);
+          }
+        }
+
+        // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects CoEx lock & tenant aiConfig)
+        if (!isBotMuted && content && tenant.aiConfig?.enabled) {
+          handleAIAutoReply({ tenant, customer, incomingText: content })
+            .catch(aiErr => console.error('[AI Auto-Reply Ingestion Error]', aiErr.message));
+        }
+      }
+    }
+  }
+}
+
+/**
+ * 3. Multi-Tenant Inbound Webhook Endpoint (POST /api/webhook)
+ */
+export const handleIncomingWebhook = async (req: Request, res: Response) => {
+  // Always immediately acknowledge Meta with 200 OK to prevent webhook retry flooding
+  res.status(200).send('EVENT_RECEIVED');
+
+  try {
+    await processWebhookPayload(req.body);
+  } catch (err: any) {
+    console.error('[Router Error] Failed to process incoming webhook:', err.message);
+
+    // GAP-10: Capture to WebhookDeadLetter for manual/automated replay
+    try {
+      await WebhookDeadLetter.create({
+        rawPayload: req.body,
+        headers: {
+          signature: (req.headers['x-hub-signature-256'] as string) || '',
+          contentType: (req.headers['content-type'] as string) || ''
+        },
+        incomingPhoneNumberId: req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id,
+        status: 'pending_replay',
+        errorMessage: err.message || 'Webhook processing failed'
+      });
+      console.log('[Router] Inbound payload preserved in WebhookDeadLetter collection.');
+    } catch (deadLetterErr: any) {
+      console.error('[Router Fatal] Failed to persist dead letter:', deadLetterErr.message);
+    }
+  }
+};
+
+/**
+ * Replay Failed Webhook from Dead-Letter Queue
+ */
+export async function replayDeadLetter(deadLetterId: string) {
+  const record = await WebhookDeadLetter.findById(deadLetterId);
+  if (!record) throw new Error(`Dead letter record not found: ${deadLetterId}`);
+
+  try {
+    await processWebhookPayload(record.rawPayload);
+    record.status = 'replayed';
+    record.resolvedAt = new Date();
+    record.retryCount += 1;
+    record.lastRetryAt = new Date();
+    await record.save();
+    return { success: true, status: 'replayed' };
+  } catch (err: any) {
+    record.retryCount += 1;
+    record.lastRetryAt = new Date();
+    record.errorMessage = err.message;
+    if (record.retryCount >= record.maxRetries) {
+      record.status = 'unresolvable';
+    }
+    await record.save();
+    throw err;
+  }
+}

@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tharo WhatsApp Workspace</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="light-theme">
+  <!-- Top Navigation Header -->
+  <header class="top-nav" id="topNav">
+    <div class="brand-section">
+      <div class="brand-logo">
+        <svg class="logo-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+        <span class="brand-name">Tharo WhatsApp</span>
+      </div>
+      <div class="status-pill" id="systemStatusPill">
+        <span class="status-dot"></span>
+        <span id="systemStatusText">Connected</span>
+      </div>
+    </div>
+
+    <!-- Apple-style Segmented Control Tabs -->
+    <nav class="nav-tabs" id="navTabs">
+      <button class="nav-tab active" data-tab="inbox" id="tabInbox">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span>Chats</span>
+      </button>
+      <button class="nav-tab" data-tab="segments" id="tabSegments">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+          <circle cx="9" cy="7" r="4"/>
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+          <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+        </svg>
+        <span>Segments</span>
+      </button>
+      <button class="nav-tab" data-tab="templates" id="tabTemplates">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+          <polyline points="10 9 9 9 8 9"/>
+        </svg>
+        <span>Templates</span>
+      </button>
+      <button class="nav-tab" data-tab="simulator" id="tabSimulator">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        <span>Simulator</span>
+      </button>
+      <button class="nav-tab" data-tab="calendar" id="tabCalendar">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/>
+          <line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <span>Calendar</span>
+      </button>
+      <button class="nav-tab" data-tab="campaigns" id="tabCampaigns">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+        <span>Broadcast</span>
+      </button>
+    </nav>
+
+    <div class="user-meta-section">
+      <!-- Tenant Selector -->
+      <div class="tenant-selector-wrapper">
+        <label for="tenantSelect" class="sr-only">Account</label>
+        <select id="tenantSelect" class="tenant-select" title="Active Account">
+          <option value="tharo-demo">Flagship Clinic (tharo-demo)</option>
+        </select>
+      </div>
+
+      <!-- Wallet Balance Pill -->
+      <div class="wallet-pill" id="walletPill" title="Account Meta credits balance">
+        <span class="wallet-label">Balance:</span>
+        <span class="wallet-amount" id="walletBalanceDisplay">INR 1,450.50</span>
+      </div>
+
+      <!-- Seed Demo Button -->
+      <button class="btn btn-secondary btn-sm" id="btnSeedDemo" title="Load sample contacts, tags, and messages">
+        Load Demo Data
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-content" id="mainContent">
+
+    <!-- VIEW 1: 4-COLUMN WHATSAPP LIVE INBOX -->
+    <section class="view-panel active-panel" id="viewInbox">
+      <div class="inbox-four-columns">
+
+        <!-- COLUMN 1: Channels & Queue Hub -->
+        <aside class="col-channels" id="colChannels">
+          <div class="col-header">
+            <h3>Phone Lines</h3>
+            <span class="badge" id="channelCountBadge">2 Lines</span>
+          </div>
+
+          <div class="channel-list" id="channelListContainer">
+            <!-- Dynamically populated channel items -->
+            <div class="channel-card active" data-channel-id="100200300">
+              <div class="channel-card-top">
+                <span class="channel-label">Primary Clinic Line</span>
+                <span class="quality-badge green" title="Meta Quality: High">High Quality</span>
+              </div>
+              <div class="channel-phone">+91 98765 43210</div>
+              <div class="channel-meta">Limit: 10,000 / day (Default)</div>
+            </div>
+          </div>
+
+          <div class="queue-buckets-section">
+            <h4>Queues</h4>
+            <ul class="queue-list" id="queueList">
+              <li class="queue-item active" data-queue="all">
+                <span class="queue-name">All Conversations</span>
+                <span class="queue-count" id="countAllChats">0</span>
+              </li>
+              <li class="queue-item" data-queue="unassigned">
+                <span class="queue-name">Unassigned</span>
+                <span class="queue-count" id="countUnassigned">0</span>
+              </li>
+              <li class="queue-item sla-queue" data-queue="sla_breached">
+                <span class="queue-name">Overdue Reply (&gt;30m)</span>
+                <span class="queue-count sla-count" id="countSlaBreached">0</span>
+              </li>
+              <li class="queue-item" data-queue="coex_muted">
+                <span class="queue-name">Staff on Mobile App</span>
+                <span class="queue-count" id="countCoExMuted">0</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Enterprise Tag Filter Quick List -->
+          <div class="tags-sidebar-section">
+            <h4>Filter By Tag</h4>
+            <div class="tag-filter-chips" id="tagFilterChips">
+              <button class="tag-filter-btn active" data-tag="all">All Tags</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- COLUMN 2: Customer Conversation List -->
+        <section class="col-conversations" id="colConversations">
+          <div class="col-header search-header">
+            <div class="search-box">
+              <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input type="text" id="customerSearchInput" placeholder="Search or start new chat..." autocomplete="off">
+            </div>
+            <div class="filter-pills" id="stageFilterPills">
+              <button class="stage-pill active" data-stage="all">All</button>
+              <button class="stage-pill" data-stage="new_inquiry">New</button>
+              <button class="stage-pill" data-stage="consultation_booked">Booked</button>
+              <button class="stage-pill" data-stage="treatment_active">Active</button>
+            </div>
+          </div>
+
+          <div class="conversation-feed" id="conversationFeed">
+            <div class="empty-feed-placeholder" id="emptyConversations">
+              <p>Loading conversations...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMN 3: Active Message Stream & Composer -->
+        <section class="col-message-stream" id="colMessageStream">
+          <!-- Chat Thread Header -->
+          <div class="chat-header" id="activeChatHeader">
+            <div class="chat-header-info">
+              <div class="chat-avatar" id="activeCustomerAvatar">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                  <circle cx="12" cy="7" r="4"/>
+                </svg>
+              </div>
+              <div>
+                <div class="chat-customer-name-row">
+                  <span class="chat-customer-name" id="activeCustomerName">Select a conversation</span>
+                  <span class="intent-badge" id="activeCustomerIntentBadge" style="display: none;">General Inquiry</span>
+                </div>
+                <div class="chat-customer-phone" id="activeCustomerPhone">Choose a contact from the list on the left</div>
+              </div>
+            </div>
+
+            <div class="chat-header-actions" id="chatHeaderActions">
+              <!-- Conversation Status Dropdown -->
+              <div class="status-select-wrapper">
+                <label for="selectChatStatus" class="sr-only">Conversation Status</label>
+                <select id="selectChatStatus" class="status-select" title="Change Conversation Status">
+                  <option value="open">Open</option>
+                  <option value="awaiting_reply">Awaiting Reply</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+              </div>
+
+              <!-- 24-hr Service Window -->
+              <div class="window-status-pill open" id="serviceWindowPill" title="Meta 24-Hour Active Window">
+                <span class="dot"></span>
+                <span id="serviceWindowText">24h Session: Active</span>
+              </div>
+
+              <button class="btn btn-sm btn-outline" id="btnOpenSimulatorFromChat" title="Send a test message from this contact">
+                Simulate Message
+              </button>
+            </div>
+          </div>
+
+          <!-- CoEx Human Mobile Takeover Banner -->
+          <div class="coex-banner" id="coexBanner" style="display: none;">
+            <div class="coex-text">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="10" y1="15" x2="10" y2="9"/>
+                <line x1="14" y1="15" x2="14" y2="9"/>
+              </svg>
+              <span><strong>Staff active on phone:</strong> Automated replies are paused because staff replied directly from WhatsApp mobile.</span>
+            </div>
+            <button class="btn btn-sm btn-primary" id="btnResumeBot">Resume Bot</button>
+          </div>
+
+          <!-- Messages Scroll View -->
+          <div class="messages-container" id="messagesContainer">
+            <div class="select-chat-hero" id="selectChatHero">
+              <div class="hero-icon-wrapper">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+                </svg>
+              </div>
+              <h2>WhatsApp Workspace</h2>
+              <p>Select any contact on the left to read messages, manage tags, send quick-replies, or test inbound messages via the Simulator.</p>
+            </div>
+          </div>
+
+          <!-- Message Composer Area -->
+          <div class="chat-composer" id="chatComposer">
+            <!-- Composer Toolbar -->
+            <div class="composer-toolbar">
+              <button class="tool-btn" id="btnShowSnippets" title="Canned response shortcuts (/hours, /pricing, /bank, /location)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="4" y1="9" x2="20" y2="9"/>
+                  <line x1="4" y1="15" x2="20" y2="15"/>
+                  <line x1="10" y1="3" x2="8" y2="21"/>
+                  <line x1="16" y1="3" x2="14" y2="21"/>
+                </svg>
+                Snippets (/)
+              </button>
+              <button class="tool-btn" id="btnShowQuickButtons" title="Send WhatsApp Quick-Reply Buttons">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                  <line x1="9" y1="12" x2="15" y2="12"/>
+                </svg>
+                Buttons
+              </button>
+              <button class="tool-btn" id="btnShowSendPdf" title="Create and send PDF invoice receipt">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                </svg>
+                Send PDF
+              </button>
+              <button class="tool-btn" id="btnShowSendTemplate" title="Send pre-approved Meta WhatsApp Template (Required when 24h window is closed)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                  <polyline points="10 9 9 9 8 9"/>
+                </svg>
+                Template
+              </button>
+              <label class="internal-note-toggle">
+                <input type="checkbox" id="checkInternalNote">
+                <span>Staff Note (Yellow)</span>
+              </label>
+              <span class="cost-hint" id="composerCostHint">Session open (INR 0.00)</span>
+            </div>
+
+            <!-- Input Box -->
+            <div class="composer-input-row">
+              <textarea id="composerTextInput" placeholder="Type a message or press / for snippets..." rows="1"></textarea>
+              <button class="btn btn-primary btn-send" id="btnSendMessage" title="Send message">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"/>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMN 4: Customer Details Profile Drawer -->
+        <aside class="col-drawer" id="colDrawer">
+          <div class="drawer-header">
+            <h3>Contact Info</h3>
+            <span class="badge" id="drawerStageBadge">Lead</span>
+          </div>
+
+          <div class="drawer-body" id="drawerBody">
+            <div class="profile-hero">
+              <div class="profile-avatar-lg" id="drawerAvatar">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                  <circle cx="12" cy="7" r="4"/>
+                </svg>
+              </div>
+              <h4 id="drawerName">None</h4>
+              <p id="drawerPhone" class="mono">None</p>
+            </div>
+
+            <div class="drawer-section">
+              <label for="selectPipelineStage">Stage</label>
+              <select id="selectPipelineStage" class="form-select">
+                <option value="new_inquiry">New Inquiry</option>
+                <option value="consultation_booked">Confirmed Booking</option>
+                <option value="treatment_active">Active Treatment</option>
+                <option value="treatment_completed">Completed</option>
+                <option value="recall_due">Recall Due</option>
+              </select>
+            </div>
+
+            <div class="drawer-section">
+              <label for="selectAssignedAgent">Assigned Staff</label>
+              <select id="selectAssignedAgent" class="form-select">
+                <option value="">Unassigned</option>
+                <option value="agent_1">Dr. Saachi</option>
+                <option value="agent_2">Reception Desk</option>
+              </select>
+            </div>
+
+            <!-- Enterprise Tags Management -->
+            <div class="drawer-section">
+              <div class="section-label-row">
+                <label>Customer Tags</label>
+                <span class="sub-label">Click x to remove</span>
+              </div>
+              <div class="tags-container" id="drawerTags">
+                <span class="tag-chip">whatsapp-lead</span>
+              </div>
+              <div class="add-tag-box">
+                <input type="text" id="inputNewTag" placeholder="+ Add tag and press Enter" class="form-input form-input-sm">
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <label>Custom Details</label>
+              <div class="custom-fields-grid" id="drawerCustomFields">
+                <div class="custom-field-row">
+                  <span class="field-key">Treatment:</span>
+                  <span class="field-val" id="fieldTreatment">None</span>
+                </div>
+                <div class="custom-field-row">
+                  <span class="field-key">Area:</span>
+                  <span class="field-val" id="fieldTooth">None</span>
+                </div>
+                <div class="custom-field-row">
+                  <span class="field-key">Doctor:</span>
+                  <span class="field-val" id="fieldDoctor">None</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <button class="btn btn-outline btn-full btn-sm" id="btnViewAvailableSlots">
+                Check Calendar Slots
+              </button>
+            </div>
+          </div>
+        </aside>
+
+      </div>
+    </section>
+
+    <!-- VIEW 2: ENTERPRISE SEGMENTATION & AUDIENCE BUILDER -->
+    <section class="view-panel" id="viewSegments">
+      <div class="segment-layout">
+        <div class="card segment-card">
+          <div class="segment-header">
+            <h2>Customer Segmentation &amp; Audiences</h2>
+            <p>Build dynamic customer segments using multi-attribute rules. Filter by stages, chat status, active 24-hour sessions, tags, and inactivity.</p>
+          </div>
+
+          <!-- Multi-Criteria Segment Filter Controls -->
+          <div class="segment-filter-grid">
+            <div class="form-group">
+              <label for="segFilterStage">Pipeline Stage:</label>
+              <select id="segFilterStage" class="form-select">
+                <option value="all">All Stages</option>
+                <option value="new_inquiry">New Inquiries</option>
+                <option value="consultation_booked">Confirmed Bookings</option>
+                <option value="treatment_active">Active Treatment</option>
+                <option value="recall_due">6-Month Recall Due</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="segFilterStatus">Conversation Status:</label>
+              <select id="segFilterStatus" class="form-select">
+                <option value="all">All Statuses</option>
+                <option value="open">Open</option>
+                <option value="awaiting_reply">Awaiting Reply</option>
+                <option value="resolved">Resolved</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="segFilterSession">Session Cost Window:</label>
+              <select id="segFilterSession" class="form-select">
+                <option value="all">Any Session State</option>
+                <option value="active">Active 24-Hour Session (INR 0.00 Free-form)</option>
+                <option value="expired">Expired Session (Requires Meta Template)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="segFilterTag">Tag Match:</label>
+              <select id="segFilterTag" class="form-select">
+                <option value="all">Any Tag</option>
+                <option value="vip">vip</option>
+                <option value="aligners-lead">aligners-lead</option>
+                <option value="emergency-pain">emergency-pain</option>
+                <option value="active-patient">active-patient</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="segFilterInactiveDays">Inactivity Threshold:</label>
+              <select id="segFilterInactiveDays" class="form-select">
+                <option value="0">Any Activity Time</option>
+                <option value="7">Inactive for 7+ Days</option>
+                <option value="14">Inactive for 14+ Days</option>
+                <option value="30">Inactive for 30+ Days (Lapsed)</option>
+              </select>
+            </div>
+
+            <div class="form-group" style="justify-content: flex-end;">
+              <button class="btn btn-primary" id="btnRunSegmentQuery" style="width: 100%;">
+                Apply Segment Rules
+              </button>
+            </div>
+          </div>
+
+          <!-- Audience Breakdown Card -->
+          <div class="segment-results-bar">
+            <div class="stat-box">
+              <span class="stat-label">Matching Audience</span>
+              <span class="stat-number" id="segResultCount">3 Contacts</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Estimated Meta Fees</span>
+              <span class="stat-number" id="segResultCost">INR 2.55</span>
+            </div>
+            <div class="stat-actions">
+              <button class="btn btn-secondary btn-sm" id="btnExportSegmentCsv">
+                Export to CSV
+              </button>
+              <button class="btn btn-primary btn-sm" id="btnBroadcastToSegment">
+                Broadcast to Segment
+              </button>
+            </div>
+          </div>
+
+          <!-- Matching Contacts Table Preview -->
+          <div class="segment-table-wrapper">
+            <table class="data-table" id="segmentDataTable">
+              <thead>
+                <tr>
+                  <th>Contact</th>
+                  <th>Phone</th>
+                  <th>Stage</th>
+                  <th>Status</th>
+                  <th>Tags</th>
+                  <th>Last Interaction</th>
+                </tr>
+              </thead>
+              <tbody id="segmentTableBody">
+                <tr>
+                  <td colspan="6" class="text-muted" style="text-align: center; padding: 20px;">
+                    Select filter criteria and click "Apply Segment Rules" to view audience contacts.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: WHATSAPP TEMPLATE MANAGER -->
+    <section class="view-panel" id="viewTemplates">
+      <div class="template-manager-layout">
+        <!-- Top Action & Overview Bar -->
+        <div class="template-header-bar">
+          <div>
+            <h2>WhatsApp Message Templates</h2>
+            <p>Meta-approved message templates for outbound messaging, notifications, and broadcasts outside the 24-hour customer window.</p>
+          </div>
+          <div class="template-header-actions">
+            <div class="template-stats-group">
+              <span class="stat-badge" id="statTemplatesTotal">Total: 0</span>
+              <span class="stat-badge stat-approved" id="statTemplatesApproved">Approved: 0</span>
+              <span class="stat-badge stat-pending" id="statTemplatesPending">In Review: 0</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btnSyncTemplates" title="Sync latest approved templates from Meta WhatsApp Business Account">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              Sync from Meta
+            </button>
+            <button class="btn btn-primary btn-sm" id="btnOpenCreateTemplate">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              New Template
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Search Toolbar -->
+        <div class="template-filter-bar">
+          <div class="search-box template-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="inputSearchTemplates" placeholder="Search templates by name, title, or body...">
+          </div>
+          <div class="template-filter-pills" id="templateCategoryFilters">
+            <span class="filter-chip active" data-category="ALL">All Categories</span>
+            <span class="filter-chip" data-category="UTILITY">Utility</span>
+            <span class="filter-chip" data-category="MARKETING">Marketing</span>
+            <span class="filter-chip" data-category="AUTHENTICATION">Authentication</span>
+          </div>
+          <div class="template-filter-pills" id="templateStatusFilters">
+            <span class="filter-chip active" data-status="ALL">All Statuses</span>
+            <span class="filter-chip" data-status="APPROVED">Approved</span>
+            <span class="filter-chip" data-status="PENDING">In Review</span>
+            <span class="filter-chip" data-status="REJECTED">Rejected</span>
+          </div>
+        </div>
+
+        <!-- Dual Column Workspace: Library on Left, Device Simulator on Right -->
+        <div class="template-workspace">
+          <!-- Left: Scrollable Template Cards -->
+          <div class="template-list-column" id="templateListColumn">
+            <!-- Dynamically populated template cards -->
+          </div>
+
+          <!-- Right: Interactive Device Preview and Variable Tester -->
+          <div class="template-preview-column">
+            <div class="device-preview-card">
+              <div class="device-header">
+                <div class="device-contact-info">
+                  <div class="device-avatar">TC</div>
+                  <div>
+                    <div class="device-name" id="previewTenantName">Tharo Official Account</div>
+                    <div class="device-subtext">Verified WhatsApp Business Account</div>
+                  </div>
+                </div>
+                <div class="device-badge-cost">Meta Fee: INR 0.85</div>
+              </div>
+
+              <!-- Phone Canvas Screen -->
+              <div class="device-screen-body">
+                <div class="device-bubble" id="deviceBubbleContainer">
+                  <div class="device-bubble-header" id="previewHeader" style="display: none;"></div>
+                  <div class="device-bubble-text" id="previewBody">
+                    Select a template from the left library to preview its components and test placeholder variables.
+                  </div>
+                  <div class="device-bubble-footer" id="previewFooter" style="display: none;"></div>
+                  <div class="device-bubble-time">
+                    <span>10:45 AM</span>
+                    <svg width="14" height="14" viewBox="0 0 16 15" fill="none">
+                      <path d="M15.01 3.316l-7.79 7.79a.996.996 0 0 1-1.41 0l-4.1-4.1a1 1 0 0 1 1.41-1.42l3.4 3.4 7.08-7.08a1 1 0 0 1 1.41 1.41z" fill="#53bdeb"/>
+                    </svg>
+                  </div>
+                  <div class="device-bubble-buttons" id="previewButtons">
+                    <!-- Dynamic interactive buttons -->
+                  </div>
+                </div>
+              </div>
+
+              <!-- Variable Tester Form -->
+              <div class="variable-tester-panel">
+                <div class="variable-tester-title">
+                  <span>Dynamic Variable Values</span>
+                  <span class="text-muted" style="font-size: 11px;">Real-time preview updates</span>
+                </div>
+                <div class="variable-inputs-grid" id="variableInputsContainer">
+                  <p class="text-muted" style="font-size: 12px; margin: 0;">No variables in selected template.</p>
+                </div>
+              </div>
+
+              <!-- Action Footer -->
+              <div class="device-preview-footer">
+                <button class="btn btn-secondary btn-sm" id="btnPreviewBroadcastNow">
+                  Use in Broadcast Campaign
+                </button>
+                <button class="btn btn-primary btn-sm" id="btnPreviewTestSend">
+                  Dispatch Test Template
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: WHATSAPP WEBHOOK SIMULATOR -->
+    <section class="view-panel" id="viewSimulator">
+      <div class="simulator-layout">
+        <div class="simulator-card">
+          <div class="sim-card-header">
+            <h2>WhatsApp Message Simulator</h2>
+            <p>Send simulated inbound customer messages, voice notes, and button clicks directly into the system to verify automatic intent classification, auto-tagging, and reply routing.</p>
+          </div>
+
+          <form id="simulatorForm" class="sim-form">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="simFromPhone">Customer Phone Number:</label>
+                <input type="text" id="simFromPhone" value="+919811122233" required class="form-input">
+              </div>
+              <div class="form-group">
+                <label for="simCustomerName">Customer Name:</label>
+                <input type="text" id="simCustomerName" value="Ramesh Gupta" required class="form-input">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="simEventType">Event Type:</label>
+              <select id="simEventType" class="form-select">
+                <option value="text">Inbound Text Message</option>
+                <option value="voice">Inbound Voice Note</option>
+                <option value="button_reply">Inbound Button Click</option>
+                <option value="coex_echo">Staff Mobile Reply (Pause Bot)</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="simTextGroup">
+              <label for="simMessageContent">Message Content:</label>
+              <textarea id="simMessageContent" rows="3" class="form-input" placeholder="e.g. Can I book a consultation for teeth aligners this Saturday?"></textarea>
+            </div>
+
+            <div class="form-group" id="simButtonGroup" style="display: none;">
+              <label for="simButtonActionId">Button ID:</label>
+              <input type="text" id="simButtonActionId" value="btn_confirm_booking" class="form-input">
+              <label for="simButtonTitle" style="margin-top: 8px;">Button Label:</label>
+              <input type="text" id="simButtonTitle" value="Confirm Appointment" class="form-input">
+            </div>
+
+            <div class="sim-actions-row">
+              <button type="submit" class="btn btn-primary" id="btnSimulateSubmit">
+                Send Test Event
+              </button>
+              <button type="button" class="btn btn-secondary" id="btnSimulateCron">
+                Run Queue Dispatcher
+              </button>
+            </div>
+          </form>
+
+          <!-- Simulation Output -->
+          <div class="sim-output-box">
+            <h4>Response Output</h4>
+            <pre id="simResponseFeed" class="code-output">// Responses will appear here in real time...</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: CALENDAR VIEWER -->
+    <section class="view-panel" id="viewCalendar">
+      <div class="calendar-layout">
+        <div class="card calendar-card">
+          <div class="cal-header">
+            <h2>Calendar Slots</h2>
+            <p>Check available appointment slots with automated holds to prevent simultaneous double booking.</p>
+          </div>
+
+          <div class="cal-controls-row">
+            <div class="form-group">
+              <label for="calResourceId">Staff ID:</label>
+              <input type="text" id="calResourceId" value="dr_saachi" class="form-input">
+            </div>
+            <div class="form-group">
+              <label for="calDate">Date:</label>
+              <input type="date" id="calDate" class="form-input">
+            </div>
+            <div class="form-group">
+              <label for="calDuration">Duration (Minutes):</label>
+              <input type="number" id="calDuration" value="30" class="form-input" style="width: 100px;">
+            </div>
+            <button class="btn btn-primary" id="btnFetchSlots" style="align-self: flex-end;">
+              Search Slots
+            </button>
+          </div>
+
+          <div class="slots-grid-container" id="slotsGridContainer">
+            <p class="text-muted">Select a date and click "Search Slots" to view open appointment times.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: BROADCAST CAMPAIGN STUDIO -->
+    <section class="view-panel" id="viewCampaigns">
+      <div class="campaign-layout">
+        <div class="card campaign-card">
+          <div class="campaign-header">
+            <h2>Broadcast Messaging</h2>
+            <p>Filter customer lists, estimate messaging costs, and schedule WhatsApp template campaigns.</p>
+          </div>
+
+          <div class="campaign-form-grid">
+            <div class="form-group">
+              <label for="campaignName">Campaign Name:</label>
+              <input type="text" id="campaignName" placeholder="e.g. Weekend Clinic Special" class="form-input">
+            </div>
+
+            <div class="form-group">
+              <label for="campaignTemplateSelect">Template:</label>
+              <select id="campaignTemplateSelect" class="form-select">
+                <option value="weekend_special_offer">weekend_special_offer (Marketing)</option>
+                <option value="appointment_reminder">appointment_reminder (Utility)</option>
+                <option value="six_month_recall">six_month_recall (Utility)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="campaignStageFilter">Recipient Filter:</label>
+              <select id="campaignStageFilter" class="form-select">
+                <option value="all">All Contacts</option>
+                <option value="new_inquiry">New Leads Only</option>
+                <option value="consultation_booked">Confirmed Bookings</option>
+                <option value="recall_due">Recall Due</option>
+              </select>
+            </div>
+
+            <div class="preflight-summary-box">
+              <h4>Cost Estimate</h4>
+              <div class="preflight-row">
+                <span>Audience Size:</span>
+                <strong id="preflightAudience">3 Contacts</strong>
+              </div>
+              <div class="preflight-row">
+                <span>Estimated Meta Fees:</span>
+                <strong id="preflightCost">INR 2.55</strong>
+              </div>
+              <div class="preflight-row">
+                <span>Current Balance:</span>
+                <strong id="preflightWallet" class="text-success">INR 1,450.50 (Sufficient)</strong>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" id="btnLaunchCampaign" style="width: 100%;">
+              Send Broadcast
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL: Canned Response Snippets Picker -->
+  <div class="modal-overlay" id="modalSnippets" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Canned Response Snippets</h3>
+        <button class="modal-close" id="btnCloseModalSnippets">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="search-box" style="margin-bottom: 8px;">
+          <input type="text" id="inputSearchSnippets" placeholder="Search snippets by code or title...">
+        </div>
+        <div class="snippets-list" id="snippetsListContainer">
+          <!-- Dynamically populated snippet items -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelModalSnippets">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Quick-Reply Buttons Builder -->
+  <div class="modal-overlay" id="modalButtons" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Send Quick-Reply Buttons</h3>
+        <button class="modal-close" id="btnCloseModalButtons">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="modalBtnBodyText">Message Text:</label>
+          <textarea id="modalBtnBodyText" class="form-input" rows="2">Please select your preferred option:</textarea>
+        </div>
+        <div class="form-group">
+          <label>Buttons (Up to 3):</label>
+          <input type="text" id="modalBtn1" class="form-input" value="Confirm Appointment" placeholder="Button 1 text" style="margin-bottom: 8px;">
+          <input type="text" id="modalBtn2" class="form-input" value="Reschedule Slot" placeholder="Button 2 text" style="margin-bottom: 8px;">
+          <input type="text" id="modalBtn3" class="form-input" value="Speak with Doctor" placeholder="Button 3 text (optional)">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelModalButtons">Cancel</button>
+        <button class="btn btn-primary" id="btnConfirmSendButtons">Send Buttons</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Send PDF Receipt -->
+  <div class="modal-overlay" id="modalPdf" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Send PDF Receipt</h3>
+        <button class="modal-close" id="btnCloseModalPdf">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="pdfDocTitle">Document Title:</label>
+          <input type="text" id="pdfDocTitle" class="form-input" value="Consultation Receipt">
+        </div>
+        <div class="form-group">
+          <label for="pdfItemName">Description:</label>
+          <input type="text" id="pdfItemName" class="form-input" value="Initial Assessment">
+        </div>
+        <div class="form-group">
+          <label for="pdfAmount">Amount (INR):</label>
+          <input type="number" id="pdfAmount" class="form-input" value="1500.00">
+        </div>
+        <div class="form-group">
+          <label for="pdfNotes">Notes:</label>
+          <input type="text" id="pdfNotes" class="form-input" value="Includes 3D scan and consultation.">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelModalPdf">Cancel</button>
+        <button class="btn btn-primary" id="btnConfirmSendPdf">Create and Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Create New WhatsApp Template -->
+  <div class="modal-overlay" id="modalCreateTemplate" style="display: none;">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <div>
+          <h3>Create WhatsApp Template</h3>
+          <p class="modal-subtitle">Draft a new message template. Complies with Meta WhatsApp Business messaging policies.</p>
+        </div>
+        <button class="modal-close" id="btnCloseModalCreateTemplate">&times;</button>
+      </div>
+      <div class="modal-body modal-grid-split">
+        <!-- Form Side -->
+        <div class="modal-form-col">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="newTplName">Template Identifier (snake_case):</label>
+              <input type="text" id="newTplName" class="form-input" placeholder="e.g. appointment_reminder_v2" required>
+            </div>
+            <div class="form-group">
+              <label for="newTplDisplay">Display Name:</label>
+              <input type="text" id="newTplDisplay" class="form-input" placeholder="e.g. Appointment Confirmation">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="newTplCategory">Category:</label>
+              <select id="newTplCategory" class="form-select">
+                <option value="UTILITY">Utility (Transactional, Appointments, Receipts)</option>
+                <option value="MARKETING">Marketing (Promotions, Offers, Welcomes)</option>
+                <option value="AUTHENTICATION">Authentication (One-Time Passcodes)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="newTplLanguage">Language:</label>
+              <select id="newTplLanguage" class="form-select">
+                <option value="en">English (en)</option>
+                <option value="hi">Hindi (hi)</option>
+                <option value="gu">Gujarati (gu)</option>
+                <option value="mr">Marathi (mr)</option>
+                <option value="es">Spanish (es)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="newTplHeaderType">Header Type:</label>
+              <select id="newTplHeaderType" class="form-select">
+                <option value="NONE">None</option>
+                <option value="TEXT" selected>Text Header</option>
+                <option value="IMAGE">Image</option>
+                <option value="DOCUMENT">Document (PDF)</option>
+              </select>
+            </div>
+            <div class="form-group" id="groupNewTplHeaderText">
+              <label for="newTplHeaderText">Header Text:</label>
+              <input type="text" id="newTplHeaderText" class="form-input" placeholder="e.g. Visit Confirmation">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label for="newTplBodyText" style="margin: 0;">Body Text:</label>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnAddBodyVariable">
+                + Add Variable {{N}}
+              </button>
+            </div>
+            <textarea id="newTplBodyText" class="form-input" rows="4" placeholder="Hello {{1}}, your appointment with {{2}} is confirmed on {{3}}."></textarea>
+            <span class="text-muted" style="font-size: 11px;">Use numbered brackets like {{1}}, {{2}} for dynamic customer parameters.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="newTplFooterText">Footer Text (Optional):</label>
+            <input type="text" id="newTplFooterText" class="form-input" placeholder="e.g. Reply STOP to opt out">
+          </div>
+
+          <div class="form-group">
+            <label>Buttons (Interactive Call to Action):</label>
+            <div class="form-row">
+              <select id="newTplBtn1Type" class="form-select" style="max-width: 140px;">
+                <option value="QUICK_REPLY">Quick Reply</option>
+                <option value="URL">Visit Website</option>
+                <option value="PHONE_NUMBER">Call Phone</option>
+              </select>
+              <input type="text" id="newTplBtn1Text" class="form-input" placeholder="Button 1 Label (e.g. Confirm)">
+            </div>
+            <div class="form-row" style="margin-top: 6px;">
+              <select id="newTplBtn2Type" class="form-select" style="max-width: 140px;">
+                <option value="QUICK_REPLY">Quick Reply</option>
+                <option value="URL">Visit Website</option>
+                <option value="PHONE_NUMBER">Call Phone</option>
+              </select>
+              <input type="text" id="newTplBtn2Text" class="form-input" placeholder="Button 2 Label (e.g. Reschedule, optional)">
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Modal Preview Side -->
+        <div class="modal-preview-col">
+          <div class="preview-device-mockup">
+            <div class="device-mockup-top">WhatsApp Preview</div>
+            <div class="device-mockup-canvas">
+              <div class="mockup-bubble" id="modalMockupBubble">
+                <div class="mockup-bubble-header" id="modalPreviewHeader">Visit Confirmation</div>
+                <div class="mockup-bubble-body" id="modalPreviewBody">
+                  Hello [Patient Name], your appointment with [Doctor Name] is confirmed on [Date].
+                </div>
+                <div class="mockup-bubble-footer" id="modalPreviewFooter">Reply STOP to opt out</div>
+                <div class="mockup-bubble-buttons" id="modalPreviewButtons">
+                  <div class="mockup-btn">Confirm</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelModalCreateTemplate">Cancel</button>
+        <button class="btn btn-primary" id="btnSubmitCreateTemplate">Save and Submit Template</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Quick Dispatch Template to Customer -->
+  <div class="modal-overlay" id="modalSendTemplate" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Dispatch WhatsApp Template</h3>
+          <p class="modal-subtitle">Send a pre-approved template message to re-open the customer session.</p>
+        </div>
+        <button class="modal-close" id="btnCloseModalSendTemplate">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="selectSendTemplatePicker">Choose Approved Template:</label>
+          <select id="selectSendTemplatePicker" class="form-select"></select>
+        </div>
+
+        <!-- Template Live Preview Box -->
+        <div class="template-dispatch-preview-box" id="sendTemplatePreviewBox">
+          <div class="preview-bubble-mini" id="sendTemplateMiniBubble">
+            <!-- Rendered mini bubble -->
+          </div>
+        </div>
+
+        <!-- Variable Mapping Inputs -->
+        <div class="form-group" id="sendTemplateVariablesGroup" style="margin-top: 12px;">
+          <label>Variable Values:</label>
+          <div id="sendTemplateVarsList">
+            <!-- Dynamic variable inputs -->
+          </div>
+        </div>
+
+        <div class="dispatch-cost-alert">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span id="sendTemplateCostText">Meta Utility/Marketing Fee: INR 0.85 (deducted from tenant wallet).</span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelModalSendTemplate">Cancel</button>
+        <button class="btn btn-primary" id="btnConfirmSendTemplate">Send WhatsApp Template</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

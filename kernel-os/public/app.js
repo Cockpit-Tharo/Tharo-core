@@ -1,0 +1,2077 @@
+/**
+ * THARO WHATSAPP WORKSPACE
+ * Version: 2.0.0
+ * Enterprise WhatsApp Architecture Controller
+ * Real WhatsApp & Apple UI Standards
+ * Zero emojis, zero em dashes, humanized text throughout
+ */
+
+(function () {
+  'use strict';
+
+  // ── State Management ───────────────────────────────────────────────────────
+  const state = {
+    authToken: localStorage.getItem('tharo_token') || null,
+    currentUser: null,
+    tenantSlug: 'tharo-demo',
+    tenant: null,
+    channels: [],
+    customers: [],
+    activeCustomerId: null,
+    activeCustomer: null,
+    messages: [],
+    activeQueueFilter: 'all',
+    activeStageFilter: 'all',
+    activeTagFilter: 'all',
+    searchQuery: '',
+    tenantTags: [],
+    snippets: [],
+    segmentedAudience: [],
+    templates: [],
+    activeTemplate: null,
+    templateCategoryFilter: 'ALL',
+    templateStatusFilter: 'ALL',
+    templateSearchQuery: '',
+    previewVarValues: {},
+    refreshInterval: null
+  };
+
+  // ── DOM Elements ───────────────────────────────────────────────────────────
+  const el = {
+    // Nav & System
+    systemStatusText: document.getElementById('systemStatusText'),
+    systemStatusPill: document.getElementById('systemStatusPill'),
+    navTabs: document.querySelectorAll('.nav-tab'),
+    viewPanels: document.querySelectorAll('.view-panel'),
+    tenantSelect: document.getElementById('tenantSelect'),
+    walletBalanceDisplay: document.getElementById('walletBalanceDisplay'),
+    btnSeedDemo: document.getElementById('btnSeedDemo'),
+
+    // Col 1: Channels & Queues
+    channelCountBadge: document.getElementById('channelCountBadge'),
+    channelListContainer: document.getElementById('channelListContainer'),
+    queueList: document.getElementById('queueList'),
+    countAllChats: document.getElementById('countAllChats'),
+    countUnassigned: document.getElementById('countUnassigned'),
+    countSlaBreached: document.getElementById('countSlaBreached'),
+    countCoExMuted: document.getElementById('countCoExMuted'),
+    tagFilterChips: document.getElementById('tagFilterChips'),
+
+    // Col 2: Conversations
+    customerSearchInput: document.getElementById('customerSearchInput'),
+    stageFilterPills: document.querySelectorAll('.stage-pill'),
+    conversationFeed: document.getElementById('conversationFeed'),
+
+    // Col 3: Message Stream
+    activeCustomerAvatar: document.getElementById('activeCustomerAvatar'),
+    activeCustomerName: document.getElementById('activeCustomerName'),
+    activeCustomerIntentBadge: document.getElementById('activeCustomerIntentBadge'),
+    activeCustomerPhone: document.getElementById('activeCustomerPhone'),
+    selectChatStatus: document.getElementById('selectChatStatus'),
+    serviceWindowPill: document.getElementById('serviceWindowPill'),
+    serviceWindowText: document.getElementById('serviceWindowText'),
+    coexBanner: document.getElementById('coexBanner'),
+    btnResumeBot: document.getElementById('btnResumeBot'),
+    messagesContainer: document.getElementById('messagesContainer'),
+    btnOpenSimulatorFromChat: document.getElementById('btnOpenSimulatorFromChat'),
+
+    // Composer
+    btnShowSnippets: document.getElementById('btnShowSnippets'),
+    btnShowQuickButtons: document.getElementById('btnShowQuickButtons'),
+    btnShowSendPdf: document.getElementById('btnShowSendPdf'),
+    checkInternalNote: document.getElementById('checkInternalNote'),
+    composerTextInput: document.getElementById('composerTextInput'),
+    btnSendMessage: document.getElementById('btnSendMessage'),
+    composerCostHint: document.getElementById('composerCostHint'),
+
+    // Col 4: Customer Details Drawer
+    drawerAvatar: document.getElementById('drawerAvatar'),
+    drawerName: document.getElementById('drawerName'),
+    drawerPhone: document.getElementById('drawerPhone'),
+    drawerStageBadge: document.getElementById('drawerStageBadge'),
+    selectPipelineStage: document.getElementById('selectPipelineStage'),
+    selectAssignedAgent: document.getElementById('selectAssignedAgent'),
+    drawerTags: document.getElementById('drawerTags'),
+    inputNewTag: document.getElementById('inputNewTag'),
+    drawerCustomFields: document.getElementById('drawerCustomFields'),
+    btnViewAvailableSlots: document.getElementById('btnViewAvailableSlots'),
+
+    // Segments View
+    segFilterStage: document.getElementById('segFilterStage'),
+    segFilterStatus: document.getElementById('segFilterStatus'),
+    segFilterSession: document.getElementById('segFilterSession'),
+    segFilterTag: document.getElementById('segFilterTag'),
+    segFilterInactiveDays: document.getElementById('segFilterInactiveDays'),
+    btnRunSegmentQuery: document.getElementById('btnRunSegmentQuery'),
+    segResultCount: document.getElementById('segResultCount'),
+    segResultCost: document.getElementById('segResultCost'),
+    btnExportSegmentCsv: document.getElementById('btnExportSegmentCsv'),
+    btnBroadcastToSegment: document.getElementById('btnBroadcastToSegment'),
+    segmentTableBody: document.getElementById('segmentTableBody'),
+
+    // Simulator
+    simulatorForm: document.getElementById('simulatorForm'),
+    simFromPhone: document.getElementById('simFromPhone'),
+    simCustomerName: document.getElementById('simCustomerName'),
+    simEventType: document.getElementById('simEventType'),
+    simTextGroup: document.getElementById('simTextGroup'),
+    simButtonGroup: document.getElementById('simButtonGroup'),
+    simMessageContent: document.getElementById('simMessageContent'),
+    simButtonActionId: document.getElementById('simButtonActionId'),
+    simButtonTitle: document.getElementById('simButtonTitle'),
+    btnSimulateSubmit: document.getElementById('btnSimulateSubmit'),
+    btnSimulateCron: document.getElementById('btnSimulateCron'),
+    simResponseFeed: document.getElementById('simResponseFeed'),
+
+    // Calendar
+    calResourceId: document.getElementById('calResourceId'),
+    calDate: document.getElementById('calDate'),
+    calDuration: document.getElementById('calDuration'),
+    btnFetchSlots: document.getElementById('btnFetchSlots'),
+    slotsGridContainer: document.getElementById('slotsGridContainer'),
+
+    // Campaigns
+    preflightAudience: document.getElementById('preflightAudience'),
+    preflightCost: document.getElementById('preflightCost'),
+    preflightWallet: document.getElementById('preflightWallet'),
+    btnLaunchCampaign: document.getElementById('btnLaunchCampaign'),
+    campaignName: document.getElementById('campaignName'),
+    campaignTemplateSelect: document.getElementById('campaignTemplateSelect'),
+    campaignStageFilter: document.getElementById('campaignStageFilter'),
+
+    // Modals
+    modalSnippets: document.getElementById('modalSnippets'),
+    btnCloseModalSnippets: document.getElementById('btnCloseModalSnippets'),
+    btnCancelModalSnippets: document.getElementById('btnCancelModalSnippets'),
+    inputSearchSnippets: document.getElementById('inputSearchSnippets'),
+    snippetsListContainer: document.getElementById('snippetsListContainer'),
+
+    modalButtons: document.getElementById('modalButtons'),
+    btnCloseModalButtons: document.getElementById('btnCloseModalButtons'),
+    btnCancelModalButtons: document.getElementById('btnCancelModalButtons'),
+    btnConfirmSendButtons: document.getElementById('btnConfirmSendButtons'),
+    modalBtnBodyText: document.getElementById('modalBtnBodyText'),
+    modalBtn1: document.getElementById('modalBtn1'),
+    modalBtn2: document.getElementById('modalBtn2'),
+    modalBtn3: document.getElementById('modalBtn3'),
+
+    modalPdf: document.getElementById('modalPdf'),
+    btnCloseModalPdf: document.getElementById('btnCloseModalPdf'),
+    btnCancelModalPdf: document.getElementById('btnCancelModalPdf'),
+    btnConfirmSendPdf: document.getElementById('btnConfirmSendPdf'),
+    pdfDocTitle: document.getElementById('pdfDocTitle'),
+    pdfItemName: document.getElementById('pdfItemName'),
+    pdfAmount: document.getElementById('pdfAmount'),
+    pdfNotes: document.getElementById('pdfNotes'),
+
+    // Template Manager Elements
+    tabTemplates: document.getElementById('tabTemplates'),
+    viewTemplates: document.getElementById('viewTemplates'),
+    statTemplatesTotal: document.getElementById('statTemplatesTotal'),
+    statTemplatesApproved: document.getElementById('statTemplatesApproved'),
+    statTemplatesPending: document.getElementById('statTemplatesPending'),
+    btnSyncTemplates: document.getElementById('btnSyncTemplates'),
+    btnOpenCreateTemplate: document.getElementById('btnOpenCreateTemplate'),
+    inputSearchTemplates: document.getElementById('inputSearchTemplates'),
+    templateCategoryFilters: document.getElementById('templateCategoryFilters'),
+    templateStatusFilters: document.getElementById('templateStatusFilters'),
+    templateListColumn: document.getElementById('templateListColumn'),
+    previewTenantName: document.getElementById('previewTenantName'),
+    previewHeader: document.getElementById('previewHeader'),
+    previewBody: document.getElementById('previewBody'),
+    previewFooter: document.getElementById('previewFooter'),
+    previewButtons: document.getElementById('previewButtons'),
+    variableInputsContainer: document.getElementById('variableInputsContainer'),
+    btnPreviewBroadcastNow: document.getElementById('btnPreviewBroadcastNow'),
+    btnPreviewTestSend: document.getElementById('btnPreviewTestSend'),
+
+    // Template Modals
+    modalCreateTemplate: document.getElementById('modalCreateTemplate'),
+    btnCloseModalCreateTemplate: document.getElementById('btnCloseModalCreateTemplate'),
+    btnCancelModalCreateTemplate: document.getElementById('btnCancelModalCreateTemplate'),
+    btnSubmitCreateTemplate: document.getElementById('btnSubmitCreateTemplate'),
+    newTplName: document.getElementById('newTplName'),
+    newTplDisplay: document.getElementById('newTplDisplay'),
+    newTplCategory: document.getElementById('newTplCategory'),
+    newTplLanguage: document.getElementById('newTplLanguage'),
+    newTplHeaderType: document.getElementById('newTplHeaderType'),
+    newTplHeaderText: document.getElementById('newTplHeaderText'),
+    groupNewTplHeaderText: document.getElementById('groupNewTplHeaderText'),
+    newTplBodyText: document.getElementById('newTplBodyText'),
+    btnAddBodyVariable: document.getElementById('btnAddBodyVariable'),
+    newTplFooterText: document.getElementById('newTplFooterText'),
+    newTplBtn1Type: document.getElementById('newTplBtn1Type'),
+    newTplBtn1Text: document.getElementById('newTplBtn1Text'),
+    newTplBtn2Type: document.getElementById('newTplBtn2Type'),
+    newTplBtn2Text: document.getElementById('newTplBtn2Text'),
+    modalMockupBubble: document.getElementById('modalMockupBubble'),
+    modalPreviewHeader: document.getElementById('modalPreviewHeader'),
+    modalPreviewBody: document.getElementById('modalPreviewBody'),
+    modalPreviewFooter: document.getElementById('modalPreviewFooter'),
+    modalPreviewButtons: document.getElementById('modalPreviewButtons'),
+
+    btnShowSendTemplate: document.getElementById('btnShowSendTemplate'),
+    modalSendTemplate: document.getElementById('modalSendTemplate'),
+    btnCloseModalSendTemplate: document.getElementById('btnCloseModalSendTemplate'),
+    btnCancelModalSendTemplate: document.getElementById('btnCancelModalSendTemplate'),
+    btnConfirmSendTemplate: document.getElementById('btnConfirmSendTemplate'),
+    selectSendTemplatePicker: document.getElementById('selectSendTemplatePicker'),
+    sendTemplatePreviewBox: document.getElementById('sendTemplatePreviewBox'),
+    sendTemplateMiniBubble: document.getElementById('sendTemplateMiniBubble'),
+    sendTemplateVarsList: document.getElementById('sendTemplateVarsList'),
+    sendTemplateCostText: document.getElementById('sendTemplateCostText')
+  };
+
+  // ── SVGs ───────────────────────────────────────────────────────────────────
+  const SVG = {
+    checkDouble: `<svg class="msg-check-svg" width="16" height="11" viewBox="0 0 16 11" fill="none"><path d="M11 1L5.5 8.5L3 5.5" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 1L9.5 8.5L8.5 7.2" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+    user: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+    file: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`
+  };
+
+  // ── Toast Notifications ────────────────────────────────────────────────────
+  function showToast(message, type = 'success') {
+    let container = document.querySelector('.toast-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.className = 'toast-container';
+      document.body.appendChild(container);
+    }
+
+    const toast = document.createElement('div');
+    toast.className = `toast ${type === 'error' ? 'error' : ''}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(8px)';
+      toast.style.transition = 'all 0.25s ease';
+      setTimeout(() => toast.remove(), 250);
+    }, 3500);
+  }
+
+  function escapeHtml(text) {
+    if (!text) return '';
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  // ── API Wrapper ────────────────────────────────────────────────────────────
+  async function api(path, options = {}) {
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+
+    if (state.authToken) {
+      headers['Authorization'] = `Bearer ${state.authToken}`;
+    }
+
+    try {
+      const res = await fetch(path, { ...options, headers });
+      if (res.status === 401) {
+        await authenticateDemo();
+        headers['Authorization'] = `Bearer ${state.authToken}`;
+        const retryRes = await fetch(path, { ...options, headers });
+        return await retryRes.json();
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP error ${res.status}`);
+      }
+      return data;
+    } catch (err) {
+      console.error(`[API Error] ${path}:`, err);
+      throw err;
+    }
+  }
+
+  // ── Authentication & Bootstrapping ─────────────────────────────────────────
+  async function authenticateDemo() {
+    try {
+      const data = await api('/api/dev/demo-token');
+      state.authToken = data.token;
+      state.currentUser = data.user;
+      localStorage.setItem('tharo_token', data.token);
+      if (data.tenant) {
+        state.tenantSlug = data.tenant.slug;
+      }
+      return data;
+    } catch (err) {
+      console.warn('Could not generate demo token:', err.message);
+    }
+  }
+
+  async function init() {
+    if (el.calDate) {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      el.calDate.value = tomorrow.toISOString().split('T')[0];
+    }
+
+    try {
+      if (!state.authToken) {
+        await authenticateDemo();
+      }
+
+      await loadTenantData();
+      await loadTenantTags();
+      await loadSnippets();
+      await loadTemplates();
+      await loadConversations();
+      setupEventListeners();
+
+      state.refreshInterval = setInterval(() => {
+        if (state.activeCustomerId) {
+          loadMessages(state.activeCustomerId, false);
+        }
+        loadConversations(false);
+      }, 8000);
+
+      showToast('Connected to WhatsApp service.');
+    } catch (err) {
+      console.error('Initialization error:', err);
+      showToast(err.message, 'error');
+    }
+  }
+
+  // ── Tenant & Metadata ──────────────────────────────────────────────────────
+  async function loadTenantData() {
+    try {
+      const data = await api(`/api/tenants/${state.tenantSlug}/metadata`);
+      state.tenant = data.tenant;
+      state.channels = data.tenant.channels || [];
+
+      el.channelCountBadge.textContent = `${state.channels.length} Lines`;
+      el.walletBalanceDisplay.textContent = `INR ${(data.tenant.walletBalance || 0).toFixed(2)}`;
+      if (el.preflightWallet) {
+        el.preflightWallet.textContent = `INR ${(data.tenant.walletBalance || 0).toFixed(2)} (Sufficient)`;
+      }
+
+      renderChannels();
+    } catch (err) {
+      console.warn('Could not load tenant metadata:', err.message);
+    }
+  }
+
+  function renderChannels() {
+    if (!el.channelListContainer) return;
+    if (state.channels.length === 0) {
+      el.channelListContainer.innerHTML = `
+        <div class="channel-card">
+          <div class="channel-label">No lines connected</div>
+          <div class="channel-meta">Click "Load Demo Data" above</div>
+        </div>
+      `;
+      return;
+    }
+
+    el.channelListContainer.innerHTML = state.channels.map((ch, idx) => `
+      <div class="channel-card ${idx === 0 ? 'active' : ''}" data-channel-id="${escapeHtml(ch.channelId)}">
+        <div class="channel-card-top">
+          <span class="channel-label">${escapeHtml(ch.label || 'WhatsApp Line')}</span>
+          <span class="quality-badge ${(ch.qualityRating || 'GREEN').toLowerCase()}">${escapeHtml(ch.qualityRating || 'GREEN')}</span>
+        </div>
+        <div class="channel-phone">${escapeHtml(ch.displayPhoneNumber || 'Connected')}</div>
+        <div class="channel-meta">Limit: ${escapeHtml(ch.messagingLimitTier || 'TIER_10K')} ${ch.isDefault ? '(Default)' : ''}</div>
+      </div>
+    `).join('');
+  }
+
+  // ── Enterprise Tags System ─────────────────────────────────────────────────
+  async function loadTenantTags() {
+    try {
+      const res = await api(`/api/tenants/${state.tenantSlug}/tags`);
+      state.tenantTags = res.tags || [];
+      renderTagFilterChips();
+      populateSegmentTagOptions();
+    } catch (err) {
+      console.warn('Could not load tags:', err.message);
+    }
+  }
+
+  function renderTagFilterChips() {
+    if (!el.tagFilterChips) return;
+
+    let html = `
+      <button class="tag-filter-btn ${state.activeTagFilter === 'all' ? 'active' : ''}" data-tag="all">
+        All Tags
+      </button>
+    `;
+
+    for (const t of state.tenantTags) {
+      html += `
+        <button class="tag-filter-btn ${state.activeTagFilter === t.name ? 'active' : ''}" data-tag="${escapeHtml(t.name)}">
+          ${escapeHtml(t.name)} (${t.count})
+        </button>
+      `;
+    }
+
+    el.tagFilterChips.innerHTML = html;
+
+    el.tagFilterChips.querySelectorAll('.tag-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        el.tagFilterChips.querySelectorAll('.tag-filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.activeTagFilter = btn.dataset.tag;
+        loadConversations();
+      });
+    });
+  }
+
+  function populateSegmentTagOptions() {
+    if (!el.segFilterTag) return;
+    let html = '<option value="all">Any Tag</option>';
+    for (const t of state.tenantTags) {
+      html += `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)} (${t.count})</option>`;
+    }
+    el.segFilterTag.innerHTML = html;
+  }
+
+  async function addCustomerTag(tag) {
+    if (!state.activeCustomerId || !tag) return;
+    try {
+      await api(`/api/customers/${state.activeCustomerId}/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ tag })
+      });
+      showToast(`Tag added: ${tag}`);
+      el.inputNewTag.value = '';
+      await selectCustomer(state.activeCustomerId);
+      await loadTenantTags();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function removeCustomerTag(tag) {
+    if (!state.activeCustomerId || !tag) return;
+    try {
+      await api(`/api/customers/${state.activeCustomerId}/tags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE'
+      });
+      showToast(`Tag removed: ${tag}`);
+      await selectCustomer(state.activeCustomerId);
+      await loadTenantTags();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // ── Canned Snippets ────────────────────────────────────────────────────────
+  async function loadSnippets() {
+    try {
+      const res = await api(`/api/tenants/${state.tenantSlug}/snippets`);
+      state.snippets = res.snippets || [];
+      renderSnippetsList(state.snippets);
+    } catch (err) {
+      console.warn('Could not load snippets:', err.message);
+    }
+  }
+
+  function renderSnippetsList(items) {
+    if (!el.snippetsListContainer) return;
+    if (items.length === 0) {
+      el.snippetsListContainer.innerHTML = '<p class="text-muted" style="padding: 12px; text-align: center;">No snippets found.</p>';
+      return;
+    }
+
+    el.snippetsListContainer.innerHTML = items.map(s => `
+      <div class="snippet-item" data-code="${escapeHtml(s.code)}" data-content="${escapeHtml(s.content)}">
+        <div class="snippet-item-top">
+          <span class="snippet-title">${escapeHtml(s.title)}</span>
+          <span class="snippet-code-badge">/${escapeHtml(s.code)}</span>
+        </div>
+        <div class="snippet-preview">${escapeHtml(s.content)}</div>
+      </div>
+    `).join('');
+
+    el.snippetsListContainer.querySelectorAll('.snippet-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const text = item.dataset.content;
+        el.composerTextInput.value = text;
+        closeModals();
+        el.composerTextInput.focus();
+      });
+    });
+  }
+
+  // ── WhatsApp Template Manager ──────────────────────────────────────────────
+  async function loadTemplates() {
+    if (!state.tenantSlug) return;
+    try {
+      let url = `/api/tenants/${state.tenantSlug}/templates?status=${state.templateStatusFilter}&category=${state.templateCategoryFilter}`;
+      if (state.templateSearchQuery) {
+        url += `&search=${encodeURIComponent(state.templateSearchQuery)}`;
+      }
+
+      const res = await api(url);
+      state.templates = res.templates || [];
+
+      if (el.statTemplatesTotal) el.statTemplatesTotal.textContent = `Total: ${res.total || state.templates.length}`;
+      if (el.statTemplatesApproved) el.statTemplatesApproved.textContent = `Approved: ${res.approvedCount || 0}`;
+      if (el.statTemplatesPending) el.statTemplatesPending.textContent = `In Review: ${res.pendingCount || 0}`;
+
+      renderTemplatesList(state.templates);
+      updateCampaignTemplatesDropdown(state.templates);
+    } catch (err) {
+      console.warn('Could not load templates:', err.message);
+    }
+  }
+
+  function updateCampaignTemplatesDropdown(templates) {
+    if (!el.campaignTemplateSelect) return;
+    const approved = templates.filter(t => t.status === 'APPROVED');
+    if (approved.length === 0) {
+      el.campaignTemplateSelect.innerHTML = '<option value="">No approved templates available</option>';
+      return;
+    }
+    el.campaignTemplateSelect.innerHTML = approved.map(t => `
+      <option value="${escapeHtml(t.name)}">${escapeHtml(t.displayName || t.name)} (${t.category})</option>
+    `).join('');
+  }
+
+  function renderTemplatesList(templates) {
+    if (!el.templateListColumn) return;
+
+    if (templates.length === 0) {
+      el.templateListColumn.innerHTML = `
+        <div style="padding: 32px; text-align: center; color: var(--text-secondary); background: #ffffff; border-radius: 8px; border: 1px dashed var(--border-light);">
+          <p style="margin-bottom: 8px; font-weight: 500;">No templates found</p>
+          <span style="font-size: 12px;">Try adjusting filters or click "New Template" above.</span>
+        </div>
+      `;
+      resetTemplatePreview();
+      return;
+    }
+
+    el.templateListColumn.innerHTML = templates.map((tpl) => {
+      const isSelected = state.activeTemplate && state.activeTemplate._id === tpl._id;
+      const bodyComp = (tpl.components || []).find(c => c.type === 'BODY') || {};
+      const statusClass = (tpl.status || 'PENDING').toLowerCase();
+
+      return `
+        <div class="template-card ${isSelected ? 'active' : ''}" data-template-id="${escapeHtml(tpl._id)}">
+          <div class="template-card-top">
+            <div class="template-badges-row">
+              <span class="tpl-category-chip">${escapeHtml(tpl.category || 'MARKETING')}</span>
+              <span class="tpl-status-chip tpl-status-${statusClass}">${escapeHtml(tpl.status || 'PENDING')}</span>
+            </div>
+            <span class="template-var-count">${tpl.bodyVariableCount || 0} Variables</span>
+          </div>
+          <div class="template-card-title">
+            <span>${escapeHtml(tpl.name)}</span>
+            <span class="tpl-lang">(${escapeHtml(tpl.language || 'en')})</span>
+          </div>
+          <div class="template-card-desc">${escapeHtml(tpl.displayName || tpl.name)}</div>
+          <div class="template-card-snippet">${escapeHtml(bodyComp.text || 'No message content defined.')}</div>
+          <div class="template-card-footer">
+            <span style="font-size: 11px; color: var(--text-secondary);">Fee: INR 0.85</span>
+            <div style="display: flex; gap: 6px;">
+              <button class="btn btn-secondary btn-xs btn-tpl-select" data-template-id="${escapeHtml(tpl._id)}">
+                Preview & Test
+              </button>
+              <button class="btn btn-secondary btn-xs btn-tpl-delete" data-template-id="${escapeHtml(tpl._id)}" style="color: #c5221f;">
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // Select first template if none active
+    if (!state.activeTemplate && templates.length > 0) {
+      selectTemplate(templates[0]);
+    } else if (state.activeTemplate) {
+      const current = templates.find(t => t._id === state.activeTemplate._id);
+      if (current) selectTemplate(current);
+      else if (templates.length > 0) selectTemplate(templates[0]);
+    }
+
+    // Attach card click handlers
+    el.templateListColumn.querySelectorAll('.template-card').forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-tpl-delete')) return;
+        const tplId = card.dataset.templateId;
+        const target = state.templates.find(t => t._id === tplId);
+        if (target) selectTemplate(target);
+      });
+    });
+
+    // Attach delete handlers
+    el.templateListColumn.querySelectorAll('.btn-tpl-delete').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const tplId = btn.dataset.templateId;
+        if (!confirm('Are you sure you want to delete this template?')) return;
+        try {
+          await api(`/api/tenants/${state.tenantSlug}/templates/${tplId}`, { method: 'DELETE' });
+          showToast('Template deleted.');
+          if (state.activeTemplate && state.activeTemplate._id === tplId) {
+            state.activeTemplate = null;
+          }
+          await loadTemplates();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+  }
+
+  function resetTemplatePreview() {
+    if (el.previewHeader) el.previewHeader.style.display = 'none';
+    if (el.previewBody) el.previewBody.textContent = 'Select a template to preview its message layout and test variables.';
+    if (el.previewFooter) el.previewFooter.style.display = 'none';
+    if (el.previewButtons) el.previewButtons.innerHTML = '';
+    if (el.variableInputsContainer) el.variableInputsContainer.innerHTML = '<p class="text-muted" style="font-size: 12px; margin: 0;">No template selected.</p>';
+  }
+
+  function selectTemplate(tpl) {
+    state.activeTemplate = tpl;
+    state.previewVarValues = {};
+
+    // Highlight active card
+    if (el.templateListColumn) {
+      el.templateListColumn.querySelectorAll('.template-card').forEach(card => {
+        card.classList.toggle('active', card.dataset.templateId === tpl._id);
+      });
+    }
+
+    if (el.previewTenantName && state.tenant) {
+      el.previewTenantName.textContent = state.tenant.name || 'Tharo Official Account';
+    }
+
+    const headerComp = (tpl.components || []).find(c => c.type === 'HEADER');
+    const bodyComp = (tpl.components || []).find(c => c.type === 'BODY') || {};
+    const footerComp = (tpl.components || []).find(c => c.type === 'FOOTER');
+    const buttonsComp = (tpl.components || []).find(c => c.type === 'BUTTONS');
+
+    // Header
+    if (headerComp && headerComp.text && el.previewHeader) {
+      el.previewHeader.textContent = headerComp.text;
+      el.previewHeader.style.display = 'block';
+    } else if (el.previewHeader) {
+      el.previewHeader.style.display = 'none';
+    }
+
+    // Footer
+    if (footerComp && footerComp.text && el.previewFooter) {
+      el.previewFooter.textContent = footerComp.text;
+      el.previewFooter.style.display = 'block';
+    } else if (el.previewFooter) {
+      el.previewFooter.style.display = 'none';
+    }
+
+    // Buttons
+    if (buttonsComp && Array.isArray(buttonsComp.buttons) && buttonsComp.buttons.length > 0 && el.previewButtons) {
+      el.previewButtons.innerHTML = buttonsComp.buttons.map(b => `
+        <div class="device-btn-action">
+          <span>${escapeHtml(b.text || 'Action')}</span>
+        </div>
+      `).join('');
+      el.previewButtons.style.display = 'flex';
+    } else if (el.previewButtons) {
+      el.previewButtons.innerHTML = '';
+      el.previewButtons.style.display = 'none';
+    }
+
+    // Build variable inputs
+    const rawBody = bodyComp.text || '';
+    const matches = rawBody.match(/\{\{\d+\}\}/g) || [];
+    const uniqueVars = [...new Set(matches)];
+
+    if (uniqueVars.length === 0) {
+      if (el.variableInputsContainer) {
+        el.variableInputsContainer.innerHTML = '<p class="text-muted" style="font-size: 12px; margin: 0;">This template has no dynamic variable placeholders.</p>';
+      }
+    } else if (el.variableInputsContainer) {
+      el.variableInputsContainer.innerHTML = uniqueVars.map((v, i) => {
+        const defaultSample = i === 0 ? 'John' : (i === 1 ? 'Tomorrow 10:00 AM' : 'Dr. Sharma');
+        state.previewVarValues[v] = defaultSample;
+        return `
+          <div class="var-input-row">
+            <span class="var-badge">${escapeHtml(v)}</span>
+            <input type="text" class="var-input-field" data-var="${escapeHtml(v)}" value="${escapeHtml(defaultSample)}" placeholder="Value for ${escapeHtml(v)}">
+          </div>
+        `;
+      }).join('');
+
+      // Wire real-time variable input typing
+      el.variableInputsContainer.querySelectorAll('.var-input-field').forEach(input => {
+        input.addEventListener('input', (e) => {
+          const varKey = e.target.dataset.var;
+          state.previewVarValues[varKey] = e.target.value;
+          renderLiveTemplateBubbleText(rawBody);
+        });
+      });
+    }
+
+    renderLiveTemplateBubbleText(rawBody);
+  }
+
+  function renderLiveTemplateBubbleText(rawBody) {
+    if (!el.previewBody) return;
+    let text = rawBody;
+    for (const [key, val] of Object.entries(state.previewVarValues)) {
+      text = text.replaceAll(key, val || key);
+    }
+    el.previewBody.textContent = text;
+  }
+
+  function openCreateTemplateModal() {
+    if (el.newTplName) el.newTplName.value = '';
+    if (el.newTplDisplay) el.newTplDisplay.value = '';
+    if (el.newTplCategory) el.newTplCategory.value = 'UTILITY';
+    if (el.newTplLanguage) el.newTplLanguage.value = 'en';
+    if (el.newTplHeaderType) el.newTplHeaderType.value = 'TEXT';
+    if (el.newTplHeaderText) el.newTplHeaderText.value = 'Notice';
+    if (el.newTplBodyText) el.newTplBodyText.value = 'Hello {{1}}, this is an update regarding your service on {{2}}.';
+    if (el.newTplFooterText) el.newTplFooterText.value = 'Reply STOP to opt out';
+    if (el.newTplBtn1Text) el.newTplBtn1Text.value = 'Confirm';
+    if (el.newTplBtn2Text) el.newTplBtn2Text.value = 'Reschedule';
+    updateModalPreview();
+    openModal(el.modalCreateTemplate);
+  }
+
+  function updateModalPreview() {
+    if (!el.modalMockupBubble) return;
+    const headerType = el.newTplHeaderType ? el.newTplHeaderType.value : 'NONE';
+    const headerText = el.newTplHeaderText ? el.newTplHeaderText.value.trim() : '';
+    const bodyText = el.newTplBodyText ? el.newTplBodyText.value : '';
+    const footerText = el.newTplFooterText ? el.newTplFooterText.value.trim() : '';
+    const btn1 = el.newTplBtn1Text ? el.newTplBtn1Text.value.trim() : '';
+    const btn2 = el.newTplBtn2Text ? el.newTplBtn2Text.value.trim() : '';
+
+    if (el.groupNewTplHeaderText) {
+      el.groupNewTplHeaderText.style.display = headerType === 'TEXT' ? 'block' : 'none';
+    }
+
+    if (el.modalPreviewHeader) {
+      if (headerType === 'TEXT' && headerText) {
+        el.modalPreviewHeader.textContent = headerText;
+        el.modalPreviewHeader.style.display = 'block';
+      } else {
+        el.modalPreviewHeader.style.display = 'none';
+      }
+    }
+
+    if (el.modalPreviewBody) {
+      el.modalPreviewBody.textContent = bodyText || 'Template message text will appear here.';
+    }
+
+    if (el.modalPreviewFooter) {
+      if (footerText) {
+        el.modalPreviewFooter.textContent = footerText;
+        el.modalPreviewFooter.style.display = 'block';
+      } else {
+        el.modalPreviewFooter.style.display = 'none';
+      }
+    }
+
+    if (el.modalPreviewButtons) {
+      const btns = [];
+      if (btn1) btns.push(btn1);
+      if (btn2) btns.push(btn2);
+      if (btns.length > 0) {
+        el.modalPreviewButtons.innerHTML = btns.map(b => `<div class="mockup-btn">${escapeHtml(b)}</div>`).join('');
+        el.modalPreviewButtons.style.display = 'flex';
+      } else {
+        el.modalPreviewButtons.innerHTML = '';
+        el.modalPreviewButtons.style.display = 'none';
+      }
+    }
+  }
+
+  async function submitCreateTemplate() {
+    const name = el.newTplName.value.trim();
+    const displayName = el.newTplDisplay.value.trim();
+    const category = el.newTplCategory.value;
+    const language = el.newTplLanguage.value;
+    const headerType = el.newTplHeaderType.value;
+    const headerText = el.newTplHeaderText.value.trim();
+    const bodyText = el.newTplBodyText.value.trim();
+    const footerText = el.newTplFooterText.value.trim();
+
+    if (!name || !bodyText) {
+      showToast('Template identifier and body text are required.', 'error');
+      return;
+    }
+
+    const buttons = [];
+    if (el.newTplBtn1Text && el.newTplBtn1Text.value.trim()) {
+      buttons.push({
+        type: el.newTplBtn1Type.value,
+        text: el.newTplBtn1Text.value.trim()
+      });
+    }
+    if (el.newTplBtn2Text && el.newTplBtn2Text.value.trim()) {
+      buttons.push({
+        type: el.newTplBtn2Type.value,
+        text: el.newTplBtn2Text.value.trim()
+      });
+    }
+
+    try {
+      el.btnSubmitCreateTemplate.disabled = true;
+      el.btnSubmitCreateTemplate.textContent = 'Submitting...';
+
+      await api(`/api/tenants/${state.tenantSlug}/templates`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          displayName,
+          category,
+          language,
+          headerType,
+          headerText,
+          bodyText,
+          footerText,
+          buttons
+        })
+      });
+
+      showToast('Template saved and approved.');
+      closeModal(el.modalCreateTemplate);
+      await loadTemplates();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnSubmitCreateTemplate.disabled = false;
+      el.btnSubmitCreateTemplate.textContent = 'Save and Submit Template';
+    }
+  }
+
+  async function syncTemplatesFromMeta() {
+    try {
+      el.btnSyncTemplates.disabled = true;
+      el.btnSyncTemplates.textContent = 'Syncing...';
+      const res = await api(`/api/tenants/${state.tenantSlug}/templates/sync`, { method: 'POST' });
+      showToast(res.message || 'Templates synchronized.');
+      await loadTemplates();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnSyncTemplates.disabled = false;
+      el.btnSyncTemplates.textContent = 'Sync from Meta';
+    }
+  }
+
+  function openSendTemplateModal() {
+    if (!state.activeCustomer) {
+      showToast('Please select a conversation first.', 'error');
+      return;
+    }
+
+    const approved = state.templates.filter(t => t.status === 'APPROVED');
+    if (approved.length === 0) {
+      showToast('No approved templates available to send.', 'error');
+      return;
+    }
+
+    if (el.selectSendTemplatePicker) {
+      el.selectSendTemplatePicker.innerHTML = approved.map(t => `
+        <option value="${escapeHtml(t.name)}">${escapeHtml(t.displayName || t.name)} (${t.category})</option>
+      `).join('');
+    }
+
+    updateSendTemplateModalForm();
+    openModal(el.modalSendTemplate);
+  }
+
+  function updateSendTemplateModalForm() {
+    if (!el.selectSendTemplatePicker) return;
+    const selectedName = el.selectSendTemplatePicker.value;
+    const tpl = state.templates.find(t => t.name === selectedName);
+    if (!tpl) return;
+
+    const bodyComp = (tpl.components || []).find(c => c.type === 'BODY') || {};
+    const rawBody = bodyComp.text || '';
+    const matches = rawBody.match(/\{\{\d+\}\}/g) || [];
+    const uniqueVars = [...new Set(matches)];
+
+    if (el.sendTemplateVarsList) {
+      if (uniqueVars.length === 0) {
+        el.sendTemplateVarsList.innerHTML = '<span class="text-muted" style="font-size: 12px;">No variable inputs needed.</span>';
+      } else {
+        el.sendTemplateVarsList.innerHTML = uniqueVars.map((v, i) => {
+          const val = i === 0 && state.activeCustomer ? state.activeCustomer.name : '';
+          return `
+            <div class="var-input-row" style="margin-bottom: 6px;">
+              <span class="var-badge">${escapeHtml(v)}</span>
+              <input type="text" class="form-input var-modal-send-input" data-var="${escapeHtml(v)}" value="${escapeHtml(val)}" placeholder="Value for ${escapeHtml(v)}" style="font-size: 12px; padding: 6px 10px;">
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    renderSendTemplateMiniBubble(tpl, rawBody);
+
+    // Live update mini bubble on input
+    if (el.sendTemplateVarsList) {
+      el.sendTemplateVarsList.querySelectorAll('.var-modal-send-input').forEach(input => {
+        input.addEventListener('input', () => {
+          renderSendTemplateMiniBubble(tpl, rawBody);
+        });
+      });
+    }
+  }
+
+  function renderSendTemplateMiniBubble(tpl, rawBody) {
+    if (!el.sendTemplateMiniBubble) return;
+    let text = rawBody;
+    if (el.sendTemplateVarsList) {
+      el.sendTemplateVarsList.querySelectorAll('.var-modal-send-input').forEach(input => {
+        const v = input.dataset.var;
+        const val = input.value.trim() || v;
+        text = text.replaceAll(v, val);
+      });
+    }
+
+    const headerComp = (tpl.components || []).find(c => c.type === 'HEADER');
+    const footerComp = (tpl.components || []).find(c => c.type === 'FOOTER');
+
+    let html = '';
+    if (headerComp && headerComp.text) {
+      html += `<div style="font-weight: 700; margin-bottom: 4px;">${escapeHtml(headerComp.text)}</div>`;
+    }
+    html += `<div>${escapeHtml(text)}</div>`;
+    if (footerComp && footerComp.text) {
+      html += `<div style="font-size: 10px; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(footerComp.text)}</div>`;
+    }
+
+    el.sendTemplateMiniBubble.innerHTML = html;
+  }
+
+  async function handleConfirmSendTemplate() {
+    if (!state.activeCustomer || !state.tenant) return;
+    const selectedName = el.selectSendTemplatePicker.value;
+    const tpl = state.templates.find(t => t.name === selectedName);
+    if (!tpl) return;
+
+    const params = [];
+    if (el.sendTemplateVarsList) {
+      el.sendTemplateVarsList.querySelectorAll('.var-modal-send-input').forEach(input => {
+        params.push(input.value.trim() || 'Val');
+      });
+    }
+
+    try {
+      el.btnConfirmSendTemplate.disabled = true;
+      el.btnConfirmSendTemplate.textContent = 'Sending...';
+
+      await api('/api/messages/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: state.tenant.id,
+          customerId: state.activeCustomerId,
+          to: state.activeCustomer.phone,
+          templateName: tpl.name,
+          templateLanguage: tpl.language || 'en',
+          templateParams: params,
+          isInternalNote: false
+        })
+      });
+
+      showToast(`Template "${tpl.name}" sent to ${state.activeCustomer.name}.`);
+      closeModal(el.modalSendTemplate);
+      await loadTenantData();
+      await loadConversations(false);
+      await loadMessages(state.activeCustomerId, true);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnConfirmSendTemplate.disabled = false;
+      el.btnConfirmSendTemplate.textContent = 'Send WhatsApp Template';
+    }
+  }
+
+  // ── Conversations (Col 2) ──────────────────────────────────────────────────
+  async function loadConversations(showLoading = true) {
+    if (!state.tenant) return;
+
+    if (showLoading && el.conversationFeed) {
+      el.conversationFeed.innerHTML = '<div class="empty-feed-placeholder"><p>Loading conversations...</p></div>';
+    }
+
+    try {
+      let url = `/api/customers?tenantId=${state.tenant.id}`;
+      if (state.activeStageFilter !== 'all') {
+        url += `&leadStage=${encodeURIComponent(state.activeStageFilter)}`;
+      }
+      if (state.activeQueueFilter === 'unassigned') {
+        url += '&assignedTo=unassigned';
+      } else if (state.activeQueueFilter === 'sla_breached') {
+        url += '&slaBreached=true';
+      }
+      if (state.activeTagFilter !== 'all') {
+        url += `&tag=${encodeURIComponent(state.activeTagFilter)}`;
+      }
+      if (state.searchQuery) {
+        url += `&search=${encodeURIComponent(state.searchQuery)}`;
+      }
+
+      const res = await api(url);
+      state.customers = res.customers || [];
+
+      updateQueueCounts();
+      renderConversationList();
+
+      if (!state.activeCustomerId && state.customers.length > 0) {
+        selectCustomer(state.customers[0]._id);
+      }
+    } catch (err) {
+      console.error('Failed to load customers:', err);
+    }
+  }
+
+  function updateQueueCounts() {
+    if (!state.customers) return;
+    el.countAllChats.textContent = state.customers.length;
+
+    let unassigned = 0;
+    let slaBreached = 0;
+    let coexMuted = 0;
+    const now = Date.now();
+
+    for (const c of state.customers) {
+      if (!c.assignedTo) unassigned++;
+      if (c.slaBreached) slaBreached++;
+      if (c.botMutedUntil && new Date(c.botMutedUntil).getTime() > now) coexMuted++;
+    }
+
+    el.countUnassigned.textContent = unassigned;
+    el.countSlaBreached.textContent = slaBreached;
+    el.countCoExMuted.textContent = coexMuted;
+  }
+
+  function getInitials(name) {
+    if (!name) return 'U';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  }
+
+  function renderConversationList() {
+    if (!el.conversationFeed) return;
+    if (state.customers.length === 0) {
+      el.conversationFeed.innerHTML = `
+        <div class="empty-feed-placeholder">
+          <p>No conversations found.<br><small>Click "Load Demo Data" to load sample contacts.</small></p>
+        </div>
+      `;
+      return;
+    }
+
+    el.conversationFeed.innerHTML = state.customers.map(c => {
+      const isActive = c._id === state.activeCustomerId;
+      const isCoex = c.botMutedUntil && new Date(c.botMutedUntil).getTime() > Date.now();
+      const timeStr = c.lastInteraction ? formatRelativeTime(c.lastInteraction) : 'New';
+      const initials = getInitials(c.name || c.phone);
+
+      return `
+        <div class="conv-item ${isActive ? 'active' : ''}" data-id="${c._id}">
+          <div class="conv-avatar">${initials}</div>
+          <div class="conv-details">
+            <div class="conv-top-row">
+              <span class="conv-name">${escapeHtml(c.name || c.phone)}</span>
+              <span class="conv-time">${timeStr}</span>
+            </div>
+            <div class="conv-preview">${escapeHtml(c.phone)}</div>
+            <div class="conv-bottom-row">
+              <span class="stage-badge ${escapeHtml(c.leadStage || 'new_inquiry')}">${formatStage(c.leadStage)}</span>
+              ${c.slaBreached ? '<span class="sla-tag">Overdue</span>' : ''}
+              ${isCoex ? '<span class="coex-tag">Mobile Reply</span>' : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    el.conversationFeed.querySelectorAll('.conv-item').forEach(item => {
+      item.addEventListener('click', () => {
+        selectCustomer(item.dataset.id);
+      });
+    });
+  }
+
+  function formatStage(stage) {
+    if (!stage) return 'New';
+    return stage.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+  }
+
+  function formatRelativeTime(dateInput) {
+    const diff = (Date.now() - new Date(dateInput).getTime()) / 1000;
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return new Date(dateInput).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  }
+
+  // ── Select Customer ────────────────────────────────────────────────────────
+  async function selectCustomer(customerId) {
+    state.activeCustomerId = customerId;
+    state.activeCustomer = state.customers.find(c => c._id === customerId);
+
+    el.conversationFeed.querySelectorAll('.conv-item').forEach(item => {
+      item.classList.toggle('active', item.dataset.id === customerId);
+    });
+
+    if (!state.activeCustomer) {
+      try {
+        const res = await api(`/api/customers/${customerId}?tenantId=${state.tenant.id}`);
+        state.activeCustomer = res.customer;
+      } catch (err) {
+        console.error('Failed to fetch customer profile:', err);
+      }
+    }
+
+    if (state.activeCustomer) {
+      renderChatHeader(state.activeCustomer);
+      renderProfileDrawer(state.activeCustomer);
+      await loadMessages(customerId, true);
+    }
+  }
+
+  function renderChatHeader(customer) {
+    el.activeCustomerName.textContent = customer.name || customer.phone;
+    el.activeCustomerPhone.textContent = `${customer.phone} - ${customer.channelLabel || 'Main Line'}`;
+
+    if (el.selectChatStatus) {
+      el.selectChatStatus.value = customer.chatStatus || 'open';
+    }
+
+    const isWindowOpen = check24HourWindow(customer.lastMessageReceivedAt);
+    if (isWindowOpen) {
+      el.serviceWindowPill.className = 'window-status-pill open';
+      el.serviceWindowText.textContent = '24h Session: Active';
+      el.composerCostHint.textContent = 'Session open (INR 0.00)';
+    } else {
+      el.serviceWindowPill.className = 'window-status-pill closed';
+      el.serviceWindowText.textContent = '24h Session: Expired';
+      el.composerCostHint.textContent = 'Template required (INR 0.85)';
+    }
+
+    const isCoexMuted = customer.botMutedUntil && new Date(customer.botMutedUntil).getTime() > Date.now();
+    el.coexBanner.style.display = isCoexMuted ? 'flex' : 'none';
+  }
+
+  function check24HourWindow(lastReceivedAt) {
+    if (!lastReceivedAt) return false;
+    const hours = (Date.now() - new Date(lastReceivedAt).getTime()) / (1000 * 60 * 60);
+    return hours < 24;
+  }
+
+  // ── Messages Stream (Col 3) ────────────────────────────────────────────────
+  async function loadMessages(customerId, scrollToBottom = true) {
+    if (!state.tenant) return;
+
+    try {
+      const res = await api(`/api/customers/${customerId}/messages?tenantId=${state.tenant.id}`);
+      state.messages = res.messages || [];
+
+      // Check for intent in recent inbound messages
+      const latestInbound = [...state.messages].reverse().find(m => m.direction === 'inbound' && m.intentData);
+      if (latestInbound && latestInbound.intentData && el.activeCustomerIntentBadge) {
+        el.activeCustomerIntentBadge.textContent = latestInbound.intentData.label || 'Inquiry';
+        el.activeCustomerIntentBadge.className = `intent-badge ${latestInbound.intentData.priority === 'urgent' ? 'urgent' : (latestInbound.intentData.intent === 'pricing_inquiry' ? 'pricing' : '')}`;
+        el.activeCustomerIntentBadge.style.display = 'inline-block';
+      } else if (el.activeCustomerIntentBadge) {
+        el.activeCustomerIntentBadge.style.display = 'none';
+      }
+
+      renderMessageStream();
+
+      if (scrollToBottom && el.messagesContainer) {
+        el.messagesContainer.scrollTop = el.messagesContainer.scrollHeight;
+      }
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+    }
+  }
+
+  function renderMessageStream() {
+    if (!el.messagesContainer) return;
+
+    if (state.messages.length === 0) {
+      el.messagesContainer.innerHTML = `
+        <div class="select-chat-hero">
+          <div class="hero-icon-wrapper">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+          </div>
+          <h2>No messages yet</h2>
+          <p>Use the composer below to send a message, or simulate customer activity from the Simulator tab.</p>
+        </div>
+      `;
+      return;
+    }
+
+    el.messagesContainer.innerHTML = state.messages.map(m => {
+      const isInbound = m.direction === 'inbound';
+      const isInternal = m.isInternalNote;
+      const isCoex = m.senderType === 'coex_mobile_app';
+      const timeStr = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+      let wrapperClass = 'msg-wrapper';
+      if (isInternal) {
+        wrapperClass += ' internal-note';
+      } else if (isInbound) {
+        wrapperClass += ' inbound';
+      } else {
+        wrapperClass += ' outbound';
+        if (isCoex) wrapperClass += ' coex';
+      }
+
+      let senderLabel = '';
+      if (isInternal) {
+        senderLabel = `Staff Note (${escapeHtml(m.senderName || 'Agent')})`;
+      } else if (isCoex) {
+        senderLabel = `Staff Reply (WhatsApp Mobile)`;
+      } else if (!isInbound) {
+        senderLabel = m.senderType === 'bot' ? 'Automated Assistant' : 'Staff';
+      }
+
+      // Voice note preview
+      let mediaPreview = '';
+      if (m.messageType === 'audio' || m.transcription) {
+        mediaPreview = `
+          <div class="voice-note-card">
+            <button class="voice-play-btn" type="button">${SVG.play}</button>
+            <div class="waveform-mock">
+              <span class="wave-bar" style="height: 10px;"></span>
+              <span class="wave-bar" style="height: 16px;"></span>
+              <span class="wave-bar" style="height: 7px;"></span>
+              <span class="wave-bar" style="height: 14px;"></span>
+              <span class="wave-bar" style="height: 9px;"></span>
+              <span class="wave-bar" style="height: 12px;"></span>
+            </div>
+            <span class="mono" style="font-size: 10px; color: #667781;">0:14</span>
+          </div>
+          ${m.transcription ? `<div class="voice-transcript">"${escapeHtml(m.transcription)}"</div>` : ''}
+        `;
+      }
+
+      // PDF document preview
+      if (m.mediaUrl && m.messageType === 'document') {
+        mediaPreview = `
+          <div style="margin-top: 6px;">
+            <a href="${escapeHtml(m.mediaUrl)}" target="_blank" style="color: #027eb5; text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
+              ${SVG.file} View Document
+            </a>
+          </div>
+        `;
+      }
+
+      // Interactive Buttons
+      let interactiveButtonsHtml = '';
+      if (m.interactiveData && m.interactiveData.rawPayload && m.interactiveData.rawPayload.action && m.interactiveData.rawPayload.action.buttons) {
+        const buttons = m.interactiveData.rawPayload.action.buttons;
+        interactiveButtonsHtml = `
+          <div class="interactive-buttons-group">
+            ${buttons.map(b => `<button class="interactive-reply-btn" data-btn-id="${escapeHtml(b.id)}">${escapeHtml(b.title)}</button>`).join('')}
+          </div>
+        `;
+      }
+
+      return `
+        <div class="${wrapperClass}">
+          <div class="msg-bubble">
+            ${senderLabel ? `<div class="msg-sender-label">${senderLabel}</div>` : ''}
+            <div>${escapeHtml(m.content)}</div>
+            ${mediaPreview}
+            ${interactiveButtonsHtml}
+            <div class="msg-meta-row">
+              <span>${timeStr}</span>
+              ${!isInbound && !isInternal ? SVG.checkDouble : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    el.messagesContainer.querySelectorAll('.interactive-reply-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        handleSimulatedButtonClick(btn.dataset.btnId, btn.textContent);
+      });
+    });
+  }
+
+  // ── Profile Drawer (Col 4) ─────────────────────────────────────────────────
+  function renderProfileDrawer(customer) {
+    el.drawerAvatar.innerHTML = `<span style="font-weight: 600; font-size: 18px;">${getInitials(customer.name || customer.phone)}</span>`;
+    el.drawerName.textContent = customer.name || 'Unnamed Contact';
+    el.drawerPhone.textContent = customer.phone;
+    el.drawerStageBadge.textContent = formatStage(customer.leadStage);
+
+    if (el.selectPipelineStage) {
+      el.selectPipelineStage.value = customer.leadStage || 'new_inquiry';
+    }
+
+    if (el.selectAssignedAgent) {
+      el.selectAssignedAgent.value = customer.assignedTo ? (customer.assignedTo._id || customer.assignedTo) : '';
+    }
+
+    // Render Tags with Remove buttons
+    if (el.drawerTags) {
+      const tags = customer.tags || [];
+      if (tags.length === 0) {
+        el.drawerTags.innerHTML = '<span class="text-muted" style="font-size: 11px;">No tags applied</span>';
+      } else {
+        el.drawerTags.innerHTML = tags.map(t => `
+          <span class="tag-chip">
+            <span>${escapeHtml(t)}</span>
+            <button class="tag-del-btn" data-tag="${escapeHtml(t)}" title="Remove tag">&times;</button>
+          </span>
+        `).join('');
+
+        el.drawerTags.querySelectorAll('.tag-del-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeCustomerTag(btn.dataset.tag);
+          });
+        });
+      }
+    }
+
+    // Render Custom Fields
+    if (el.drawerCustomFields) {
+      const fields = customer.customFields || {};
+      const entries = fields instanceof Map ? Array.from(fields.entries()) : Object.entries(fields);
+
+      if (entries.length === 0) {
+        el.drawerCustomFields.innerHTML = `
+          <div class="custom-field-row">
+            <span class="field-key">Details:</span>
+            <span class="field-val">None recorded</span>
+          </div>
+        `;
+      } else {
+        el.drawerCustomFields.innerHTML = entries.map(([key, val]) => `
+          <div class="custom-field-row">
+            <span class="field-key">${escapeHtml(key)}:</span>
+            <span class="field-val">${escapeHtml(String(val))}</span>
+          </div>
+        `).join('');
+      }
+    }
+  }
+
+  // ── Sending Messages ───────────────────────────────────────────────────────
+  async function sendMessage() {
+    if (!state.activeCustomer || !state.tenant) {
+      showToast('Select a conversation first.', 'error');
+      return;
+    }
+
+    const text = el.composerTextInput.value.trim();
+    if (!text) return;
+
+    const isInternal = el.checkInternalNote.checked;
+
+    try {
+      el.btnSendMessage.disabled = true;
+
+      if (isInternal) {
+        await api(`/api/customers/${state.activeCustomerId}/notes?tenantId=${state.tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({ content: text })
+        });
+        showToast('Internal note saved.');
+      } else {
+        const isWindowOpen = check24HourWindow(state.activeCustomer.lastMessageReceivedAt);
+        const payload = {
+          tenantId: state.tenant.id,
+          customerId: state.activeCustomerId,
+          customText: text
+        };
+
+        if (!isWindowOpen) {
+          payload.templateName = 'weekend_special_offer';
+          payload.templateLanguage = 'en';
+        }
+
+        await api('/api/messages/send', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        showToast('Message sent.');
+      }
+
+      el.composerTextInput.value = '';
+      await loadMessages(state.activeCustomerId, true);
+      await loadConversations(false);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnSendMessage.disabled = false;
+    }
+  }
+
+  // ── Quick-Reply Buttons ────────────────────────────────────────────────────
+  async function sendInteractiveButtons() {
+    if (!state.activeCustomer || !state.tenant) return;
+
+    const bodyText = el.modalBtnBodyText.value.trim() || 'Please select an option:';
+    const btn1 = el.modalBtn1.value.trim();
+    const btn2 = el.modalBtn2.value.trim();
+    const btn3 = el.modalBtn3.value.trim();
+
+    const buttons = [];
+    if (btn1) buttons.push({ id: 'btn_action_1', title: btn1 });
+    if (btn2) buttons.push({ id: 'btn_action_2', title: btn2 });
+    if (btn3) buttons.push({ id: 'btn_action_3', title: btn3 });
+
+    if (buttons.length === 0) {
+      showToast('Specify at least one button.', 'error');
+      return;
+    }
+
+    try {
+      el.btnConfirmSendButtons.disabled = true;
+
+      await api('/api/messages/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: state.tenant.id,
+          customerId: state.activeCustomerId,
+          interactive: {
+            type: 'button',
+            bodyText,
+            action: { buttons }
+          }
+        })
+      });
+
+      showToast('Buttons dispatched.');
+      closeModals();
+      await loadMessages(state.activeCustomerId, true);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnConfirmSendButtons.disabled = false;
+    }
+  }
+
+  // ── PDF Receipt ────────────────────────────────────────────────────────────
+  async function sendPdfReceipt() {
+    if (!state.activeCustomer || !state.tenant) return;
+
+    const title = el.pdfDocTitle.value.trim() || 'Receipt';
+    const itemName = el.pdfItemName.value.trim() || 'Consultation';
+    const amount = parseFloat(el.pdfAmount.value) || 0;
+    const notes = el.pdfNotes.value.trim();
+
+    try {
+      el.btnConfirmSendPdf.disabled = true;
+
+      await api(`/api/customers/${state.activeCustomerId}/send-pdf?tenantId=${state.tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ title, itemName, amount, notes })
+      });
+
+      showToast('PDF receipt created and sent.');
+      closeModals();
+      await loadMessages(state.activeCustomerId, true);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnConfirmSendPdf.disabled = false;
+    }
+  }
+
+  // ── Enterprise Segmentation & Audiences ────────────────────────────────────
+  async function runSegmentQuery() {
+    if (!state.tenant) return;
+
+    const stage = el.segFilterStage ? el.segFilterStage.value : 'all';
+    const status = el.segFilterStatus ? el.segFilterStatus.value : 'all';
+    const session = el.segFilterSession ? el.segFilterSession.value : 'all';
+    const tag = el.segFilterTag ? el.segFilterTag.value : 'all';
+    const inactiveDays = el.segFilterInactiveDays ? parseInt(el.segFilterInactiveDays.value) : 0;
+
+    const payload = {};
+    if (stage !== 'all') payload.stages = [stage];
+    if (status !== 'all') payload.statuses = [status];
+    if (session !== 'all') payload.sessionWindow = session;
+    if (tag !== 'all') payload.tags = [tag];
+    if (inactiveDays > 0) payload.inactiveDays = inactiveDays;
+
+    try {
+      el.btnRunSegmentQuery.disabled = true;
+      el.btnRunSegmentQuery.textContent = 'Filtering...';
+
+      const res = await api(`/api/customers/segment-query?tenantId=${state.tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      state.segmentedAudience = res.customers || [];
+      el.segResultCount.textContent = `${res.totalCount || 0} Contacts`;
+      el.segResultCost.textContent = res.estimatedCostFormatted || 'INR 0.00';
+
+      renderSegmentTable(state.segmentedAudience);
+      showToast(`Segment resolved: ${res.totalCount || 0} contacts.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      el.btnRunSegmentQuery.disabled = false;
+      el.btnRunSegmentQuery.textContent = 'Apply Segment Rules';
+    }
+  }
+
+  function renderSegmentTable(customers) {
+    if (!el.segmentTableBody) return;
+    if (customers.length === 0) {
+      el.segmentTableBody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-muted" style="text-align: center; padding: 20px;">
+            No contacts match the selected segment rules.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    el.segmentTableBody.innerHTML = customers.map(c => `
+      <tr>
+        <td style="font-weight: 500;">${escapeHtml(c.name || 'Unnamed')}</td>
+        <td class="mono">${escapeHtml(c.phone)}</td>
+        <td><span class="stage-badge ${escapeHtml(c.leadStage || 'new_inquiry')}">${formatStage(c.leadStage)}</span></td>
+        <td><span class="badge">${escapeHtml(c.chatStatus || 'open')}</span></td>
+        <td>${(c.tags || []).map(t => `<span class="tag-chip">${escapeHtml(t)}</span>`).join(' ') || 'None'}</td>
+        <td class="text-secondary" style="font-size: 11.5px;">${c.lastInteraction ? formatRelativeTime(c.lastInteraction) : 'Never'}</td>
+      </tr>
+    `).join('');
+  }
+
+  function exportSegmentToCsv() {
+    if (!state.segmentedAudience || state.segmentedAudience.length === 0) {
+      showToast('No contacts in current segment to export.', 'error');
+      return;
+    }
+
+    const headers = ['Name', 'Phone', 'Stage', 'Status', 'Tags', 'Last Interaction'];
+    const rows = state.segmentedAudience.map(c => [
+      `"${(c.name || '').replace(/"/g, '""')}"`,
+      `"${c.phone}"`,
+      `"${c.leadStage || ''}"`,
+      `"${c.chatStatus || ''}"`,
+      `"${(c.tags || []).join('; ')}"`,
+      `"${c.lastInteraction ? new Date(c.lastInteraction).toISOString() : ''}"`
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `segment_export_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast('Exported segment CSV.');
+  }
+
+  // ── Simulator ──────────────────────────────────────────────────────────────
+  async function handleSimulatorSubmit(e) {
+    e.preventDefault();
+
+    const phone = el.simFromPhone.value.trim();
+    const customerName = el.simCustomerName.value.trim();
+    const eventType = el.simEventType.value;
+    const content = el.simMessageContent.value.trim();
+
+    const payload = {
+      fromPhone: phone,
+      customerName: customerName,
+      type: eventType === 'coex_echo' ? 'text' : (eventType === 'button_reply' ? 'interactive' : eventType),
+      text: content || 'Hello from customer',
+      isEcho: eventType === 'coex_echo'
+    };
+
+    if (eventType === 'button_reply') {
+      payload.interactive = {
+        type: 'button_reply',
+        button_reply: {
+          id: el.simButtonActionId.value.trim() || 'btn_action_1',
+          title: el.simButtonTitle.value.trim() || 'Selected Option'
+        }
+      };
+    }
+
+    try {
+      el.btnSimulateSubmit.disabled = true;
+      el.simResponseFeed.textContent = '// Sending test webhook event...\n';
+
+      const res = await api('/api/dev/simulate-inbound', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      el.simResponseFeed.textContent = JSON.stringify(res, null, 2);
+      showToast('Test event processed.');
+
+      await loadTenantTags();
+      await loadConversations(false);
+      if (state.activeCustomerId) {
+        await loadMessages(state.activeCustomerId, true);
+      }
+    } catch (err) {
+      el.simResponseFeed.textContent = `// Error: ${err.message}`;
+      showToast(err.message, 'error');
+    } finally {
+      el.btnSimulateSubmit.disabled = false;
+    }
+  }
+
+  async function handleSimulatedButtonClick(buttonId, buttonTitle) {
+    if (!state.activeCustomer) return;
+    try {
+      showToast(`Selected: "${buttonTitle}"`);
+      await api('/api/dev/simulate-inbound', {
+        method: 'POST',
+        body: JSON.stringify({
+          fromPhone: state.activeCustomer.phone,
+          customerName: state.activeCustomer.name,
+          type: 'interactive',
+          interactive: {
+            type: 'button_reply',
+            button_reply: { id: buttonId, title: buttonTitle }
+          }
+        })
+      });
+
+      await loadMessages(state.activeCustomerId, true);
+      await loadConversations(false);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // ── Calendar Slots ─────────────────────────────────────────────────────────
+  async function searchAvailableSlots() {
+    const resourceId = el.calResourceId.value.trim() || 'dr_saachi';
+    const date = el.calDate.value;
+    const duration = el.calDuration.value || '30';
+
+    if (!date) {
+      showToast('Select a date first.', 'error');
+      return;
+    }
+
+    try {
+      el.btnFetchSlots.disabled = true;
+      el.slotsGridContainer.innerHTML = '<p class="text-muted">Checking available appointment slots...</p>';
+
+      const data = await api(`/api/tenants/${state.tenantSlug}/slots?resourceId=${encodeURIComponent(resourceId)}&date=${encodeURIComponent(date)}&slotDurationMinutes=${duration}`);
+      const slots = data.slots || [];
+
+      if (slots.length === 0) {
+        el.slotsGridContainer.innerHTML = '<p class="text-muted">No open slots found for this date.</p>';
+        return;
+      }
+
+      el.slotsGridContainer.innerHTML = slots.map(s => {
+        const start = new Date(s.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const end = new Date(s.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return `
+          <div class="slot-pill" data-start="${escapeHtml(s.startTime)}" data-end="${escapeHtml(s.endTime)}">
+            <div class="slot-time">${start} - ${end}</div>
+            <div class="slot-status">Available</div>
+          </div>
+        `;
+      }).join('');
+
+      showToast(`Found ${slots.length} available slots.`);
+    } catch (err) {
+      el.slotsGridContainer.innerHTML = `<p class="text-muted" style="color: #c62828;">Error: ${escapeHtml(err.message)}</p>`;
+      showToast(err.message, 'error');
+    } finally {
+      el.btnFetchSlots.disabled = false;
+    }
+  }
+
+  // ── Event Listeners ────────────────────────────────────────────────────────
+  function setupEventListeners() {
+    // Navigation Tabs
+    el.navTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const targetViewId = 'view' + tab.dataset.tab.charAt(0).toUpperCase() + tab.dataset.tab.slice(1);
+        el.navTabs.forEach(t => t.classList.remove('active'));
+        el.viewPanels.forEach(p => p.classList.remove('active-panel'));
+
+        tab.classList.add('active');
+        const targetPanel = document.getElementById(targetViewId);
+        if (targetPanel) targetPanel.classList.add('active-panel');
+
+        if (tab.dataset.tab === 'segments') {
+          runSegmentQuery();
+        }
+        if (tab.dataset.tab === 'templates') {
+          loadTemplates();
+        }
+      });
+    });
+
+    // Seed Demo
+    el.btnSeedDemo.addEventListener('click', async () => {
+      try {
+        el.btnSeedDemo.disabled = true;
+        el.btnSeedDemo.textContent = 'Loading...';
+        const res = await api('/api/dev/seed-demo', { method: 'POST' });
+        showToast(res.message || 'Demo data loaded.');
+        await loadTenantData();
+        await loadTenantTags();
+        await loadConversations();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        el.btnSeedDemo.disabled = false;
+        el.btnSeedDemo.textContent = 'Load Demo Data';
+      }
+    });
+
+    // Queues
+    el.queueList.querySelectorAll('.queue-item').forEach(item => {
+      item.addEventListener('click', () => {
+        el.queueList.querySelectorAll('.queue-item').forEach(qi => qi.classList.remove('active'));
+        item.classList.add('active');
+        state.activeQueueFilter = item.dataset.queue;
+        loadConversations();
+      });
+    });
+
+    // Stage Pills
+    el.stageFilterPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        el.stageFilterPills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        state.activeStageFilter = pill.dataset.stage;
+        loadConversations();
+      });
+    });
+
+    // Search Box
+    let searchDebounce;
+    el.customerSearchInput.addEventListener('input', (e) => {
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        state.searchQuery = e.target.value.trim();
+        loadConversations();
+      }, 250);
+    });
+
+    // Message Composer
+    el.btnSendMessage.addEventListener('click', sendMessage);
+    el.composerTextInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      } else if (e.key === '/' && el.composerTextInput.value.trim() === '') {
+        // Quick trigger for snippets
+        setTimeout(() => openModal(el.modalSnippets), 50);
+      }
+    });
+
+    // CoEx Resume Bot
+    el.btnResumeBot.addEventListener('click', async () => {
+      if (!state.activeCustomerId || !state.tenant) return;
+      try {
+        await api(`/api/customers/${state.activeCustomerId}/resume-bot?tenantId=${state.tenant.id}`, { method: 'POST' });
+        showToast('Bot resumed.');
+        el.coexBanner.style.display = 'none';
+        await loadConversations(false);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    // Change Chat Status (Open, Awaiting Reply, Resolved)
+    if (el.selectChatStatus) {
+      el.selectChatStatus.addEventListener('change', async (e) => {
+        if (!state.activeCustomerId || !state.tenant) return;
+        try {
+          await api(`/api/customers/${state.activeCustomerId}/status?tenantId=${state.tenant.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ chatStatus: e.target.value })
+          });
+          showToast(`Status updated to ${e.target.value}.`);
+          await loadConversations(false);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    // Change Pipeline Stage
+    if (el.selectPipelineStage) {
+      el.selectPipelineStage.addEventListener('change', async (e) => {
+        if (!state.activeCustomerId || !state.tenant) return;
+        try {
+          await api(`/api/customers/${state.activeCustomerId}?tenantId=${state.tenant.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ leadStage: e.target.value })
+          });
+          showToast(`Stage updated to ${formatStage(e.target.value)}.`);
+          await loadConversations(false);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    // Add Tag Input
+    if (el.inputNewTag) {
+      el.inputNewTag.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const tag = el.inputNewTag.value.trim();
+          if (tag) addCustomerTag(tag);
+        }
+      });
+    }
+
+    // Snippets Modal Search
+    if (el.inputSearchSnippets) {
+      el.inputSearchSnippets.addEventListener('input', (e) => {
+        const query = e.target.value.toLowerCase().trim();
+        const filtered = state.snippets.filter(s =>
+          s.code.toLowerCase().includes(query) ||
+          s.title.toLowerCase().includes(query) ||
+          s.content.toLowerCase().includes(query)
+        );
+        renderSnippetsList(filtered);
+      });
+    }
+
+    // Segments Actions
+    if (el.btnRunSegmentQuery) {
+      el.btnRunSegmentQuery.addEventListener('click', runSegmentQuery);
+    }
+    if (el.btnExportSegmentCsv) {
+      el.btnExportSegmentCsv.addEventListener('click', exportSegmentToCsv);
+    }
+    if (el.btnBroadcastToSegment) {
+      el.btnBroadcastToSegment.addEventListener('click', () => {
+        const tabBroadcast = document.getElementById('tabCampaigns');
+        if (tabBroadcast) tabBroadcast.click();
+      });
+    }
+
+    // Open Calendar Slots from Profile
+    if (el.btnViewAvailableSlots) {
+      el.btnViewAvailableSlots.addEventListener('click', () => {
+        const calTab = document.getElementById('tabCalendar');
+        if (calTab) calTab.click();
+      });
+    }
+
+    // Open Simulator from Active Chat
+    if (el.btnOpenSimulatorFromChat) {
+      el.btnOpenSimulatorFromChat.addEventListener('click', () => {
+        if (state.activeCustomer) {
+          el.simFromPhone.value = state.activeCustomer.phone;
+          el.simCustomerName.value = state.activeCustomer.name;
+        }
+        const simTab = document.getElementById('tabSimulator');
+        if (simTab) simTab.click();
+      });
+    }
+
+    // Simulator Form & Cron
+    el.simulatorForm.addEventListener('submit', handleSimulatorSubmit);
+
+    el.simEventType.addEventListener('change', (e) => {
+      const isButton = e.target.value === 'button_reply';
+      el.simButtonGroup.style.display = isButton ? 'block' : 'none';
+      el.simTextGroup.style.display = isButton ? 'none' : 'block';
+    });
+
+    el.btnSimulateCron.addEventListener('click', async () => {
+      try {
+        el.btnSimulateCron.disabled = true;
+        el.btnSimulateCron.textContent = 'Running...';
+        const res = await api('/api/dev/trigger-cron', { method: 'POST' });
+        showToast(`Dispatched ${res.dispatched || 0} tasks.`);
+        el.simResponseFeed.textContent = JSON.stringify(res, null, 2);
+        await loadConversations(false);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        el.btnSimulateCron.disabled = false;
+        el.btnSimulateCron.textContent = 'Run Queue Dispatcher';
+      }
+    });
+
+    // Calendar
+    el.btnFetchSlots.addEventListener('click', searchAvailableSlots);
+
+    // Modals
+    el.btnShowSnippets.addEventListener('click', () => openModal(el.modalSnippets));
+    el.btnCloseModalSnippets.addEventListener('click', () => closeModal(el.modalSnippets));
+    el.btnCancelModalSnippets.addEventListener('click', () => closeModal(el.modalSnippets));
+
+    el.btnShowQuickButtons.addEventListener('click', () => openModal(el.modalButtons));
+    el.btnCloseModalButtons.addEventListener('click', () => closeModal(el.modalButtons));
+    el.btnCancelModalButtons.addEventListener('click', () => closeModal(el.modalButtons));
+    el.btnConfirmSendButtons.addEventListener('click', sendInteractiveButtons);
+
+    el.btnShowSendPdf.addEventListener('click', () => openModal(el.modalPdf));
+    el.btnCloseModalPdf.addEventListener('click', () => closeModal(el.modalPdf));
+    el.btnCancelModalPdf.addEventListener('click', () => closeModal(el.modalPdf));
+    el.btnConfirmSendPdf.addEventListener('click', sendPdfReceipt);
+
+    // Template Manager Filters & Search
+    if (el.templateCategoryFilters) {
+      el.templateCategoryFilters.querySelectorAll('.filter-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          el.templateCategoryFilters.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+          chip.classList.add('active');
+          state.templateCategoryFilter = chip.dataset.category;
+          loadTemplates();
+        });
+      });
+    }
+
+    if (el.templateStatusFilters) {
+      el.templateStatusFilters.querySelectorAll('.filter-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          el.templateStatusFilters.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+          chip.classList.add('active');
+          state.templateStatusFilter = chip.dataset.status;
+          loadTemplates();
+        });
+      });
+    }
+
+    if (el.inputSearchTemplates) {
+      let searchDebounce;
+      el.inputSearchTemplates.addEventListener('input', (e) => {
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => {
+          state.templateSearchQuery = e.target.value.trim();
+          loadTemplates();
+        }, 250);
+      });
+    }
+
+    // Template Manager Buttons
+    if (el.btnSyncTemplates) {
+      el.btnSyncTemplates.addEventListener('click', syncTemplatesFromMeta);
+    }
+    if (el.btnOpenCreateTemplate) {
+      el.btnOpenCreateTemplate.addEventListener('click', openCreateTemplateModal);
+    }
+    if (el.btnCloseModalCreateTemplate) {
+      el.btnCloseModalCreateTemplate.addEventListener('click', () => closeModal(el.modalCreateTemplate));
+    }
+    if (el.btnCancelModalCreateTemplate) {
+      el.btnCancelModalCreateTemplate.addEventListener('click', () => closeModal(el.modalCreateTemplate));
+    }
+    if (el.btnSubmitCreateTemplate) {
+      el.btnSubmitCreateTemplate.addEventListener('click', submitCreateTemplate);
+    }
+    if (el.btnAddBodyVariable) {
+      el.btnAddBodyVariable.addEventListener('click', () => {
+        const text = el.newTplBodyText.value;
+        const matches = text.match(/\{\{\d+\}\}/g) || [];
+        const nextNum = matches.length + 1;
+        el.newTplBodyText.value = text + ` {{${nextNum}}}`;
+        updateModalPreview();
+      });
+    }
+
+    [
+      el.newTplHeaderType,
+      el.newTplHeaderText,
+      el.newTplBodyText,
+      el.newTplFooterText,
+      el.newTplBtn1Text,
+      el.newTplBtn2Text
+    ].forEach(field => {
+      if (field) {
+        field.addEventListener('input', updateModalPreview);
+        field.addEventListener('change', updateModalPreview);
+      }
+    });
+
+    if (el.btnPreviewBroadcastNow) {
+      el.btnPreviewBroadcastNow.addEventListener('click', () => {
+        const tabBroadcast = document.getElementById('tabCampaigns');
+        if (tabBroadcast) tabBroadcast.click();
+        if (state.activeTemplate && el.campaignTemplateSelect) {
+          el.campaignTemplateSelect.value = state.activeTemplate.name;
+        }
+      });
+    }
+
+    if (el.btnPreviewTestSend) {
+      el.btnPreviewTestSend.addEventListener('click', () => {
+        if (!state.activeCustomer) {
+          showToast('Select a customer in Chats to dispatch this template.');
+          const tabInbox = document.getElementById('tabInbox');
+          if (tabInbox) tabInbox.click();
+        } else {
+          openSendTemplateModal();
+        }
+      });
+    }
+
+    // Composer Template Button & Send Modal
+    if (el.btnShowSendTemplate) {
+      el.btnShowSendTemplate.addEventListener('click', openSendTemplateModal);
+    }
+    if (el.btnCloseModalSendTemplate) {
+      el.btnCloseModalSendTemplate.addEventListener('click', () => closeModal(el.modalSendTemplate));
+    }
+    if (el.btnCancelModalSendTemplate) {
+      el.btnCancelModalSendTemplate.addEventListener('click', () => closeModal(el.modalSendTemplate));
+    }
+    if (el.selectSendTemplatePicker) {
+      el.selectSendTemplatePicker.addEventListener('change', updateSendTemplateModalForm);
+    }
+    if (el.btnConfirmSendTemplate) {
+      el.btnConfirmSendTemplate.addEventListener('click', handleConfirmSendTemplate);
+    }
+
+    window.addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-overlay')) {
+        closeModals();
+      }
+    });
+  }
+
+  function openModal(modalEl) {
+    if (modalEl) modalEl.style.display = 'flex';
+  }
+
+  function closeModal(modalEl) {
+    if (modalEl) modalEl.style.display = 'none';
+  }
+
+  function closeModals() {
+    if (el.modalSnippets) el.modalSnippets.style.display = 'none';
+    if (el.modalButtons) el.modalButtons.style.display = 'none';
+    if (el.modalPdf) el.modalPdf.style.display = 'none';
+    if (el.modalCreateTemplate) el.modalCreateTemplate.style.display = 'none';
+    if (el.modalSendTemplate) el.modalSendTemplate.style.display = 'none';
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

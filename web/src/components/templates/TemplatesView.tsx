@@ -1,0 +1,460 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { MetaTemplate, Tenant, Customer } from '@/types';
+import { apiClient } from '@/lib/api';
+import {
+  FileText,
+  Plus,
+  RotateCw,
+  Search,
+  CheckCircle,
+  Clock,
+  XCircle,
+  ExternalLink,
+  PhoneCall,
+  Check,
+  Send,
+  Trash2
+} from 'lucide-react';
+import { CreateTemplateModal } from './CreateTemplateModal';
+import { DispatchTemplateModal } from './DispatchTemplateModal';
+
+interface TemplatesViewProps {
+  tenant: Tenant | null;
+  activeCustomer: Customer | null;
+  onRefreshWallet: () => void;
+  onSelectForBroadcast: (templateName: string) => void;
+}
+
+export const TemplatesView: React.FC<TemplatesViewProps> = ({
+  tenant,
+  activeCustomer,
+  onRefreshWallet,
+  onSelectForBroadcast
+}) => {
+  const [templates, setTemplates] = useState<MetaTemplate[]>([]);
+  const [activeTemplate, setActiveTemplate] = useState<MetaTemplate | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
+  
+  // Real-time variable tester values
+  const [variableValues, setVariableValues] = useState<Record<string, string>>({});
+
+  // Modals
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
+
+  const fetchTemplates = async () => {
+    if (!tenant) return;
+    setIsLoading(true);
+    try {
+      let url = `/api/tenants/${tenant.slug}/templates?category=${selectedCategory}&status=${selectedStatus}`;
+      if (searchQuery.trim()) {
+        url += `&search=${encodeURIComponent(searchQuery.trim())}`;
+      }
+      const res = await apiClient(url);
+      const list = res.templates || [];
+      setTemplates(list);
+      setStats({
+        total: res.total ?? list.length,
+        approved: res.approvedCount ?? list.filter((t: any) => t.status === 'APPROVED').length,
+        pending: res.pendingCount ?? list.filter((t: any) => t.status === 'PENDING').length,
+        rejected: res.rejectedCount ?? list.filter((t: any) => t.status === 'REJECTED').length,
+      });
+
+      if (!activeTemplate && list.length > 0) {
+        selectTemplate(list[0]);
+      } else if (activeTemplate) {
+        const current = list.find((t: any) => t._id === activeTemplate._id);
+        if (current) selectTemplate(current);
+        else if (list.length > 0) selectTemplate(list[0]);
+      }
+    } catch (err: any) {
+      console.warn('Could not load templates:', err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTemplates();
+  }, [tenant?.slug, selectedCategory, selectedStatus, searchQuery]);
+
+  const selectTemplate = (tpl: MetaTemplate) => {
+    setActiveTemplate(tpl);
+    const bodyComp = (tpl.components || []).find(c => c.type === 'BODY');
+    const rawBody = bodyComp?.text || '';
+    const matches = rawBody.match(/\{\{\d+\}\}/g) || [];
+    const unique: string[] = Array.from(new Set(matches));
+
+    const initialVars: Record<string, string> = {};
+    unique.forEach((v: string, idx: number) => {
+      if (idx === 0) initialVars[v] = activeCustomer?.name || 'Ramesh Gupta';
+      else if (idx === 1) initialVars[v] = 'Tomorrow 10:30 AM';
+      else if (idx === 2) initialVars[v] = 'Dr. Saachi';
+      else initialVars[v] = 'Care Desk';
+    });
+    setVariableValues(initialVars);
+  };
+
+  const handleSyncFromMeta = async () => {
+    if (!tenant) return;
+    setIsSyncing(true);
+    try {
+      await apiClient(`/api/tenants/${tenant.slug}/templates/sync`, { method: 'POST' });
+      await fetchTemplates();
+    } catch (err: any) {
+      console.error('Template sync error:', err.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!tenant) return;
+    if (!confirm('Are you sure you want to delete this template?')) return;
+    try {
+      await apiClient(`/api/tenants/${tenant.slug}/templates/${templateId}`, { method: 'DELETE' });
+      if (activeTemplate?._id === templateId) {
+        setActiveTemplate(null);
+      }
+      await fetchTemplates();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // Helper to render live bubble text with replaced variables
+  const renderBubbleBody = () => {
+    if (!activeTemplate) return 'Select a template from the left library to preview its layout and test dynamic variables.';
+    const bodyComp = (activeTemplate.components || []).find(c => c.type === 'BODY');
+    let text = bodyComp?.text || '';
+    for (const [key, val] of Object.entries(variableValues)) {
+      text = text.replaceAll(key, val || key);
+    }
+    return text;
+  };
+
+  const headerComp = (activeTemplate?.components || []).find(c => c.type === 'HEADER');
+  const footerComp = (activeTemplate?.components || []).find(c => c.type === 'FOOTER');
+  const buttonsComp = (activeTemplate?.components || []).find(c => c.type === 'BUTTONS');
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-54px)] bg-[#f0f2f5] overflow-hidden">
+      {/* 1. Header Overview Bar */}
+      <div className="bg-white px-6 py-3.5 border-b border-[#e9edef] flex items-center justify-between shrink-0 shadow-sm">
+        <div>
+          <h2 className="text-[17px] font-bold text-[#111b21] m-0">WhatsApp Message Templates</h2>
+          <p className="text-[12px] text-[#667781] m-0">
+            Pre-approved message templates for outbound messaging, notifications, and campaigns outside the 24-hour customer window.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <span className="px-2.5 py-1 rounded-full bg-[#f0f2f5] text-[#54656f] border border-[#d1d7db]">
+              Total: {stats.total}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-[#e8f5e9] text-[#2e7d32] border border-[#c8e6c9] flex items-center gap-1">
+              <CheckCircle className="w-3 h-3" />
+              Approved: {stats.approved}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-[#fff8e1] text-[#f57f17] border border-[#ffecb3] flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              In Review: {stats.pending}
+            </span>
+          </div>
+
+          <button
+            onClick={handleSyncFromMeta}
+            disabled={isSyncing}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[#f0f2f5] hover:bg-[#e4e7eb] text-[#111b21] border border-[#d1d7db] transition-all disabled:opacity-50"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>Sync from Meta</span>
+          </button>
+
+          <button
+            onClick={() => setIsCreateModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-semibold bg-[#008069] hover:bg-[#006a56] text-white shadow-sm transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Template</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Filter & Search Bar */}
+      <div className="bg-white px-6 py-2 border-b border-[#e9edef] flex items-center gap-4 flex-wrap shrink-0">
+        <div className="relative flex-1 max-w-[280px]">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#667781]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search templates..."
+            className="w-full pl-8 pr-3 py-1 text-[12px] bg-[#f0f2f5] border border-transparent focus:border-[#008069] rounded-md outline-none"
+          />
+        </div>
+
+        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef]">
+          {['ALL', 'UTILITY', 'MARKETING', 'AUTHENTICATION'].map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setSelectedCategory(cat)}
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+                selectedCategory === cat ? 'bg-white text-[#008069] shadow-xs' : 'text-[#667781] hover:text-[#111b21]'
+              }`}
+            >
+              {cat === 'ALL' ? 'All Categories' : cat.charAt(0) + cat.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef]">
+          {['ALL', 'APPROVED', 'PENDING', 'REJECTED'].map((st) => (
+            <button
+              key={st}
+              onClick={() => setSelectedStatus(st)}
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+                selectedStatus === st ? 'bg-white text-[#008069] shadow-xs' : 'text-[#667781] hover:text-[#111b21]'
+              }`}
+            >
+              {st === 'ALL' ? 'All Status' : st.charAt(0) + st.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. Main Workspace Grid */}
+      <div className="flex-1 p-6 grid grid-cols-[1fr_420px] gap-6 overflow-hidden">
+        {/* Left: Template Cards Column */}
+        <div className="overflow-y-auto pr-1 space-y-3">
+          {templates.length === 0 ? (
+            <div className="bg-white rounded-lg p-10 text-center border border-dashed border-[#d1d7db] text-[#667781]">
+              <FileText className="w-8 h-8 mx-auto mb-2 opacity-40 text-[#008069]" />
+              <div className="font-semibold text-[14px]">No templates found</div>
+              <div className="text-[12px] mt-1">Adjust filters or click "New Template" to draft an approved message.</div>
+            </div>
+          ) : (
+            templates.map((tpl) => {
+              const isSelected = activeTemplate?._id === tpl._id;
+              const body = (tpl.components || []).find(c => c.type === 'BODY');
+              const status = tpl.status || 'PENDING';
+
+              return (
+                <div
+                  key={tpl._id}
+                  onClick={() => selectTemplate(tpl)}
+                  className={`bg-white rounded-lg p-4 border transition-all cursor-pointer shadow-xs ${
+                    isSelected
+                      ? 'border-[#008069] ring-1 ring-[#008069] bg-[#fcfdfd]'
+                      : 'border-[#e9edef] hover:border-[#008069]/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#edf2f7] text-[#4a5568]">
+                        {tpl.category}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                          status === 'APPROVED'
+                            ? 'bg-[#d9fdd3] text-[#008069]'
+                            : status === 'PENDING'
+                            ? 'bg-[#fff3cd] text-[#856404]'
+                            : 'bg-[#f8d7da] text-[#721c24]'
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-[#667781]">
+                      {tpl.bodyVariableCount || 0} Variables
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 font-bold text-[14px] text-[#111b21]">
+                    <span>{tpl.name}</span>
+                    <span className="text-[11px] font-normal text-[#667781]">({tpl.language})</span>
+                  </div>
+
+                  <div className="text-[12px] text-[#667781] mb-2">{tpl.displayName || tpl.name}</div>
+
+                  <div className="text-[12.5px] text-[#222e35] bg-[#f8f9fa] p-2.5 rounded border border-[#edf0f2] line-clamp-3 leading-relaxed font-sans">
+                    {body?.text || 'No message content defined.'}
+                  </div>
+
+                  <div className="flex items-center justify-between mt-3 pt-2 border-t border-[#f0f2f5] text-[11px]">
+                    <span className="text-[#667781]">Cost: INR 0.85 (Meta Fee)</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => selectTemplate(tpl)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#f0f2f5] hover:bg-[#e4e7eb] text-[#111b21] rounded"
+                      >
+                        Preview & Test
+                      </button>
+                      <button
+                        onClick={(e) => handleDeleteTemplate(tpl._id, e)}
+                        className="p-1 text-[#ea4335] hover:bg-red-50 rounded"
+                        title="Delete Template"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Right: WhatsApp Device Simulator & Variable Form */}
+        <div className="bg-white rounded-xl border border-[#e9edef] flex flex-col overflow-hidden shadow-sm">
+          {/* Phone Mockup Screen Top */}
+          <div className="bg-[#008069] text-white px-4 py-2.5 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-[12px]">
+                TC
+              </div>
+              <div>
+                <div className="font-bold text-[13px] leading-tight">
+                  {tenant?.name || 'Tharo Official Account'}
+                </div>
+                <div className="text-[10px] text-white/80">Verified Business Account</div>
+              </div>
+            </div>
+            <div className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-semibold">
+              Meta Fee: INR 0.85
+            </div>
+          </div>
+
+          {/* Sand WhatsApp Chat Canvas */}
+          <div className="flex-1 bg-[#efeae2] p-4 overflow-y-auto flex flex-col justify-start">
+            <div className="max-w-[340px] ml-auto bg-[#d9fdd3] rounded-lg p-3 shadow-xs border border-[#cbeec5]/60">
+              {/* Header */}
+              {headerComp?.text && (
+                <div className="font-bold text-[13px] text-[#111b21] mb-1.5 pb-1 border-b border-black/5">
+                  {headerComp.text}
+                </div>
+              )}
+
+              {/* Body */}
+              <div className="text-[12.5px] text-[#111b21] leading-relaxed whitespace-pre-wrap">
+                {renderBubbleBody()}
+              </div>
+
+              {/* Footer */}
+              {footerComp?.text && (
+                <div className="text-[10px] text-[#667781] mt-1.5">{footerComp.text}</div>
+              )}
+
+              {/* Timestamp & Double Checkmarks */}
+              <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781]">
+                <span>10:45 AM</span>
+                <span className="flex">
+                  <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5]" />
+                  <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5] -ml-2" />
+                </span>
+              </div>
+
+              {/* Action Buttons */}
+              {buttonsComp?.buttons && buttonsComp.buttons.length > 0 && (
+                <div className="mt-2 pt-1.5 border-t border-black/8 space-y-1">
+                  {buttonsComp.buttons.map((btn, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white border border-[#d1d7db] text-[#008069] text-[11px] font-bold py-1.5 px-3 rounded text-center flex items-center justify-center gap-1.5 shadow-2xs"
+                    >
+                      {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
+                      {btn.type === 'PHONE_NUMBER' && <PhoneCall className="w-3 h-3" />}
+                      <span>{btn.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Real-time Variable Tester Inputs */}
+          <div className="p-3.5 bg-white border-t border-[#e9edef] shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#111b21] mb-2">
+              <span>Dynamic Variable Placeholders</span>
+              <span className="text-[10px] font-normal text-[#667781]">Live preview updates</span>
+            </div>
+
+            <div className="max-h-[110px] overflow-y-auto space-y-1.5 pr-1">
+              {Object.keys(variableValues).length === 0 ? (
+                <div className="text-[11px] text-[#667781]">No variables in selected template.</div>
+              ) : (
+                Object.keys(variableValues).map((varKey) => (
+                  <div key={varKey} className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] font-bold bg-[#f0f2f5] text-[#111b21] px-2 py-0.5 rounded min-w-[40px] text-center">
+                      {varKey}
+                    </span>
+                    <input
+                      type="text"
+                      value={variableValues[varKey]}
+                      onChange={(e) =>
+                        setVariableValues({ ...variableValues, [varKey]: e.target.value })
+                      }
+                      className="flex-1 px-2 py-0.5 text-[11.5px] border border-[#d1d7db] rounded focus:border-[#008069] outline-none"
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Action Footer */}
+          <div className="px-4 py-3 bg-[#f7f8fa] border-t border-[#e9edef] flex items-center justify-between shrink-0">
+            <button
+              onClick={() => {
+                if (activeTemplate) onSelectForBroadcast(activeTemplate.name);
+              }}
+              className="text-[12px] font-semibold text-[#54656f] hover:text-[#111b21]"
+            >
+              Use in Broadcast
+            </button>
+            <button
+              onClick={() => setIsDispatchModalOpen(true)}
+              className="flex items-center gap-1.5 bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold px-3.5 py-1.5 rounded-md shadow-sm transition-all"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Dispatch Test</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Modals */}
+      {isCreateModalOpen && (
+        <CreateTemplateModal
+          tenantSlug={tenant?.slug || 'tharo-demo'}
+          onClose={() => setIsCreateModalOpen(false)}
+          onSuccess={async () => {
+            setIsCreateModalOpen(false);
+            await fetchTemplates();
+          }}
+        />
+      )}
+
+      {isDispatchModalOpen && (
+        <DispatchTemplateModal
+          tenant={tenant}
+          templates={templates.filter(t => t.status === 'APPROVED')}
+          defaultTemplate={activeTemplate}
+          activeCustomer={activeCustomer}
+          onClose={() => setIsDispatchModalOpen(false)}
+          onSuccess={onRefreshWallet}
+        />
+      )}
+    </div>
+  );
+};
