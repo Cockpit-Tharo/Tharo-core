@@ -411,7 +411,7 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req);
   if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
 
-  const { content } = req.body;
+  const content = req.body.content || req.body.note;
   if (!content || !content.trim()) {
     return res.status(400).json({ error: 'Note content is required.' });
   }

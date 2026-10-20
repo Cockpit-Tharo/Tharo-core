@@ -180,7 +180,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         // Post internal note
         await apiClient(`/api/customers/${activeCustomer._id}/notes?tenantId=${tenant.id}`, {
           method: 'POST',
-          body: JSON.stringify({ note: content, tenantId: tenant.id }),
+          body: JSON.stringify({ content, note: content, tenantId: tenant.id }),
         });
       } else {
         // Send WhatsApp outbound message
