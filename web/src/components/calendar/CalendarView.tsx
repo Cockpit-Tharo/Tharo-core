@@ -175,15 +175,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-4">
+      {/* Main Content Area (Smoothly scrollable on mobile, split-pane on desktop) */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-3 sm:gap-4 pb-24 md:pb-4">
         {/* Left Side: Resource & Filter Selection */}
-        <div className="w-full md:w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-4">
+        <div className="w-full md:w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-3.5 sm:p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-3 sm:space-y-4">
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-2">
+            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1.5 sm:mb-2">
               Practitioner / Resource
             </label>
-            <div className="space-y-1.5">
+            {/* Mobile native dropdown */}
+            <div className="md:hidden">
+              <select
+                value={selectedResource}
+                onChange={(e) => setSelectedResource(e.target.value)}
+                className="w-full p-2.5 rounded-lg border border-[#d1d7db] bg-[#f0f2f5] text-xs font-semibold text-[#111b21] focus:bg-white focus:border-[#008069] outline-none"
+              >
+                {resources.map((res) => (
+                  <option key={res.id} value={res.id}>
+                    {res.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Desktop practitioner list */}
+            <div className="hidden md:block space-y-1.5">
               {resources.map((res) => {
                 const isSelected = selectedResource === res.id;
                 return (
@@ -204,7 +220,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-2">
+            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1.5 sm:mb-2">
               Slot Duration
             </label>
             <div className="grid grid-cols-3 gap-1 bg-[#f0f2f5] p-1 rounded-lg">
@@ -224,7 +240,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           </div>
 
-          <div className="p-3 bg-[#e9edef]/60 rounded-xl border border-[#d1d7db] text-xs space-y-1 text-[#54656f]">
+          <div className="p-3 bg-[#e9edef]/60 rounded-xl border border-[#d1d7db] text-xs space-y-1 text-[#54656f] hidden sm:block">
             <div className="font-semibold text-[#111b21]">WhatsApp Automation:</div>
             <p>
               When a booking is confirmed, Tharo OS automatically updates the calendar and delivers an immediate WhatsApp confirmation to the patient with location and appointment details.
@@ -232,11 +248,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </div>
 
-        {/* Right Side: Available Slots Grid */}
-        <div className="flex-1 bg-white rounded-xl border border-[#e9edef] shadow-xs flex flex-col overflow-hidden">
-          <div className="h-10 px-4 border-b border-[#e9edef] bg-[#f0f2f5] flex items-center justify-between">
+        {/* Right Side: Available Slots Grid (Scrolls naturally on mobile, internal scroll on desktop) */}
+        <div className="w-full md:flex-1 bg-white rounded-xl border border-[#e9edef] shadow-xs flex flex-col md:overflow-hidden shrink-0 md:shrink">
+          <div className="h-10 px-4 border-b border-[#e9edef] bg-[#f0f2f5] flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-[#111b21]">
-              Daily Schedule for {new Date(selectedDate).toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+              Daily Schedule for {new Date(selectedDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}
             </span>
             <div className="flex items-center gap-3 text-[11px] font-medium text-[#54656f]">
               <span className="flex items-center gap-1">
@@ -250,7 +266,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5">
+          <div className="p-3.5 sm:p-5 md:flex-1 md:overflow-y-auto">
             {isLoading ? (
               <div className="py-12 text-center text-xs text-[#8696a0]">
                 Scanning calendar availability...
@@ -260,7 +276,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 No slots configured for this resource on this day.
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
                 {slots.map((slot, idx) => (
                   <button
                     key={idx}

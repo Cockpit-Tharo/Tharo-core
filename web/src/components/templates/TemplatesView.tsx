@@ -15,7 +15,9 @@ import {
   PhoneCall,
   Check,
   Send,
-  Trash2
+  Trash2,
+  ArrowLeft,
+  Smartphone
 } from 'lucide-react';
 import { CreateTemplateModal } from './CreateTemplateModal';
 import { DispatchTemplateModal } from './DispatchTemplateModal';
@@ -41,6 +43,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
+  const [mobileView, setMobileView] = useState<'list' | 'preview'>('list');
   
   // Real-time variable tester values
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
@@ -85,7 +88,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     fetchTemplates();
   }, [tenant?.slug, selectedCategory, selectedStatus, searchQuery]);
 
-  const selectTemplate = (tpl: MetaTemplate) => {
+  const selectTemplate = (tpl: MetaTemplate, openMobilePreview = false) => {
     setActiveTemplate(tpl);
     const bodyComp = (tpl.components || []).find(c => c.type === 'BODY');
     const rawBody = bodyComp?.text || '';
@@ -100,6 +103,9 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       else initialVars[v] = 'Care Desk';
     });
     setVariableValues(initialVars);
+    if (openMobilePreview) {
+      setMobileView('preview');
+    }
   };
 
   const handleSyncFromMeta = async () => {
@@ -232,10 +238,38 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </div>
       </div>
 
+      {/* Mobile View Switcher (Templates List vs Live Device Preview) */}
+      <div className="lg:hidden px-3 sm:px-4 py-2 bg-white border-b border-[#e9edef] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-1 bg-[#f0f2f5] p-1 rounded-lg w-full">
+          <button
+            onClick={() => setMobileView('list')}
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition flex items-center justify-center gap-1.5 ${
+              mobileView === 'list'
+                ? 'bg-white text-[#008069] shadow-xs'
+                : 'text-[#54656f] hover:text-[#111b21]'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Templates ({templates.length})</span>
+          </button>
+          <button
+            onClick={() => setMobileView('preview')}
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition flex items-center justify-center gap-1.5 ${
+              mobileView === 'preview'
+                ? 'bg-white text-[#008069] shadow-xs'
+                : 'text-[#54656f] hover:text-[#111b21]'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Live Preview</span>
+          </button>
+        </div>
+      </div>
+
       {/* 3. Main Workspace Grid */}
-      <div className="flex-1 p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-y-auto lg:overflow-hidden">
+      <div className="flex-1 p-3 sm:p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-hidden">
         {/* Left: Template Cards Column */}
-        <div className="overflow-y-auto pr-1 space-y-3">
+        <div className={`${mobileView === 'list' ? 'flex' : 'hidden'} lg:flex flex-col overflow-y-auto pr-0 lg:pr-1 space-y-3 pb-24 lg:pb-0`}>
           {templates.length === 0 ? (
             <div className="bg-white rounded-lg p-10 text-center border border-dashed border-[#d1d7db] text-[#667781]">
               <FileText className="w-8 h-8 mx-auto mb-2 opacity-40 text-[#008069]" />
@@ -251,7 +285,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               return (
                 <div
                   key={tpl._id}
-                  onClick={() => selectTemplate(tpl)}
+                  onClick={() => selectTemplate(tpl, true)}
                   className={`bg-white rounded-lg p-4 border transition-all cursor-pointer shadow-xs ${
                     isSelected
                       ? 'border-[#008069] ring-1 ring-[#008069] bg-[#fcfdfd]'
@@ -295,8 +329,11 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     <span className="text-[#667781]">Cost: INR 0.85 (Meta Fee)</span>
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => selectTemplate(tpl)}
-                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#f0f2f5] hover:bg-[#e4e7eb] text-[#111b21] rounded"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectTemplate(tpl, true);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#008069] text-white hover:bg-[#00725c] rounded shadow-2xs"
                       >
                         Preview & Test
                       </button>
@@ -316,21 +353,29 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </div>
 
         {/* Right: WhatsApp Device Simulator & Variable Form */}
-        <div className="bg-white rounded-xl border border-[#e9edef] flex flex-col overflow-hidden shadow-sm">
+        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex bg-white rounded-xl border border-[#e9edef] flex-col overflow-hidden shadow-sm h-full`}>
           {/* Phone Mockup Screen Top */}
-          <div className="bg-[#008069] text-white px-4 py-2.5 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-[12px]">
+          <div className="bg-[#008069] text-white px-3 sm:px-4 py-2.5 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              {/* Mobile Back Button to Template List */}
+              <button
+                onClick={() => setMobileView('list')}
+                className="lg:hidden p-1 -ml-1 rounded-full hover:bg-white/20 text-white transition mr-0.5"
+                title="Back to Templates"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-[12px] shrink-0">
                 TC
               </div>
-              <div>
-                <div className="font-bold text-[13px] leading-tight">
+              <div className="min-w-0">
+                <div className="font-bold text-[13px] leading-tight truncate">
                   {tenant?.name || 'Tharo Official Account'}
                 </div>
                 <div className="text-[10px] text-white/80">Verified Business Account</div>
               </div>
             </div>
-            <div className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-semibold">
+            <div className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-semibold shrink-0">
               Meta Fee: INR 0.85
             </div>
           </div>
