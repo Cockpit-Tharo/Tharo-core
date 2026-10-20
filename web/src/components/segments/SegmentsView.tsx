@@ -27,7 +27,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
   tenant,
   onLaunchCampaign,
 }) => {
-  const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [availableTags, setAvailableTags] = useState<{ name: string; count?: number }[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedStages, setSelectedStages] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -46,7 +46,12 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
     const fetchTags = async () => {
       try {
         const res = await apiClient(`/api/tenants/${tenant.slug}/tags`);
-        setAvailableTags(res.tags || []);
+        const raw = res.tags || [];
+        const parsed = raw.map((t: any) => {
+          if (typeof t === 'string') return { name: t };
+          return { name: t.name || String(t), count: t.count };
+        });
+        setAvailableTags(parsed);
       } catch (err) {
         console.error('Failed to load tags:', err);
       }
@@ -281,18 +286,27 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
                 <span className="text-xs text-[#8696a0] italic">No tags in database</span>
               ) : (
                 availableTags.map((tag) => {
-                  const isSelected = selectedTags.includes(tag);
+                  const isSelected = selectedTags.includes(tag.name);
                   return (
                     <button
-                      key={tag}
-                      onClick={() => toggleTag(tag)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                      key={tag.name}
+                      onClick={() => toggleTag(tag.name)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition flex items-center gap-1.5 ${
                         isSelected
-                          ? 'bg-[#008069] text-white border-[#008069]'
+                          ? 'bg-[#008069] text-white border-[#008069] shadow-2xs'
                           : 'bg-[#f0f2f5] text-[#54656f] border-[#d1d7db] hover:bg-[#e9edef]'
                       }`}
                     >
-                      {tag}
+                      <span>{tag.name}</span>
+                      {tag.count !== undefined && (
+                        <span
+                          className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${
+                            isSelected ? 'bg-white/20 text-white' : 'bg-[#e2e8f0] text-[#54656f]'
+                          }`}
+                        >
+                          {tag.count}
+                        </span>
+                      )}
                     </button>
                   );
                 })

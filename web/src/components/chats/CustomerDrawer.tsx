@@ -200,20 +200,23 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             {(!customer.tags || customer.tags.length === 0) ? (
               <span className="text-xs text-[#8696a0] italic">No tags assigned</span>
             ) : (
-              customer.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#e9edef] text-[#111b21] border border-[#d1d7db]"
-                >
-                  <span>{tag}</span>
-                  <button
-                    onClick={() => handleRemoveTag(tag)}
-                    className="hover:text-red-500 transition"
+              customer.tags.map((rawTag, idx) => {
+                const tag = typeof rawTag === 'string' ? rawTag : (rawTag as any)?.name || String(rawTag);
+                return (
+                  <span
+                    key={`${tag}-${idx}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#e9edef] text-[#111b21] border border-[#d1d7db]"
                   >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))
+                    <span>{tag}</span>
+                    <button
+                      onClick={() => handleRemoveTag(tag)}
+                      className="hover:text-red-500 transition"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                );
+              })
             )}
           </div>
           <form onSubmit={handleAddTag} className="flex gap-1.5">
