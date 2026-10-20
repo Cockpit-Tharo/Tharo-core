@@ -138,34 +138,34 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden">
       {/* Top Bar */}
-      <div className="h-[54px] px-6 border-b border-[#e9edef] bg-white flex items-center justify-between shrink-0 shadow-xs">
-        <div className="flex items-center gap-3">
+      <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-xs">
+        <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-[#008069]" />
-            <h1 className="text-[17px] font-bold text-[#111b21] tracking-tight">
-              Customer Segmentation Studio
+            <h1 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] tracking-tight">
+              Customer Segmentation
             </h1>
           </div>
           <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-medium font-mono">
-            {totalCount} matching contacts
+            {totalCount} contacts
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <button
             onClick={handleResetFilters}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] rounded-lg border border-[#d1d7db] transition"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] rounded-lg border border-[#d1d7db] transition"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Filters</span>
+            <span className="hidden sm:inline">Reset</span>
           </button>
 
           <button
             onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] rounded-lg border border-[#d1d7db] transition"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] rounded-lg border border-[#d1d7db] transition"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>CSV</span>
           </button>
 
           <button
@@ -178,18 +178,18 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
               })
             }
             disabled={totalCount === 0}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-xs transition disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-xs transition disabled:opacity-50"
           >
             <Megaphone className="w-3.5 h-3.5" />
-            <span>Launch Campaign</span>
+            <span>Launch</span>
           </button>
         </div>
       </div>
 
       {/* Main Studio Body */}
-      <div className="flex-1 flex overflow-hidden p-4 gap-4">
+      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-4">
         {/* Left Column: Filter Controls */}
-        <div className="w-80 bg-white rounded-xl border border-[#e9edef] shadow-xs p-4 flex flex-col h-full overflow-y-auto shrink-0 space-y-5">
+        <div className="w-full md:w-80 bg-white rounded-xl border border-[#e9edef] shadow-xs p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-5">
           <div className="flex items-center gap-2 text-xs font-bold text-[#111b21] uppercase tracking-wider pb-2 border-b border-[#e9edef]">
             <Filter className="w-4 h-4 text-[#008069]" />
             <span>Multi-Criteria Filters</span>

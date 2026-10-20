@@ -21,7 +21,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Layers,
-  Filter
+  Filter,
+  ArrowLeft,
+  Plus,
+  X
 } from 'lucide-react';
 import { SnippetsModal } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -54,6 +57,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [showQuickActions, setShowQuickActions] = useState(false);
 
   // Modals
   const [isSnippetsOpen, setIsSnippetsOpen] = useState(false);
@@ -86,9 +90,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       const res = await apiClient(url);
       setCustomers(res.customers || []);
 
-      // If active customer not set or no longer exists, select first
+      // If active customer not set or no longer exists, select first only on desktop
       if (!activeCustomer && res.customers && res.customers.length > 0) {
-        onSelectCustomer(res.customers[0]);
+        if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+          onSelectCustomer(res.customers[0]);
+        }
       }
     } catch (err) {
       console.error('Failed to fetch customers:', err);
@@ -209,9 +215,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const windowStatus = get24HourStatus();
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-white select-none">
+    <div className="flex-1 flex overflow-hidden bg-white select-none relative">
       {/* ── COLUMN 1 & 2: QUEUES & CONVERSATION LIST ── */}
-      <div className="w-80 md:w-96 border-r border-[#e9edef] flex flex-col h-full bg-[#f0f2f5]/40 shrink-0">
+      <div
+        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] flex flex-col h-full bg-[#f0f2f5]/40 shrink-0 ${
+          activeCustomer ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         {/* Top Header / Channel Selector */}
         <div className="h-[54px] px-3.5 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
           <div className="flex items-center gap-2">
@@ -256,7 +266,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               placeholder="Search or start new chat..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069]"
+              className="w-full pl-9 pr-3 py-2 text-base md:text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069]"
             />
           </div>
         </div>
@@ -278,7 +288,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <div
                   key={c._id}
                   onClick={() => onSelectCustomer(c)}
-                  className={`p-3 flex items-start gap-3 cursor-pointer transition ${
+                  className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
                     isSelected ? 'bg-[#ebebeb]' : 'hover:bg-[#f5f6f6] bg-white'
                   }`}
                 >
@@ -287,7 +297,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-xs font-semibold text-[#111b21] truncate">
+                      <span className="text-sm md:text-xs font-semibold text-[#111b21] truncate">
                         {c.name || c.phone}
                       </span>
                       {c.lastInteraction && (
@@ -300,7 +310,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center justify-between text-xs text-[#54656f]">
-                      <span className="truncate text-[11px]">{c.phone}</span>
+                      <span className="truncate text-xs md:text-[11px]">{c.phone}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         {c.slaBreached && (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 text-red-700">
@@ -324,78 +334,101 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       {/* ── COLUMN 3: ACTIVE CONVERSATION THREAD ── */}
       {activeCustomer ? (
-        <div className="flex-1 flex flex-col h-full bg-[#efeae2] relative min-w-0">
+        <div
+          className={`flex-1 flex flex-col h-full bg-[#efeae2] relative min-w-0 ${
+            activeCustomer ? 'flex w-full' : 'hidden md:flex'
+          }`}
+        >
           {/* Thread Header */}
-          <div className="h-[54px] px-4 border-b border-[#d1d7db] bg-[#f0f2f5] flex items-center justify-between shrink-0 select-none shadow-xs">
-            {/* Customer Info */}
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-bold text-xs shrink-0">
-                {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <div className="text-xs font-bold text-[#111b21] flex items-center gap-2">
-                  <span>{activeCustomer.name}</span>
-                  <span className="text-[11px] font-normal text-[#54656f] font-mono">
-                    {activeCustomer.phone}
-                  </span>
+          <div className="h-[54px] px-3 md:px-4 border-b border-[#d1d7db] bg-[#f0f2f5] flex items-center justify-between shrink-0 select-none shadow-xs">
+            {/* Customer Info & Mobile Back Button */}
+            <div className="flex items-center gap-2 min-w-0">
+              {/* Back to chat list on mobile */}
+              <button
+                onClick={() => onSelectCustomer(null)}
+                className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/5 text-[#54656f] transition shrink-0"
+                aria-label="Back to contacts"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+
+              <div
+                onClick={() => setIsDrawerOpen(true)}
+                className="flex items-center gap-2.5 min-w-0 cursor-pointer hover:opacity-90 transition"
+                title="View customer profile"
+              >
+                <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                  {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
                 </div>
-                <div className="flex items-center gap-2 text-[10px]">
-                  <span
-                    className={`inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-full ${
-                      windowStatus.isOpen
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
+                <div className="min-w-0">
+                  <div className="text-xs md:text-sm font-bold text-[#111b21] flex items-center gap-2 truncate">
+                    <span className="truncate">{activeCustomer.name}</span>
+                    <span className="text-[11px] font-normal text-[#54656f] font-mono hidden sm:inline">
+                      {activeCustomer.phone}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px]">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        windowStatus.isOpen ? 'bg-emerald-600' : 'bg-amber-600'
+                      className={`inline-flex items-center gap-1 font-semibold px-1.5 py-0.2 rounded-full ${
+                        windowStatus.isOpen
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
                       }`}
-                    ></span>
-                    <span>{windowStatus.text}</span>
-                  </span>
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          windowStatus.isOpen ? 'bg-emerald-600' : 'bg-amber-600'
+                        }`}
+                      />
+                      <span>{windowStatus.text}</span>
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* Action Bar */}
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setIsSnippetsOpen(true)}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                title="Canned Shortcuts"
-              >
-                <FileText className="w-3.5 h-3.5 text-[#008069]" />
-                <span className="hidden sm:inline">Snippets</span>
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Desktop Quick Modals */}
+              <div className="hidden md:flex items-center gap-1.5">
+                <button
+                  onClick={() => setIsSnippetsOpen(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                  title="Canned Shortcuts"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#008069]" />
+                  <span className="hidden sm:inline">Snippets</span>
+                </button>
 
-              <button
-                onClick={() => setIsButtonsOpen(true)}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                title="Interactive Buttons"
-              >
-                <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
-                <span className="hidden sm:inline">Buttons</span>
-              </button>
+                <button
+                  onClick={() => setIsButtonsOpen(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                  title="Interactive Buttons"
+                >
+                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
+                  <span className="hidden sm:inline">Buttons</span>
+                </button>
 
-              <button
-                onClick={() => setIsPdfOpen(true)}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                title="Send PDF Document"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
-                <span className="hidden sm:inline">PDF Receipt</span>
-              </button>
+                <button
+                  onClick={() => setIsPdfOpen(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                  title="Send PDF Document"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
+                  <span className="hidden sm:inline">PDF Receipt</span>
+                </button>
 
-              <button
-                onClick={() => setIsTemplateModalOpen(true)}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-xs transition"
-                title="Send Approved Template"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Template</span>
-              </button>
+                <button
+                  onClick={() => setIsTemplateModalOpen(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-xs transition"
+                  title="Send Approved Template"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Template</span>
+                </button>
+              </div>
 
+              {/* CRM Info Toggle Button (both mobile and desktop) */}
               <button
                 onClick={() => setIsDrawerOpen(!isDrawerOpen)}
                 className={`p-1.5 rounded-md border border-[#d1d7db] transition ${
@@ -493,7 +526,57 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
 
           {/* Composer Footer */}
-          <div className="p-3 bg-[#f0f2f5] border-t border-[#d1d7db] shrink-0">
+          <div className="p-2.5 md:p-3 bg-[#f0f2f5] border-t border-[#d1d7db] shrink-0">
+            {/* Mobile Collapsible Quick Actions Bar */}
+            {showQuickActions && (
+              <div className="md:hidden flex items-center gap-1.5 pb-2.5 overflow-x-auto scrollbar-none">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSnippetsOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#008069]" />
+                  <span>Snippets</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsButtonsOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
+                >
+                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
+                  <span>Buttons</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPdfOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
+                  <span>PDF Receipt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTemplateModalOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#008069] rounded-md shrink-0 shadow-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Template</span>
+                </button>
+              </div>
+            )}
+
             {/* Mode Switch: Internal Note vs Customer Message */}
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
@@ -525,13 +608,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               {!windowStatus.isOpen && !isInternalNote && (
                 <div className="text-[11px] text-amber-800 font-medium flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Free-form replies disabled. Use template button.</span>
+                  <span className="hidden sm:inline">Free-form replies disabled. Use template button.</span>
+                  <span className="sm:hidden">Template only</span>
                 </div>
               )}
             </div>
 
             {/* Input Box & Action */}
             <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+              {/* Mobile Quick Action Toggle (+) */}
+              <button
+                type="button"
+                onClick={() => setShowQuickActions(!showQuickActions)}
+                className={`md:hidden w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition ${
+                  showQuickActions
+                    ? 'bg-black/10 text-[#111b21] border-[#d1d7db]'
+                    : 'bg-white text-[#54656f] border-[#d1d7db] hover:bg-slate-50'
+                }`}
+                aria-label="Toggle Quick Actions"
+              >
+                {showQuickActions ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              </button>
+
               <textarea
                 rows={2}
                 value={inputText}
@@ -545,7 +643,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     : 'Customer window closed. Click Template button above to re-engage...'
                 }
                 disabled={!windowStatus.isOpen && !isInternalNote}
-                className="flex-1 px-3 py-2 text-xs bg-white border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed"
+                className="flex-1 px-3 py-2 text-base md:text-xs bg-white border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug"
               />
 
               <button
@@ -565,7 +663,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col items-center justify-center bg-[#f0f2f5] text-[#54656f] p-8 text-center">
+        <div className="hidden md:flex flex-1 flex-col items-center justify-center bg-[#f0f2f5] text-[#54656f] p-8 text-center">
           <div className="w-16 h-16 rounded-full bg-white flex items-center justify-center shadow-xs border border-[#e9edef] mb-3">
             <User className="w-8 h-8 text-[#008069]" />
           </div>

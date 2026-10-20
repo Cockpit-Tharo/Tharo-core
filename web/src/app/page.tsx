@@ -10,6 +10,7 @@ import { TemplatesView } from '@/components/templates/TemplatesView';
 import { SimulatorView } from '@/components/simulator/SimulatorView';
 import { CalendarView } from '@/components/calendar/CalendarView';
 import { BroadcastView } from '@/components/broadcast/BroadcastView';
+import { MessageSquare, Users, FileText, Calendar, Megaphone, Play } from 'lucide-react';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<TabType>('chats');
@@ -65,7 +66,7 @@ export default function Home() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#efeae2] font-sans antialiased">
+    <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-[#efeae2] font-sans antialiased">
       {/* Top Header */}
       <Header
         activeTab={activeTab}
@@ -133,6 +134,71 @@ export default function Home() {
           />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar (Hidden when inside active chat on mobile) */}
+      {!(activeTab === 'chats' && activeCustomer !== null) && (
+        <nav className="xl:hidden h-[54px] bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
+          <button
+            onClick={() => setActiveTab('chats')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'chats' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>Chats</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('segments')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'segments' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Segments</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('templates')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'templates' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Templates</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('calendar')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'calendar' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            <span>Calendar</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('broadcast')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'broadcast' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <Megaphone className="w-4 h-4" />
+            <span>Broadcast</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('simulator')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'simulator' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <Play className="w-4 h-4" />
+            <span>Simulator</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

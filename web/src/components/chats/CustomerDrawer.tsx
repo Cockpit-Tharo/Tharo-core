@@ -106,20 +106,27 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   };
 
   return (
-    <div className="w-80 border-l border-[#e9edef] bg-white flex flex-col h-full shrink-0 select-none">
-      {/* Drawer Header */}
-      <div className="h-[54px] px-4 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
-        <span className="text-[14px] font-semibold text-[#111b21]">Contact Details</span>
-        <button
-          onClick={onClose}
-          className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] transition"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+    <>
+      {/* Mobile/Tablet Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/40 z-40 xl:hidden backdrop-blur-xs transition-opacity"
+        onClick={onClose}
+      />
 
-      {/* Drawer Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+      <aside className="fixed xl:static inset-y-0 right-0 z-50 w-full sm:w-85 xl:w-80 bg-white border-l border-[#e9edef] flex flex-col h-full shrink-0 select-none shadow-2xl xl:shadow-none">
+        {/* Drawer Header */}
+        <div className="h-[54px] px-4 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
+          <span className="text-[14px] font-semibold text-[#111b21]">Contact Details</span>
+          <button
+            onClick={onClose}
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Drawer Body */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
         {/* Profile Card */}
         <div className="flex flex-col items-center text-center p-4 bg-[#f0f2f5]/50 rounded-xl border border-[#e9edef]">
           <div className="w-16 h-16 rounded-full bg-[#008069] text-white flex items-center justify-center text-xl font-bold mb-2 shadow-sm">
@@ -265,6 +272,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           </div>
         )}
       </div>
-    </div>
-  );
+    </aside>
+  </>
+);
 };

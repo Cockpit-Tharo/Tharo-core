@@ -146,18 +146,18 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const buttonsComp = (activeTemplate?.components || []).find(c => c.type === 'BUTTONS');
 
   return (
-    <div className="flex flex-col h-[calc(100vh-54px)] bg-[#f0f2f5] overflow-hidden">
+    <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] overflow-hidden">
       {/* 1. Header Overview Bar */}
-      <div className="bg-white px-6 py-3.5 border-b border-[#e9edef] flex items-center justify-between shrink-0 shadow-sm">
+      <div className="bg-white px-4 py-3 sm:px-6 border-b border-[#e9edef] flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-sm">
         <div>
-          <h2 className="text-[17px] font-bold text-[#111b21] m-0">WhatsApp Message Templates</h2>
-          <p className="text-[12px] text-[#667781] m-0">
-            Pre-approved message templates for outbound messaging, notifications, and campaigns outside the 24-hour customer window.
+          <h2 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] m-0">WhatsApp Templates</h2>
+          <p className="text-[11px] sm:text-[12px] text-[#667781] m-0">
+            Pre-approved message templates for outbound messaging and campaigns.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold">
             <span className="px-2.5 py-1 rounded-full bg-[#f0f2f5] text-[#54656f] border border-[#d1d7db]">
               Total: {stats.total}
             </span>
@@ -174,15 +174,15 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           <button
             onClick={handleSyncFromMeta}
             disabled={isSyncing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[#f0f2f5] hover:bg-[#e4e7eb] text-[#111b21] border border-[#d1d7db] transition-all disabled:opacity-50"
+            className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md text-[11px] sm:text-[12px] font-medium bg-[#f0f2f5] hover:bg-[#e4e7eb] text-[#111b21] border border-[#d1d7db] transition-all disabled:opacity-50"
           >
             <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Sync from Meta</span>
+            <span>Sync</span>
           </button>
 
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-semibold bg-[#008069] hover:bg-[#006a56] text-white shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-3 py-1 sm:px-3 sm:py-1.5 rounded-md text-[11px] sm:text-[12px] font-semibold bg-[#008069] hover:bg-[#006a56] text-white shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>New Template</span>
@@ -191,8 +191,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       </div>
 
       {/* 2. Filter & Search Bar */}
-      <div className="bg-white px-6 py-2 border-b border-[#e9edef] flex items-center gap-4 flex-wrap shrink-0">
-        <div className="relative flex-1 max-w-[280px]">
+      <div className="bg-white px-4 py-2 sm:px-6 border-b border-[#e9edef] flex items-center gap-2 sm:gap-4 flex-wrap shrink-0">
+        <div className="relative flex-1 min-w-[200px] max-w-[280px]">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#667781]" />
           <input
             type="text"
@@ -203,12 +203,12 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef]">
+        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef] overflow-x-auto">
           {['ALL', 'UTILITY', 'MARKETING', 'AUTHENTICATION'].map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded whitespace-nowrap ${
                 selectedCategory === cat ? 'bg-white text-[#008069] shadow-xs' : 'text-[#667781] hover:text-[#111b21]'
               }`}
             >
@@ -217,12 +217,12 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef]">
+        <div className="flex items-center gap-1 bg-[#f0f2f5] p-0.5 rounded-md border border-[#e9edef] overflow-x-auto">
           {['ALL', 'APPROVED', 'PENDING', 'REJECTED'].map((st) => (
             <button
               key={st}
               onClick={() => setSelectedStatus(st)}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+              className={`px-2.5 py-1 text-[11px] font-semibold rounded whitespace-nowrap ${
                 selectedStatus === st ? 'bg-white text-[#008069] shadow-xs' : 'text-[#667781] hover:text-[#111b21]'
               }`}
             >
@@ -233,7 +233,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       </div>
 
       {/* 3. Main Workspace Grid */}
-      <div className="flex-1 p-6 grid grid-cols-[1fr_420px] gap-6 overflow-hidden">
+      <div className="flex-1 p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-y-auto lg:overflow-hidden">
         {/* Left: Template Cards Column */}
         <div className="overflow-y-auto pr-1 space-y-3">
           {templates.length === 0 ? (
