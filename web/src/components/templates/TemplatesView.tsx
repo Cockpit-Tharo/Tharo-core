@@ -153,8 +153,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] overflow-hidden">
-      {/* 1. Header Overview Bar */}
-      <div className="bg-white px-4 py-3 sm:px-6 border-b border-[#e9edef] flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-sm">
+      {/* 1. Header Overview Bar (Hidden on mobile when in live preview to maximize simulator canvas) */}
+      <div className={`${mobileView === 'preview' ? 'hidden lg:flex' : 'flex'} bg-white px-4 py-2.5 sm:px-6 border-b border-[#e9edef] flex-wrap items-center justify-between gap-3 shrink-0 shadow-xs`}>
         <div>
           <h2 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] m-0">WhatsApp Templates</h2>
           <p className="text-[11px] sm:text-[12px] text-[#667781] m-0">
@@ -196,8 +196,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Filter & Search Bar */}
-      <div className="bg-white px-4 py-2 sm:px-6 border-b border-[#e9edef] flex items-center gap-2 sm:gap-4 flex-wrap shrink-0">
+      {/* 2. Filter & Search Bar (Hidden on mobile when in live preview) */}
+      <div className={`${mobileView === 'preview' ? 'hidden lg:flex' : 'flex'} bg-white px-4 py-2 sm:px-6 border-b border-[#e9edef] items-center gap-2 sm:gap-4 flex-wrap shrink-0`}>
         <div className="relative flex-1 min-w-[200px] max-w-[280px]">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#667781]" />
           <input
@@ -381,64 +381,84 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           </div>
 
           {/* Sand WhatsApp Chat Canvas */}
-          <div className="flex-1 bg-[#efeae2] p-4 overflow-y-auto flex flex-col justify-start">
-            <div className="max-w-[340px] ml-auto bg-[#d9fdd3] rounded-lg p-3 shadow-xs border border-[#cbeec5]/60">
-              {/* Header */}
-              {headerComp?.text && (
-                <div className="font-bold text-[13px] text-[#111b21] mb-1.5 pb-1 border-b border-black/5">
-                  {headerComp.text}
+          <div className="flex-1 bg-[#efeae2] p-4 overflow-y-auto flex flex-col justify-start min-h-0">
+            {!activeTemplate ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-[#54656f] my-auto">
+                <div className="w-12 h-12 rounded-full bg-[#008069]/10 text-[#008069] flex items-center justify-center mb-3 shadow-xs">
+                  <Smartphone className="w-6 h-6" />
                 </div>
-              )}
-
-              {/* Body */}
-              <div className="text-[12.5px] text-[#111b21] leading-relaxed whitespace-pre-wrap">
-                {renderBubbleBody()}
+                <div className="text-sm font-bold text-[#111b21] mb-1">No Template Selected</div>
+                <p className="text-xs text-[#667781] max-w-xs mb-3 leading-relaxed">
+                  {templates.length === 0
+                    ? 'No templates found in library. Tap "Sync" or seed sample templates from the Workspace Menu.'
+                    : 'Choose an approved template to preview its message layout, buttons, and test variable insertion.'}
+                </p>
+                {templates.length > 0 && (
+                  <button
+                    onClick={() => setMobileView('list')}
+                    className="px-3.5 py-1.5 bg-[#008069] hover:bg-[#00725c] text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                  >
+                    Browse Templates
+                  </button>
+                )}
               </div>
+            ) : (
+              <div className="max-w-[340px] ml-auto bg-[#d9fdd3] rounded-lg p-3 shadow-xs border border-[#cbeec5]/60 my-auto sm:my-0">
+                {/* Header */}
+                {headerComp?.text && (
+                  <div className="font-bold text-[13px] text-[#111b21] mb-1.5 pb-1 border-b border-black/5">
+                    {headerComp.text}
+                  </div>
+                )}
 
-              {/* Footer */}
-              {footerComp?.text && (
-                <div className="text-[10px] text-[#667781] mt-1.5">{footerComp.text}</div>
-              )}
-
-              {/* Timestamp & Double Checkmarks */}
-              <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781]">
-                <span>10:45 AM</span>
-                <span className="flex">
-                  <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5]" />
-                  <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5] -ml-2" />
-                </span>
-              </div>
-
-              {/* Action Buttons */}
-              {buttonsComp?.buttons && buttonsComp.buttons.length > 0 && (
-                <div className="mt-2 pt-1.5 border-t border-black/8 space-y-1">
-                  {buttonsComp.buttons.map((btn, idx) => (
-                    <div
-                      key={idx}
-                      className="bg-white border border-[#d1d7db] text-[#008069] text-[11px] font-bold py-1.5 px-3 rounded text-center flex items-center justify-center gap-1.5 shadow-2xs"
-                    >
-                      {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
-                      {btn.type === 'PHONE_NUMBER' && <PhoneCall className="w-3 h-3" />}
-                      <span>{btn.text}</span>
-                    </div>
-                  ))}
+                {/* Body */}
+                <div className="text-[12.5px] text-[#111b21] leading-relaxed whitespace-pre-wrap">
+                  {renderBubbleBody()}
                 </div>
-              )}
-            </div>
+
+                {/* Footer */}
+                {footerComp?.text && (
+                  <div className="text-[10px] text-[#667781] mt-1.5">{footerComp.text}</div>
+                )}
+
+                {/* Timestamp & Double Checkmarks */}
+                <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781]">
+                  <span>10:45 AM</span>
+                  <span className="flex">
+                    <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5]" />
+                    <Check className="w-3 h-3 text-[#53bdeb] stroke-[2.5] -ml-2" />
+                  </span>
+                </div>
+
+                {/* Action Buttons */}
+                {buttonsComp?.buttons && buttonsComp.buttons.length > 0 && (
+                  <div className="mt-2 pt-1.5 border-t border-black/8 space-y-1">
+                    {buttonsComp.buttons.map((btn, idx) => (
+                      <div
+                        key={idx}
+                        className="bg-white border border-[#d1d7db] text-[#008069] text-[11px] font-bold py-1.5 px-3 rounded text-center flex items-center justify-center gap-1.5 shadow-2xs"
+                      >
+                        {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
+                        {btn.type === 'PHONE_NUMBER' && <PhoneCall className="w-3 h-3" />}
+                        <span>{btn.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Real-time Variable Tester Inputs */}
-          <div className="p-3.5 bg-white border-t border-[#e9edef] shrink-0">
-            <div className="flex items-center justify-between text-[11px] font-bold text-[#111b21] mb-2">
-              <span>Dynamic Variable Placeholders</span>
-              <span className="text-[10px] font-normal text-[#667781]">Live preview updates</span>
-            </div>
+          {/* Real-time Variable Tester Inputs (Only shown when active template has variables) */}
+          {activeTemplate && Object.keys(variableValues).length > 0 && (
+            <div className="p-3 sm:p-3.5 bg-white border-t border-[#e9edef] shrink-0">
+              <div className="flex items-center justify-between text-[11px] font-bold text-[#111b21] mb-1.5">
+                <span>Dynamic Variable Placeholders</span>
+                <span className="text-[10px] font-normal text-[#667781]">Live preview updates</span>
+              </div>
 
-            <div className="max-h-[110px] overflow-y-auto space-y-1.5 pr-1">
-              {Object.keys(variableValues).length === 0 ? (
-                <div className="text-[11px] text-[#667781]">No variables in selected template.</div>
-              ) : (
-                Object.keys(variableValues).map((varKey) => (
+              <div className="max-h-[100px] overflow-y-auto space-y-1.5 pr-1">
+                {Object.keys(variableValues).map((varKey) => (
                   <div key={varKey} className="flex items-center gap-2">
                     <span className="font-mono text-[10px] font-bold bg-[#f0f2f5] text-[#111b21] px-2 py-0.5 rounded min-w-[40px] text-center">
                       {varKey}
@@ -452,24 +472,26 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       className="flex-1 px-2 py-0.5 text-[11.5px] border border-[#d1d7db] rounded focus:border-[#008069] outline-none"
                     />
                   </div>
-                ))
-              )}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Action Footer */}
-          <div className="px-4 py-3 bg-[#f7f8fa] border-t border-[#e9edef] flex items-center justify-between shrink-0">
+          <div className="px-4 py-2.5 sm:py-3 bg-[#f7f8fa] border-t border-[#e9edef] flex items-center justify-between shrink-0 pb-16 sm:pb-3">
             <button
               onClick={() => {
                 if (activeTemplate) onSelectForBroadcast(activeTemplate.name);
               }}
-              className="text-[12px] font-semibold text-[#54656f] hover:text-[#111b21]"
+              disabled={!activeTemplate}
+              className="text-[12px] font-semibold text-[#54656f] hover:text-[#111b21] disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Use in Broadcast
             </button>
             <button
               onClick={() => setIsDispatchModalOpen(true)}
-              className="flex items-center gap-1.5 bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold px-3.5 py-1.5 rounded-md shadow-sm transition-all"
+              disabled={!activeTemplate}
+              className="flex items-center gap-1.5 bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold px-3.5 py-1.5 rounded-md shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Dispatch Test</span>
