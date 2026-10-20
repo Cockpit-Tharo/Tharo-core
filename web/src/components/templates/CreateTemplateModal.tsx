@@ -267,7 +267,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
           {/* Right: Live Side-by-Side Preview */}
           <div className="bg-[#efeae2] rounded-xl border border-[#d1d7db] p-3.5 flex flex-col justify-start overflow-hidden">
             <div className="text-[11px] font-bold text-[#008069] mb-2 uppercase tracking-wider text-center">
-              Live Phone Preview
+              Phone Preview
             </div>
 
             <div className="bg-[#d9fdd3] rounded-lg p-3 shadow-xs border border-[#cbeec5]/60 text-[12px] text-[#111b21]">

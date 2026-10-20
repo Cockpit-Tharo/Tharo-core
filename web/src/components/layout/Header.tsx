@@ -67,16 +67,6 @@ export const Header: React.FC<HeaderProps> = ({
             <MessageSquare className="w-5 h-5 fill-white text-[#008069]" />
             <span className="truncate">Tharo WhatsApp</span>
           </div>
-
-          {/* Connection status */}
-          <span
-            className="w-2.5 h-2.5 rounded-full bg-[#25d366] animate-pulse md:hidden"
-            title="Connected"
-          />
-          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-medium">
-            <span className="w-2 h-2 rounded-full bg-[#25d366] animate-pulse" />
-            <span>Connected</span>
-          </div>
         </div>
 
         {/* Desktop Apple-style Segmented Control Pills (5 Core Operator Tabs) */}
@@ -165,11 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="p-3.5 rounded-xl border border-[#008069]/30 bg-[#008069]/5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-[#008069] uppercase tracking-wider">
-                    Connected WhatsApp Line
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    High Quality
+                    WhatsApp Line
                   </span>
                 </div>
                 <p className="font-bold text-sm text-[#111b21]">
@@ -216,9 +202,8 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="space-y-1.5">
                   <div className="p-2.5 rounded-lg border border-[#e9edef] bg-white flex items-center justify-between text-xs">
                     <div>
-                      <div className="font-semibold text-[#111b21] flex items-center gap-1.5">
+                      <div className="font-semibold text-[#111b21]">
                         <span className="capitalize">{tenant?.vertical || 'Dental'} Clinic Adapter</span>
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       </div>
                       <div className="text-[11px] text-[#54656f]">Appointment & EMR Schemas</div>
                     </div>

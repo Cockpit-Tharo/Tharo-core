@@ -373,21 +373,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       {activeCustomer.phone}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px]">
-                    <span
-                      className={`inline-flex items-center gap-1 font-semibold px-1.5 py-0.2 rounded-full ${
-                        windowStatus.isOpen
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          windowStatus.isOpen ? 'bg-emerald-600' : 'bg-amber-600'
-                        }`}
-                      />
-                      <span>{windowStatus.text}</span>
-                    </span>
+                  <div className="text-[11px] text-[#54656f] font-medium truncate">
+                    {windowStatus.text}
                   </div>
                 </div>
               </div>

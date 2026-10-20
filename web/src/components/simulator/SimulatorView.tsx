@@ -295,7 +295,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
           <div className="h-10 px-4 border-b border-[#e9edef] bg-[#f0f2f5] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-[#008069]" />
-              <span className="text-xs font-semibold text-[#111b21]">Live Event Log</span>
+              <span className="text-xs font-semibold text-[#111b21]">Event Log</span>
             </div>
             <button
               onClick={() => setLogs([])}

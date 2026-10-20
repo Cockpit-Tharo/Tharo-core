@@ -242,7 +242,7 @@ export const DispatchTemplateModal: React.FC<DispatchTemplateModalProps> = ({
           {/* WhatsApp Bubble Preview */}
           <div>
             <label className="block text-xs font-semibold text-[#54656f] mb-2 uppercase tracking-wider">
-              Live WhatsApp Preview
+              Message Preview
             </label>
             <div className="p-4 bg-[#efeae2] rounded-xl border border-[#d1d7db]">
               <div className="max-w-md ml-auto bg-[#d9fdd3] text-[#111b21] p-3 rounded-lg shadow-sm text-xs leading-relaxed border border-[#b8f5b0]">

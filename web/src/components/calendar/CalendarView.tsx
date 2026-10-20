@@ -138,8 +138,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Appointment & Slot Engine
             </h1>
           </div>
-          <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-mono">
-            {slots.filter((s) => s.isAvailable).length} slots
+          <span className="text-xs text-[#54656f] font-mono font-medium">
+            {slots.filter((s) => s.isAvailable).length} slots available
           </span>
         </div>
 
@@ -254,16 +254,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <span className="text-xs font-semibold text-[#111b21]">
               Daily Schedule for {new Date(selectedDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}
             </span>
-            <div className="flex items-center gap-3 text-[11px] font-medium text-[#54656f]">
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#008069]"></span>
-                <span>Available</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#d1d7db]"></span>
-                <span>Booked</span>
-              </span>
-            </div>
           </div>
 
           <div className="p-3.5 sm:p-5 md:flex-1 md:overflow-y-auto">

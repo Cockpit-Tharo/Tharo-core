@@ -172,7 +172,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               Broadcast Campaigns
             </h1>
           </div>
-          <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-mono">
+          <span className="text-xs text-[#54656f] font-mono font-medium">
             {campaigns.length} campaigns
           </span>
         </div>
@@ -285,11 +285,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                             camp.status === 'COMPLETED'
                               ? 'bg-emerald-100 text-emerald-800'
                               : camp.status === 'RUNNING'
-                              ? 'bg-blue-100 text-blue-800 animate-pulse'
+                              ? 'bg-blue-100 text-blue-800'
                               : camp.status === 'SCHEDULED'
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-zinc-100 text-zinc-700'

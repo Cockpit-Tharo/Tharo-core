@@ -151,7 +151,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
               Customer Segmentation
             </h1>
           </div>
-          <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-medium font-mono">
+          <span className="text-xs text-[#54656f] font-mono font-medium">
             {totalCount} contacts
           </span>
         </div>

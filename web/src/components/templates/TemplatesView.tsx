@@ -163,18 +163,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold">
-            <span className="px-2.5 py-1 rounded-full bg-[#f0f2f5] text-[#54656f] border border-[#d1d7db]">
-              Total: {stats.total}
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-[#e8f5e9] text-[#2e7d32] border border-[#c8e6c9] flex items-center gap-1">
-              <CheckCircle className="w-3 h-3" />
-              Approved: {stats.approved}
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-[#fff8e1] text-[#f57f17] border border-[#ffecb3] flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              In Review: {stats.pending}
-            </span>
+          <div className="hidden sm:flex items-center gap-2 text-xs text-[#54656f]">
+            <span>{stats.total} templates</span>
+            <span>•</span>
+            <span>{stats.approved} approved</span>
           </div>
 
           <button
@@ -261,7 +253,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Live Preview</span>
+            <span>Preview</span>
           </button>
         </div>
       </div>
@@ -372,11 +364,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 <div className="font-bold text-[13px] leading-tight truncate">
                   {tenant?.name || 'Tharo Official Account'}
                 </div>
-                <div className="text-[10px] text-white/80">Verified Business Account</div>
               </div>
-            </div>
-            <div className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-semibold shrink-0">
-              Meta Fee: INR 0.85
             </div>
           </div>
 
@@ -453,8 +441,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           {activeTemplate && Object.keys(variableValues).length > 0 && (
             <div className="p-3 sm:p-3.5 bg-white border-t border-[#e9edef] shrink-0">
               <div className="flex items-center justify-between text-[11px] font-bold text-[#111b21] mb-1.5">
-                <span>Dynamic Variable Placeholders</span>
-                <span className="text-[10px] font-normal text-[#667781]">Live preview updates</span>
+                <span>Dynamic Variables</span>
+                <span className="text-[10px] font-normal text-[#667781]">Updates preview</span>
               </div>
 
               <div className="max-h-[100px] overflow-y-auto space-y-1.5 pr-1">
