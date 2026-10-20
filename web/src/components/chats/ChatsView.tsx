@@ -222,52 +222,51 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           activeCustomer ? 'hidden md:flex' : 'flex'
         }`}
       >
-        {/* Top Header / Channel Selector */}
-        <div className="h-[54px] px-3.5 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#008069]" />
-            <span className="text-[14px] font-semibold text-[#111b21]">Queues & Inbox</span>
-          </div>
-          <span className="text-[11px] font-medium text-[#54656f] bg-white px-2 py-0.5 rounded-full border border-[#d1d7db]">
-            {customers.length} Contacts
-          </span>
-        </div>
-
-        {/* Apple Segmented Queue Pills */}
-        <div className="p-2.5 bg-white border-b border-[#e9edef]">
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'urgent', label: 'Urgent' },
-              { id: 'sla', label: 'SLA Breached' },
-              { id: 'resolved', label: 'Resolved' },
-            ].map((q) => (
-              <button
-                key={q.id}
-                onClick={() => setSelectedQueue(q.id)}
-                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition ${
-                  selectedQueue === q.id
-                    ? 'bg-[#008069] text-white shadow-xs'
-                    : 'bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]'
-                }`}
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-
+        {/* Streamlined Search & Queue Control (Reclaimed vertical space) */}
+        <div className="p-2.5 bg-white border-b border-[#e9edef] space-y-2">
           {/* Search Box */}
-          <div className="relative mt-2">
+          <div className="relative">
             <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
               <Search className="w-3.5 h-3.5" />
             </span>
             <input
               type="text"
-              placeholder="Search or start new chat..."
+              placeholder="Search contacts by name or phone..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-base md:text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069]"
+              className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069] transition"
             />
+          </div>
+
+          {/* Apple Segmented Queue Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+            {[
+              { id: 'all', label: 'All', count: customers.length },
+              { id: 'urgent', label: 'Urgent' },
+              { id: 'sla', label: 'SLA' },
+              { id: 'resolved', label: 'Resolved' },
+            ].map((q) => (
+              <button
+                key={q.id}
+                onClick={() => setSelectedQueue(q.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 ${
+                  selectedQueue === q.id
+                    ? 'bg-[#008069] text-white shadow-xs'
+                    : 'bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]'
+                }`}
+              >
+                <span>{q.label}</span>
+                {q.id === 'all' && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] text-[#54656f]'
+                    }`}
+                  >
+                    {customers.length}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -310,7 +309,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center justify-between text-xs text-[#54656f]">
-                      <span className="truncate text-xs md:text-[11px]">{c.phone}</span>
+                      <div className="flex items-center gap-1.5 truncate text-xs md:text-[11px]">
+                        <span className="truncate">{c.phone}</span>
+                        {c.tags && c.tags.length > 0 && (
+                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 text-[#008069] font-medium truncate max-w-[80px]">
+                            {c.tags[0]}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {c.slaBreached && (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 text-red-700">
@@ -577,39 +583,35 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             )}
 
-            {/* Mode Switch: Internal Note vs Customer Message */}
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
+            {/* Mode Switch: Internal Note vs Customer Message (Compact & sleek) */}
+            <div className="flex items-center justify-between mb-1.5 px-0.5">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setIsInternalNote(false)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                    !isInternalNote
-                      ? 'bg-[#008069] text-white shadow-xs'
-                      : 'bg-white text-[#54656f] border border-[#d1d7db] hover:bg-[#e9edef]'
-                  }`}
-                >
-                  WhatsApp Reply
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsInternalNote(true)}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition ${
+                  onClick={() => setIsInternalNote(!isInternalNote)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition border ${
                     isInternalNote
-                      ? 'bg-amber-500 text-white shadow-xs'
-                      : 'bg-white text-[#54656f] border border-[#d1d7db] hover:bg-[#e9edef]'
+                      ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                      : 'bg-white text-[#54656f] border-[#d1d7db] hover:text-[#111b21] hover:bg-slate-50'
                   }`}
+                  title={isInternalNote ? 'Switch back to WhatsApp reply' : 'Add private internal team note'}
                 >
                   <Lock className="w-3 h-3" />
-                  <span>Internal Note</span>
+                  <span>{isInternalNote ? 'Private Team Note' : 'Internal Note'}</span>
                 </button>
+
+                {isInternalNote && (
+                  <span className="text-[10px] text-amber-700 font-medium hidden sm:inline">
+                    (Visible to clinic staff only)
+                  </span>
+                )}
               </div>
 
               {!windowStatus.isOpen && !isInternalNote && (
-                <div className="text-[11px] text-amber-800 font-medium flex items-center gap-1">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  <span className="hidden sm:inline">Free-form replies disabled. Use template button.</span>
-                  <span className="sm:hidden">Template only</span>
+                <div className="text-[10px] text-amber-800 font-medium flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  <AlertTriangle className="w-3 h-3 text-amber-600" />
+                  <span className="hidden sm:inline">24h closed: dispatch template to reply</span>
+                  <span className="sm:hidden">Template required</span>
                 </div>
               )}
             </div>
@@ -643,7 +645,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     : 'Customer window closed. Click Template button above to re-engage...'
                 }
                 disabled={!windowStatus.isOpen && !isInternalNote}
-                className="flex-1 px-3 py-2 text-base md:text-xs bg-white border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug"
+                className={`flex-1 px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug transition ${
+                  isInternalNote
+                    ? 'bg-amber-50/70 border-amber-300 focus:border-amber-500 text-amber-950 placeholder-amber-700/60'
+                    : 'bg-white border-[#d1d7db] focus:border-[#008069]'
+                }`}
               />
 
               <button
@@ -656,8 +662,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
                   isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
                 }`}
+                title={isInternalNote ? 'Save internal note' : 'Send WhatsApp message'}
               >
-                <Send className="w-4 h-4" />
+                {isInternalNote ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
               </button>
             </form>
           </div>

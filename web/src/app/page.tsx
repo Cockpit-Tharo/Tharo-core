@@ -140,7 +140,7 @@ export default function Home() {
         <nav className="xl:hidden min-h-[58px] pb-2 pt-1 bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
           <button
             onClick={() => setActiveTab('chats')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center gap-0.5 transition px-3 py-1 ${
               activeTab === 'chats' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
@@ -150,7 +150,7 @@ export default function Home() {
 
           <button
             onClick={() => setActiveTab('segments')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center gap-0.5 transition px-3 py-1 ${
               activeTab === 'segments' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
@@ -160,7 +160,7 @@ export default function Home() {
 
           <button
             onClick={() => setActiveTab('templates')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center gap-0.5 transition px-3 py-1 ${
               activeTab === 'templates' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
@@ -170,7 +170,7 @@ export default function Home() {
 
           <button
             onClick={() => setActiveTab('calendar')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center gap-0.5 transition px-3 py-1 ${
               activeTab === 'calendar' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
@@ -180,22 +180,12 @@ export default function Home() {
 
           <button
             onClick={() => setActiveTab('broadcast')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center gap-0.5 transition px-3 py-1 ${
               activeTab === 'broadcast' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
             <Megaphone className="w-4 h-4" />
             <span>Broadcast</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('simulator')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
-              activeTab === 'simulator' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Play className="w-4 h-4" />
-            <span>Simulator</span>
           </button>
         </nav>
       )}
