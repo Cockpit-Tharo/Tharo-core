@@ -137,7 +137,7 @@ export default function Home() {
 
       {/* Mobile Bottom Navigation Bar (Hidden when inside active chat on mobile) */}
       {!(activeTab === 'chats' && activeCustomer !== null) && (
-        <nav className="xl:hidden h-[54px] bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
+        <nav className="xl:hidden min-h-[58px] pb-2 pt-1 bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
           <button
             onClick={() => setActiveTab('chats')}
             className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${

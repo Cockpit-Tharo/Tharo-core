@@ -130,21 +130,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden">
       {/* Top Header */}
-      <div className="h-[54px] px-6 border-b border-[#e9edef] bg-white flex items-center justify-between shrink-0 shadow-xs">
-        <div className="flex items-center gap-3">
+      <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-xs">
+        <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-[#008069]" />
-            <h1 className="text-[17px] font-bold text-[#111b21] tracking-tight">
-              Universal Appointment & Slot Engine
+            <h1 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] tracking-tight">
+              Appointment & Slot Engine
             </h1>
           </div>
           <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-mono">
-            {slots.filter((s) => s.isAvailable).length} Available Slots
+            {slots.filter((s) => s.isAvailable).length} slots
           </span>
         </div>
 
         {/* Date Selector Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center bg-[#f0f2f5] rounded-lg p-0.5 border border-[#d1d7db]">
             <button
               onClick={() => handleShiftDate(-1)}
@@ -168,7 +168,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
           <button
             onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-            className="px-3 py-1.5 text-xs font-medium text-[#111b21] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-lg border border-[#d1d7db] transition"
+            className="px-2.5 py-1 text-xs font-medium text-[#111b21] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-lg border border-[#d1d7db] transition"
           >
             Today
           </button>
@@ -176,9 +176,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden p-4 gap-4">
+      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-4">
         {/* Left Side: Resource & Filter Selection */}
-        <div className="w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-4 flex flex-col h-full overflow-y-auto shrink-0 space-y-5">
+        <div className="w-full md:w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-4">
           <div>
             <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-2">
               Practitioner / Resource

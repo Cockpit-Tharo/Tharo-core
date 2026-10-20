@@ -149,11 +149,11 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden">
       {/* Header */}
-      <div className="h-[54px] px-6 border-b border-[#e9edef] bg-white flex items-center justify-between shrink-0 shadow-xs">
+      <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-xs">
         <div className="flex items-center gap-2">
           <Play className="w-5 h-5 text-[#008069]" />
-          <h1 className="text-[17px] font-bold text-[#111b21] tracking-tight">
-            WhatsApp Webhook & Queue Simulator
+          <h1 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] tracking-tight">
+            Webhook & Queue Simulator
           </h1>
         </div>
 
@@ -164,15 +164,16 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#111b21] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-lg border border-[#d1d7db] transition disabled:opacity-50"
           >
             <RotateCw className={`w-3.5 h-3.5 text-[#008069] ${isTriggeringCron ? 'animate-spin' : ''}`} />
-            <span>{isTriggeringCron ? 'Running Queue...' : 'Run 1-Min Queue Dispatcher'}</span>
+            <span className="hidden sm:inline">{isTriggeringCron ? 'Running Queue...' : 'Run 1-Min Queue Dispatcher'}</span>
+            <span className="sm:hidden">{isTriggeringCron ? 'Running...' : 'Dispatch Queue'}</span>
           </button>
         </div>
       </div>
 
       {/* Main Body */}
-      <div className="flex-1 flex overflow-hidden p-4 gap-4">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden p-3 md:p-4 gap-4">
         {/* Left Column: Test Ingestion Controls */}
-        <div className="w-full lg:w-[480px] flex flex-col gap-4 overflow-y-auto shrink-0">
+        <div className="w-full lg:w-[480px] flex flex-col gap-4 lg:overflow-y-auto shrink-0">
           {/* Simulated Inbound Text Form */}
           <div className="bg-white p-4 rounded-xl border border-[#e9edef] shadow-xs space-y-3">
             <div className="flex items-center gap-2 pb-2 border-b border-[#e9edef]">

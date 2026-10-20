@@ -164,16 +164,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden">
       {/* Header */}
-      <div className="h-[54px] px-6 border-b border-[#e9edef] bg-white flex items-center justify-between shrink-0 shadow-xs">
-        <div className="flex items-center gap-3">
+      <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-xs">
+        <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-2">
             <Megaphone className="w-5 h-5 text-[#008069]" />
-            <h1 className="text-[17px] font-bold text-[#111b21] tracking-tight">
-              Broadcast Campaigns & Outreach
+            <h1 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] tracking-tight">
+              Broadcast Campaigns
             </h1>
           </div>
           <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#e9edef] text-[#54656f] font-mono">
-            {campaigns.length} Campaigns
+            {campaigns.length} campaigns
           </span>
         </div>
 
@@ -191,7 +191,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               setCampaignName(`Campaign: ${new Date().toLocaleDateString('en-IN')}`);
               setIsWizardOpen(true);
             }}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-xs transition"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
             <span>New Campaign</span>
@@ -200,7 +200,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       </div>
 
       {/* Main Body */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-6">
+      <div className="flex-1 p-3 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6">
         {/* KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="p-4 bg-white rounded-xl border border-[#e9edef] shadow-xs">
