@@ -51,6 +51,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
 
   const fetchTemplates = async () => {
     if (!tenant) return;
@@ -132,7 +133,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       }
       await fetchTemplates();
     } catch (err: any) {
-      alert(err.message);
+      setTemplateNotice(err.message || 'Failed to delete template.');
     }
   };
 
@@ -153,6 +154,14 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] overflow-hidden">
+      {/* Template error / info banner */}
+      {templateNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800 flex items-center justify-between shrink-0">
+          <span>{templateNotice}</span>
+          <button onClick={() => setTemplateNotice(null)} className="text-amber-600 hover:text-amber-800 font-bold text-xs">Dismiss</button>
+        </div>
+      )}
+
       {/* 1. Header Overview Bar (Hidden on mobile when in live preview to maximize simulator canvas) */}
       <div className={`${mobileView === 'preview' ? 'hidden lg:flex' : 'flex'} bg-white px-4 py-2.5 sm:px-6 border-b border-[#e9edef] flex-wrap items-center justify-between gap-3 shrink-0 shadow-xs`}>
         <div>
@@ -259,7 +268,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       </div>
 
       {/* 3. Main Workspace Grid */}
-      <div className="flex-1 p-3 sm:p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-hidden">
+      <div className="flex-1 p-3 sm:p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-hidden min-h-0">
         {/* Left: Template Cards Column */}
         <div className={`${mobileView === 'list' ? 'flex' : 'hidden'} lg:flex flex-col overflow-y-auto pr-0 lg:pr-1 space-y-3 pb-24 lg:pb-0`}>
           {templates.length === 0 ? (
@@ -345,7 +354,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </div>
 
         {/* Right: WhatsApp Device Simulator & Variable Form */}
-        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex bg-white rounded-xl border border-[#e9edef] flex-col overflow-hidden shadow-sm h-full`}>
+        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex bg-white rounded-xl border border-[#e9edef] flex-col overflow-hidden shadow-sm h-full min-h-0`}>
           {/* Phone Mockup Screen Top */}
           <div className="bg-[#008069] text-white px-3 sm:px-4 py-2.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">

@@ -40,7 +40,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // Booking Modal State
   const [bookingSlot, setBookingSlot] = useState<any | null>(null);
   const [custName, setCustName] = useState(activeCustomer?.name || '');
-  const [custPhone, setCustPhone] = useState(activeCustomer?.phone || '+919876543210');
+  const [custPhone, setCustPhone] = useState(activeCustomer?.phone || '');
   const [serviceName, setServiceName] = useState('Consultation & Examination');
   const [notes, setNotes] = useState('Booked via Tharo WhatsApp CRM');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -83,8 +83,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const handleOpenBooking = (slot: any) => {
     if (!slot.isAvailable) return;
     setBookingSlot(slot);
-    setCustName(activeCustomer?.name || 'Rahul Verma');
-    setCustPhone(activeCustomer?.phone || '+919876543210');
+    setCustName(activeCustomer?.name || '');
+    setCustPhone(activeCustomer?.phone || '');
     setBookingSuccess(null);
     setBookingError(null);
   };
@@ -128,7 +128,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden">
+    <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden min-h-0">
       {/* Top Header */}
       <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-xs">
         <div className="flex items-center gap-2.5">
@@ -141,6 +141,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <span className="text-xs text-[#54656f] font-mono font-medium">
             {slots.filter((s) => s.isAvailable).length} slots available
           </span>
+          {activeCustomer && (
+            <span className="text-xs bg-[#008069]/10 text-[#008069] border border-[#008069]/20 px-2.5 py-0.5 rounded-full font-medium">
+              Booking for: <strong className="font-semibold text-[#111b21]">{activeCustomer.name || activeCustomer.phone}</strong>
+            </span>
+          )}
         </div>
 
         {/* Date Selector Controls */}
@@ -176,7 +181,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* Main Content Area (Smoothly scrollable on mobile, split-pane on desktop) */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-3 sm:gap-4 pb-24 md:pb-4">
+      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-3 sm:gap-4 pb-28 md:pb-4 min-h-0">
         {/* Left Side: Resource & Filter Selection */}
         <div className="w-full md:w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-3.5 sm:p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-3 sm:space-y-4">
           <div>

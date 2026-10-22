@@ -43,6 +43,11 @@ export interface Customer {
   lastInteraction?: string;
   customFields?: Record<string, string>;
   unreadCount?: number;
+  lastMessagePreview?: {
+    content: string;
+    direction: 'inbound' | 'outbound';
+    createdAt: string;
+  } | null;
 }
 
 export interface Message {

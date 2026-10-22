@@ -94,7 +94,25 @@ router.get('/', async (req: Request, res: Response) => {
       Customer.countDocuments(query)
     ]);
 
-    return res.status(200).json({ customers, total, page, limit });
+    // Attach last message preview for each customer (for chat list display)
+    const customerIds = customers.map((c: any) => c._id);
+    const lastMessages = await Message.aggregate([
+      { $match: { customerId: { $in: customerIds }, tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true }, isInternalNote: { $ne: true } } },
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: '$customerId', content: { $first: '$content' }, direction: { $first: '$direction' }, createdAt: { $first: '$createdAt' }, isInternalNote: { $first: '$isInternalNote' } } }
+    ]);
+
+    const lastMsgMap: Record<string, { content: string; direction: string; createdAt: string }> = {};
+    for (const lm of lastMessages) {
+      lastMsgMap[lm._id.toString()] = { content: lm.content, direction: lm.direction, createdAt: lm.createdAt };
+    }
+
+    const enriched = customers.map((c: any) => ({
+      ...c,
+      lastMessagePreview: lastMsgMap[c._id.toString()] || null
+    }));
+
+    return res.status(200).json({ customers: enriched, total, page, limit });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

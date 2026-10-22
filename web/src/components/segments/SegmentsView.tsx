@@ -39,6 +39,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
   const [totalCount, setTotalCount] = useState<number>(0);
   const [estimatedCost, setEstimatedCost] = useState<string>('INR 0.00');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Fetch available tags
   useEffect(() => {
@@ -118,6 +119,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
   const handleExportCsv = async () => {
     try {
+      setExportNotice(null);
       const res = await apiClient('/api/customers/export/csv');
       const blob = new Blob([res.csvContent || 'Name,Phone,Status\n'], { type: 'text/csv' });
       const url = window.URL.createObjectURL(blob);
@@ -126,8 +128,11 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
       a.download = `whatsapp_audience_${Date.now()}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
+      setExportNotice('Audience CSV exported successfully.');
+      setTimeout(() => setExportNotice(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Failed to export CSV.');
+      setExportNotice(err.message || 'Failed to export CSV.');
+      setTimeout(() => setExportNotice(null), 5000);
     }
   };
 
@@ -285,11 +290,11 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
               {availableTags.length === 0 ? (
                 <span className="text-xs text-[#8696a0] italic">No tags in database</span>
               ) : (
-                availableTags.map((tag) => {
+                availableTags.map((tag, idx) => {
                   const isSelected = selectedTags.includes(tag.name);
                   return (
                     <button
-                      key={tag.name}
+                      key={`${tag.name}-${idx}`}
                       onClick={() => toggleTag(tag.name)}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition flex items-center gap-1.5 ${
                         isSelected
@@ -369,9 +374,17 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
             </div>
           </div>
 
+          {/* Export notice banner */}
+          {exportNotice && (
+            <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
+              <span>{exportNotice}</span>
+              <button onClick={() => setExportNotice(null)} className="text-emerald-600 hover:text-emerald-800 text-[11px] font-bold">Dismiss</button>
+            </div>
+          )}
+
           {/* Customer Table */}
-          <div className="flex-1 overflow-y-auto">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="flex-1 overflow-auto">
+            <table className="w-full min-w-[620px] text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-[#f0f2f5] text-[#54656f] border-b border-[#e9edef] sticky top-0 font-semibold uppercase text-[11px]">
                   <th className="py-2.5 px-4">Contact</th>
@@ -412,14 +425,17 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
                           {(!cust.tags || cust.tags.length === 0) ? (
                             <span className="text-[#8696a0] italic text-[11px]">None</span>
                           ) : (
-                            cust.tags.slice(0, 3).map((t) => (
-                              <span
-                                key={t}
-                                className="px-1.5 py-0.5 rounded text-[10px] bg-[#f0f2f5] text-[#111b21] border border-[#d1d7db]"
-                              >
-                                {t}
-                              </span>
-                            ))
+                            cust.tags.slice(0, 3).map((t, idx) => {
+                              const tagName = typeof t === 'string' ? t : (t as any)?.name || String(t);
+                              return (
+                                <span
+                                  key={`${tagName}-${idx}`}
+                                  className="px-1.5 py-0.5 rounded text-[10px] bg-[#f0f2f5] text-[#111b21] border border-[#d1d7db]"
+                                >
+                                  {tagName}
+                                </span>
+                              );
+                            })
                           )}
                         </div>
                       </td>

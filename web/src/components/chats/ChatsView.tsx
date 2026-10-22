@@ -24,7 +24,8 @@ import {
   Filter,
   ArrowLeft,
   Plus,
-  X
+  X,
+  Calendar
 } from 'lucide-react';
 import { SnippetsModal } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -38,6 +39,7 @@ interface ChatsViewProps {
   onSelectCustomer: (customer: Customer | null) => void;
   onRefreshWallet: () => void;
   onOpenTemplates: () => void;
+  onOpenCalendar?: () => void;
 }
 
 export const ChatsView: React.FC<ChatsViewProps> = ({
@@ -46,17 +48,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onSelectCustomer,
   onRefreshWallet,
   onOpenTemplates,
+  onOpenCalendar,
 }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedQueue, setSelectedQueue] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [inputText, setInputText] = useState('');
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showQuickActions, setShowQuickActions] = useState(false);
 
   // Modals
@@ -67,6 +72,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Debounce search input
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => setDebouncedSearch(val), 300);
+  };
 
   // Fetch customers list
   const fetchCustomers = async () => {
@@ -83,8 +96,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       } else {
         url += `&status=open`;
       }
-      if (searchQuery.trim()) {
-        url += `&search=${encodeURIComponent(searchQuery.trim())}`;
+      if (debouncedSearch.trim()) {
+        url += `&search=${encodeURIComponent(debouncedSearch.trim())}`;
       }
 
       const res = await apiClient(url);
@@ -131,11 +144,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   useEffect(() => {
     fetchCustomers();
     fetchTemplates();
-  }, [tenant, selectedQueue]);
+  }, [tenant, selectedQueue, debouncedSearch]);
 
   useEffect(() => {
     if (activeCustomer) {
       fetchMessages(activeCustomer._id);
+      setIsInternalNote(false); // Reset note mode when switching customers
+      setSendError(null);
     } else {
       setMessages([]);
     }
@@ -167,11 +182,30 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  // Date separator helpers
+  const getDateLabel = (dateStr: string) => {
+    const date = new Date(dateStr);
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (date.toDateString() === today.toDateString()) return 'Today';
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  const shouldShowDateSeparator = (messages: Message[], index: number): boolean => {
+    if (index === 0) return true;
+    const curr = new Date(messages[index].createdAt).toDateString();
+    const prev = new Date(messages[index - 1].createdAt).toDateString();
+    return curr !== prev;
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!tenant || !activeCustomer || !inputText.trim() || isSending) return;
 
     setIsSending(true);
+    setSendError(null);
     const content = inputText.trim();
     setInputText('');
 
@@ -199,7 +233,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       await fetchMessages(activeCustomer._id);
       await fetchCustomers();
     } catch (err: any) {
-      alert(err.message || 'Failed to send message.');
+      setSendError(err.message || 'Failed to send message.');
+      setInputText(content); // Restore so user doesn't lose their message
     } finally {
       setIsSending(false);
     }
@@ -233,7 +268,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               type="text"
               placeholder="Search contacts by name or phone..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069] transition"
             />
           </div>
@@ -282,6 +317,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             customers.map((c) => {
               const isSelected = activeCustomer?._id === c._id;
               const initial = (c.name || c.phone || 'C').charAt(0).toUpperCase();
+              const hasUnread = c.lastMessagePreview?.direction === 'inbound';
+              const preview = c.lastMessagePreview?.content
+                ? c.lastMessagePreview.content.replace(/\n/g, ' ').slice(0, 55) + (c.lastMessagePreview.content.length > 55 ? '…' : '')
+                : null;
 
               return (
                 <div
@@ -291,12 +330,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     isSelected ? 'bg-[#ebebeb]' : 'hover:bg-[#f5f6f6] bg-white'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-full bg-[#008069]/10 text-[#008069] border border-[#008069]/20 flex items-center justify-center font-bold text-sm shrink-0">
-                    {initial}
+                  <div className="relative shrink-0">
+                    <div className="w-11 h-11 rounded-full bg-[#008069]/10 text-[#008069] border border-[#008069]/20 flex items-center justify-center font-bold text-sm">
+                      {initial}
+                    </div>
+                    {hasUnread && !isSelected && (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#008069] border-2 border-white" />
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-sm md:text-xs font-semibold text-[#111b21] truncate">
+                      <span className={`text-sm md:text-xs truncate ${hasUnread && !isSelected ? 'font-bold text-[#111b21]' : 'font-semibold text-[#111b21]'}`}>
                         {c.name || c.phone}
                       </span>
                       {c.lastInteraction && (
@@ -308,24 +352,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center justify-between text-xs text-[#54656f]">
-                      <div className="flex items-center gap-1.5 truncate text-xs md:text-[11px]">
-                        <span className="truncate">{c.phone}</span>
-                        {c.tags && c.tags.length > 0 && (
-                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 text-[#008069] font-medium truncate max-w-[80px]">
-                            {c.tags[0]}
-                          </span>
-                        )}
-                      </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-[11px] truncate flex-1 ${hasUnread && !isSelected ? 'text-[#111b21] font-medium' : 'text-[#8696a0]'}`}>
+                        {preview ?? c.phone}
+                      </span>
                       <div className="flex items-center gap-1 shrink-0">
                         {c.slaBreached && (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 text-red-700">
                             SLA
                           </span>
                         )}
-                        {c.leadStage && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[#e9edef] text-[#54656f] uppercase">
-                            {c.leadStage}
+                        {c.tags && c.tags.length > 0 && (
+                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 text-[#008069] font-medium truncate max-w-[60px]">
+                            {typeof c.tags[0] === 'string' ? c.tags[0] : (c.tags[0] as any)?.name || String(c.tags[0])}
                           </span>
                         )}
                       </div>
@@ -411,6 +450,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   <span className="hidden sm:inline">PDF Receipt</span>
                 </button>
 
+                {onOpenCalendar && (
+                  <button
+                    onClick={onOpenCalendar}
+                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
+                    title="Book Appointment Slot for this Customer"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-[#008069]" />
+                    <span className="hidden sm:inline">Book Slot</span>
+                  </button>
+                )}
+
                 <button
                   onClick={() => setIsTemplateModalOpen(true)}
                   className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-xs transition"
@@ -443,75 +493,70 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 No messages yet. Send a message or dispatch an approved template below.
               </div>
             ) : (
-              messages.map((m) => {
+              messages.map((m, idx) => {
                 const isOutbound = m.direction === 'outbound';
                 const isInternal = m.isInternalNote;
-
-                if (isInternal) {
-                  return (
-                    <div
-                      key={m._id}
-                      className="max-w-md mx-auto p-3 bg-amber-50 border border-amber-200 rounded-xl shadow-xs text-xs"
-                    >
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 mb-1">
-                        <Lock className="w-3 h-3 text-amber-700" />
-                        <span>Internal Note (Team only)</span>
-                        <span className="text-[10px] text-amber-700 font-mono ml-auto">
-                          {new Date(m.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="text-amber-950 whitespace-pre-wrap">{m.content}</p>
-                    </div>
-                  );
-                }
+                const showSep = shouldShowDateSeparator(messages, idx);
 
                 return (
-                  <div
-                    key={m._id}
-                    className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}
-                  >
-                    <div
-                      className={`max-w-[70%] p-2.5 rounded-lg shadow-xs text-xs leading-relaxed relative ${
-                        isOutbound
-                          ? 'bg-[#d9fdd3] text-[#111b21] rounded-tr-none'
-                          : 'bg-white text-[#111b21] rounded-tl-none border border-[#e9edef]'
-                      }`}
-                    >
-                      {/* Sender Info for Inbound */}
-                      {!isOutbound && m.senderType && m.senderType !== 'customer' && (
-                        <div className="text-[10px] font-semibold text-[#008069] mb-1">
-                          {m.senderType.toUpperCase()}
-                        </div>
-                      )}
-
-                      {/* Content */}
-                      <p className="whitespace-pre-wrap break-words">{m.content}</p>
-
-                      {/* Timestamp & Status Checkmarks */}
-                      <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] font-mono select-none">
-                        <span>
-                          {new Date(m.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                  <React.Fragment key={m._id}>
+                    {/* Date Separator */}
+                    {showSep && (
+                      <div className="flex items-center gap-2 my-2">
+                        <div className="flex-1 h-px bg-[#d1d7db]/60" />
+                        <span className="text-[10px] font-semibold text-[#8696a0] bg-[#efeae2] px-2.5 py-0.5 rounded-full select-none">
+                          {getDateLabel(m.createdAt)}
                         </span>
-                        {isOutbound && (
-                          <span>
-                            {m.status === 'read' ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
-                            ) : m.status === 'delivered' ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-[#667781]" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5 text-[#667781]" />
-                            )}
-                          </span>
-                        )}
+                        <div className="flex-1 h-px bg-[#d1d7db]/60" />
                       </div>
-                    </div>
-                  </div>
+                    )}
+
+                    {isInternal ? (
+                      <div className="max-w-md mx-auto p-3 bg-amber-50 border border-amber-200 rounded-xl shadow-xs text-xs">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 mb-1">
+                          <Lock className="w-3 h-3 text-amber-700" />
+                          <span>Internal Note (Team only)</span>
+                          <span className="text-[10px] text-amber-700 font-mono ml-auto">
+                            {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                        <p className="text-amber-950 whitespace-pre-wrap">{m.content}</p>
+                      </div>
+                    ) : (
+                      <div className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}>
+                        <div
+                          className={`max-w-[70%] p-2.5 rounded-lg shadow-xs text-xs leading-relaxed relative ${
+                            isOutbound
+                              ? 'bg-[#d9fdd3] text-[#111b21] rounded-tr-none'
+                              : 'bg-white text-[#111b21] rounded-tl-none border border-[#e9edef]'
+                          }`}
+                        >
+                          {!isOutbound && m.senderType && m.senderType !== 'customer' && (
+                            <div className="text-[10px] font-semibold text-[#008069] mb-1">
+                              {m.senderType.toUpperCase()}
+                            </div>
+                          )}
+                          <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                          <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] font-mono select-none">
+                            <span>
+                              {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                            {isOutbound && (
+                              <span>
+                                {m.status === 'read' ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
+                                ) : m.status === 'delivered' ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#667781]" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5 text-[#667781]" />
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </React.Fragment>
                 );
               })
             )}
@@ -520,9 +565,31 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
           {/* Composer Footer */}
           <div className="p-2.5 md:p-3 bg-[#f0f2f5] border-t border-[#d1d7db] shrink-0">
-            {/* Mobile Collapsible Quick Actions Bar */}
-            {showQuickActions && (
-              <div className="md:hidden flex items-center gap-1.5 pb-2.5 overflow-x-auto scrollbar-none">
+            {/* Inline send error */}
+            {sendError && (
+              <div className="mb-2 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 flex items-center justify-between gap-2">
+                <span>{sendError}</span>
+                <button onClick={() => setSendError(null)} className="shrink-0 text-red-400 hover:text-red-600 transition"><X className="w-3 h-3" /></button>
+              </div>
+            )}
+            {/* Mobile Collapsible Quick Actions Bar (Smooth height & opacity animation) */}
+            <div className={`md:hidden overflow-hidden transition-all duration-200 ease-in-out ${
+              showQuickActions ? 'max-h-16 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0'
+            }`}>
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                {onOpenCalendar && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenCalendar();
+                      setShowQuickActions(false);
+                    }}
+                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-[#008069]" />
+                    <span>Book Slot</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -568,7 +635,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   <span>Template</span>
                 </button>
               </div>
-            )}
+            </div>
 
             {/* Mode Switch: Internal Note vs Customer Message (Compact & sleek) */}
             <div className="flex items-center justify-between mb-1.5 px-0.5">
@@ -619,25 +686,38 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 {showQuickActions ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
               </button>
 
-              <textarea
-                rows={2}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  isInternalNote
-                    ? 'Write a private note for team members...'
-                    : windowStatus.isOpen
-                    ? 'Type a WhatsApp message (Enter to send, Shift+Enter for newline)...'
-                    : 'Customer window closed. Click Template button above to re-engage...'
-                }
-                disabled={!windowStatus.isOpen && !isInternalNote}
-                className={`flex-1 px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug transition ${
-                  isInternalNote
-                    ? 'bg-amber-50/70 border-amber-300 focus:border-amber-500 text-amber-950 placeholder-amber-700/60'
-                    : 'bg-white border-[#d1d7db] focus:border-[#008069]'
-                }`}
-              />
+              <div className="relative flex-1">
+                <textarea
+                  rows={2}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    isInternalNote
+                      ? 'Write a private note for team members...'
+                      : windowStatus.isOpen
+                      ? 'Type a WhatsApp message (Enter to send, Shift+Enter for newline)...'
+                      : 'Customer window closed. Click Template button above to re-engage...'
+                  }
+                  disabled={!windowStatus.isOpen && !isInternalNote}
+                  maxLength={1024}
+                  className={`w-full px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug transition ${
+                    inputText.length > 800 ? 'pb-5' : ''
+                  } ${
+                    isInternalNote
+                      ? 'bg-amber-50/70 border-amber-300 focus:border-amber-500 text-amber-950 placeholder-amber-700/60'
+                      : 'bg-white border-[#d1d7db] focus:border-[#008069]'
+                  }`}
+                />
+                {/* Character count */}
+                {inputText.length > 800 && (
+                  <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${
+                    inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
+                  }`}>
+                    {inputText.length}/1024
+                  </span>
+                )}
+              </div>
 
               <button
                 type="submit"
@@ -661,9 +741,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           <div className="w-16 h-16 rounded-full bg-white flex items-center justify-center shadow-xs border border-[#e9edef] mb-3">
             <User className="w-8 h-8 text-[#008069]" />
           </div>
-          <h3 className="text-base font-semibold text-[#111b21] mb-1">No Conversation Selected</h3>
+          <h3 className="text-base font-semibold text-[#111b21] mb-1">Pick a Patient Conversation</h3>
           <p className="text-xs text-[#54656f] max-w-sm">
-            Select a conversation from the left queue to view messages, send replies, or dispatch templates.
+            Select a conversation from the left queue to view chat history, add private team notes, or schedule an appointment.
           </p>
         </div>
       )}

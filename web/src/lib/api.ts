@@ -66,12 +66,18 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   let res = await fetch(path, { ...options, headers: buildHeaders(token) });
   let data = await res.json().catch(() => ({}));
 
-  // Auto-refresh on expired token and retry once
-  if (res.status === 401 && (data.error?.includes('expired') || data.error?.includes('Authentication'))) {
+  // Auto-refresh on expired/stale token or missing tenant and retry once
+  if (
+    res.status === 401 ||
+    res.status === 403 ||
+    (res.status === 404 && data.error === 'Tenant not found')
+  ) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('tharo_jwt_token');
+      localStorage.removeItem('tharo_tenant_id');
     }
     cachedToken = null;
+    cachedTenantId = null;
     token = await getAuthToken(true);
     res = await fetch(path, { ...options, headers: buildHeaders(token) });
     data = await res.json().catch(() => ({}));

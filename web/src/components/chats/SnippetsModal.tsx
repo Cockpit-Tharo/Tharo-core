@@ -23,6 +23,7 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
   const [newCode, setNewCode] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const fetchSnippets = async () => {
     if (!tenant) return;
@@ -46,6 +47,7 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
     if (!tenant || !newCode.trim() || !newContent.trim()) return;
 
     try {
+      setSaveError(null);
       await apiClient(`/api/tenants/${tenant.slug}/snippets`, {
         method: 'POST',
         body: JSON.stringify({
@@ -61,7 +63,7 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
       setIsCreating(false);
       await fetchSnippets();
     } catch (err: any) {
-      alert(err.message || 'Failed to save snippet.');
+      setSaveError(err.message || 'Failed to save snippet.');
     }
   };
 
@@ -153,6 +155,11 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
             </>
           ) : (
             <form onSubmit={handleCreate} className="space-y-3">
+              {saveError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-xs text-red-700 rounded-lg">
+                  {saveError}
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
                   Shortcut Code (e.g. /hours)

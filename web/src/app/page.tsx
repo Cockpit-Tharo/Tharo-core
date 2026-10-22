@@ -18,14 +18,27 @@ export default function Home() {
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
   const [initialSegmentRules, setInitialSegmentRules] = useState<any>(null);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   // Load tenant metadata & authentication
   const fetchTenantData = async () => {
     try {
       await getAuthToken();
       // Fetch tenant metadata
-      const res = await apiClient('/api/tenants/tharo-demo/metadata');
-      if (res.tenant) {
+      let res;
+      try {
+        res = await apiClient('/api/tenants/tharo-demo/metadata');
+      } catch (err: any) {
+        if (err.message?.includes('Tenant not found') || err.message?.includes('404')) {
+          console.log('Bootstrapping demo tenant on fresh run...');
+          await apiClient('/api/dev/seed-demo', { method: 'POST' });
+          res = await apiClient('/api/tenants/tharo-demo/metadata');
+        } else {
+          throw err;
+        }
+      }
+
+      if (res && res.tenant) {
         setStoredTenantId(res.tenant.id);
         setTenant({
           id: res.tenant.id,
@@ -52,9 +65,11 @@ export default function Home() {
     try {
       await apiClient('/api/dev/seed-demo', { method: 'POST' });
       await fetchTenantData();
-      alert('Demo data successfully loaded. Templates, active conversations, and customer tags are ready.');
+      setSeedNotice('Demo data loaded successfully. Templates and conversations ready.');
+      setTimeout(() => setSeedNotice(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Failed to seed demo data.');
+      setSeedNotice(err.message || 'Failed to seed demo data.');
+      setTimeout(() => setSeedNotice(null), 5000);
     } finally {
       setIsLoadingDemo(false);
     }
@@ -81,6 +96,14 @@ export default function Home() {
         isLoadingDemo={isLoadingDemo}
       />
 
+      {/* Floating System Toast Notice */}
+      {seedNotice && (
+        <div className="fixed top-16 right-4 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
+          <span>{seedNotice}</span>
+          <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">✕</button>
+        </div>
+      )}
+
       {/* Main View Shell */}
       <main className="flex-1 flex overflow-hidden relative">
         {activeTab === 'chats' && (
@@ -90,6 +113,7 @@ export default function Home() {
             onSelectCustomer={setActiveCustomer}
             onRefreshWallet={fetchTenantData}
             onOpenTemplates={() => setActiveTab('templates')}
+            onOpenCalendar={() => setActiveTab('calendar')}
           />
         )}
 

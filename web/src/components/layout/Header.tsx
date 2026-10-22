@@ -38,6 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
   isLoadingDemo,
 }) => {
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+  const [showAdapterInfo, setShowAdapterInfo] = useState(false);
 
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
@@ -118,7 +119,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span className="opacity-80 text-[11px]">Wallet: </span>
             <span className="font-semibold text-white">
-              INR {(tenant?.walletBalance ?? 1450.5).toFixed(2)}
+              INR {(tenant?.walletBalance ?? 0).toFixed(2)}
             </span>
           </div>
         </div>
@@ -151,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Drawer Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-[#111b21]">
-              {/* Active Clinic Line Card */}
+              {/* Active WhatsApp Line Card */}
               <div className="p-3.5 rounded-xl border border-[#008069]/30 bg-[#008069]/5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-[#008069] uppercase tracking-wider">
@@ -159,15 +160,15 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 </div>
                 <p className="font-bold text-sm text-[#111b21]">
-                  {tenant?.name || 'Tharo Flagship Clinic'}
+                  {tenant?.name || 'Tharo Clinic Line'}
                 </p>
                 <div className="flex items-center gap-1.5 text-xs text-[#54656f] font-mono">
                   <Phone className="w-3.5 h-3.5 text-[#008069]" />
                   <span>+91 98765 43210</span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#8696a0] pt-1 border-t border-[#008069]/10">
-                  <span>Tier: {tenant?.planTier || 'GROWTH'}</span>
-                  <span>Limit: 10k msgs/day</span>
+                  <span>Plan: {tenant?.planTier || 'GROWTH'}</span>
+                  <span className="capitalize">Vertical: {tenant?.vertical || 'dental'}</span>
                 </div>
               </div>
 
@@ -180,7 +181,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <div>
                     <div className="text-[11px] text-[#54656f] font-medium">Meta Wallet Balance</div>
                     <div className="text-sm font-bold text-[#111b21]">
-                      INR {(tenant?.walletBalance ?? 1450.5).toFixed(2)}
+                      INR {(tenant?.walletBalance ?? 0).toFixed(2)}
                     </div>
                   </div>
                 </div>
@@ -200,18 +201,52 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Adapter Cards */}
                 <div className="space-y-1.5">
+                  {/* Dental Clinic Adapter */}
                   <div className="p-2.5 rounded-lg border border-[#e9edef] bg-white flex items-center justify-between text-xs">
                     <div>
-                      <div className="font-semibold text-[#111b21]">
-                        <span className="capitalize">{tenant?.vertical || 'Dental'} Clinic Adapter</span>
-                      </div>
-                      <div className="text-[11px] text-[#54656f]">Appointment & EMR Schemas</div>
+                      <div className="font-semibold text-[#111b21]">Dental Clinic Adapter</div>
+                      <div className="text-[11px] text-[#54656f]">EHR, Appointments & Recalls</div>
                     </div>
-                    <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded border border-emerald-200">
-                      Active
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                      (!tenant?.vertical || tenant?.vertical === 'dental')
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-zinc-50 text-zinc-600 border-zinc-200'
+                    }`}>
+                      {(!tenant?.vertical || tenant?.vertical === 'dental') ? 'Active' : 'Installed'}
                     </span>
                   </div>
 
+                  {/* Real Estate Adapter */}
+                  <div className="p-2.5 rounded-lg border border-[#e9edef] bg-white flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-[#111b21]">Real Estate Adapter</div>
+                      <div className="text-[11px] text-[#54656f]">Property Inquiries & Site Visits</div>
+                    </div>
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                      tenant?.vertical === 'real_estate'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-zinc-50 text-zinc-600 border-zinc-200'
+                    }`}>
+                      {tenant?.vertical === 'real_estate' ? 'Active' : 'Installed'}
+                    </span>
+                  </div>
+
+                  {/* Salon & Spa Adapter */}
+                  <div className="p-2.5 rounded-lg border border-[#e9edef] bg-white flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-[#111b21]">Salon & Spa Adapter</div>
+                      <div className="text-[11px] text-[#54656f]">Stylists & Service Catalogue</div>
+                    </div>
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                      tenant?.vertical === 'salon'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-zinc-50 text-zinc-600 border-zinc-200'
+                    }`}>
+                      {tenant?.vertical === 'salon' ? 'Active' : 'Installed'}
+                    </span>
+                  </div>
+
+                  {/* CoEx Bot Engine */}
                   <div className="p-2.5 rounded-lg border border-[#e9edef] bg-white flex items-center justify-between text-xs">
                     <div>
                       <div className="font-semibold text-[#111b21]">CoEx Bot Engine</div>
@@ -222,9 +257,10 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                   </div>
 
+                  {/* Add / Connect Custom Adapter Button */}
                   <button
                     type="button"
-                    onClick={() => alert('Domain Adapter Extensibility: Pluggable adapters for Dental EHR (Dentrix/CareStack), Real Estate CRM, or Salon Booking can be attached here.')}
+                    onClick={() => setShowAdapterInfo(true)}
                     className="w-full py-2 px-3 rounded-lg border border-dashed border-[#008069]/40 hover:border-[#008069] bg-[#008069]/5 text-[#008069] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                   >
                     <span>+ Connect Custom Adapter</span>
@@ -275,6 +311,50 @@ export const Header: React.FC<HeaderProps> = ({
                   <span>{isLoadingDemo ? 'Loading Demo Data...' : 'Reset & Load Demo Data'}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Domain Adapter Extensibility Modal */}
+      {showAdapterInfo && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 border border-[#e9edef] space-y-3.5">
+            <div className="flex items-center justify-between border-b border-[#e9edef] pb-2.5">
+              <div className="flex items-center gap-2">
+                <Plug className="w-4 h-4 text-[#008069]" />
+                <h3 className="font-bold text-sm text-[#111b21]">Domain Adapter Framework</h3>
+              </div>
+              <button
+                onClick={() => setShowAdapterInfo(false)}
+                className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#54656f] leading-relaxed">
+              Tharo OS is designed as a headless messaging kernel. You can plug in custom industry adapters by implementing the <code className="px-1.5 py-0.5 rounded bg-[#f0f2f5] font-mono text-[11px] text-[#111b21]">IVerticalAdapter</code> interface:
+            </p>
+
+            <div className="p-3 bg-[#f0f2f5] rounded-lg font-mono text-[11px] text-[#111b21] space-y-1 border border-[#e9edef]">
+              <div className="text-[#008069] font-semibold">// Location: kernel-os/src/adapters/</div>
+              <div>• DentalAdapter (EHR, Appointments)</div>
+              <div>• RealEstateAdapter (Site Visits, Inquiries)</div>
+              <div>• SalonAdapter (Services & Stylists)</div>
+              <div className="text-[#54656f] pt-1">
+                Register any new vertical in <span className="font-semibold">adaptersRegistry</span> Map.
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAdapterInfo(false)}
+                className="px-4 py-1.5 bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold rounded-lg transition"
+              >
+                Got It
+              </button>
             </div>
           </div>
         </div>

@@ -34,12 +34,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [isUpdating, setIsUpdating] = useState(false);
   const [currentLeadStage, setCurrentLeadStage] = useState(customer.leadStage || 'new');
   const [currentStatus, setCurrentStatus] = useState(customer.chatStatus || 'open');
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTag.trim()) return;
 
     try {
+      setErrorNotice(null);
       const url = tenant ? `/api/customers/${customer._id}/tags?tenantId=${tenant.id}` : `/api/customers/${customer._id}/tags`;
       const res = await apiClient(url, {
         method: 'POST',
@@ -48,25 +50,27 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       setNewTag('');
       onCustomerUpdated(res.customer);
     } catch (err: any) {
-      alert(err.message || 'Failed to add tag');
+      setErrorNotice(err.message || 'Failed to add tag');
     }
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
     try {
+      setErrorNotice(null);
       const url = tenant
         ? `/api/customers/${customer._id}/tags/${encodeURIComponent(tagToRemove)}?tenantId=${tenant.id}`
         : `/api/customers/${customer._id}/tags/${encodeURIComponent(tagToRemove)}`;
       const res = await apiClient(url, { method: 'DELETE' });
       onCustomerUpdated(res.customer);
     } catch (err: any) {
-      alert(err.message || 'Failed to remove tag');
+      setErrorNotice(err.message || 'Failed to remove tag');
     }
   };
 
   const handleLeadStageChange = async (stage: string) => {
     setCurrentLeadStage(stage);
     try {
+      setErrorNotice(null);
       const url = tenant ? `/api/customers/${customer._id}?tenantId=${tenant.id}` : `/api/customers/${customer._id}`;
       const res = await apiClient(url, {
         method: 'PUT',
@@ -74,13 +78,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       });
       onCustomerUpdated(res.customer);
     } catch (err: any) {
-      alert(err.message || 'Failed to update lead stage');
+      setErrorNotice(err.message || 'Failed to update lead stage');
     }
   };
 
   const handleStatusChange = async (status: string) => {
     setCurrentStatus(status as any);
     try {
+      setErrorNotice(null);
       const url = tenant ? `/api/customers/${customer._id}/status?tenantId=${tenant.id}` : `/api/customers/${customer._id}/status`;
       const res = await apiClient(url, {
         method: 'PUT',
@@ -88,12 +93,13 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       });
       onCustomerUpdated(res.customer);
     } catch (err: any) {
-      alert(err.message || 'Failed to update conversation status');
+      setErrorNotice(err.message || 'Failed to update conversation status');
     }
   };
 
   const handleToggleOptOut = async () => {
     try {
+      setErrorNotice(null);
       const url = tenant ? `/api/customers/${customer._id}?tenantId=${tenant.id}` : `/api/customers/${customer._id}`;
       const res = await apiClient(url, {
         method: 'PUT',
@@ -101,7 +107,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       });
       onCustomerUpdated(res.customer);
     } catch (err: any) {
-      alert(err.message || 'Failed to update opt-out state');
+      setErrorNotice(err.message || 'Failed to update opt-out state');
     }
   };
 
@@ -124,6 +130,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Inline Error Notice */}
+        {errorNotice && (
+          <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-xs text-red-700 flex items-center justify-between">
+            <span>{errorNotice}</span>
+            <button onClick={() => setErrorNotice(null)} className="text-red-400 hover:text-red-600 font-bold text-xs">Dismiss</button>
+          </div>
+        )}
 
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-5">

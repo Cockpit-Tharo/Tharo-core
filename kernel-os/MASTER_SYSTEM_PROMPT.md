@@ -1,16 +1,27 @@
-# MASTER SYSTEM SPECIFICATION: THE UNIVERSAL WHATSAPP OPERATING BASE LAYER (v2.0)
-## Multi-Tenant Kernel, Zero-Cost Serverless Infrastructure, Modular Domain Adapters & AI Command Cockpit
+# MASTER SYSTEM SPECIFICATION: THARO OS (v3.0)
+## Multi-Tenant Vertical Cloud, Pipo AI Silent Copilot, Universal WhatsApp Kernel & Subdomain Architecture
 
 ---
 
 ## 1. Executive Summary & Vision
 
-### 1.1 The Fundamental Architecture
-This system is **NOT** a monolithic vertical CRM. It is a **3-Tier Modular Operating Platform**:
+### 1.1 What Tharo OS Is
+**Tharo OS** (`tharo.tech`) is a **Zero-Typing Multi-Tenant Vertical Operating System & WhatsApp CRM** built for high-touch Indian and global service verticals:
+1. **Healthcare / Dental Clinics** (`clinic.tharo.tech`)
+2. **Real Estate Brokerages & Developers** (`realty.tharo.tech`)
+3. **Salons, Spas & Wellness Centers** (`salon.tharo.tech`)
+
+### 1.2 The Core Problem & Our Killer USP
+* **The Industry Problem:** Competitors (Sell.Do, Cleomitra, TeleCRM, WATI, Doubletick, Dingg) are **"Typing CRMs"**. Staff (receptionists, doctors, real estate agents) must manually click 12 dropdowns and type form fields after every interaction. Result: Staff abandons the CRM, leads go cold, and data entry fails.
+* **Our Killer USP — Pipo AI:** An **embedded, in-app silent voice copilot**. Staff simply taps a mic button in the web app, speaks in natural language (Hindi, English, or Hinglish), and Pipo AI parses the domain intent in <200ms, populates vertical schemas, books appointment slots, stages WhatsApp messages, and triggers database mutations. **Zero typing required.**
+
+---
+
+## 2. Fundamental 3-Tier System Architecture
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│               LAYER 3: PLUGGABLE DOMAIN ADAPTERS (Industry Business Logic)             │
+│               LAYER 3: PLUGGABLE DOMAIN ADAPTERS (`src/adapters/`)                     │
 │  ┌──────────────────────┬──────────────────────┬──────────────────────┬──────────────┐ │
 │  │ DENTAL ADAPTER       │ SALON & SPA ADAPTER  │ REAL ESTATE ADAPTER  │ RETAIL / B2B │ │
 │  │ • Patient EMR & Rx   │ • Stylist Chairs     │ • Unit Inventory     │ • PO Parser  │ │
@@ -18,212 +29,213 @@ This system is **NOT** a monolithic vertical CRM. It is a **3-Tier Modular Opera
 │  │ • Recall Protocol    │ • Duration Engine    │ • Brochure Dispenser │ • Cart Flow  │ │
 │  └──────────────────────┴──────────────────────┴──────────────────────┴──────────────┘ │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│               LAYER 2: CROSS-DOMAIN CONNECTORS (Functional Extensions)                 │
+│               LAYER 2: CROSS-DOMAIN CONNECTORS (`src/connectors/`)                     │
 │  ┌──────────────────────┬──────────────────────┬──────────────────────┬──────────────┐ │
-│  │ UPI PAYMENT LINKS    │ GOOGLE REVIEW SHIELD │ CALENDAR ENGINE      │ DYNAMIC PDF  │ │
-│  │ • Dynamic QR / Link  │ • Click-proxy        │ • Atomic Slot Hold   │ • R2 Stream  │ │
-│  │ • Soundbox Webhooks  │ • Negative Feedback  │ • Double-Book Guard  │ • Receipts/Rx│ │
+│  │ SLOT ENGINE          │ GOOGLE REVIEW SHIELD │ DYNAMIC PDF ENGINE   │ UPI PAYMENT  │ │
+│  │ • Atomic Slot Hold   │ • 5-Star Proxy       │ • PDFKit + R2 Stream │ • Dynamic QR │ │
+│  │ • Double-Book Guard  │ • Negative Feedback  │ • Branded Invoices/Rx│ • Auto Webhk │ │
 │  └──────────────────────┴──────────────────────┴──────────────────────┴──────────────┘ │
 │  ┌───────────────────────────────────────────────────────────────────────────────────┐ │
-│  │ META CONVERSIONS API (CAPI) & SPEED-TO-LEAD ENGINE                                │ │
-│  │ • Server-Side Closed Loop CV Events | Instant Speed-to-Lead WhatsApp Greeting     │ │
+│  │ META MARKETING API, CONVERSIONS (CAPI) & SPEED-TO-LEAD ENGINE                     │ │
+│  │ • Instant <5s Lead-to-WhatsApp Greeting | Server-Side Pixel Events (CAPI)        │ │
 │  └───────────────────────────────────────────────────────────────────────────────────┘ │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│               LAYER 1: THE UNIVERSAL WHATSAPP OPERATING BASE LAYER (Kernel)            │
+│               LAYER 1: THE CORE OPERATING KERNEL (`src/core/`)                         │
 │  • Multi-Tenant Webhook Router: Dynamic routing by Meta `metadata.phone_number_id`     │
-│  • Multi-Number Channels Hub: Support 1 to 10+ distinct numbers per business           │
-│  • Interactive UI Dispatcher: Native WhatsApp Buttons (3), List Menus (10), & Flows    │
-│  • Conversational Session Machine: Multi-step booking state tracker with Mongo TTL     │
-│  • Smart 24h Window Interceptor: Auto-converts templates to free-form text (cuts 60%)  │
-│  • Durable Serverless Scheduler: DB-backed queue + 1-minute atomic ticker (100% Free)  │
-│  • Meta Quality Guard & Rate Pacer: 50ms batch delay + quality rating webhook listener │
-│  • Meta Embedded Signup: 2-click self-serve WABA & channel onboarding endpoint         │
-│  • In-App Prepaid Meta Credits Wallet: Pre-flight check preventing provider liability  │
-│  • CoEx Conflict Resolver: Detects phone-app replies and applies 45-min bot snooze     │
-│  • Groq Whisper Voice Note Engine: 350ms instant auto-transcription for `.ogg` audio   │
-│  • Cloudflare R2 Media Vault: 10GB free, $0 egress, solves Meta 30-day purge policy    │
-│  • Real-Time Pusher Streams: Replaces database polling with sub-second push events     │
+│  • Multi-Number Channels Hub: 1 to 10+ distinct numbers per business                   │
+│  • Smart 24h Window Interceptor: Auto-converts templates to free text (saves ₹0.86/msg)│
+│  • Durable Queue & Scheduler: Mongo-backed queue + 1-min ticker (50ms rate pacing)    │
+│  • CoEx Conflict Resolver: Detects manual staff phone replies & sets 45-min bot snooze│
+│  • Cloudflare R2 Media Vault: 10GB free, $0 egress, solves Meta 30-day media purge     │
 │  • Dead-Letter Queue & Auto-Replay: Captures webhook failures for zero data loss       │
-│  • Broadcast Campaign Engine: Audience segmentation, tier throttling & pre-flight math │
+│  • Broadcast Campaign Engine: Dynamic segmentation & delay throttling                  │
 │  • SLA Breach Scanner: Automated watchdog alerting staff when inquiry responses stall  │
-│  • AI Auto-Reply Engine: Groq Llama 3.3 70B vertical response with CoEx safety guard   │
+│  • Customer Auto-Reply Bot: Groq Llama 3.3 70B inbound customer auto-responder         │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 2. Zero-Cost ($0.00 / Month) Infrastructure Blueprint
+## 3. Pipo AI vs. Customer Telephony: Strict Separation
 
-The platform is engineered to run at **literal ₹0 ($0.00 / month) fixed infrastructure cost** for the first 30–50 clients.
-
-| Infrastructure Layer | Technology Used | Free Tier Entitlement | Cost Guardrail Applied |
-| :--- | :--- | :--- | :--- |
-| **API & Serverless** | Next.js / Node.js Express | 100 GB Bandwidth, Edge Functions | Stateless execution, zero persistent RAM tasks. |
-| **Database** | MongoDB Atlas M0 | 512 MB Storage, Shared Cluster | Automated TTL log pruning, zero binary/media storage. |
-| **Scheduler Engine** | cron-job.org + CF Workers | Unlimited 1-minute HTTP pings | Atomic DB `findOneAndUpdate` locking. |
-| **Real-Time WebSockets**| Pusher Channels | 200,000 messages / day, 100 conn | Event batching, presence channels. |
-| **Media Preservation** | Cloudflare R2 | 10 GB Storage, $0 Egress Bandwidth | S3 API, persistent public CDN URLs. |
-| **Voice Transcription** | Groq Cloud (Whisper v3) | 7,200 seconds / day (~2 hrs audio)| Auto-transcribes `.ogg` voice notes in ~350ms. |
-| **AI Intelligence / LLM**| Groq Cloud (Llama 3.3 70B)| 14,400 requests / day, 30 req/min | Structured function calling & intent classification. |
-| **Session & Auth** | Jose Stateless JWT | Unlimited (stored in HTTP-only cookie)| Zero external auth service fees (No Clerk/Auth0). |
-
----
-
-## 3. The 8 Critical Operational Edge Cases & Production Defenses
-
-### Edge Case 1: Meta Webhook Multi-Tenant Routing
-* **Problem:** Standard webhooks assume a single business. When multiple clients or multiple branch numbers receive messages on the same webhook endpoint, how is the tenant resolved?
-* **Solution:** Meta sends `entry[0].changes[0].value.metadata.phone_number_id`. The router queries:
-  ```typescript
-  const tenant = await Tenant.findOne({ "channels.phoneNumberId": phoneNumberId });
-  const channel = tenant.channels.find(c => c.phoneNumberId === phoneNumberId);
-  ```
-  This immediately isolates the exact business, specific branch location, and channel credentials.
-
-### Edge Case 2: Security — Meta HMAC-SHA256 Raw-Body Verification
-* **Problem:** Anyone can send fake HTTP POST requests to `/api/webhook` to inject fraudulent leads or corrupt appointment states.
-* **Solution:** Verify the `X-Hub-Signature-256` header on incoming POST requests against `crypto.createHmac('sha256', META_APP_SECRET).update(rawBody).digest('hex')`. Reject with `403 Forbidden` if mismatch.
-
-### Edge Case 3: Smart 24-Hour Window Cost Optimization
-* **Problem:** Meta charges up to ₹0.85 per outbound marketing template. If a customer sent a message within the last 24 hours, WhatsApp allows **free-form text, images, and audio at ₹0 cost**.
-* **Solution:** Before dispatching an outbound template, check:
-  ```typescript
-  const is24hWindowOpen = customer.lastMessageReceivedAt && 
-    (Date.now() - new Date(customer.lastMessageReceivedAt).getTime()) < (24 * 60 * 60 * 1000);
-  ```
-  If `is24hWindowOpen === true` and the template has no interactive buttons, the interceptor converts the template to a standard text/media payload, saving the business 100% of the Meta fee.
-
-### Edge Case 4: The Coexistence (CoEx) 45-Minute Human Takeover Lock
-* **Problem:** If clinic or office staff reply directly from the physical WhatsApp Business mobile app, an AI bot might reply at the same time, confusing the customer with double responses.
-* **Solution:** Detect Meta's "Echo" webhook (`is_echo: true`).
-  1. Set `customer.botMutedUntil = new Date(Date.now() + 45 * 60 * 1000)`.
-  2. The bot suppresses all automated replies until the timer expires or staff clicks `[Resume Bot]`.
-
-### Edge Case 5: The 30-Day Meta Media Purge
-* **Problem:** Meta deletes customer WhatsApp voice notes, images, and documents from its CDN after 30 days. Opening an X-ray or invoice after 35 days returns `410 Gone`.
-* **Solution:** When an incoming message has `type: 'image' | 'audio' | 'document'`:
-  1. Webhook downloads binary stream from `https://graph.facebook.com/v22.0/${mediaId}`.
-  2. Streams directly to Cloudflare R2 bucket (`/tenants/${tenantId}/${mediaId}.ext`).
-  3. Saves the persistent Cloudflare CDN URL in `Message.mediaUrl`.
-
-### Edge Case 6: Serverless Scheduled Message Engine (Zero Lost Cron Jobs)
-* **Problem:** In-memory `node-cron` or `setInterval` fails on serverless (Vercel) because execution containers freeze after returning responses.
-* **Solution:** Durable MongoDB queue + External 1-minute ticker.
-  - Schedulers insert into `ScheduledMessages` collection with status `'pending'`.
-  - Every 1 minute, `cron-job.org` sends a signed ping to `/api/cron/dispatch`.
-  - The worker uses atomic `findOneAndUpdate` with `{ status: 'pending' }` $\rightarrow$ `{ status: 'processing', lockedAt: new Date() }` to prevent double-firing under concurrency.
-
-### Edge Case 7: Webhook Dead-Letter Queue & Zero Data Loss
-* **Problem:** If MongoDB Atlas experiences a temporary replica election or network hiccup during a Meta webhook burst, messages are dropped silently.
-* **Solution:** Wrap inbound ingestion in a fail-safe catch block that persists the raw payload and headers to `WebhookDeadLetter`. Admin API provides `POST /api/admin/deadletter/:id/replay` for 1-click historical replay.
-
-### Edge Case 8: Prepaid Wallet Protection & Financial Ledger
-* **Problem:** If a client launches a 5,000-recipient broadcast without paying Meta, the software provider's registered credit card is charged ₹4,250, causing severe cashflow drain.
-* **Solution:** Pre-flight campaign validation verifies `tenant.wallet.balance >= (recipientCount * 0.85)`. Every deduction writes an immutable `WalletTransaction` record.
-
----
-
-## 4. The Domain Adapter Architecture (`IVerticalAdapter`)
-
-Every industry-specific CRM engine plugs into the base layer through this contract:
-
-```typescript
-export interface IVerticalAdapter {
-  readonly verticalId: 'dental' | 'salon' | 'real_estate' | 'retail' | 'general';
-  readonly displayName: string;
-
-  // 1. Dynamic custom fields rendered in the 360° CRM Drawer
-  getCustomFieldDefinitions(): ICustomFieldDefinition[];
-
-  // 2. Dynamic Kanban Pipeline stages rendered in the Pipeline View
-  getPipelineStages(): IPipelineStageDefinition[];
-
-  // 3. Domain event hook when a visit/service/deal is closed
-  onServiceCompleted(tenantId: string, customerId: string, serviceData: any): Promise<void>;
-
-  // 4. Inbound AI intent classifier & entity extractor
-  parseInboundIntent(text: string, context?: any): Promise<IIntentParseResult>;
-
-  // 5. Interactive UI button / list / flow selection hook
-  onInteractiveReply?(params: { tenantId: string; customerId: string; actionId: string; title: string; payload?: any; session?: any }): Promise<void | IIntentParseResult>;
-
-  // 6. Conversational Flow Step Hook: Advances a multi-step session state machine
-  onSessionStep?(params: { session: any; input: { text?: string; actionId?: string; payload?: any }; customer: any; tenant: any }): Promise<{ nextStep?: string; complete?: boolean; reply?: any }>;
-
-  // 7. Stage Lifecycle Hook: Triggered when a customer transitions between pipeline stages
-  onStageChanged?(params: { tenantId: string; customerId: string; fromStage: string; toStage: string }): Promise<void>;
-
-  // 8. Media Intake Hook: Triggered when customer sends an image, document, or video
-  onMediaReceived?(params: { tenantId: string; customerId: string; mediaType: string; mediaUrl: string; mimeType?: string; caption?: string }): Promise<void>;
-}
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                                   THARO OS PLATFORM                                    │
+├────────────────────────────────────────────────────┬───────────────────────────────────┤
+│ 🎙️ PIPO AI: IN-APP SILENT VOICE COPILOT            │ 📞 CUSTOMER TELEPHONY ENGINE      │
+│ (Staff Productivity / Task Completer)              │ (External Customer Outreach)      │
+├────────────────────────────────────────────────────┼───────────────────────────────────┤
+│ • In-app microphone input from staff/doctor/broker │ • Outbound automated reminder calls│
+│ • Speech-to-Text (STT): Groq Whisper (<200ms)      │ • Lead qualification voice bots   │
+│ • Reasoning: OpenAI GPT-4o-mini structured JSON    │ • Customer dials & IVR routing   │
+│ • DOES NOT TALK (Zero TTS / No ElevenLabs cost)    │ • Independent telephony worker   │
+│ • DOES NOT CALL ANYONE                             │ • Powered by: Twilio / Exotel     │
+│ • Outputs: Form-fills, DB updates, UI toasts       │ • Billing: Direct pass-through    │
+│ • Cost: ~5.4 paise per command                     │ • Managed via client credit pack  │
+└────────────────────────────────────────────────────┴───────────────────────────────────┘
 ```
 
----
-
-## 5. Meta Marketing API & Conversions API (CAPI) Closed Loop
-
-The CRM connects directly to Meta's advertising ecosystem:
-1. **Lead Ads Webhook (`leadgen`):** Captures leads in < 2 seconds $\rightarrow$ dispatches instant WhatsApp speed-to-lead greeting in < 10 seconds.
-2. **Conversions API (CAPI):** When a deal/appointment status changes to `Completed` or `Won`, the backend fires a server-side event to Meta's Pixel (`Purchase` or `Schedule`). Meta's ad algorithm optimizes for real buyers, reducing CPL by 25–40%.
-3. **Micro-Ads Launcher UI:** A simplified 3-click campaign launcher inside the CRM that bypasses Meta's bloated Ads Manager.
-
----
-
-## 6. Comprehensive Inventory of What Is Implemented vs. What Remains
-
-### ✅ Fully Implemented in Backend Kernel (Production Grade):
-- [x] Multi-Tenant Schema with multi-number WhatsApp channels & prepaid wallet (`Tenant.ts`)
-- [x] Customer CRM Schema with customFields Map, soft-delete, and tags (`Customer.ts`)
-- [x] Message Schema with interactiveData, Cloudflare R2 media vault and Groq Whisper transcription (`Message.ts`)
-- [x] Webhook Router with HMAC-SHA256 signature verification & deduplication (`webhookRouter.ts`)
-- [x] Webhook Dead-Letter Queue with manual and automated replay (`WebhookDeadLetter.ts`)
-- [x] Meta Quality Rating Listener (`phone_number_quality_update`) & Template Status Webhooks (`webhookRouter.ts`)
-- [x] Conversational State Machine & Multi-Step Session Engine (`ConversationSession.ts`, `sessionService.ts`)
-- [x] Interactive WhatsApp UI Engine: Buttons (3), List Menus (10), & Flows (`smartInterceptor.ts`, `webhookRouter.ts`)
-- [x] Universal Calendar & Slot-Reservation Connector with atomic temporary holds (`SlotReservation.ts`, `slotReservationEngine.ts`)
-- [x] Dynamic Branded PDF Generation & Direct R2 Storage Connector (`pdfConnector.ts`, `r2StorageService.ts`)
-- [x] Meta Embedded Signup 2-Click Channel Onboarding Endpoint (`adminRouter.ts`)
-- [x] Domain Adapter Intent Orchestration with conversational memory context & lifecycle hooks (`webhookRouter.ts`)
-- [x] Smart 24-Hour Interceptor with automatic free-form cost optimization (`smartInterceptor.ts`)
-- [x] Wallet Transaction Ledger recording all deductions and admin recharges (`WalletTransaction.ts`)
-- [x] Durable Serverless Queue Engine with atomic locks, rate pacing (50ms), and deadlock recovery (`dispatchEngine.ts`)
-- [x] Automated SLA Breach Scanner alerting staff when open chats stall > 30 mins (`dispatchEngine.ts`)
-- [x] 24-Hour Service Window Auto-Expiry marking stale chats as expired (`dispatchEngine.ts`)
-- [x] JWT RBAC Authentication & Refresh Token Rotation (`User.ts`, `authService.ts`, `authMiddleware.ts`, `authRouter.ts`)
-- [x] Agent Presence & Routing Management (`agentRouter.ts`)
-- [x] Customer CRM APIs with CSV bulk import/export, 360 profile, and soft delete (`customerRouter.ts`)
-- [x] Broadcast Campaign Engine with audience segmentation and tier throttles (`broadcastService.ts`, `campaignRouter.ts`)
-- [x] Meta Template Sync Service with automated daily Graph API refresh (`MetaTemplate.ts`, `templateSyncService.ts`)
-- [x] Groq Llama 3.3 70B AI Auto-Reply Engine with CoEx human-takeover lock (`aiReplyEngine.ts`)
-- [x] Live Analytics & Reporting Dashboard Metrics (`analyticsRouter.ts`)
-- [x] Super-Admin Provisioning & Tenant Management Router (`adminRouter.ts`)
-- [x] Pluggable Vertical Adapters for Dental, Real Estate, and Salon (`DentalAdapter.ts`, `RealEstateAdapter.ts`, `SalonAdapter.ts`, `adapters/index.ts`)
-- [x] UPI QR Code Connector & Google Review Shield Proxy (`upiConnector.ts`, `reviewConnector.ts`)
-- [x] Meta Conversions API (CAPI) Server-Side Connector (`capiConnector.ts`)
-- [x] Production Express Bootstrap with Rate Limiters & Security Headers (`server.ts`)
-- [x] One-time Super-Admin Seeder (`seedSuperAdmin.ts`)
+### Pipo AI Task Definitions
+1. **Small Tasks (Single Schema Mutation):**
+   - *"Add lead Rohit, budget 80 lakhs, looking for 2BHK Whitefield."*
+   - *"Book hair spa for Priya with stylist Rahul tomorrow at 5 PM."*
+   - **Cost:** ~12s audio (Groq: ₹0.034) + 1k tokens (GPT-4o-mini: ₹0.020) = **~₹0.054 (5.4 Paise)**.
+2. **Big / Autonomous Tasks (Multi-Step Agent Workflow):**
+   - *"Scan all uncontacted leads from last week's Meta campaign, filter 3BHK interest, draft follow-up WhatsApp templates, and stage broadcast."*
+   - **Cost:** MongoDB queries + 3–4 LangGraph agent iterations = **~₹0.18 to ₹0.35 (18–35 Paise)**.
 
 ---
 
-### 🚀 What Is Yet To Be Implemented (Upcoming Product Sprints):
+## 4. Subdomain & Multi-Tenant Routing (`*.tharo.tech`)
 
-#### 1. React / Next.js Frontend Command Cockpit
-- **4-Column Live WhatsApp Inbox:**
-  - Column 1: Multi-number channel switcher and department queues.
-  - Column 2: Customer conversation list with unread badges, SLA countdown, and search.
-  - Column 3: Active message stream with voice note player, transcript chips, and quick-reply bar.
-  - Column 4: 360° CRM Drawer dynamically rendered from `/api/tenants/:slug/metadata`.
-- **Kanban Pipeline Board:** Drag-and-drop deals/patients across stages with automatic WhatsApp template triggers.
-- **Broadcast Campaign Studio:** Step-by-step wizard (Segment filter $\rightarrow$ Template picker with live preview $\rightarrow$ Wallet cost calculation $\rightarrow$ Schedule).
-- **Super-Admin Cockpit:** Tenant onboarding wizard, channel registration modal, and wallet recharge panel.
+* **Root Domain:** `tharo.tech` (Marketing & Main Portal)
+* **Tenant Subdomains:** Dynamic resolution via Vercel Pro Edge Middleware:
+  - `realty.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "realty"` $\rightarrow$ Mounts Real Estate Vertical Adapter.
+  - `clinic.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "clinic"` $\rightarrow$ Mounts Dental/Clinic Adapter.
+  - `salon.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "salon"` $\rightarrow$ Mounts Salon Adapter.
+* **Authentication:** Stateless Jose JWT (`tharo_token`) + Tenant context (`x-tenant-id`). Self-healing retry on 401/403/404 via `api.ts`.
 
-#### 2. Retail & B2B Wholesale Domain Adapter (`RetailAdapter.ts`)
-- Native WhatsApp Product Catalog synchronization (`GET /{WABA_ID}/catalogs`).
-- Inbound Purchase Order (PO) parser extracting SKU numbers, quantities, and delivery addresses from WhatsApp chat text and PDF attachments.
+---
 
-#### 3. Automated WhatsApp Value Report (Day-80 Churn Defense)
-- Automated quarterly ROI digest dispatched directly to the clinic/business owner's personal WhatsApp 10 days before subscription renewal.
-- Summarizes total reminders dispatched, no-shows prevented, and Google reviews earned, with a 1-click UPI renewal link.
+## 5. Live Codebase Structure & Inventory
 
-#### 4. Automated Gateway Recharging (Razorpay / Cashfree)
-- Self-serve wallet recharge webhook so clients can top up their Meta messaging credits without manual admin intervention.
+The repository is organized as a monorepo-style dual workspace:
+
+```
+tharo-core/
+├── kernel-os/                     # Production Node.js / Express Backend
+│   ├── src/
+│   │   ├── adapters/              # IVerticalAdapter Implementations
+│   │   │   ├── DentalAdapter.ts   # EMR, Teeth charting, Treatment plans
+│   │   │   ├── RealEstateAdapter.ts # Inventory, site visits, budgets
+│   │   │   ├── SalonAdapter.ts    # Stylist chairs, service duration
+│   │   │   └── index.ts           # Adapter Registry (getAdapterForTenant)
+│   │   ├── connectors/            # Cross-Domain Functional Connectors
+│   │   │   ├── slotReservationEngine.ts # Atomic temporary holds
+│   │   │   ├── capiConnector.ts   # Meta Conversions API (CAPI)
+│   │   │   ├── pdfConnector.ts    # PDFKit dynamic invoice generator
+│   │   │   ├── upiConnector.ts    # Dynamic UPI QR generator
+│   │   │   └── reviewConnector.ts # Google Review Shield Proxy
+│   │   ├── core/                  # Domain-Agnostic Operating Kernel
+│   │   │   ├── auth/              # JWT RBAC, agentRouter, authRouter
+│   │   │   ├── messaging/         # smartInterceptor, customerRouter
+│   │   │   ├── queue/             # dispatchEngine (durable ticker, rate pacer)
+│   │   │   ├── webhook/           # webhookRouter (HMAC-SHA256, deduplication)
+│   │   │   └── events/            # pusherService (sub-second UI events)
+│   │   ├── models/                # Mongoose Models (Tenant, Customer, Message, etc.)
+│   │   └── server.ts              # Express Server Bootstrap
+│   └── package.json
+│
+└── web/                           # Production Next.js 16 (App Router) Frontend
+    ├── src/
+    │   ├── app/                   # page.tsx, layout.tsx, auto-bootstrap
+    │   ├── components/
+    │   │   ├── chats/             # ChatsView, CustomerDrawer, SnippetsModal
+    │   │   ├── calendar/          # CalendarView (Slot Engine, prefill shortcut)
+    │   │   ├── broadcast/         # BroadcastView (Immediate vs Scheduled)
+    │   │   ├── segments/          # SegmentsView (Dynamic filters, CSV export)
+    │   │   ├── templates/         # TemplatesView (Meta Template manager)
+    │   │   ├── layout/            # Header (Workspace Hub, Adapters Drawer)
+    │   │   └── simulator/         # WhatsApp Device Simulator
+    │   ├── lib/                   # api.ts (Self-healing token/tenant engine)
+    │   └── types/                 # Shared TypeScript interfaces
+    └── package.json
+```
+
+### 5.1 Frontend Architecture & UI Engine (`web/`)
+
+The frontend is a high-performance **Next.js 16 (App Router)** client running on Turbopack, styled with Vanilla CSS tokens and custom design system primitives:
+
+1. **Root Cockpit & View Switcher (`src/app/page.tsx`):**
+   * Acts as the main application shell managing tab views:
+     - `'chats'`: 4-column live WhatsApp stream with real-time updates.
+     - `'calendar'`: Integrated slot booking engine with dynamic time-grid.
+     - `'broadcast'`: Broadcast campaign studio with delay throttling.
+     - `'segments'`: Customer segmentation table with multi-tag filtering.
+     - `'templates'`: Meta template manager with live device simulator.
+   * **Tenant Self-Healing & Auto-Bootstrap:** If a user lands on the app without active credentials or if `localStorage` has a stale tenant token, `page.tsx` invokes `api.bootstrapDemoTenant()` automatically to seed demo accounts and maintain uninterrupted session state.
+   * **Non-Blocking Toast System:** Replaces disruptive native browser `alert()` popups across all views with subtle, animated inline toast notices and banner notifications.
+
+2. **Live WhatsApp Inbox (`src/components/chats/ChatsView.tsx`):**
+   * **300ms Debounced Search:** Live filter across customer names, phone numbers, and tags without re-render lag.
+   * **Last Message Preview:** Each contact row displays a truncated 1-line snippet of the last incoming/outgoing message body, unread count badge, and relative delivery timestamp.
+   * **Date Separators:** Chat messages are dynamically grouped into chronological clusters separated by clean date badges (`Today`, `Yesterday`, or formatted calendar date).
+   * **Character Counter:** Message composer enforces a 1024-character threshold with visual indicators (turning amber at >900 chars and red at >1020 chars).
+   * **Book Slot Shortcut:** Chat header and mobile tray include a 1-click "Book Slot" shortcut that pre-fills customer details and switches to the Calendar view.
+   * **360° CRM Drawer (`CustomerDrawer.tsx`):** Slides out to display customer contact info, staff notes, multi-tag selectors, and dynamic custom vertical fields populated via the active vertical adapter.
+   * **Snippets & Quick Replies (`SnippetsModal.tsx`):** Modal allowing staff to search, create, and insert canned responses into the composer with one click.
+
+3. **Calendar Engine (`src/components/calendar/CalendarView.tsx`):**
+   * Interactive appointment calendar supporting service duration, date selection, doctor/stylist allocation, and customer pre-fills. Displays active customer banner when navigated from a chat.
+
+4. **Broadcast Campaign Studio (`src/components/broadcast/BroadcastView.tsx`):**
+   * Audience segmentation selector, WhatsApp template picker with dynamic variable placeholders, and dual execution modes:
+     - **Send Immediately:** Fires batch broadcast immediately.
+     - **Schedule Ahead:** Delays execution with custom delay selector presets (15m, 30m, 1h, 2h) or custom minute offsets to protect Meta Quality Ratings.
+
+5. **Customer Segments Table (`src/components/segments/SegmentsView.tsx`):**
+   * Horizontal-scrolling responsive table (`overflow-auto min-w-[620px]`) with multi-tag filtering, safe tag rendering (preventing object-as-React-child crashes), and one-click CSV export.
+
+6. **Workspace Hub & Vertical Adapters Drawer (`src/components/layout/Header.tsx`):**
+   * Workspace Hub drawer showing tenant name, active WhatsApp channels, and Vertical Adapters cards (Dental, Real Estate, Salon, CoEx Bot Engine) with installed/active indicators and an Adapter Framework Info modal.
+
+7. **Client API & Network Resilience (`src/lib/api.ts`):**
+   * Centralized Axios client sending `Authorization: Bearer <token>` and `x-tenant-id` on every request.
+   * Implements 401/403/404 auto-retry logic that clears expired session tokens and seamlessly re-authenticates.
+
+---
+
+## 6. The 8 Critical Operational Edge Cases & Production Defenses
+
+1. **Meta Webhook Multi-Tenant Routing:** Matches incoming `metadata.phone_number_id` against `Tenant.channels[n].phoneNumberId`.
+2. **HMAC-SHA256 Security:** Cryptographically verifies `X-Hub-Signature-256` against `META_APP_SECRET` before processing.
+3. **Smart 24h Window Interceptor:** If the customer messaged within 24 hours, converts paid templates to free-form text/media, saving ₹0.86 per message.
+4. **CoEx 45-Minute Human Takeover Lock:** Detects staff replies from the physical WhatsApp Business mobile app (`is_echo: true`) and mutes automated bot replies for 45 minutes (`botMutedUntil`).
+5. **30-Day Meta Media Purge:** Downloads binary audio/images from Meta Graph API immediately and streams to Cloudflare R2 (`$0 egress`), preventing `410 Gone` errors.
+6. **Durable Serverless Queue:** Schedulers insert into MongoDB `ScheduledMessages`; a 1-minute ticker executes atomic `findOneAndUpdate` (`pending` $\rightarrow$ `processing`) to prevent duplicate sends under concurrency.
+7. **Webhook Dead-Letter Queue (DLQ):** Failed webhook payloads persist to `WebhookDeadLetter` with 1-click admin replay.
+8. **Direct Client Meta Billing:** Clients link their own credit card in Meta Business Suite. Tharo OS incurs **₹0 messaging liability**.
+
+---
+
+## 7. Commercial SaaS Pricing & Packaging Model
+
+*(All prices exclusive of 18% GST • WhatsApp message charges paid directly by client to Meta)*
+
+| Plan | Monthly Price (INR) | Included Staff Seats | Active Contacts | Pipo AI Task Quota | Vertical Adapters & Meta Sync |
+|---|---|---|---|---|---|
+| **Starter** | **₹2,499 / mo** | 3 Seats | 1,500 | 50 Small + 5 Big Tasks/mo | 1 Vertical Adapter, Read-only Lead Capture |
+| **Pro** *(Flagship)* | **₹4,999 / mo** | 6 Seats | 10,000 | 200 Small + 20 Big Tasks/mo | 1 Adapter + Custom Forms, **Instant <5s Meta Lead Sync** |
+| **Business** | **₹9,999 / mo** | 15 Seats | 50,000 | 600 Small + 60 Big Tasks/mo | **All Verticals**, Full Meta Ad Launcher & Drip Sequences |
+| **Enterprise** | **₹19,999–₹24,999/mo**| Unlimited | Unlimited | Unlimited Small + 150 Big Tasks | Custom ERP Integration, Custom LLM Prompting |
+
+### Pipo Booster Add-on Packs
+* **Pipo Mini Booster:** **₹499** (+100 Small Tasks & +10 Big Tasks) $\rightarrow$ *Cost to Tharo: ₹7.50 (98.5% margin)*.
+* **Pipo Pro Booster:** **₹999** (+250 Small Tasks & +30 Big Tasks) $\rightarrow$ *Cost to Tharo: ₹19.80 (98.0% margin)*.
+
+---
+
+## 8. Production Cloud Infrastructure & OpEx
+
+| Component | Provider & Tier | Cost (USD) | Cost (INR @ ₹94.50) | Purpose |
+|---|---|---|---|---|
+| **Frontend** | Vercel Pro (1–2 Seats) | $20–$40 / mo | ₹1,890–₹3,780 | Wildcard SSL, commercial ToS, Edge Middleware |
+| **Backend API** | Render Starter (Always-on) | $7 / mo | ₹662 | Zero cold-starts; guarantees Meta webhook 200 OK |
+| **Worker Service** | Render Background Worker | $7 / mo | ₹662 | BullMQ queue processing & scheduled tickers |
+| **Database** | MongoDB Atlas Flex $\rightarrow$ M10 | $15–$57 / mo | ₹1,418–₹5,387 | Auto-scaling storage, high connection pooling |
+| **State / Cache** | Upstash Redis | $0–$10 / mo | ₹0–₹945 | Rate limiting, distributed locks, presence |
+| **Media Storage** | Cloudflare R2 | $0.00 / mo | ₹0 (Under 10GB) | $0 egress bandwidth; eliminates AWS S3 bills |
+| **Error Monitoring**| Sentry Free + Telegram Bot | $0.00 / mo | ₹0 | Frontend Sentry free; backend Pino $\rightarrow$ Telegram bot |
+| **Pipo AI Engine** | Groq Whisper + GPT-4o-mini | Usage-based | ~₹24–₹165/tenant | Sub-200ms silent voice parsing |
+
+---
+
+## 9. Strict Engineering Rules for AI Assistants
+
+1. **The Core is Strictly Domain-Agnostic:** Code inside `kernel-os/src/core/` must **NEVER** contain vertical-specific terms (e.g. "teeth", "doctor", "property", "haircut"). Everything uses primitives: `Tenant`, `Customer`, `Message`, `ScheduledJob`, `User`.
+2. **Domain Logic Belongs in Adapters:** Vertical fields, pipeline stages, and clinical/realty workflows belong **strictly inside `kernel-os/src/adapters/`** implementing `IVerticalAdapter`.
+3. **NO In-Memory Schedulers:** Never use `setInterval` or `node-cron` for production tasks. Always insert into MongoDB `ScheduledMessage` and dispatch via `dispatchEngine.ts`.
+4. **NO Binary/Base64 in MongoDB:** Never store images, PDFs, or audio buffers in MongoDB documents. Stream them directly to Cloudflare R2 and store the resulting CDN URL.
+5. **Pipo AI is Silent (NO TTS):** Never add audio speech synthesis or voice calling logic to Pipo AI. Pipo is strictly Voice-In $\rightarrow$ Silent UI Form/DB Mutation. Customer calling is handled by the separate Telephony gateway.
+6. **Soft Deletes Only:** Always set `isDeleted: true, deletedAt: new Date()` on operational collections.
+7. **Protect Every Non-Public Endpoint:** Every route (except public Meta webhooks and auth login) must use `requireAuth` and enforce tenant isolation via `req.user.tenantId`.

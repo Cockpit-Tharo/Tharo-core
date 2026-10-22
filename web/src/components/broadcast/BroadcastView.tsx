@@ -40,13 +40,21 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [campaignName, setCampaignName] = useState('');
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
   const [templateParams, setTemplateParams] = useState<string[]>([]);
-  const [scheduledMinutesFromNow, setScheduledMinutesFromNow] = useState(5);
+  const [scheduleType, setScheduleType] = useState<'immediate' | 'later'>('immediate');
+  const [scheduledMinutesFromNow, setScheduledMinutesFromNow] = useState(15);
   const [audiencePreview, setAudiencePreview] = useState<{
     count: number;
     estimatedCostFormatted?: string;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [wizardError, setWizardError] = useState<string | null>(null);
+
+  // Dynamic KPI calculations (no hardcoded metrics)
+  const totalRecipients = campaigns.reduce((acc, c) => acc + (c.totalRecipients || 0), 0);
+  const totalDelivered = campaigns.reduce((acc, c) => acc + (c.deliveredCount || 0), 0);
+  const deliverySuccessRate = totalRecipients > 0
+    ? `${((totalDelivered / totalRecipients) * 100).toFixed(1)}%`
+    : '—';
 
   const fetchCampaigns = async () => {
     if (!tenant) return;
@@ -130,7 +138,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setWizardError(null);
 
     try {
-      const futureDate = new Date(Date.now() + scheduledMinutesFromNow * 60 * 1000);
+      const minutes = scheduleType === 'immediate' ? 1 : Math.max(1, scheduledMinutesFromNow);
+      const futureDate = new Date(Date.now() + minutes * 60 * 1000);
 
       await apiClient('/api/campaigns', {
         method: 'POST',
@@ -154,7 +163,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       onRefreshWallet();
       await fetchCampaigns();
     } catch (err: any) {
-      const msg = err.error ? JSON.stringify(err.error) : err.message;
+      const msg = err.error ? (typeof err.error === 'string' ? err.error : JSON.stringify(err.error)) : err.message;
       setWizardError(msg || 'Failed to schedule campaign.');
     } finally {
       setIsSubmitting(false);
@@ -227,8 +236,12 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             <div className="text-[11px] font-semibold text-[#54656f] uppercase">
               Delivery Success
             </div>
-            <div className="text-2xl font-bold text-emerald-700 mt-1 font-mono">98.4%</div>
-            <div className="text-[11px] text-[#8696a0] mt-0.5">High quality tier rating</div>
+            <div className="text-2xl font-bold text-emerald-700 mt-1 font-mono">
+              {deliverySuccessRate}
+            </div>
+            <div className="text-[11px] text-[#8696a0] mt-0.5">
+              {totalRecipients > 0 ? `${totalDelivered} of ${totalRecipients} delivered` : 'No dispatches yet'}
+            </div>
           </div>
 
           <div className="p-4 bg-white rounded-xl border border-[#e9edef] shadow-xs">
@@ -395,20 +408,72 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
-                  Schedule Execution Time
+                <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1.5">
+                  Dispatch Schedule
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={1440}
-                    value={scheduledMinutesFromNow}
-                    onChange={(e) => setScheduledMinutesFromNow(parseInt(e.target.value) || 5)}
-                    className="w-24 px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  />
-                  <span className="text-xs text-[#54656f]">minutes from now</span>
+                <div className="grid grid-cols-2 gap-2 mb-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleType('immediate')}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      scheduleType === 'immediate'
+                        ? 'border-[#008069] bg-[#008069]/10 text-[#008069]'
+                        : 'border-[#d1d7db] bg-white text-[#54656f] hover:bg-slate-50'
+                    }`}
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send Immediately</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleType('later')}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      scheduleType === 'later'
+                        ? 'border-[#008069] bg-[#008069]/10 text-[#008069]'
+                        : 'border-[#d1d7db] bg-white text-[#54656f] hover:bg-slate-50'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Schedule Ahead</span>
+                  </button>
                 </div>
+
+                {scheduleType === 'later' ? (
+                  <div className="space-y-2 p-3 bg-[#f0f2f5] rounded-lg border border-[#e9edef]">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[15, 30, 60, 180].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => setScheduledMinutesFromNow(mins)}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border transition ${
+                            scheduledMinutesFromNow === mins
+                              ? 'bg-[#008069] text-white border-[#008069]'
+                              : 'bg-white text-[#54656f] border-[#d1d7db] hover:bg-slate-50'
+                          }`}
+                        >
+                          {mins < 60 ? `${mins}m` : `${mins / 60}h`}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <span className="text-xs text-[#54656f]">Custom delay:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={scheduledMinutesFromNow}
+                        onChange={(e) => setScheduledMinutesFromNow(Math.max(1, parseInt(e.target.value) || 1))}
+                        className="w-20 px-2 py-1 text-xs border border-[#d1d7db] rounded-md bg-white focus:outline-none focus:border-[#008069]"
+                      />
+                      <span className="text-xs text-[#54656f]">minutes</span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#8696a0]">
+                    The broadcast will be queued immediately and dispatched across throttling intervals.
+                  </p>
+                )}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#e9edef]">
@@ -426,7 +491,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-md transition disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{isSubmitting ? 'Scheduling...' : 'Confirm & Schedule'}</span>
+                  <span>{isSubmitting ? 'Processing...' : scheduleType === 'immediate' ? 'Confirm & Send Now' : 'Confirm & Schedule'}</span>
                 </button>
               </div>
             </form>
