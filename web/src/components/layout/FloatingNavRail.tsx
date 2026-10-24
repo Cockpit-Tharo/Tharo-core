@@ -1,105 +1,120 @@
 'use client';
 
 import React from 'react';
-import { TabType, Tenant } from '@/types';
+import { Tenant } from '@/types';
 import {
-  MessageSquare,
-  Workflow,
-  Users,
-  FileText,
-  Calendar,
-  Megaphone,
-  Plug,
+  Phone,
+  Cpu,
+  Activity,
+  Wallet,
   Play,
   Sun,
   Moon,
   Sliders,
-  Sparkles
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
-  activeTab: TabType;
-  onTabChange: (tab: TabType) => void;
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
-  onOpenWorkspace: () => void;
+  onOpenWorkspace: (section?: string) => void;
+  isWorkspaceOpen: boolean;
   tenant: Tenant | null;
 }
 
 export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
-  activeTab,
-  onTabChange,
   isDarkMode,
   onToggleDarkMode,
   onOpenWorkspace,
+  isWorkspaceOpen,
   tenant
 }) => {
-  const navItems: { id: TabType; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'chats', label: 'Live Chats', icon: <MessageSquare className="w-4 h-4" />, badge: '3' },
-    { id: 'automation', label: 'Bot Studio', icon: <Workflow className="w-4 h-4" /> },
-    { id: 'segments', label: 'Audiences', icon: <Users className="w-4 h-4" /> },
-    { id: 'templates', label: 'Templates', icon: <FileText className="w-4 h-4" /> },
-    { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-4 h-4" /> },
-    { id: 'connectors', label: 'Connectors', icon: <Plug className="w-4 h-4" /> },
-    { id: 'simulator', label: 'Simulator', icon: <Play className="w-4 h-4" /> },
+  // Dedicated Workspace Hub actions (Zero duplication with top navigation bar)
+  const hubItems = [
+    {
+      id: 'lines',
+      label: 'WhatsApp Lines',
+      sublabel: tenant?.name || 'Primary Clinic Line',
+      icon: <Phone className="w-4 h-4" />,
+      badge: 'Live'
+    },
+    {
+      id: 'adapters',
+      label: 'Domain Adapters',
+      sublabel: 'Dental & EHR Active',
+      icon: <Cpu className="w-4 h-4" />,
+      badge: undefined
+    },
+    {
+      id: 'meta',
+      label: 'Meta Cloud API',
+      sublabel: 'Graph v21.0 Connected',
+      icon: <ShieldCheck className="w-4 h-4" />,
+      hasDot: true
+    },
+    {
+      id: 'wallet',
+      label: 'Credits & Billing',
+      sublabel: `INR ${(tenant?.walletBalance ?? 0).toFixed(2)}`,
+      icon: <Wallet className="w-4 h-4" />,
+      badge: undefined
+    },
+    {
+      id: 'simulator',
+      label: 'Simulator Sandbox',
+      sublabel: 'Live Webhook Testing',
+      icon: <Play className="w-4 h-4" />,
+      badge: undefined
+    },
   ];
 
   return (
-    <aside className="hidden lg:flex flex-col items-center justify-between w-[70px] shrink-0 my-3 ml-3 rounded-3xl bg-white/90 backdrop-blur-xl border border-slate-200/70 shadow-sm z-30 py-4 select-none transition-all duration-300">
-      {/* Top Brand Logo */}
+    <aside className="hidden lg:flex flex-col items-center justify-between w-[68px] shrink-0 my-3 ml-3 rounded-3xl bg-white/90 backdrop-blur-xl border border-slate-200/80 shadow-xs z-30 py-4 select-none transition-all duration-300">
+      {/* Top Brand Logo - Toggles Workspace Hub */}
       <div className="flex flex-col items-center gap-3">
         <button
-          onClick={onOpenWorkspace}
+          onClick={() => onOpenWorkspace('lines')}
           title="Tharo Workspace Hub"
           className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#008069] to-[#005c4b] shadow-md shadow-[#008069]/25 flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer group"
         >
           <Sparkles className="w-5 h-5 text-emerald-200 group-hover:rotate-12 transition-transform duration-300" />
         </button>
 
-        <div className="w-7 h-[1px] bg-slate-200/80 my-1" />
+        <div className="w-7 h-[1px] bg-slate-200/80 my-0.5" />
       </div>
 
-      {/* Center Nav Pill Column */}
-      <nav className="flex flex-col items-center gap-2 my-auto">
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
+      {/* Center: Workspace Hub Items */}
+      <div className="flex flex-col items-center gap-2.5 my-auto">
+        {hubItems.map((item) => {
           return (
             <button
               key={item.id}
-              onClick={() => onTabChange(item.id)}
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-250 relative group cursor-pointer ${
-                isActive
-                  ? 'bg-[#111b21] text-white shadow-md shadow-slate-900/20 scale-105'
-                  : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100/80'
-              }`}
+              onClick={() => onOpenWorkspace(item.id)}
+              className="w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 relative group cursor-pointer text-slate-500 hover:text-[#008069] hover:bg-[#008069]/10"
             >
               {item.icon}
 
-              {/* Unread badge dot */}
-              {item.badge && !isActive && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#008069] ring-2 ring-white" />
+              {/* Status indicator dot */}
+              {item.hasDot && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
               )}
 
-              {/* Floating Tooltip matching Reference Image style */}
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition-all duration-150 -translate-x-1 group-hover:translate-x-0 flex items-center gap-1.5">
+              {/* Tooltip on hover */}
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition-all duration-150 -translate-x-1 group-hover:translate-x-0 flex flex-col items-start gap-0.5">
                 <span>{item.label}</span>
-                {item.badge && (
-                  <span className="bg-[#008069] text-white text-[9px] px-1.5 py-0.2 rounded-full font-bold">
-                    {item.badge}
-                  </span>
-                )}
+                <span className="text-[9.5px] text-slate-400 font-normal">{item.sublabel}</span>
               </div>
             </button>
           );
         })}
-      </nav>
+      </div>
 
       {/* Bottom Controls: Theme Toggle Capsule + Workspace Settings */}
       <div className="flex flex-col items-center gap-3 pt-2">
-        <div className="w-7 h-[1px] bg-slate-200/80 mb-1" />
+        <div className="w-7 h-[1px] bg-slate-200/80 mb-0.5" />
 
-        {/* Day / Night Capsule Switcher matching Image 1 & 2 */}
+        {/* Day / Night Capsule Switcher */}
         <button
           onClick={onToggleDarkMode}
           title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -125,15 +140,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           </div>
         </button>
 
-        {/* Settings / Workspace Drawer Button */}
+        {/* Workspace Hub Full Settings Button */}
         <button
-          onClick={onOpenWorkspace}
-          title="Workspace & Line Settings"
+          onClick={() => onOpenWorkspace('settings')}
+          title="Workspace Settings"
           className="w-10 h-10 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 transition-all duration-200 flex items-center justify-center cursor-pointer group relative"
         >
           <Sliders className="w-4 h-4" />
           <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition-all duration-150 -translate-x-1 group-hover:translate-x-0">
-            Workspace Hub
+            Workspace Hub Settings
           </div>
         </button>
       </div>

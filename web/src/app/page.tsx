@@ -5,7 +5,6 @@ import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
-import { FloatingBottomSwitch } from '@/components/layout/FloatingBottomSwitch';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { SegmentsView } from '@/components/segments/SegmentsView';
 import { TemplatesView } from '@/components/templates/TemplatesView';
@@ -24,6 +23,7 @@ export default function Home() {
   const [initialSegmentRules, setInitialSegmentRules] = useState<any>(null);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
 
   // Load tenant metadata & authentication
   const fetchTenantData = async () => {
@@ -87,19 +87,12 @@ export default function Home() {
 
   return (
     <div className={`flex h-[100dvh] w-full overflow-hidden ${isDarkMode ? 'bg-[#0b1120] text-slate-100' : 'bg-[#f4f6f8] text-[#111b21]'} font-sans antialiased transition-colors duration-300`}>
-      {/* ── Left Floating Pill Navigation Rail (Matching Reference Images 1 & 2) ── */}
+      {/* ── Left Floating Pill Navigation Rail (Dedicated Workspace Hub) ── */}
       <FloatingNavRail
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          if (tab !== 'broadcast') setInitialSegmentRules(null);
-        }}
         isDarkMode={isDarkMode}
         onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
-        onOpenWorkspace={() => {
-          const btn = document.querySelector('header button[title="Open Workspace Menu"]') as HTMLButtonElement;
-          if (btn) btn.click();
-        }}
+        onOpenWorkspace={() => setIsWorkspaceOpen(true)}
+        isWorkspaceOpen={isWorkspaceOpen}
         tenant={tenant}
       />
 
@@ -117,6 +110,8 @@ export default function Home() {
           tenant={tenant}
           onSeedDemo={handleSeedDemo}
           isLoadingDemo={isLoadingDemo}
+          isWorkspaceOpen={isWorkspaceOpen}
+          setIsWorkspaceOpen={setIsWorkspaceOpen}
         />
 
       {/* Floating System Toast Notice */}
@@ -189,12 +184,6 @@ export default function Home() {
             <AutomationView tenant={tenant} />
           )}
         </main>
-
-        {/* Floating Bottom Switcher (Matching Fluenta / Ember toggle from user reference images) */}
-        <FloatingBottomSwitch
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-        />
 
         {/* Mobile Floating Pill Navigation Dock (matching iOS capsule dock) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (

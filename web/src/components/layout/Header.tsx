@@ -31,7 +31,8 @@ interface HeaderProps {
   tenant: Tenant | null;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
-  onOpenWorkspace?: () => void;
+  isWorkspaceOpen?: boolean;
+  setIsWorkspaceOpen?: (open: boolean) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -40,20 +41,24 @@ export const Header: React.FC<HeaderProps> = ({
   tenant,
   onSeedDemo,
   isLoadingDemo,
+  isWorkspaceOpen: customIsWorkspaceOpen,
+  setIsWorkspaceOpen: customSetIsWorkspaceOpen,
 }) => {
-  const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+  const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
+  const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
+  const setIsWorkspaceOpen = customSetIsWorkspaceOpen !== undefined ? customSetIsWorkspaceOpen : setInternalWorkspaceOpen;
   const [showAdapterInfo, setShowAdapterInfo] = useState(false);
 
-  // Tab metadata for clean section titles matching reference images
+  // Tab metadata for clean section titles (1-2 clean words only)
   const tabMeta: Record<TabType, { title: string; subtitle: string }> = {
-    chats: { title: 'Live Inbox', subtitle: 'Real-time multi-agent routing & customer conversations' },
-    automation: { title: 'Bot Studio', subtitle: 'Visual CTWA lead automation & Meta CAPI pipelines' },
-    segments: { title: 'Audience Segments', subtitle: 'Dynamic high-intent cohort targeting' },
-    templates: { title: 'Meta Templates', subtitle: 'Official WhatsApp Cloud API approved templates' },
-    calendar: { title: 'Calendar & Bookings', subtitle: 'Automated consultation scheduling & slots' },
-    broadcast: { title: 'Campaign Broadcast', subtitle: 'Targeted bulk CTWA messaging campaigns' },
-    connectors: { title: 'Integration Hub', subtitle: 'Razorpay, Stripe & Meta CAPI connectors' },
-    simulator: { title: 'Flow Simulator', subtitle: 'Interactive live test customer journey simulation' },
+    chats: { title: 'Chats', subtitle: 'Live Queue' },
+    automation: { title: 'Automations', subtitle: 'Bot Studio' },
+    segments: { title: 'Segments', subtitle: 'Audiences' },
+    templates: { title: 'Templates', subtitle: 'Meta Approved' },
+    calendar: { title: 'Calendar', subtitle: 'Bookings' },
+    broadcast: { title: 'Broadcast', subtitle: 'Campaigns' },
+    connectors: { title: 'Connectors', subtitle: 'Integrations' },
+    simulator: { title: 'Simulator', subtitle: 'Sandbox' },
   };
 
   // Core navigation tabs for desktop header
@@ -70,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="h-[64px] px-3 md:px-5 flex items-center justify-between select-none shrink-0 z-20">
-        {/* Left: Dynamic Modern Title matching Reference Image */}
+        {/* Left: Dynamic Modern Title (1-2 words only, no green active pill) */}
         <div className="flex items-center gap-3">
           {/* Mobile Drawer Trigger */}
           <button
@@ -82,17 +87,11 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-bold text-lg md:text-xl tracking-tight text-[#111b21]">
-                {tabMeta[activeTab]?.title || 'Dashboard'}
-              </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#008069] border border-emerald-200/60">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#008069] animate-pulse" />
-                Active
-              </span>
-            </div>
-            <p className="hidden md:block text-[11px] text-slate-400 font-medium tracking-tight">
-              {tabMeta[activeTab]?.subtitle || 'WhatsApp Operating System'}
+            <h1 className="font-bold text-lg md:text-xl tracking-tight text-[#111b21] leading-none mb-0.5">
+              {tabMeta[activeTab]?.title || 'Dashboard'}
+            </h1>
+            <p className="text-[11.5px] text-slate-400 font-semibold tracking-tight">
+              {tabMeta[activeTab]?.subtitle || ''}
             </p>
           </div>
         </div>
