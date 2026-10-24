@@ -3,6 +3,8 @@ import { requireAuth } from '../../core/auth/authMiddleware';
 import Tenant from '../../core/tenant/Tenant';
 import {
   createRazorpayPaymentLink,
+  createRazorpayOrder,
+  verifyRazorpayPaymentSignature,
   verifyRazorpaySignature,
   processRazorpayWebhook
 } from './razorpayConnector';
@@ -103,6 +105,76 @@ router.post('/razorpay/create-link', requireAuth, async (req: Request, res: Resp
   } catch (err: any) {
     console.error('[Razorpay Create Link Error]:', err.response?.data || err.message);
     return res.status(500).json({ error: err.response?.data?.error?.description || err.message });
+  }
+});
+
+/**
+ * POST /api/payments/razorpay/create-order
+ * Generates official Razorpay Order for in-app Checkout JS popup
+ */
+router.post('/razorpay/create-order', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) {
+      return res.status(400).json({ error: 'Tenant context required.' });
+    }
+
+    const { amount, currency, receipt, notes } = req.body;
+    if (!amount) {
+      return res.status(400).json({ error: 'amount is required.' });
+    }
+
+    const result = await createRazorpayOrder({
+      tenantId,
+      amount: Number(amount),
+      currency: currency || 'INR',
+      receipt,
+      notes: notes || {}
+    });
+
+    return res.status(201).json({
+      success: true,
+      order: result
+    });
+  } catch (err: any) {
+    console.error('[Razorpay Create Order Error]:', err.response?.data || err.message);
+    return res.status(500).json({ error: err.response?.data?.error?.description || err.message });
+  }
+});
+
+/**
+ * POST /api/payments/razorpay/verify-payment
+ * Verifies frontend Razorpay Checkout JS modal response
+ */
+router.post('/razorpay/verify-payment', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    const { orderId, paymentId, signature } = req.body;
+
+    if (!orderId || !paymentId || !signature) {
+      return res.status(400).json({ error: 'orderId, paymentId, and signature are required.' });
+    }
+
+    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    const secret = tenant?.paymentGateways?.razorpay?.keySecret || process.env.RAZORPAY_KEY_SECRET;
+
+    if (!secret) {
+      return res.status(400).json({ error: 'Razorpay secret key not configured.' });
+    }
+
+    const isValid = verifyRazorpayPaymentSignature({
+      orderId,
+      paymentId,
+      signature,
+      secret
+    });
+
+    return res.json({
+      success: isValid,
+      verified: isValid
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
   }
 });
 

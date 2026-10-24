@@ -157,7 +157,7 @@ export async function createStripePaymentLink(params: IStripeLinkRequest): Promi
  * 2. CRYPTOGRAPHIC STRIPE SIGNATURE VERIFICATION
  * Verifies Stripe-Signature header: t=timestamp,v1=signature
  */
-export function verifyStripeSignature(rawBody: string, signatureHeader: string, secret: string): boolean {
+export function verifyStripeSignature(rawBody: string | Buffer, signatureHeader: string, secret: string): boolean {
   if (!rawBody || !signatureHeader || !secret) return false;
 
   const items = signatureHeader.split(',');
@@ -178,16 +178,22 @@ export function verifyStripeSignature(rawBody: string, signatureHeader: string, 
     return false;
   }
 
-  const signedPayload = `${timestamp}.${rawBody}`;
+  const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+  const signedPayload = `${timestamp}.${bodyStr}`;
   const expectedSignature = crypto
     .createHmac('sha256', secret)
     .update(signedPayload)
     .digest('hex');
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSignature, 'utf8'),
-    Buffer.from(signature, 'utf8')
-  );
+  const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
+  const sigBuffer = Buffer.from(signature, 'utf8');
+
+  // Guard against timing attacks and RangeError on length mismatch
+  if (expectedBuffer.length !== sigBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, sigBuffer);
 }
 
 /**

@@ -164,21 +164,104 @@ export async function createRazorpayPaymentLink(params: IRazorpayLinkRequest): P
 }
 
 /**
- * 2. CRYPTOGRAPHIC SIGNATURE VERIFICATION
+ * 2. CREATE STANDARD RAZORPAY ORDER (For In-App Frontend Checkout Modal)
+ * Official endpoint: POST https://api.razorpay.com/v1/orders
+ */
+export async function createRazorpayOrder(params: {
+  tenantId: string;
+  amount: number;             // Amount in INR (e.g. 1500)
+  currency?: string;          // Default 'INR'
+  receipt?: string;
+  notes?: Record<string, string>;
+}) {
+  const { tenantId, amount, currency = 'INR', receipt, notes = {} } = params;
+  const { keyId, keySecret } = await getRazorpayCredentials(tenantId);
+
+  if (!keyId || !keySecret) {
+    throw new Error('Razorpay credentials not configured for tenant or environment.');
+  }
+
+  const amountInPaise = Math.round(amount * 100);
+  const payload = {
+    amount: amountInPaise,
+    currency,
+    receipt: receipt || `rcpt_${Date.now()}`,
+    notes: {
+      tenantId,
+      ...notes
+    }
+  };
+
+  const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+  const response = await axios.post(`${RAZORPAY_API_BASE}/orders`, payload, {
+    headers: {
+      Authorization: `Basic ${authHeader}`,
+      'Content-Type': 'application/json'
+    }
+  });
+
+  return {
+    orderId: response.data.id,
+    amount,
+    currency,
+    receipt: response.data.receipt,
+    status: response.data.status,
+    keyId // Public key sent to frontend for Razorpay Checkout JS modal
+  };
+}
+
+/**
+ * 3. VERIFY RAZORPAY FRONTEND CHECKOUT PAYMENT SIGNATURE
+ * Formula: HMAC_SHA256(order_id + "|" + razorpay_payment_id, secret)
+ */
+export function verifyRazorpayPaymentSignature(params: {
+  orderId: string;
+  paymentId: string;
+  signature: string;
+  secret: string;
+}): boolean {
+  const { orderId, paymentId, signature, secret } = params;
+  if (!orderId || !paymentId || !signature || !secret) return false;
+
+  const payload = `${orderId}|${paymentId}`;
+  const expectedSignature = crypto
+    .createHmac('sha256', secret)
+    .update(payload)
+    .digest('hex');
+
+  const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
+  const sigBuffer = Buffer.from(signature, 'utf8');
+
+  if (expectedBuffer.length !== sigBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, sigBuffer);
+}
+
+/**
+ * 4. CRYPTOGRAPHIC WEBHOOK SIGNATURE VERIFICATION
  * Verifies X-Razorpay-Signature HMAC-SHA256 from webhook header
  */
-export function verifyRazorpaySignature(rawBody: string, signature: string, secret: string): boolean {
+export function verifyRazorpaySignature(rawBody: string | Buffer, signature: string, secret: string): boolean {
   if (!rawBody || !signature || !secret) return false;
+
+  const bodyBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8');
 
   const expectedSignature = crypto
     .createHmac('sha256', secret)
-    .update(rawBody)
+    .update(bodyBuffer)
     .digest('hex');
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSignature, 'utf8'),
-    Buffer.from(signature, 'utf8')
-  );
+  const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
+  const sigBuffer = Buffer.from(signature, 'utf8');
+
+  // Prevent timing attack and RangeError on length mismatch
+  if (expectedBuffer.length !== sigBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, sigBuffer);
 }
 
 /**
