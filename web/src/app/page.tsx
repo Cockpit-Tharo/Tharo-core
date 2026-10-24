@@ -87,13 +87,20 @@ export default function Home() {
 
   return (
     <div className={`flex h-[100dvh] w-full overflow-hidden ${isDarkMode ? 'bg-[#0b1120] text-slate-100' : 'bg-[#f4f6f8] text-[#111b21]'} font-sans antialiased transition-colors duration-300`}>
-      {/* ── Left Floating Pill Navigation Rail (Dedicated Workspace Hub) ── */}
+      {/* ── Left Floating Expandable Workspace Hub Sidebar (Expands on Hover on Desktop & Click on Phone) ── */}
       <FloatingNavRail
         isDarkMode={isDarkMode}
         onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
-        onOpenWorkspace={() => setIsWorkspaceOpen(true)}
-        isWorkspaceOpen={isWorkspaceOpen}
         tenant={tenant}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          if (tab !== 'broadcast') setInitialSegmentRules(null);
+        }}
+        onSeedDemo={handleSeedDemo}
+        isLoadingDemo={isLoadingDemo}
+        isMobileOpen={isWorkspaceOpen}
+        onCloseMobile={() => setIsWorkspaceOpen(false)}
       />
 
       {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
