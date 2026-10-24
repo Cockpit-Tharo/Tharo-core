@@ -198,6 +198,12 @@
           <!-- Chat Thread Header -->
           <div class="chat-header" id="activeChatHeader">
             <div class="chat-header-info">
+              <button class="btn-mobile-back-chat" id="btnBackToConversations" title="Back to chats" aria-label="Back to conversation list">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="19" y1="12" x2="5" y2="12"></line>
+                  <polyline points="12 19 5 12 12 5"></polyline>
+                </svg>
+              </button>
               <div class="chat-avatar" id="activeCustomerAvatar">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
@@ -810,7 +816,7 @@
               </svg>
             </div>
             <div class="studio-title-edit">
-              <span class="studio-main-title" id="studioWorkflowTitle">Bot Studio • CTWA Lead Bot</span>
+              <span class="studio-main-title" id="studioWorkflowTitle">CTWA Lead Bot</span>
               <span class="studio-edit-pen" title="Edit bot name">✎</span>
               <span class="studio-badge">v2.4 Auto-Trigger</span>
             </div>
@@ -844,10 +850,45 @@
           </div>
         </div>
 
+        <!-- Dedicated Mobile Studio Control Bar (Visible only <= 768px) -->
+        <div class="studio-mobile-action-bar">
+          <button class="btn btn-secondary btn-sm studio-btn-actions" id="btnOpenMobilePalette">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#008069" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>+ Actions</span>
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnMobileSimulate">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#008069">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            <span>Simulate</span>
+          </button>
+          <button class="btn btn-primary btn-sm btn-studio-save" id="btnMobileSave">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+              <polyline points="17 21 17 13 7 13 7 21"/>
+            </svg>
+            <span>Save</span>
+          </button>
+        </div>
+
         <!-- Studio Main Workspace: Left Palette + Canvas -->
         <div class="bot-studio-workspace">
+          <!-- Backdrop for mobile drawer -->
+          <div class="studio-palette-backdrop" id="studioPaletteBackdrop"></div>
+
           <!-- Left Palette Sidebar matching Image 2 -->
-          <aside class="studio-sidebar-palette">
+          <aside class="studio-sidebar-palette" id="studioPalette">
+            <div class="palette-mobile-header">
+              <div class="palette-mobile-drag-pill"></div>
+              <div class="palette-mobile-title-row">
+                <span class="palette-mobile-title">Action Library</span>
+                <button class="palette-mobile-close" id="btnCloseMobilePalette">✕</button>
+              </div>
+            </div>
+
             <div class="palette-search-box">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -1635,7 +1676,7 @@
         <circle cx="6" cy="18" r="3"/>
         <path d="M18 9a9 9 0 0 1-9 9"/>
       </svg>
-      <span>Automation</span>
+      <span>Automate</span>
     </button>
     <button class="phone-dock-item" data-tab="segments" id="dockSegments">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1671,7 +1712,7 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12 2v8M4.93 10.93l1.41 1.41M2 18h8M20 18h2"/>
       </svg>
-      <span>Connectors</span>
+      <span>Connect</span>
     </button>
   </nav>
 

@@ -289,45 +289,57 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
     showToast(`Added ${item.label} to canvas`);
   };
 
-  // Node Dragging handlers
-  const handleNodeMouseDown = (e: React.MouseEvent, id: string) => {
+  // Unified Mouse & Touch coordinate helper
+  const getEventCoords = (e: React.MouseEvent | React.TouchEvent) => {
+    if ('touches' in e && e.touches.length > 0) {
+      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }
+    return { x: (e as React.MouseEvent).clientX, y: (e as React.MouseEvent).clientY };
+  };
+
+  // Node Dragging handlers (Touch & Mouse)
+  const handleNodeStart = (e: React.MouseEvent | React.TouchEvent, id: string) => {
+    if ((e.target as HTMLElement).closest('select') || (e.target as HTMLElement).closest('input')) return;
     e.stopPropagation();
     const node = nodes.find(n => n.id === id);
     if (!node) return;
+    const coords = getEventCoords(e);
     setDraggingNodeId(id);
     setNodeOffset({
-      x: (e.clientX / zoom) - node.x,
-      y: (e.clientY / zoom) - node.y
+      x: (coords.x / zoom) - node.x,
+      y: (coords.y / zoom) - node.y
     });
     setSelectedNodeId(id);
   };
 
-  const handleCanvasMouseMove = (e: React.MouseEvent) => {
+  const handleCanvasMove = (e: React.MouseEvent | React.TouchEvent) => {
+    const coords = getEventCoords(e);
     if (draggingNodeId) {
-      const newX = (e.clientX / zoom) - nodeOffset.x;
-      const newY = (e.clientY / zoom) - nodeOffset.y;
+      const newX = (coords.x / zoom) - nodeOffset.x;
+      const newY = (coords.y / zoom) - nodeOffset.y;
       setNodes(prev =>
         prev.map(n => (n.id === draggingNodeId ? { ...n, x: Math.max(20, newX), y: Math.max(20, newY) } : n))
       );
     } else if (isDraggingCanvas) {
       setPan({
-        x: pan.x + (e.clientX - dragStart.x),
-        y: pan.y + (e.clientY - dragStart.y)
+        x: pan.x + (coords.x - dragStart.x),
+        y: pan.y + (coords.y - dragStart.y)
       });
-      setDragStart({ x: e.clientX, y: e.clientY });
+      setDragStart({ x: coords.x, y: coords.y });
     }
   };
 
-  const handleCanvasMouseUp = () => {
+  const handleCanvasEnd = () => {
     setDraggingNodeId(null);
     setIsDraggingCanvas(false);
   };
 
-  // Canvas Pan handlers
-  const handleCanvasMouseDown = (e: React.MouseEvent) => {
+  // Canvas Pan handlers (Touch & Mouse)
+  const handleCanvasStart = (e: React.MouseEvent | React.TouchEvent) => {
     if (e.target === canvasRef.current || (e.target as HTMLElement).tagName === 'svg') {
+      const coords = getEventCoords(e);
       setIsDraggingCanvas(true);
-      setDragStart({ x: e.clientX, y: e.clientY });
+      setDragStart({ x: coords.x, y: coords.y });
       setSelectedNodeId(null);
     }
   };
@@ -428,14 +440,77 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f8fafc] font-sans overflow-hidden select-none">
-      {/* ── TOP ACTION BAR (Responsive matching Image 2) ── */}
-      <div className="h-14 bg-white border-b border-[#e2e8f0] px-3 md:px-4 flex items-center justify-between shrink-0 shadow-2xs z-30">
-        <div className="flex items-center gap-2 md:gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold shrink-0">
+      {/* ── MOBILE PHONE TOPBAR (< md) ── */}
+      <div className="md:hidden bg-white border-b border-[#e2e8f0] px-3 py-2 flex flex-col gap-1.5 shrink-0 z-30 shadow-2xs">
+        {/* Row 1: Bot Title + Status Badge + Active Switch */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold shrink-0">
+              <GitBranch className="w-3.5 h-3.5" />
+            </div>
+            <div className="font-bold text-xs text-[#111b21] truncate max-w-[170px]">
+              {workflowName}
+            </div>
+            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+              v2.4
+            </span>
+          </div>
+
+          {/* Active Switch */}
+          <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-50 border border-slate-200 rounded-full">
+            <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+            <span className="text-[10px] font-semibold text-slate-600">{isEnabled ? 'Active' : 'Off'}</span>
+            <button
+              onClick={() => setIsEnabled(!isEnabled)}
+              className={`w-7 h-4 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
+            >
+              <div
+                className={`w-2.5 h-2.5 bg-white rounded-full absolute top-0.75 transition-transform ${
+                  isEnabled ? 'right-0.75' : 'left-0.75'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: 3 Mobile Touch Action Buttons */}
+        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100">
+          <button
+            onClick={() => setIsMobilePaletteOpen(true)}
+            className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-[#111b21] text-xs font-semibold rounded-lg flex items-center justify-center gap-1 border border-slate-200 transition"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#008069]" />
+            <span>+ Actions</span>
+          </button>
+
+          <button
+            onClick={handleRunSimulation}
+            disabled={isSimulating}
+            className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-[#111b21] text-xs font-semibold rounded-lg flex items-center justify-center gap-1 border border-slate-200 transition"
+          >
+            <Play className={`w-3.5 h-3.5 text-[#008069] ${isSimulating ? 'animate-spin' : ''}`} />
+            <span>Simulate</span>
+          </button>
+
+          <button
+            onClick={handleSaveWorkflow}
+            disabled={isSaving}
+            className="py-1.5 px-2 bg-[#008069] hover:bg-[#00725c] active:bg-[#00604e] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 shadow-xs transition"
+          >
+            {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            <span>Save</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── DESKTOP TOP ACTION BAR (>= md) ── */}
+      <div className="hidden md:flex h-14 bg-white border-b border-[#e2e8f0] px-4 items-center justify-between shrink-0 shadow-2xs z-30">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold">
             <GitBranch className="w-4 h-4" />
           </div>
 
-          <div className="flex items-center gap-1.5 md:gap-2 min-w-0">
+          <div className="flex items-center gap-2">
             {isEditingName ? (
               <input
                 type="text"
@@ -444,81 +519,68 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 onBlur={() => setIsEditingName(false)}
                 onKeyDown={e => e.key === 'Enter' && setIsEditingName(false)}
                 autoFocus
-                className="text-xs md:text-sm font-bold text-[#111b21] border border-[#008069] rounded px-2 py-0.5 outline-none max-w-[120px] sm:max-w-none"
+                className="text-sm font-bold text-[#111b21] border border-[#008069] rounded px-2 py-0.5 outline-none"
               />
             ) : (
               <div
                 onClick={() => setIsEditingName(true)}
-                className="text-xs md:text-sm font-bold text-[#111b21] hover:text-[#008069] cursor-pointer flex items-center gap-1 truncate"
+                className="text-sm font-bold text-[#111b21] hover:text-[#008069] cursor-pointer flex items-center gap-1.5"
               >
-                <span className="truncate">{workflowName}</span>
-                <span className="text-xs text-[#94a3b8] shrink-0">✎</span>
+                <span>{workflowName}</span>
+                <span className="text-xs text-[#94a3b8]">✎</span>
               </div>
             )}
-            <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-              v2.4
+            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+              v2.4 Auto-Trigger
             </span>
           </div>
         </div>
 
         {/* Right Controls: Status Toggle, Simulate, Save */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-          {/* Active / Disabled Switch */}
-          <div className="hidden xs:flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg">
-            <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg">
+            <span className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+              <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <span>{isEnabled ? 'Active' : 'Disabled'}</span>
+            </span>
             <button
               onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-8 h-4.5 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
+              className={`w-9 h-5 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
             >
               <div
-                className={`w-3 h-3 bg-white rounded-full absolute top-0.75 transition-transform ${
+                className={`w-3.5 h-3.5 bg-white rounded-full absolute top-0.75 transition-transform ${
                   isEnabled ? 'right-0.75' : 'left-0.75'
                 }`}
               />
             </button>
           </div>
 
-          {/* Simulate Execution */}
           <button
             onClick={handleRunSimulation}
             disabled={isSimulating}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#111b21] text-xs font-semibold flex items-center gap-1 transition border border-slate-200"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#111b21] text-xs font-semibold flex items-center gap-1.5 transition border border-slate-200"
           >
             <Play className={`w-3.5 h-3.5 text-[#008069] ${isSimulating ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Simulate Flow</span>
-            <span className="sm:hidden">Simulate</span>
+            <span>Simulate Flow</span>
           </button>
 
-          {/* Green Save Button */}
           <button
             onClick={handleSaveWorkflow}
             disabled={isSaving}
-            className="px-3 py-1.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold flex items-center gap-1 shadow-xs transition disabled:opacity-50"
+            className="px-4 py-1.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
           >
             {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">Save Workflow</span>
-            <span className="sm:hidden">Save</span>
+            <span>Save Workflow</span>
           </button>
         </div>
       </div>
 
-      {/* ── MAIN STUDIO WORKSPACE: LEFT PALETTE + CENTER CANVAS ── */}
+      {/* ── MAIN STUDIO WORKSPACE: PALETTE + CANVAS ── */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Mobile Backdrop */}
-        {isMobilePaletteOpen && (
-          <div
-            onClick={() => setIsMobilePaletteOpen(false)}
-            className="fixed inset-0 bg-black/40 z-35 md:hidden backdrop-blur-xs"
-          />
-        )}
-
-        {/* LEFT PALETTE (Desktop fixed, Mobile Slide-over Drawer) */}
-        <div className={`fixed inset-y-0 left-0 z-40 w-72 bg-white border-r border-[#e2e8f0] flex flex-col shadow-2xl transition-transform duration-200 md:static md:translate-x-0 md:shadow-xs md:z-20 ${
-          isMobilePaletteOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        }`}>
-          {/* Search bar + Close on mobile */}
-          <div className="p-3 border-b border-[#e2e8f0] flex items-center justify-between">
-            <div className="relative flex-1">
+        {/* DESKTOP LEFT PALETTE (Only on >= md screens) */}
+        <div className="hidden md:flex w-72 bg-white border-r border-[#e2e8f0] flex-col shrink-0 z-20 shadow-xs">
+          <div className="p-3 border-b border-[#e2e8f0]">
+            <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -528,16 +590,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs outline-none focus:border-[#008069]"
               />
             </div>
-            <button
-              onClick={() => setIsMobilePaletteOpen(false)}
-              className="md:hidden ml-2 p-1 text-slate-400 hover:text-slate-600 rounded"
-              title="Close actions palette"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
-          {/* Palette Items Accordion */}
           <div className="flex-1 overflow-y-auto p-3 space-y-4">
             {paletteCategories.map(cat => {
               const filtered = cat.items.filter(item =>
@@ -572,37 +626,108 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
             })}
           </div>
 
-          {/* Quick Help Footer */}
           <div className="p-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#008069] shrink-0" />
             <span>Click any node to append to canvas. Drag ports to link steps.</span>
           </div>
         </div>
 
-        {/* ── CENTER VISUAL WORKFLOW CANVAS ── */}
+        {/* MOBILE ACTIONS BOTTOM SHEET (Slides up on phone when tapping + Actions) */}
+        {isMobilePaletteOpen && (
+          <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end animate-in fade-in duration-200">
+            <div
+              onClick={() => setIsMobilePaletteOpen(false)}
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            />
+            <div className="relative bg-white rounded-t-2xl max-h-[75vh] flex flex-col shadow-2xl z-50 animate-in slide-in-from-bottom duration-250">
+              {/* Grab Bar */}
+              <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto my-2 shrink-0" />
+
+              {/* Sheet Header */}
+              <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div className="font-bold text-sm text-[#111b21] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#008069]" />
+                  <span>Add Workflow Action</span>
+                </div>
+                <button
+                  onClick={() => setIsMobilePaletteOpen(false)}
+                  className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Search Bar */}
+              <div className="p-3 border-b border-slate-100 shrink-0">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search actions..."
+                    value={searchPalette}
+                    onChange={e => setSearchPalette(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs outline-none focus:border-[#008069]"
+                  />
+                </div>
+              </div>
+
+              {/* Action Items List */}
+              <div className="flex-1 overflow-y-auto p-3 space-y-4">
+                {paletteCategories.map(cat => {
+                  const filtered = cat.items.filter(item =>
+                    item.label.toLowerCase().includes(searchPalette.toLowerCase())
+                  );
+                  if (filtered.length === 0) return null;
+
+                  return (
+                    <div key={cat.title} className="space-y-1.5">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                        {cat.title}
+                      </div>
+                      <div className="space-y-1">
+                        {filtered.map(item => (
+                          <div
+                            key={item.type}
+                            onClick={() => handleAddNode(item)}
+                            className="flex items-center justify-between p-2.5 rounded-lg border border-slate-100 hover:border-slate-300 hover:bg-slate-50 active:bg-emerald-50 cursor-pointer transition text-xs text-[#111b21] group shadow-2xs"
+                          >
+                            <div className="flex items-center gap-2">
+                              <div className="p-1.5 rounded bg-slate-50 border border-slate-100">
+                                {item.icon}
+                              </div>
+                              <span className="font-semibold text-xs">{item.label}</span>
+                            </div>
+                            <Plus className="w-4 h-4 text-[#008069]" />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── 100% FULL-SCREEN VISUAL WORKFLOW CANVAS ── */}
         <div
           ref={canvasRef}
-          onMouseDown={handleCanvasMouseDown}
-          onMouseMove={handleCanvasMouseMove}
-          onMouseUp={handleCanvasMouseUp}
-          className="flex-1 relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc]"
+          onMouseDown={handleCanvasStart}
+          onTouchStart={handleCanvasStart}
+          onMouseMove={handleCanvasMove}
+          onTouchMove={handleCanvasMove}
+          onMouseUp={handleCanvasEnd}
+          onTouchEnd={handleCanvasEnd}
+          className="flex-1 w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc]"
           style={{
             backgroundImage: 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
             backgroundSize: '24px 24px',
-            backgroundPosition: `${pan.x}px ${pan.y}px`
+            backgroundPosition: `${pan.x}px ${pan.y}px`,
+            touchAction: 'none'
           }}
         >
-          {/* Mobile Floating Action Button to open palette */}
-          <button
-            onClick={() => setIsMobilePaletteOpen(true)}
-            className="md:hidden absolute top-3 left-3 z-30 px-3 py-1.5 bg-[#008069] hover:bg-[#00725c] text-white rounded-lg text-xs font-bold shadow-md flex items-center gap-1.5 active:scale-95 transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ Actions</span>
-          </button>
-
-          {/* Zoom & Canvas Controls Overlay */}
-          <div className="absolute bottom-5 right-5 z-30 flex items-center gap-1 bg-white/90 backdrop-blur-xs p-1.5 rounded-xl border border-slate-200 shadow-md">
+          {/* Zoom & Canvas Controls Overlay (Floating safely above mobile bottom dock) */}
+          <div className="absolute bottom-20 right-3 md:bottom-5 md:right-5 z-30 flex items-center gap-1 bg-white/90 backdrop-blur-xs p-1.5 rounded-xl border border-slate-200 shadow-md">
             <button
               onClick={() => setZoom(z => Math.max(0.5, z - 0.1))}
               className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
@@ -685,8 +810,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
               return (
                 <div
                   key={node.id}
-                  style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
-                  onMouseDown={e => handleNodeMouseDown(e, node.id)}
+                  style={{ transform: `translate(${node.x}px, ${node.y}px)`, touchAction: 'none' }}
+                  onMouseDown={e => handleNodeStart(e, node.id)}
+                  onTouchStart={e => handleNodeStart(e, node.id)}
                   className={`absolute pointer-events-auto w-[280px] bg-white rounded-xl border transition-shadow shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing ${
                     isExecutingNow
                       ? 'border-[#008069] ring-4 ring-[#008069]/20 shadow-lg scale-102 transition-transform'

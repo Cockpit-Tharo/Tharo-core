@@ -577,18 +577,18 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] overflow-y-auto font-sans">
       {/* Top Banner Header */}
-      <div className="bg-white border-b border-[#e9edef] px-6 py-6 shrink-0 shadow-2xs">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white border-b border-[#e9edef] px-4 md:px-6 py-4 md:py-6 shrink-0 shadow-2xs">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#008069]/10 text-[#008069] flex items-center justify-center">
+              <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-[#008069]/10 text-[#008069] flex items-center justify-center shrink-0">
                 <Plug className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-[#111b21] tracking-tight">
+                <h1 className="text-lg md:text-xl font-bold text-[#111b21] tracking-tight">
                   Connectors & Integrations Hub
                 </h1>
-                <p className="text-xs text-[#54656f]">
+                <p className="text-[11px] md:text-xs text-[#54656f]">
                   Modular capability pipes plugged into your WhatsApp business kernel. Manage payment gateways, ad automation, and telephony.
                 </p>
               </div>
@@ -596,12 +596,12 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
           </div>
 
           {/* Status Pills */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>5 Modular Connectors</span>
             </div>
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold">
               <Zap className="w-3.5 h-3.5" />
               <span>Meta CAPI 100% Match</span>
             </div>
@@ -610,9 +610,9 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
       </div>
 
       {/* Main Content Area */}
-      <div className="max-w-6xl mx-auto w-full p-6 space-y-6 flex-1">
+      <div className="max-w-6xl mx-auto w-full p-3 sm:p-6 pb-20 sm:pb-8 space-y-4 sm:space-y-6 flex-1">
         {/* Onboarding Help Banner */}
-        <div className="p-4 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#111b21] shadow-2xs">
+        <div className="p-3.5 sm:p-4 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#111b21] shadow-2xs">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded-lg bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5">
               <ShieldCheck className="w-4 h-4" />
@@ -621,7 +621,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
               <div className="font-bold text-sm text-[#111b21]">
                 How Client Integrations Work in Tharo
               </div>
-              <p className="text-[#54656f] mt-0.5 leading-relaxed">
+              <p className="text-[#54656f] mt-0.5 leading-relaxed text-[11.5px] sm:text-xs">
                 Connect your business credentials in under 2 minutes using <strong>Bring Your Own Key (BYOK)</strong>. 
                 Click <strong>"Configure & Connect"</strong> on any connector, paste your API keys, and copy the provided webhook endpoint directly into your provider console.
               </p>
@@ -630,8 +630,8 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
         </div>
 
         {/* Category Filters Bar */}
-        <div className="flex items-center justify-between border-b border-[#d1d7db] pb-3">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between border-b border-[#d1d7db] pb-2.5 gap-2 overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1.5 shrink-0">
             {[
               { id: 'all', label: 'All Connectors' },
               { id: 'payments', label: 'Payments & Gateways' },
@@ -710,11 +710,11 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
               </div>
 
               {/* Action Buttons: Configure & Connect + Test */}
-              <div className="pt-2 grid grid-cols-2 gap-2">
+              <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={connector.onConfigure}
-                  className="py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs"
+                  className="py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs w-full"
                 >
                   <Key className="w-3.5 h-3.5" />
                   <span>Configure & Connect</span>
@@ -722,7 +722,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
                 <button
                   type="button"
                   onClick={connector.onTest}
-                  className="py-2 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#111b21] text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-gray-200"
+                  className="py-2 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#111b21] text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-gray-200 w-full"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
                   <span>{connector.actionLabel}</span>

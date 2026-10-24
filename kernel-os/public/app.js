@@ -1122,6 +1122,9 @@
     state.activeCustomerId = customerId;
     state.activeCustomer = state.customers.find(c => c._id === customerId);
 
+    // Mobile Phone Drilldown: Switch to chat thread on small screens
+    document.querySelector('.inbox-four-columns')?.classList.add('mobile-chat-open');
+
     el.conversationFeed.querySelectorAll('.conv-item').forEach(item => {
       item.classList.toggle('active', item.dataset.id === customerId);
     });
@@ -1707,12 +1710,18 @@
   function setupEventListeners() {
     // Navigation Tabs (Synced with Mobile Phone Bottom Dock)
     function switchActiveTab(tabName) {
-      const targetViewId = 'view' + tabName.charAt(0).toUpperCase() + tabName.slice(1);
+      let targetViewId = 'view' + tabName.charAt(0).toUpperCase() + tabName.slice(1);
+      if (tabName === 'broadcast' || tabName === 'campaigns') {
+        targetViewId = 'viewCampaigns';
+      }
+
       document.querySelectorAll('.nav-tab').forEach(t => {
-        t.classList.toggle('active', t.dataset.tab === tabName);
+        const isMatch = t.dataset.tab === tabName || (tabName === 'broadcast' && t.dataset.tab === 'campaigns') || (tabName === 'campaigns' && t.dataset.tab === 'broadcast');
+        t.classList.toggle('active', isMatch);
       });
       document.querySelectorAll('.phone-dock-item').forEach(d => {
-        d.classList.toggle('active', d.dataset.tab === tabName);
+        const isMatch = d.dataset.tab === tabName || (tabName === 'broadcast' && d.dataset.tab === 'campaigns') || (tabName === 'campaigns' && d.dataset.tab === 'broadcast');
+        d.classList.toggle('active', isMatch);
       });
       el.viewPanels.forEach(p => p.classList.remove('active-panel'));
 
@@ -1738,6 +1747,14 @@
         switchActiveTab(dockBtn.dataset.tab);
       });
     });
+
+    // Mobile Phone Back to Conversations Button
+    const btnBackChat = document.getElementById('btnBackToConversations');
+    if (btnBackChat) {
+      btnBackChat.addEventListener('click', () => {
+        document.querySelector('.inbox-four-columns')?.classList.remove('mobile-chat-open');
+      });
+    }
 
     // Seed Demo
     el.btnSeedDemo.addEventListener('click', async () => {
@@ -2159,8 +2176,9 @@
       setCurve('svgPathTrue', getPortPos('wfNodeCondition', 'true'), getPortPos('wfNode5', 'left'));
     }
 
-    // Attach drag handlers to nodes
+    // Attach drag handlers to nodes (mouse + touch)
     const makeDraggable = (node) => {
+      // Mouse down
       node.addEventListener('mousedown', (e) => {
         if (e.target.closest('.wf-port') || e.target.closest('.wf-port-branch') || e.target.closest('select') || e.target.closest('input')) {
           return;
@@ -2173,7 +2191,21 @@
         node.style.zIndex = '35';
       });
 
-      // Click to open inspector
+      // Touch start for mobile phones
+      node.addEventListener('touchstart', (e) => {
+        if (e.target.closest('.wf-port') || e.target.closest('.wf-port-branch') || e.target.closest('select') || e.target.closest('input')) {
+          return;
+        }
+        activeDragNode = node;
+        const touch = e.touches[0];
+        dragStartX = touch.clientX;
+        dragStartY = touch.clientY;
+        initialNodeX = parseFloat(node.style.left) || 0;
+        initialNodeY = parseFloat(node.style.top) || 0;
+        node.style.zIndex = '35';
+      }, { passive: true });
+
+      // Click / tap to open inspector
       node.addEventListener('click', (e) => {
         if (e.target.closest('select') || e.target.closest('input')) return;
         openInspector(node);
@@ -2182,6 +2214,7 @@
 
     document.querySelectorAll('.wf-node').forEach(makeDraggable);
 
+    // Mouse drag
     window.addEventListener('mousemove', (e) => {
       if (!activeDragNode) return;
       const dx = (e.clientX - dragStartX) / currentZoom;
@@ -2197,6 +2230,60 @@
         activeDragNode = null;
       }
     });
+
+    // Mobile Phone Touch drag
+    window.addEventListener('touchmove', (e) => {
+      if (!activeDragNode) return;
+      const touch = e.touches[0];
+      const dx = (touch.clientX - dragStartX) / currentZoom;
+      const dy = (touch.clientY - dragStartY) / currentZoom;
+      activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
+      activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
+      updateCurves();
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    window.addEventListener('touchend', () => {
+      if (activeDragNode) {
+        activeDragNode.style.zIndex = '10';
+        activeDragNode = null;
+      }
+    });
+
+    // ── Mobile Studio Drawer Controls ──
+    const paletteEl = document.getElementById('studioPalette');
+    const btnOpenPalette = document.getElementById('btnOpenMobilePalette');
+    const btnClosePalette = document.getElementById('btnCloseMobilePalette');
+    const paletteBackdrop = document.getElementById('studioPaletteBackdrop');
+
+    function openMobilePalette() {
+      if (paletteEl) paletteEl.classList.add('open-mobile');
+      if (paletteBackdrop) paletteBackdrop.classList.add('visible');
+    }
+    function closeMobilePalette() {
+      if (paletteEl) paletteEl.classList.remove('open-mobile');
+      if (paletteBackdrop) paletteBackdrop.classList.remove('visible');
+    }
+
+    if (btnOpenPalette) btnOpenPalette.addEventListener('click', openMobilePalette);
+    if (btnClosePalette) btnClosePalette.addEventListener('click', closeMobilePalette);
+    if (paletteBackdrop) paletteBackdrop.addEventListener('click', closeMobilePalette);
+
+    // Mobile Simulate & Save buttons
+    const btnMobileSim = document.getElementById('btnMobileSimulate');
+    if (btnMobileSim) {
+      btnMobileSim.addEventListener('click', () => {
+        const btnSim = document.getElementById('btnSimulateWorkflow');
+        if (btnSim) btnSim.click();
+      });
+    }
+    const btnMobileSave = document.getElementById('btnMobileSave');
+    if (btnMobileSave) {
+      btnMobileSave.addEventListener('click', () => {
+        const btnSave = document.getElementById('btnSaveWorkflow');
+        if (btnSave) btnSave.click();
+      });
+    }
 
     // ── Inspector Drawer Wiring ──
     const drawer = document.getElementById('studioInspectorDrawer');
@@ -2457,8 +2544,12 @@
         const newNode = document.createElement('div');
         newNode.className = 'wf-node wf-node-action';
         newNode.id = newId;
-        newNode.style.left = `${100 + Math.random() * 200}px`;
-        newNode.style.top = `${280 + Math.random() * 100}px`;
+
+        const canvasRect = canvas.getBoundingClientRect();
+        const posX = Math.max(30, (canvas.scrollLeft || 0) + Math.min(80, canvasRect.width / 4));
+        const posY = Math.max(50, (canvas.scrollTop || 0) + 120 + Math.random() * 60);
+        newNode.style.left = `${posX}px`;
+        newNode.style.top = `${posY}px`;
 
         newNode.innerHTML = `
           <div class="wf-port wf-port-in" title="Input port" data-node="${newId}"></div>
@@ -2479,6 +2570,7 @@
 
         canvas.appendChild(newNode);
         makeDraggable(newNode);
+        closeMobilePalette();
         showToast(`Added [${title}] to canvas! Drag to position & configure.`, 'success');
       });
     });
