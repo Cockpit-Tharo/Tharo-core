@@ -10,6 +10,7 @@ export interface ICustomer extends Document {
   whatsappName?: string;             // Push name received from Meta Webhook
   phone: string;                     // Normalized E.164 (+919876543210)
   email?: string;
+  metaLeadId?: string;               // Meta Lead Ads leadgen_id for CAPI Conversion Leads
 
   // Assignment & Team
   assignedTo?: mongoose.Types.ObjectId;
@@ -50,6 +51,7 @@ const CustomerSchema = new Schema<ICustomer>({
   whatsappName: { type: String, trim: true },
   phone: { type: String, required: true, trim: true, index: true },
   email: { type: String, trim: true, lowercase: true },
+  metaLeadId: { type: String, trim: true, index: true },
 
   assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
   collaborators: [{ type: Schema.Types.ObjectId, ref: 'User' }],

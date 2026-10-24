@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../core/auth/authMiddleware';
 import Tenant from '../../core/tenant/Tenant';
+import Customer from '../../core/messaging/Customer';
 import { processInboundMetaLead } from './leadAdsIngestor';
 import { sendMetaCAPIEvent, IMetaCAPIEventOptions } from './capiConnector';
 
@@ -75,10 +76,23 @@ router.post('/webhook', async (req: Request, res: Response) => {
  */
 router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { eventName, userPhone, userEmail, value, currency, customData, pixelId, accessToken } = req.body;
+    const { eventName, userPhone, userEmail, value, currency, customData, pixelId, accessToken, leadId, customerId } = req.body;
 
-    if (!eventName || !userPhone) {
-      return res.status(400).json({ error: 'eventName and userPhone are required.' });
+    if (!eventName || (!userPhone && !customerId)) {
+      return res.status(400).json({ error: 'eventName and userPhone or customerId are required.' });
+    }
+
+    let resolvedPhone = userPhone;
+    let resolvedEmail = userEmail;
+    let resolvedLeadId = leadId;
+
+    if (customerId) {
+      const customer = await Customer.findById(customerId);
+      if (customer) {
+        if (!resolvedPhone) resolvedPhone = customer.phone;
+        if (!resolvedEmail && customer.email) resolvedEmail = customer.email;
+        if (!resolvedLeadId && customer.metaLeadId) resolvedLeadId = customer.metaLeadId;
+      }
     }
 
     const resolvedPixelId = pixelId || process.env.META_PIXEL_ID;
@@ -92,8 +106,9 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
       pixelId: resolvedPixelId,
       accessToken: resolvedAccessToken,
       eventName,
-      userPhone,
-      userEmail,
+      userPhone: resolvedPhone,
+      userEmail: resolvedEmail,
+      leadId: resolvedLeadId,
       value: value || 0,
       currency: currency || 'INR',
       customData: customData || {}

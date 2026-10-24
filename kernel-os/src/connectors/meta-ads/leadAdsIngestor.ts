@@ -134,12 +134,17 @@ export async function processInboundMetaLead(payload: {
       phone: normalizedPhone,
       name: fullName,
       email: email || undefined,
+      metaLeadId: leadData.leadgenId,
       leadStage: 'new_lead',
       chatStatus: 'open',
       tags: ['Meta Ad Lead'],
       customFields: customResponses
     });
     console.log(`[Meta Lead Ads] Created new Customer ${normalizedPhone} (${fullName})`);
+  } else {
+    customer.metaLeadId = leadData.leadgenId;
+    if (email && !customer.email) customer.email = email;
+    await customer.save();
   }
 
   // Record internal note in Message history
@@ -171,7 +176,7 @@ export async function processInboundMetaLead(payload: {
   }
 
   // 7. Conversions API Feedback Loop
-  // Immediately feed back to Meta that lead was acknowledged
+  // Immediately feed back to Meta that lead was acknowledged with leadId
   const metaPixelId = process.env.META_PIXEL_ID;
   if (metaPixelId) {
     await sendMetaCAPIEvent({
@@ -180,6 +185,7 @@ export async function processInboundMetaLead(payload: {
       eventName: 'Lead',
       userPhone: normalizedPhone,
       userEmail: email,
+      leadId: leadgenId, // Meta Leadgen ID for 100% Match Rate on Conversion Leads
       customData: {
         formId: leadData.formId,
         leadgenId
