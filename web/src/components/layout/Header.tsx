@@ -82,22 +82,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="h-[64px] px-3 sm:px-5 md:px-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2 select-none shrink-0 z-20 w-full">
-        {/* Left Anchor: 1fr column balancing the right side for true-center symmetry */}
-        <div className="flex items-center gap-3 justify-start min-w-0">
+      <header className="h-[64px] px-3 sm:px-4 md:px-5 flex items-center justify-between gap-4 select-none shrink-0 z-20 w-full">
+        {/* Left Section: Mobile Drawer Trigger + Navigation Tabs moved towards the left */}
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
-            className="lg:hidden p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            className="lg:hidden p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition shadow-2xs cursor-pointer shrink-0"
             title="Open Workspace Menu"
           >
             <Menu className="w-4 h-4" />
           </button>
-        </div>
 
-        {/* Center: Mathematically Centered Apple/Linear Segmented Pill Controller */}
-        <div className="hidden lg:flex items-center justify-center min-w-0">
-          <nav className="flex items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs gap-0.5 overflow-x-auto scrollbar-none max-w-full">
+          {/* Navigation Pill Controller (Positioned on the Left) */}
+          <nav className="hidden lg:flex items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs gap-0.5 overflow-x-auto scrollbar-none">
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -129,8 +127,8 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
         </div>
 
-        {/* Right: Modern Floating Utility Group (1fr column aligned to right) */}
-        <div className="flex items-center justify-end gap-2 shrink-0 min-w-0">
+        {/* Right Section: Modern Floating Utility Group (Anchored to the right) */}
+        <div className="flex items-center justify-end gap-2 shrink-0">
           {/* Quick Search Capsule */}
           <button
             onClick={() => setIsSearchOpen(true)}
@@ -177,6 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
       </header>
+
 
 
       {/* Domain Adapter Extensibility Modal */}
