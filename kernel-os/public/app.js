@@ -1705,23 +1705,37 @@
 
   // ── Event Listeners ────────────────────────────────────────────────────────
   function setupEventListeners() {
-    // Navigation Tabs
+    // Navigation Tabs (Synced with Mobile Phone Bottom Dock)
+    function switchActiveTab(tabName) {
+      const targetViewId = 'view' + tabName.charAt(0).toUpperCase() + tabName.slice(1);
+      document.querySelectorAll('.nav-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.phone-dock-item').forEach(d => {
+        d.classList.toggle('active', d.dataset.tab === tabName);
+      });
+      el.viewPanels.forEach(p => p.classList.remove('active-panel'));
+
+      const targetPanel = document.getElementById(targetViewId);
+      if (targetPanel) targetPanel.classList.add('active-panel');
+
+      if (tabName === 'segments') {
+        runSegmentQuery();
+      }
+      if (tabName === 'templates') {
+        loadTemplates();
+      }
+    }
+
     el.navTabs.forEach(tab => {
       tab.addEventListener('click', () => {
-        const targetViewId = 'view' + tab.dataset.tab.charAt(0).toUpperCase() + tab.dataset.tab.slice(1);
-        el.navTabs.forEach(t => t.classList.remove('active'));
-        el.viewPanels.forEach(p => p.classList.remove('active-panel'));
+        switchActiveTab(tab.dataset.tab);
+      });
+    });
 
-        tab.classList.add('active');
-        const targetPanel = document.getElementById(targetViewId);
-        if (targetPanel) targetPanel.classList.add('active-panel');
-
-        if (tab.dataset.tab === 'segments') {
-          runSegmentQuery();
-        }
-        if (tab.dataset.tab === 'templates') {
-          loadTemplates();
-        }
+    document.querySelectorAll('.phone-dock-item').forEach(dockBtn => {
+      dockBtn.addEventListener('click', () => {
+        switchActiveTab(dockBtn.dataset.tab);
       });
     });
 

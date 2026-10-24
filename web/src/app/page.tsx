@@ -12,7 +12,7 @@ import { CalendarView } from '@/components/calendar/CalendarView';
 import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
-import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug } from 'lucide-react';
+import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow } from 'lucide-react';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<TabType>('chats');
@@ -169,7 +169,7 @@ export default function Home() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Hidden when inside active chat on mobile) */}
+      {/* Mobile Bottom Navigation Dock (Hidden when inside active chat on mobile) */}
       {!(activeTab === 'chats' && activeCustomer !== null) && (
         <nav className="xl:hidden min-h-[58px] pb-2 pt-1 bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
           <button
@@ -180,6 +180,16 @@ export default function Home() {
           >
             <MessageSquare className="w-4 h-4" />
             <span>Chats</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('automation')}
+            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+              activeTab === 'automation' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
+            }`}
+          >
+            <Workflow className="w-4 h-4" />
+            <span>Automation</span>
           </button>
 
           <button
