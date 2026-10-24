@@ -49,18 +49,6 @@ export const Header: React.FC<HeaderProps> = ({
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen !== undefined ? customSetIsWorkspaceOpen : setInternalWorkspaceOpen;
   const [showAdapterInfo, setShowAdapterInfo] = useState(false);
 
-  // Tab metadata for clean section titles (1-2 clean words only)
-  const tabMeta: Record<TabType, { title: string; subtitle: string }> = {
-    chats: { title: 'Chats', subtitle: 'Live Queue' },
-    automation: { title: 'Automations', subtitle: 'Bot Studio' },
-    segments: { title: 'Segments', subtitle: 'Audiences' },
-    templates: { title: 'Templates', subtitle: 'Meta Approved' },
-    calendar: { title: 'Calendar', subtitle: 'Bookings' },
-    broadcast: { title: 'Broadcast', subtitle: 'Campaigns' },
-    connectors: { title: 'Connectors', subtitle: 'Integrations' },
-    simulator: { title: 'Simulator', subtitle: 'Sandbox' },
-  };
-
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-3.5 h-3.5" /> },
@@ -74,26 +62,17 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="h-[64px] px-3 md:px-5 flex items-center justify-between select-none shrink-0 z-20">
-        {/* Left: Dynamic Modern Title (1-2 words only, no green active pill) */}
+      <header className="h-[60px] px-3 md:px-5 flex items-center justify-between select-none shrink-0 z-20">
+        {/* Left: Mobile Drawer Trigger (repetitive page title and subtitle removed completely) */}
         <div className="flex items-center gap-3">
           {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
-            className="lg:hidden p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            className="lg:hidden p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
             title="Open Workspace Menu"
           >
             <Menu className="w-4 h-4" />
           </button>
-
-          <div>
-            <h1 className="font-bold text-lg md:text-xl tracking-tight text-[#111b21] leading-none mb-0.5">
-              {tabMeta[activeTab]?.title || 'Dashboard'}
-            </h1>
-            <p className="text-[11.5px] text-slate-400 font-semibold tracking-tight">
-              {tabMeta[activeTab]?.subtitle || ''}
-            </p>
-          </div>
         </div>
 
         {/* Center: Apple / Linear Style Segmented Pill Controller (Monochrome Pill & Segmented Hierarchy) */}
