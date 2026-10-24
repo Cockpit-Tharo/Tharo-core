@@ -66,6 +66,22 @@ export interface ITenant extends Document {
     maxTokens: number;
   };
 
+  // Integrated Payment Gateways (Razorpay & Stripe for customer collections)
+  paymentGateways?: {
+    razorpay?: {
+      enabled: boolean;
+      keyId?: string;
+      keySecret?: string;
+      webhookSecret?: string;
+    };
+    stripe?: {
+      enabled: boolean;
+      publishableKey?: string;
+      secretKey?: string;
+      webhookSecret?: string;
+    };
+  };
+
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -137,6 +153,20 @@ const TenantSchema = new Schema<ITenant>({
     knowledgeBaseText: { type: String },
     temperature: { type: Number, default: 0.6 },
     maxTokens: { type: Number, default: 250 }
+  },
+  paymentGateways: {
+    razorpay: {
+      enabled: { type: Boolean, default: false },
+      keyId: { type: String, trim: true },
+      keySecret: { type: String, trim: true },
+      webhookSecret: { type: String, trim: true }
+    },
+    stripe: {
+      enabled: { type: Boolean, default: false },
+      publishableKey: { type: String, trim: true },
+      secretKey: { type: String, trim: true },
+      webhookSecret: { type: String, trim: true }
+    }
   },
   active: { type: Boolean, default: true }
 }, { timestamps: true });

@@ -33,7 +33,7 @@ import customerRouter from './core/messaging/customerRouter';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
-import { telephonyRouter, metaAdsRouter } from './connectors';
+import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -164,7 +164,10 @@ app.use('/api/telephony', telephonyRouter);
 // ── 15. META ADS AUTOMATION CONNECTOR (LeadGen & CAPI) ──────────────────────
 app.use('/api/meta-ads', metaAdsRouter);
 
-// ── 16. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
+// ── 16. PAYMENT GATEWAYS CONNECTOR (Razorpay & Stripe & UPI) ────────────────
+app.use('/api/payments', paymentsRouter);
+
+// ── 17. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, requireAuth, requireActiveBilling, async (req, res) => {
   // Tenant isolation check
   if (req.user!.role !== 'SUPER_ADMIN' && req.body.tenantId !== req.user!.tenantId) {
