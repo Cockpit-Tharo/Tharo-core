@@ -30,6 +30,15 @@
         </svg>
         <span>Chats</span>
       </button>
+      <button class="nav-tab" data-tab="automation" id="tabAutomation">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="6" y1="3" x2="6" y2="15"/>
+          <circle cx="18" cy="6" r="3"/>
+          <circle cx="6" cy="18" r="3"/>
+          <path d="M18 9a9 9 0 0 1-9 9"/>
+        </svg>
+        <span>Automation</span>
+      </button>
       <button class="nav-tab" data-tab="segments" id="tabSegments">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -70,6 +79,13 @@
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
         </svg>
         <span>Broadcast</span>
+      </button>
+      <button class="nav-tab" data-tab="connectors" id="tabConnectors">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2v8m0 0l-3-3m3 3l3-3"/>
+          <rect x="5" y="10" width="14" height="12" rx="2"/>
+        </svg>
+        <span>Connectors</span>
       </button>
     </nav>
 
@@ -774,6 +790,461 @@
             <button class="btn btn-primary" id="btnLaunchCampaign" style="width: 100%;">
               Send Broadcast
             </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: BOT STUDIO DRAG-AND-DROP WORKFLOW CANVAS (AUTOMATION) -->
+    <section class="view-panel" id="viewAutomation">
+      <div class="bot-studio-container">
+        <!-- Top Studio Action Bar matching Image 2 -->
+        <div class="bot-studio-topbar">
+          <div class="studio-title-group">
+            <div class="studio-logo-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="6" y1="3" x2="6" y2="15"/>
+                <circle cx="18" cy="6" r="3"/>
+                <circle cx="6" cy="18" r="3"/>
+                <path d="M18 9a9 9 0 0 1-9 9"/>
+              </svg>
+            </div>
+            <div class="studio-title-edit">
+              <span class="studio-main-title" id="studioWorkflowTitle">Bot Studio • CTWA Lead Bot</span>
+              <span class="studio-edit-pen" title="Edit bot name">✎</span>
+              <span class="studio-badge">v2.4 Auto-Trigger</span>
+            </div>
+          </div>
+
+          <div class="studio-action-controls">
+            <div class="studio-toggle-switch">
+              <span class="status-indicator-dot"></span>
+              <span class="toggle-text-label" id="studioStatusLabel">Active</span>
+              <label class="switch-pill">
+                <input type="checkbox" id="checkWorkflowActive" checked>
+                <span class="slider-round"></span>
+              </label>
+            </div>
+
+            <button class="btn btn-secondary btn-sm" id="btnSimulateWorkflow">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+              <span>Simulate Flow</span>
+            </button>
+
+            <button class="btn btn-primary btn-sm btn-studio-save" id="btnSaveWorkflow">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+                <polyline points="17 21 17 13 7 13 7 21"/>
+                <polyline points="7 3 7 8 15 8"/>
+              </svg>
+              <span>Save Workflow</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Studio Main Workspace: Left Palette + Canvas -->
+        <div class="bot-studio-workspace">
+          <!-- Left Palette Sidebar matching Image 2 -->
+          <aside class="studio-sidebar-palette">
+            <div class="palette-search-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input type="text" id="paletteSearchInput" placeholder="Search for Actions">
+            </div>
+
+            <div class="palette-sections-scroll">
+              <!-- Group 1: Triggers -->
+              <div class="palette-group">
+                <div class="palette-group-title">TRIGGERS</div>
+                <div class="palette-item" data-node="trigger_ctwa">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-trigger">🎯</span>
+                    <span>On Lead from CTWA</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="trigger_msg">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-trigger">💬</span>
+                    <span>On Inbound Message</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+              </div>
+
+              <!-- Group 2: Messaging matching Image 2 -->
+              <div class="palette-group">
+                <div class="palette-group-title">MESSAGING</div>
+                <div class="palette-item" data-node="send_text">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-msg">✉️</span>
+                    <span>Send Text Message</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="send_media">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-msg">🖼️</span>
+                    <span>Send Media Message</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="send_template">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-msg">📄</span>
+                    <span>Send Template</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="send_interactive">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-msg">🔘</span>
+                    <span>Send Interactive Message</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="ai_response">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-msg">🤖</span>
+                    <span>Generated AI response</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+              </div>
+
+              <!-- Group 3: Connectors & Payments -->
+              <div class="palette-group">
+                <div class="palette-group-title">CONNECTORS &amp; PAYMENTS</div>
+                <div class="palette-item" data-node="send_razorpay">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-pay">💳</span>
+                    <span>Send Razorpay Link</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="send_stripe">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-pay">🌐</span>
+                    <span>Send Stripe Checkout</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="send_capi">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-pay">🎯</span>
+                    <span>Send Meta CAPI Event</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="trigger_voice">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-pay">📞</span>
+                    <span>Trigger Voice Calling</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+              </div>
+
+              <!-- Group 4: Logic matching Image 2 -->
+              <div class="palette-group">
+                <div class="palette-group-title">LOGIC</div>
+                <div class="palette-item" data-node="logic_condition">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-logic">🔀</span>
+                    <span>True or false condition</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="logic_wait">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-logic">⏳</span>
+                    <span>Wait Till</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="logic_hours">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-logic">🕒</span>
+                    <span>Working hours check</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="logic_delay">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-logic">⏱️</span>
+                    <span>Time Delay</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+              </div>
+
+              <!-- Group 5: Contact Management -->
+              <div class="palette-group">
+                <div class="palette-group-title">CONTACT MANAGEMENT</div>
+                <div class="palette-item" data-node="crm_stage">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-crm">👤</span>
+                    <span>Update Lead Stage</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+                <div class="palette-item" data-node="crm_tag">
+                  <div class="palette-item-left">
+                    <span class="p-icon p-icon-crm">🏷️</span>
+                    <span>Add / Remove Tag</span>
+                  </div>
+                  <span class="p-add">+</span>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Center Interactive Drag-and-Drop Canvas -->
+          <div class="studio-canvas-area" id="studioCanvasArea">
+            <!-- Canvas Zoom Overlay -->
+            <div class="canvas-zoom-toolbar">
+              <button class="zoom-btn" id="btnZoomOut">-</button>
+              <span class="zoom-text" id="zoomLevelDisplay">100%</span>
+              <button class="zoom-btn" id="btnZoomIn">+</button>
+              <button class="zoom-btn" id="btnZoomReset" title="Center view">⛶</button>
+            </div>
+
+            <!-- SVG Bezier Connectors Layer -->
+            <svg class="canvas-svg-layer" id="studioSvgLayer" width="100%" height="100%">
+              <!-- Path 1: Trigger -> Send Template -->
+              <path id="svgPath1" d="M 370 185 C 445 185, 445 260, 520 260" stroke="#008069" stroke-width="2.5" fill="none" stroke-dasharray="6,4"></path>
+              <!-- Path 2: Send Template -> Time Delay -->
+              <path id="svgPath2" d="M 800 260 C 850 260, 850 260, 900 260" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <!-- Path 3: Time Delay -> Razorpay -->
+              <path id="svgPath3" d="M 1160 260 C 1220 260, 1220 170, 1280 170" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <!-- Path 4: Razorpay -> Meta CAPI -->
+              <path id="svgPath4" d="M 1540 170 C 1600 170, 1220 380, 1280 380" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+            </svg>
+
+            <!-- Pre-loaded Connected Nodes matching Image 2 -->
+            <!-- NODE 1: TRIGGER (On Lead from CTWA) -->
+            <div class="wf-node wf-node-trigger" id="wfNode1" style="left: 90px; top: 110px;">
+              <div class="wf-node-header">
+                <div class="wf-node-badge">TRIGGER</div>
+                <div class="wf-node-title">
+                  <span>🔆 On Lead from CTWA</span>
+                </div>
+                <span class="wf-node-menu">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Connected Account</label>
+                  <div class="wf-input-select">
+                    <span class="wf-avatar-mini">🏢</span>
+                    <span>Acme Inc</span>
+                    <span class="wf-select-arrow">▾</span>
+                  </div>
+                </div>
+                <div class="wf-field">
+                  <label>Ad Set</label>
+                  <div class="wf-input-select">
+                    <span>All Ad Sets</span>
+                    <span class="wf-select-arrow">▾</span>
+                  </div>
+                </div>
+                <div class="wf-field">
+                  <label>Select Campaigns</label>
+                  <div class="wf-input-select">
+                    <span>Summer Offers</span>
+                    <span class="wf-select-arrow">▾</span>
+                  </div>
+                </div>
+              </div>
+              <div class="wf-port wf-port-out" title="Output port" data-node="wfNode1"></div>
+            </div>
+
+            <!-- NODE 2: ACTION (Send Template) matching Image 2 -->
+            <div class="wf-node wf-node-action" id="wfNode2" style="left: 520px; top: 185px;">
+              <div class="wf-port wf-port-in" title="Input port" data-node="wfNode2"></div>
+              <div class="wf-node-header">
+                <div class="wf-node-badge wf-badge-msg">MESSAGING</div>
+                <div class="wf-node-title">
+                  <span>✉️ Send Template</span>
+                </div>
+                <span class="wf-node-menu">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Select Template</label>
+                  <div class="wf-input-select">
+                    <span>Summer offer carousel</span>
+                    <span class="wf-select-arrow">▾</span>
+                  </div>
+                </div>
+                <div class="wf-node-hint">Sends approved Meta interactive carousel</div>
+              </div>
+              <div class="wf-port wf-port-out" title="Output port" data-node="wfNode2"></div>
+            </div>
+
+            <!-- NODE 3: LOGIC (Time Delay) -->
+            <div class="wf-node wf-node-logic" id="wfNode3" style="left: 900px; top: 195px;">
+              <div class="wf-port wf-port-in" title="Input port" data-node="wfNode3"></div>
+              <div class="wf-node-header">
+                <div class="wf-node-badge wf-badge-logic">LOGIC</div>
+                <div class="wf-node-title">
+                  <span>⏱️ Time Delay</span>
+                </div>
+                <span class="wf-node-menu">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Wait Duration</label>
+                  <div class="wf-input-static">15 Minutes</div>
+                </div>
+              </div>
+              <div class="wf-port wf-port-out" title="Output port" data-node="wfNode3"></div>
+            </div>
+
+            <!-- NODE 4: CONNECTORS (Send Razorpay Payment Link) -->
+            <div class="wf-node wf-node-pay" id="wfNode4" style="left: 1280px; top: 95px;">
+              <div class="wf-port wf-port-in" title="Input port" data-node="wfNode4"></div>
+              <div class="wf-node-header">
+                <div class="wf-node-badge wf-badge-pay">PAYMENTS</div>
+                <div class="wf-node-title">
+                  <span>💳 Send Razorpay Link</span>
+                </div>
+                <span class="wf-node-menu">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Amount (INR ₹)</label>
+                  <div class="wf-input-static">₹ 1,500.00 • Consultation Advance</div>
+                </div>
+              </div>
+              <div class="wf-port wf-port-out" title="Output port" data-node="wfNode4"></div>
+            </div>
+
+            <!-- NODE 5: CONNECTORS (Dispatch Meta CAPI Purchase) -->
+            <div class="wf-node wf-node-capi" id="wfNode5" style="left: 1280px; top: 305px;">
+              <div class="wf-port wf-port-in" title="Input port" data-node="wfNode5"></div>
+              <div class="wf-node-header">
+                <div class="wf-node-badge wf-badge-capi">META ADS</div>
+                <div class="wf-node-title">
+                  <span>🎯 Meta CAPI Purchase</span>
+                </div>
+                <span class="wf-node-menu">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Event Name</label>
+                  <div class="wf-input-static">Purchase (Conversion Value: ₹1500)</div>
+                </div>
+                <div class="wf-node-hint">Feedback loop unlocks 24% lower CPL</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 7: CONNECTORS & INTEGRATIONS HUB -->
+    <section class="view-panel" id="viewConnectors">
+      <div class="connectors-hub-container">
+        <!-- Top Hub Banner -->
+        <div class="connectors-header-banner">
+          <div class="connectors-header-info">
+            <h2>Connectors &amp; Integrations Hub</h2>
+            <p>Modular capability pipes plugged into your WhatsApp business kernel. Manage payment gateways, ad automation, and telephony.</p>
+          </div>
+          <div class="connectors-status-pills">
+            <span class="hub-pill hub-pill-green">● 5 Connectors Active</span>
+            <span class="hub-pill hub-pill-blue">⚡ Meta CAPI 100% Match Rate</span>
+          </div>
+        </div>
+
+        <!-- Cards Grid -->
+        <div class="connectors-cards-grid">
+          <!-- CARD 1: RAZORPAY -->
+          <div class="connector-card">
+            <div class="card-top-row">
+              <div class="connector-icon-box bg-indigo">💳</div>
+              <div>
+                <div class="connector-name">Razorpay Payment Gateway</div>
+                <span class="connector-badge badge-active">Active &amp; Connected</span>
+              </div>
+            </div>
+            <p class="connector-desc">Collect domestic payments directly in WhatsApp chats via UPI, Google Pay, PhonePe, and Cards with cryptographic HMAC webhook verification.</p>
+            <div class="connector-caps">
+              <div class="cap-item">✓ Dynamic WhatsApp Payment Link Generation</div>
+              <div class="cap-item">✓ HMAC-SHA256 Webhook Verification</div>
+              <div class="cap-item">✓ Auto CRM Lead Advancement to "Won"</div>
+              <div class="cap-item">✓ Auto Meta CAPI "Purchase" event sync</div>
+            </div>
+            <div class="connector-btn-row">
+              <button class="btn btn-primary btn-sm btn-connect-gw" data-gw="razorpay">Configure &amp; Connect</button>
+              <button class="btn btn-secondary btn-sm btn-test-gw" data-gw="razorpay">Test Payment Link</button>
+            </div>
+          </div>
+
+          <!-- CARD 2: STRIPE -->
+          <div class="connector-card">
+            <div class="card-top-row">
+              <div class="connector-icon-box bg-purple">🌐</div>
+              <div>
+                <div class="connector-name">Stripe International Gateway</div>
+                <span class="connector-badge badge-active">Active &amp; Ready</span>
+              </div>
+            </div>
+            <p class="connector-desc">Accept payments from global customers across 135+ currencies. Supports international Visa, Mastercard, AMEX, and Apple Pay with replay attack protection.</p>
+            <div class="connector-caps">
+              <div class="cap-item">✓ Multi-Currency Checkout (USD, EUR, GBP, AED, SGD)</div>
+              <div class="cap-item">✓ Apple Pay &amp; Google Pay One-Touch Checkout</div>
+              <div class="cap-item">✓ Stripe Signature Replay-Attack Prevention</div>
+            </div>
+            <div class="connector-btn-row">
+              <button class="btn btn-primary btn-sm btn-connect-gw" data-gw="stripe">Configure &amp; Connect</button>
+              <button class="btn btn-secondary btn-sm btn-test-gw" data-gw="stripe">Test Checkout</button>
+            </div>
+          </div>
+
+          <!-- CARD 3: META ADS CAPI -->
+          <div class="connector-card">
+            <div class="card-top-row">
+              <div class="connector-icon-box bg-blue">🎯</div>
+              <div>
+                <div class="connector-name">Meta Ads &amp; CAPI Closed-Loop</div>
+                <span class="connector-badge badge-active">Active &amp; Verified</span>
+              </div>
+            </div>
+            <p class="connector-desc">Instant Facebook &amp; Instagram Lead Ads ingestion in &lt;5 seconds. Syncs offline qualified milestones via Meta Conversions API (CAPI) to unlock 24% lower CPL.</p>
+            <div class="connector-caps">
+              <div class="cap-item">✓ Speed-to-Lead: Instant WhatsApp Greeting in &lt;5s</div>
+              <div class="cap-item">✓ Meta Conversion Leads CAPI Sync with lead_id</div>
+              <div class="cap-item">✓ Creative-Level Demographic Attribution (metaAdId)</div>
+            </div>
+            <div class="connector-btn-row">
+              <button class="btn btn-primary btn-sm btn-connect-gw" data-gw="capi">Configure &amp; Connect</button>
+              <button class="btn btn-secondary btn-sm btn-test-gw" data-gw="capi">Test CAPI Event</button>
+            </div>
+          </div>
+
+          <!-- CARD 4: TELEPHONY & SMART CALLING -->
+          <div class="connector-card">
+            <div class="card-top-row">
+              <div class="connector-icon-box bg-teal">📞</div>
+              <div>
+                <div class="connector-name">Telephony &amp; Smart Calling</div>
+                <span class="connector-badge badge-active">Active &amp; Hybrid</span>
+              </div>
+            </div>
+            <p class="connector-desc">Cost-optimized calling engine pairing Twilio Voice (₹0.85/min) for outbound cold calls with WhatsApp Business Inbound Calling (100% Free inbound) and interactive "Call Us" buttons.</p>
+            <div class="connector-caps">
+              <div class="cap-item">✓ Twilio Voice Outbound Cold Calling Engine</div>
+              <div class="cap-item">✓ WhatsApp Business Inbound VoIP (Zero Inbound Charges)</div>
+              <div class="cap-item">✓ Dynamic Interactive "Call Us" Buttons in Chat</div>
+            </div>
+            <div class="connector-btn-row">
+              <button class="btn btn-primary btn-sm btn-connect-gw" data-gw="telephony">Configure &amp; Connect</button>
+              <button class="btn btn-secondary btn-sm btn-test-gw" data-gw="telephony">Simulate Call</button>
+            </div>
           </div>
         </div>
       </div>

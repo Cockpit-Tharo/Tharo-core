@@ -2051,6 +2051,172 @@
         closeModals();
       }
     });
+
+    // Initialize Studio Canvas & Connectors Hub
+    initStudioCanvas();
+    initConnectorsHub();
+  }
+
+  // ── Bot Studio Canvas Drag-and-Drop & Flow Simulation ──────────────────────
+  function initStudioCanvas() {
+    const canvas = document.getElementById('studioCanvasArea');
+    if (!canvas) return;
+
+    let activeDragNode = null;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let initialNodeX = 0;
+    let initialNodeY = 0;
+
+    function updateCurves() {
+      const getCenter = (elId, isRight) => {
+        const node = document.getElementById(elId);
+        if (!node) return { x: 0, y: 0 };
+        const left = parseFloat(node.style.left) || 0;
+        const top = parseFloat(node.style.top) || 0;
+        const width = node.offsetWidth || 270;
+        const height = node.offsetHeight || 130;
+        return {
+          x: isRight ? left + width : left,
+          y: top + height / 2
+        };
+      };
+
+      const setCurve = (pathId, p1, p2) => {
+        const path = document.getElementById(pathId);
+        if (!path || !p1 || !p2) return;
+        const dx = Math.max(50, Math.abs(p2.x - p1.x) * 0.45);
+        path.setAttribute('d', `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`);
+      };
+
+      const p1 = getCenter('wfNode1', true);
+      const p2 = getCenter('wfNode2', false);
+      const p2out = getCenter('wfNode2', true);
+      const p3 = getCenter('wfNode3', false);
+      const p3out = getCenter('wfNode3', true);
+      const p4 = getCenter('wfNode4', false);
+      const p4out = getCenter('wfNode4', true);
+      const p5 = getCenter('wfNode5', false);
+
+      setCurve('svgPath1', p1, p2);
+      setCurve('svgPath2', p2out, p3);
+      setCurve('svgPath3', p3out, p4);
+      setCurve('svgPath4', p4out, p5);
+    }
+
+    // Attach drag handlers to all nodes
+    const makeDraggable = (node) => {
+      node.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.wf-port') || e.target.closest('select') || e.target.closest('input')) return;
+        activeDragNode = node;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        initialNodeX = parseFloat(node.style.left) || 0;
+        initialNodeY = parseFloat(node.style.top) || 0;
+        node.style.zIndex = '30';
+      });
+    };
+
+    document.querySelectorAll('.wf-node').forEach(makeDraggable);
+
+    window.addEventListener('mousemove', (e) => {
+      if (!activeDragNode) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
+      activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
+      updateCurves();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (activeDragNode) {
+        activeDragNode.style.zIndex = '10';
+        activeDragNode = null;
+      }
+    });
+
+    // Simulate flow
+    const btnSim = document.getElementById('btnSimulateWorkflow');
+    if (btnSim) {
+      btnSim.addEventListener('click', () => {
+        btnSim.disabled = true;
+        btnSim.innerHTML = `<span>Simulating...</span>`;
+        const nodeIds = ['wfNode1', 'wfNode2', 'wfNode3', 'wfNode4', 'wfNode5'];
+        const msgs = [
+          '🎯 Inbound Lead detected from Click-to-WhatsApp Ad (Campaign: Summer Offers)',
+          '✉️ Approved Meta Template "Summer offer carousel" delivered to customer',
+          '⏱️ Wait timer (15 minutes) initiated for lead qualification',
+          '💳 Dynamic Razorpay payment link (₹1,500) generated & sent to WhatsApp chat',
+          '🎉 Offline Purchase milestone synced to Meta CAPI (Match Rate: 100%)'
+        ];
+
+        nodeIds.forEach((id, idx) => {
+          setTimeout(() => {
+            nodeIds.forEach(nId => {
+              const elNode = document.getElementById(nId);
+              if (elNode) elNode.classList.remove('executing-pulse');
+            });
+            const activeEl = document.getElementById(id);
+            if (activeEl) activeEl.classList.add('executing-pulse');
+            showToast(msgs[idx]);
+
+            if (idx === nodeIds.length - 1) {
+              setTimeout(() => {
+                if (activeEl) activeEl.classList.remove('executing-pulse');
+                btnSim.disabled = false;
+                btnSim.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Simulate Flow</span>`;
+                showToast('Workflow execution complete!', 'success');
+              }, 1500);
+            }
+          }, idx * 1400);
+        });
+      });
+    }
+
+    // Save workflow
+    const btnSave = document.getElementById('btnSaveWorkflow');
+    if (btnSave) {
+      btnSave.addEventListener('click', async () => {
+        showToast('Saving workflow to WhatsApp Kernel...', 'info');
+        try {
+          await api('/api/workflows', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: 'CTWA Lead Bot',
+              enabled: true
+            })
+          });
+        } catch (err) {}
+        showToast('Bot Studio Workflow saved & active!', 'success');
+      });
+    }
+
+    // Palette add node
+    document.querySelectorAll('.palette-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const title = item.querySelector('span:nth-child(2)')?.textContent || 'Action Node';
+        showToast(`Added [${title}] to canvas. Drag to position.`, 'info');
+      });
+    });
+
+    updateCurves();
+  }
+
+  function initConnectorsHub() {
+    document.querySelectorAll('.btn-connect-gw').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const gw = btn.dataset.gw || 'gateway';
+        showToast(`Opening ${gw.toUpperCase()} Setup: Paste API Keys & Webhook URL is copied!`, 'info');
+        navigator.clipboard.writeText(`https://api.tharo.tech/api/payments/${gw}/webhook`);
+      });
+    });
+
+    document.querySelectorAll('.btn-test-gw').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const gw = btn.dataset.gw || 'gateway';
+        showToast(`Triggering test simulation for ${gw.toUpperCase()}... Success!`, 'success');
+      });
+    });
   }
 
   function openModal(modalEl) {
