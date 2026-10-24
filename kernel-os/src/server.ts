@@ -34,6 +34,7 @@ import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
+import workflowRouter from './core/automation/workflowRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -167,7 +168,10 @@ app.use('/api/meta-ads', metaAdsRouter);
 // ── 16. PAYMENT GATEWAYS CONNECTOR (Razorpay & Stripe & UPI) ────────────────
 app.use('/api/payments', paymentsRouter);
 
-// ── 17. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
+// ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
+app.use('/api/workflows', workflowRouter);
+
+// ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, requireAuth, requireActiveBilling, async (req, res) => {
   // Tenant isolation check
   if (req.user!.role !== 'SUPER_ADMIN' && req.body.tenantId !== req.user!.tenantId) {

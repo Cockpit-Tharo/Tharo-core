@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   Cpu,
   Settings,
-  ChevronRight
+  ChevronRight,
+  Workflow
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -43,6 +44,7 @@ export const Header: React.FC<HeaderProps> = ({
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+    { id: 'automation', label: 'Automation', icon: <Workflow className="w-3.5 h-3.5" /> },
     { id: 'segments', label: 'Segments', icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'templates', label: 'Templates', icon: <FileText className="w-3.5 h-3.5" /> },
     { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },

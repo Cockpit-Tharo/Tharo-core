@@ -11,6 +11,7 @@ import { SimulatorView } from '@/components/simulator/SimulatorView';
 import { CalendarView } from '@/components/calendar/CalendarView';
 import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
+import { AutomationView } from '@/components/automation/AutomationView';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug } from 'lucide-react';
 
 export default function Home() {
@@ -161,6 +162,10 @@ export default function Home() {
 
         {activeTab === 'connectors' && (
           <ConnectorsView tenant={tenant} />
+        )}
+
+        {activeTab === 'automation' && (
+          <AutomationView tenant={tenant} />
         )}
       </main>
 

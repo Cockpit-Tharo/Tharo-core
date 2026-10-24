@@ -1,0 +1,75 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IWorkflowNode {
+  id: string;
+  type: string;
+  label: string;
+  category: 'trigger' | 'messaging' | 'connectors' | 'logic' | 'crm';
+  x: number;
+  y: number;
+  config: Record<string, any>;
+}
+
+export interface IWorkflowEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+}
+
+export interface IWorkflow extends Document {
+  tenantId: mongoose.Types.ObjectId;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  triggerType: string;
+  nodes: IWorkflowNode[];
+  edges: IWorkflowEdge[];
+  executionStats: {
+    totalRuns: number;
+    successfulRuns: number;
+    failedRuns: number;
+    lastRunAt?: Date;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const WorkflowNodeSchema = new Schema<IWorkflowNode>({
+  id: { type: String, required: true },
+  type: { type: String, required: true },
+  label: { type: String, required: true },
+  category: { 
+    type: String, 
+    enum: ['trigger', 'messaging', 'connectors', 'logic', 'crm'],
+    required: true 
+  },
+  x: { type: Number, required: true, default: 0 },
+  y: { type: Number, required: true, default: 0 },
+  config: { type: Schema.Types.Mixed, default: {} }
+}, { _id: false });
+
+const WorkflowEdgeSchema = new Schema<IWorkflowEdge>({
+  id: { type: String, required: true },
+  source: { type: String, required: true },
+  target: { type: String, required: true },
+  label: { type: String }
+}, { _id: false });
+
+const WorkflowSchema = new Schema<IWorkflow>({
+  tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  name: { type: String, required: true, trim: true },
+  description: { type: String, default: '' },
+  enabled: { type: Boolean, default: true, index: true },
+  triggerType: { type: String, default: 'ctwa_lead' },
+  nodes: [WorkflowNodeSchema],
+  edges: [WorkflowEdgeSchema],
+  executionStats: {
+    totalRuns: { type: Number, default: 0 },
+    successfulRuns: { type: Number, default: 0 },
+    failedRuns: { type: Number, default: 0 },
+    lastRunAt: { type: Date }
+  }
+}, { timestamps: true });
+
+export default mongoose.model<IWorkflow>('Workflow', WorkflowSchema);
