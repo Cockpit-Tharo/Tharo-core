@@ -93,6 +93,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
   // Save states
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -284,6 +285,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
     setNodes(prev => [...prev, newNode]);
     setSelectedNodeId(id);
+    setIsMobilePaletteOpen(false);
     showToast(`Added ${item.label} to canvas`);
   };
 
@@ -426,14 +428,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f8fafc] font-sans overflow-hidden select-none">
-      {/* ── TOP ACTION BAR (Exact layout from Image 2) ── */}
-      <div className="h-14 bg-white border-b border-[#e2e8f0] px-4 flex items-center justify-between shrink-0 shadow-2xs z-30">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold">
+      {/* ── TOP ACTION BAR (Responsive matching Image 2) ── */}
+      <div className="h-14 bg-white border-b border-[#e2e8f0] px-3 md:px-4 flex items-center justify-between shrink-0 shadow-2xs z-30">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold shrink-0">
             <GitBranch className="w-4 h-4" />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 md:gap-2 min-w-0">
             {isEditingName ? (
               <input
                 type="text"
@@ -442,37 +444,34 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 onBlur={() => setIsEditingName(false)}
                 onKeyDown={e => e.key === 'Enter' && setIsEditingName(false)}
                 autoFocus
-                className="text-sm font-bold text-[#111b21] border border-[#008069] rounded px-2 py-0.5 outline-none"
+                className="text-xs md:text-sm font-bold text-[#111b21] border border-[#008069] rounded px-2 py-0.5 outline-none max-w-[120px] sm:max-w-none"
               />
             ) : (
               <div
                 onClick={() => setIsEditingName(true)}
-                className="text-sm font-bold text-[#111b21] hover:text-[#008069] cursor-pointer flex items-center gap-1.5"
+                className="text-xs md:text-sm font-bold text-[#111b21] hover:text-[#008069] cursor-pointer flex items-center gap-1 truncate"
               >
-                <span>{workflowName}</span>
-                <span className="text-xs text-[#94a3b8]">✎</span>
+                <span className="truncate">{workflowName}</span>
+                <span className="text-xs text-[#94a3b8] shrink-0">✎</span>
               </div>
             )}
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-              v2.4 Auto-Trigger
+            <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+              v2.4
             </span>
           </div>
         </div>
 
         {/* Right Controls: Status Toggle, Simulate, Save */}
-        <div className="flex items-center gap-3">
-          {/* Active / Disabled Switch matching Image 2 */}
-          <div className="flex items-center gap-2 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg">
-            <span className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-              <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-              <span>{isEnabled ? 'Active' : 'Disabled'}</span>
-            </span>
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          {/* Active / Disabled Switch */}
+          <div className="hidden xs:flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg">
+            <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
             <button
               onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-9 h-5 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
+              className={`w-8 h-4.5 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
             >
               <div
-                className={`w-3.5 h-3.5 bg-white rounded-full absolute top-0.75 transition-transform ${
+                className={`w-3 h-3 bg-white rounded-full absolute top-0.75 transition-transform ${
                   isEnabled ? 'right-0.75' : 'left-0.75'
                 }`}
               />
@@ -483,31 +482,43 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           <button
             onClick={handleRunSimulation}
             disabled={isSimulating}
-            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#111b21] text-xs font-semibold flex items-center gap-1.5 transition border border-slate-200"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#111b21] text-xs font-semibold flex items-center gap-1 transition border border-slate-200"
           >
             <Play className={`w-3.5 h-3.5 text-[#008069] ${isSimulating ? 'animate-spin' : ''}`} />
-            <span>Simulate Flow</span>
+            <span className="hidden sm:inline">Simulate Flow</span>
+            <span className="sm:hidden">Simulate</span>
           </button>
 
-          {/* Green Save Button matching Image 2 */}
+          {/* Green Save Button */}
           <button
             onClick={handleSaveWorkflow}
             disabled={isSaving}
-            className="px-4 py-1.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold flex items-center gap-1 shadow-xs transition disabled:opacity-50"
           >
             {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>Save Workflow</span>
+            <span className="hidden sm:inline">Save Workflow</span>
+            <span className="sm:hidden">Save</span>
           </button>
         </div>
       </div>
 
       {/* ── MAIN STUDIO WORKSPACE: LEFT PALETTE + CENTER CANVAS ── */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* LEFT PALETTE (Matching Image 2 Sidebar) */}
-        <div className="w-72 bg-white border-r border-[#e2e8f0] flex flex-col shrink-0 z-20 shadow-xs">
-          {/* Search bar */}
-          <div className="p-3 border-b border-[#e2e8f0]">
-            <div className="relative">
+        {/* Mobile Backdrop */}
+        {isMobilePaletteOpen && (
+          <div
+            onClick={() => setIsMobilePaletteOpen(false)}
+            className="fixed inset-0 bg-black/40 z-35 md:hidden backdrop-blur-xs"
+          />
+        )}
+
+        {/* LEFT PALETTE (Desktop fixed, Mobile Slide-over Drawer) */}
+        <div className={`fixed inset-y-0 left-0 z-40 w-72 bg-white border-r border-[#e2e8f0] flex flex-col shadow-2xl transition-transform duration-200 md:static md:translate-x-0 md:shadow-xs md:z-20 ${
+          isMobilePaletteOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        }`}>
+          {/* Search bar + Close on mobile */}
+          <div className="p-3 border-b border-[#e2e8f0] flex items-center justify-between">
+            <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -517,6 +528,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs outline-none focus:border-[#008069]"
               />
             </div>
+            <button
+              onClick={() => setIsMobilePaletteOpen(false)}
+              className="md:hidden ml-2 p-1 text-slate-400 hover:text-slate-600 rounded"
+              title="Close actions palette"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Palette Items Accordion */}
@@ -574,6 +592,15 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
             backgroundPosition: `${pan.x}px ${pan.y}px`
           }}
         >
+          {/* Mobile Floating Action Button to open palette */}
+          <button
+            onClick={() => setIsMobilePaletteOpen(true)}
+            className="md:hidden absolute top-3 left-3 z-30 px-3 py-1.5 bg-[#008069] hover:bg-[#00725c] text-white rounded-lg text-xs font-bold shadow-md flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Actions</span>
+          </button>
+
           {/* Zoom & Canvas Controls Overlay */}
           <div className="absolute bottom-5 right-5 z-30 flex items-center gap-1 bg-white/90 backdrop-blur-xs p-1.5 rounded-xl border border-slate-200 shadow-md">
             <button

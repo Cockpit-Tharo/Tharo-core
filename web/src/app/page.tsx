@@ -171,75 +171,75 @@ export default function Home() {
 
       {/* Mobile Bottom Navigation Dock (Hidden when inside active chat on mobile) */}
       {!(activeTab === 'chats' && activeCustomer !== null) && (
-        <nav className="xl:hidden min-h-[58px] pb-2 pt-1 bg-white border-t border-[#e9edef] flex items-center justify-around text-[10px] text-[#54656f] shrink-0 z-30 select-none shadow-xs">
+        <nav className="xl:hidden min-h-[56px] pb-2 pt-1 bg-white border-t border-[#e9edef] grid grid-cols-7 w-full text-[#54656f] shrink-0 z-30 select-none shadow-xs px-0.5">
           <button
             onClick={() => setActiveTab('chats')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'chats' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <MessageSquare className="w-4 h-4" />
-            <span>Chats</span>
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Chats</span>
           </button>
 
           <button
             onClick={() => setActiveTab('automation')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'automation' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <Workflow className="w-4 h-4" />
-            <span>Automation</span>
+            <Workflow className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Automate</span>
           </button>
 
           <button
             onClick={() => setActiveTab('segments')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'segments' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <Users className="w-4 h-4" />
-            <span>Segments</span>
+            <Users className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Segments</span>
           </button>
 
           <button
             onClick={() => setActiveTab('templates')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'templates' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <FileText className="w-4 h-4" />
-            <span>Templates</span>
+            <FileText className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Templates</span>
           </button>
 
           <button
             onClick={() => setActiveTab('calendar')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'calendar' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <Calendar className="w-4 h-4" />
-            <span>Calendar</span>
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Calendar</span>
           </button>
 
           <button
             onClick={() => setActiveTab('broadcast')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'broadcast' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <Megaphone className="w-4 h-4" />
-            <span>Broadcast</span>
+            <Megaphone className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Broadcast</span>
           </button>
 
           <button
             onClick={() => setActiveTab('connectors')}
-            className={`flex flex-col items-center gap-0.5 transition px-2 py-1 ${
+            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
               activeTab === 'connectors' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
             }`}
           >
-            <Plug className="w-4 h-4" />
-            <span>Connectors</span>
+            <Plug className="w-4 h-4 shrink-0" />
+            <span className="text-[9px] truncate w-full text-center">Connect</span>
           </button>
         </nav>
       )}
