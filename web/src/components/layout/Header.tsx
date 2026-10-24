@@ -82,9 +82,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="h-[68px] px-3 sm:px-4 md:px-5 flex items-center justify-between gap-4 select-none shrink-0 z-20">
-        {/* Left Anchor: Balanced width for true-center symmetry */}
-        <div className="flex items-center gap-3 shrink-0 lg:flex-1 lg:max-w-[380px]">
+      <header className="h-[64px] px-3 sm:px-5 md:px-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2 select-none shrink-0 z-20 w-full">
+        {/* Left Anchor: 1fr column balancing the right side for true-center symmetry */}
+        <div className="flex items-center gap-3 justify-start min-w-0">
           {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
@@ -95,19 +95,19 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Center: Broadened Completely with Symmetrically Orgasmic Squircle Edges */}
-        <div className="hidden lg:flex flex-1 justify-center max-w-4xl min-w-0">
-          <nav className="w-full flex items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-xl p-1.5 rounded-[22px] border border-slate-200/90 dark:border-slate-700/90 shadow-bento gap-1">
+        {/* Center: Mathematically Centered Apple/Linear Segmented Pill Controller */}
+        <div className="hidden lg:flex items-center justify-center min-w-0">
+          <nav className="flex items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs gap-0.5 overflow-x-auto scrollbar-none max-w-full">
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   onClick={() => onTabChange(tab.id)}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 sm:px-4 rounded-[16px] text-xs sm:text-[13px] font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-700/60'
+                      ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.02]'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-700/60'
                   }`}
                 >
                   {tab.icon}
@@ -120,26 +120,26 @@ export const Header: React.FC<HeaderProps> = ({
             {activeTab === 'simulator' && (
               <button
                 onClick={() => onTabChange('simulator')}
-                className="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-[16px] text-xs sm:text-[13px] font-bold bg-amber-400 text-amber-950 shadow-xs cursor-pointer scale-[1.01]"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-amber-950 shadow-xs cursor-pointer whitespace-nowrap shrink-0 scale-[1.02]"
               >
-                <Play className="w-4 h-4 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Simulator</span>
               </button>
             )}
           </nav>
         </div>
 
-        {/* Right: Modern Floating Utility Group (Symmetrically balanced width) */}
-        <div className="flex items-center justify-end gap-2 shrink-0 lg:flex-1 lg:max-w-[380px]">
+        {/* Right: Modern Floating Utility Group (1fr column aligned to right) */}
+        <div className="flex items-center justify-end gap-2 shrink-0 min-w-0">
           {/* Quick Search Capsule */}
           <button
             onClick={() => setIsSearchOpen(true)}
-            className="flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-medium transition cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-medium transition cursor-pointer shrink-0"
             title="Search chats, contacts, pages or actions (⌘K)"
           >
             <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline text-slate-400 dark:text-slate-500">Search...</span>
-            <kbd className="hidden lg:inline text-[9px] bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 px-1.5 py-0.2 rounded font-mono">
+            <span className="hidden xl:inline text-slate-400 dark:text-slate-500 text-[11px]">Search...</span>
+            <kbd className="hidden 2xl:inline text-[9px] bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 px-1.5 py-0.2 rounded font-mono">
               ⌘K
             </kbd>
           </button>
@@ -147,7 +147,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Wallet Balance Capsule */}
           <div
             onClick={() => setIsWorkspaceOpen(true)}
-            className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-semibold transition cursor-pointer shrink-0"
             title="Meta WhatsApp Wallet Credits"
           >
             <span className="text-[11px] text-slate-400 hidden sm:inline">Balance:</span>
@@ -160,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={onSeedDemo}
             disabled={isLoadingDemo}
-            className="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+            className="hidden xl:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50 shrink-0"
             title="Re-seed demo customer journeys"
           >
             <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
@@ -170,13 +170,14 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Profile Avatar Capsule */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
-            className="w-8.5 h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition"
+            className="w-8.5 h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
             title="Line profile & workspace settings"
           >
             {tenant?.name?.charAt(0) || 'T'}
           </button>
         </div>
       </header>
+
 
       {/* Domain Adapter Extensibility Modal */}
       {showAdapterInfo && (

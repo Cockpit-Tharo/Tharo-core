@@ -304,9 +304,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
       {/* ── DESKTOP SIDEBAR IN NORMAL FLEX FLOW (Pushes content on click, never on hover) ── */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 overflow-hidden ${
-          isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'
-        } ${isExpanded ? 'w-[320px] shadow-bento-lg' : 'w-[72px] shadow-bento'}`}
+        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
+          isExpanded ? 'overflow-hidden w-[320px] shadow-bento-lg' : 'overflow-visible w-[72px] shadow-bento'
+        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative z-30`}
       >
         {/* 1. TOP OF SIDEBAR: SIDEBAR OPEN ICON (Click to expand / collapse) */}
         <div className="h-16 px-4 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
@@ -320,8 +320,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             >
               <PanelLeftOpen className="w-5 h-5 transition-transform group-hover:scale-110 text-slate-600 dark:text-slate-300" />
               {/* Tooltip */}
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 border border-white/10">
-                Open Sidebar
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition-all duration-200 -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 drop-shadow-xl">
+                <span className="font-bold text-xs text-white">Workspace Hub</span>
+                <span className="text-[10px] text-slate-300 font-normal">Click to expand sidebar</span>
               </div>
             </button>
           ) : (
@@ -354,7 +355,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* 2. NAVIGATION RAIL BACKBONE: Vertical icons never jump or swap */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1.5 scrollbar-none">
+        <div className={`flex-1 p-3 space-y-1.5 scrollbar-none ${
+          isExpanded ? 'overflow-y-auto overflow-x-hidden' : 'overflow-visible'
+        }`}>
           {navItems.map((item) => {
             const isOpen = isExpanded && expandedSection === item.id;
             return (
@@ -370,10 +373,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 >
                   {/* Fixed Anchor Icon Container (40x40 perfectly centered when sidebar is 72px) */}
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors relative ${
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all duration-200 relative ${
                       isOpen
                         ? 'bg-[#008069] text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 group-hover:text-[#008069] dark:group-hover:text-emerald-400 group-hover:bg-[#008069]/10 dark:group-hover:bg-emerald-500/15'
+                        : 'text-slate-600 dark:text-slate-300 group-hover:text-[#008069] dark:group-hover:text-emerald-400 group-hover:bg-[#008069]/10 dark:group-hover:bg-emerald-500/15 group-hover:scale-105 shadow-2xs'
                     }`}
                   >
                     {item.icon}
@@ -384,9 +387,16 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
                   {/* Tooltip in Collapsed State */}
                   {!isExpanded && (
-                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition -translate-x-1 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10">
-                      <span>{item.label}</span>
-                      <span className="text-[9.5px] text-slate-300 font-normal">{item.sublabel}</span>
+                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3.5 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition-all duration-200 -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 drop-shadow-xl">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-xs text-white">{item.label}</span>
+                        {item.badge && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            {item.badge}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-300 font-normal">{item.sublabel}</span>
                     </div>
                   )}
 
@@ -432,23 +442,27 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* 4. BOTTOM ANCHORED THEME SWITCHER: Stays in the exact same corner position */}
-        <div className="p-3 shrink-0 border-t border-slate-100 dark:border-slate-800/80">
+        <div className={`p-3 shrink-0 border-t border-slate-100 dark:border-slate-800/80 ${
+          isExpanded ? '' : 'overflow-visible'
+        }`}>
           <button
             type="button"
             onClick={onToggleDarkMode}
             className="w-full flex items-center p-1 rounded-2xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer group relative text-left"
           >
             {/* Anchored Theme Icon: Same 40x40 position at bottom-left in both states */}
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition-transform active:scale-95 shadow-2xs">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition-all group-hover:scale-105 active:scale-95 shadow-2xs">
               {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
             </div>
 
             {/* Collapsed Tooltip */}
             {!isExpanded && (
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 border border-white/10">
-                {isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition-all duration-200 -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 drop-shadow-xl">
+                <span className="font-bold text-xs text-white">{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+                <span className="text-[10px] text-slate-300 font-normal">Switch appearance</span>
               </div>
             )}
+
 
             {/* Expanded Theme Label & Toggle Capsule */}
             <div
