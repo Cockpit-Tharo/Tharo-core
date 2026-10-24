@@ -17,7 +17,8 @@ import {
   ChevronRight,
   ChevronDown,
   X,
-  Pin
+  PanelLeftOpen,
+  PanelLeftClose
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -43,11 +44,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   isMobileOpen,
   onCloseMobile
 }) => {
-  const [isHovered, setIsHovered] = useState(false);
-  const [isPinned, setIsPinned] = useState(false);
+  // Pure click-to-expand state (no automatic hover expansion)
+  const [isExpanded, setIsExpanded] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
-
-  const isExpanded = isHovered || isPinned;
 
   // Navigation backbone items - exact vertical positions maintained in both collapsed and expanded states
   const navItems = [
@@ -103,7 +102,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       } else if (id === 'adapters') {
         onTabChange('connectors');
       } else {
-        setIsHovered(true);
+        setIsExpanded(true);
         setExpandedSection(id);
       }
     } else {
@@ -303,53 +302,55 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         />
       )}
 
-      {/* ── DESKTOP SIDEBAR IN NORMAL FLEX FLOW (Pushes content, never overlaps) ── */}
+      {/* ── DESKTOP SIDEBAR IN NORMAL FLEX FLOW (Pushes content on click, never on hover) ── */}
       <aside
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/70 dark:border-slate-800/80 overflow-hidden ${
+        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 overflow-hidden ${
           isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'
         } ${isExpanded ? 'w-[320px] shadow-bento-lg' : 'w-[72px] shadow-bento'}`}
       >
-        {/* 1. TOP BRAND ANCHOR: Icon stays strictly in place while text slides in */}
+        {/* 1. TOP OF SIDEBAR: SIDEBAR OPEN ICON (Click to expand / collapse) */}
         <div className="h-16 px-4 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
-          <div
-            className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition"
-            title="Workspace Hub"
-            onClick={() => setIsPinned(!isPinned)}
-          >
-            <MessageSquare className="w-4 h-4 fill-white" />
-          </div>
-
-          <div
-            className={`ml-3 flex-1 min-w-0 flex items-center justify-between overflow-hidden transition-all duration-300 ${
-              isExpanded ? 'max-w-[240px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
-            }`}
-          >
-            <div>
-              <div className="font-extrabold text-sm tracking-tight text-slate-950 dark:text-white leading-tight">
-                Workspace Hub
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold tracking-tight">
-                Core OS Environment
-              </div>
-            </div>
-
+          {!isExpanded ? (
+            /* Collapsed State: Centered 40x40 Sidebar Open Button with PanelLeftOpen icon */
             <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsPinned(!isPinned);
-              }}
-              className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                isPinned
-                  ? 'bg-[#008069] text-white shadow-xs'
-                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-              title={isPinned ? 'Sidebar Pinned (Click to unpin)' : 'Pin Sidebar Open'}
+              type="button"
+              onClick={() => setIsExpanded(true)}
+              className="w-10 h-10 rounded-2xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-[#008069] dark:hover:text-emerald-400 hover:bg-[#008069]/10 dark:hover:bg-emerald-500/15 flex items-center justify-center shrink-0 border border-slate-200/80 dark:border-slate-700/80 transition-all shadow-2xs cursor-pointer group relative"
+              title="Open Sidebar"
             >
-              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
+              <PanelLeftOpen className="w-5 h-5 transition-transform group-hover:scale-110 text-slate-600 dark:text-slate-300" />
+              {/* Tooltip */}
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 border border-white/10">
+                Open Sidebar
+              </div>
             </button>
-          </div>
+          ) : (
+            /* Expanded State: Brand Squircle + "Workspace Hub" + Collapse Button */
+            <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <MessageSquare className="w-4 h-4 fill-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-extrabold text-sm tracking-tight text-slate-950 dark:text-white leading-tight truncate">
+                    Workspace Hub
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold tracking-tight truncate">
+                    Core OS Environment
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsExpanded(false)}
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                title="Collapse Sidebar"
+              >
+                <PanelLeftClose className="w-5 h-5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 2. NAVIGATION RAIL BACKBONE: Vertical icons never jump or swap */}
@@ -438,7 +439,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             className="w-full flex items-center p-1 rounded-2xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer group relative text-left"
           >
             {/* Anchored Theme Icon: Same 40x40 position at bottom-left in both states */}
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 transition-transform active:scale-95 shadow-2xs">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition-transform active:scale-95 shadow-2xs">
               {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
             </div>
 

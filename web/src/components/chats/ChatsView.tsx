@@ -156,9 +156,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   }, [activeCustomer?._id]);
 
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    // Scroll to bottom when messages update
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll only the message container, never the window
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+    }
   }, [messages]);
 
   // Compute 24-hour window status
@@ -485,7 +489,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
 
           {/* Message Stream */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
             {isLoadingMessages ? (
               <div className="text-center text-xs text-[#54656f] py-8">Loading messages...</div>
             ) : messages.length === 0 ? (

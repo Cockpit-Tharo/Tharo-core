@@ -88,7 +88,7 @@ export default function Home() {
   return (
     <div className={`flex h-[100dvh] w-full overflow-hidden ${
       isDarkMode 
-        ? 'bg-[#090d16] text-slate-100' 
+        ? 'dark bg-[#090d16] text-slate-100' 
         : 'bg-[#f8fafc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-50 via-[#f8fafc] to-[#eef2f7] text-[#111b21]'
     } font-sans antialiased transition-colors duration-300 relative`}>
       {/* Subtle Studio UI Ambient Diffusion Lighting (Tactile Clean / Studio UI) */}
