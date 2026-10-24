@@ -1,0 +1,72 @@
+import axios from 'axios';
+
+const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+
+export interface IWhatsAppCallEvent {
+  id: string; // Meta call ID
+  from: string; // E.164 phone of caller
+  to: string; // Business phone number
+  status: 'ringing' | 'connected' | 'ended' | 'missed' | 'rejected';
+  direction: 'inbound' | 'outbound';
+  timestamp: string;
+  duration?: number; // seconds
+  transcription?: {
+    id: string;
+    text?: string;
+  };
+}
+
+/**
+ * Validates and parses inbound WhatsApp Calling webhooks.
+ * Under Meta Cloud API, inbound WhatsApp calls have ₹0 platform fees.
+ */
+export function parseWhatsAppCallWebhook(entry: any): IWhatsAppCallEvent | null {
+  try {
+    const changes = entry?.changes?.[0]?.value;
+    if (!changes || !changes.calls) return null;
+
+    const callData = changes.calls[0];
+    if (!callData) return null;
+
+    return {
+      id: callData.id,
+      from: callData.from,
+      to: changes.metadata?.display_phone_number || '',
+      status: callData.status,
+      direction: callData.direction || 'inbound',
+      timestamp: callData.timestamp || new Date().toISOString(),
+      duration: callData.duration ? parseInt(callData.duration, 10) : undefined,
+      transcription: callData.transcription
+    };
+  } catch (err) {
+    console.error('[WhatsApp Calling] Error parsing call webhook payload:', err);
+    return null;
+  }
+}
+
+/**
+ * Downloads Meta native call transcript JSON if enabled on the call leg.
+ */
+export async function fetchMetaCallTranscript(mediaId: string, accessToken: string): Promise<string> {
+  try {
+    // 1. Retrieve Media URL
+    const mediaMetaRes = await axios.get(`${GRAPH_URL}/${mediaId}`, {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    const downloadUrl = mediaMetaRes.data?.url;
+    if (!downloadUrl) return '';
+
+    // 2. Fetch the transcript JSON
+    const transcriptRes = await axios.get(downloadUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+
+    if (typeof transcriptRes.data === 'string') {
+      return transcriptRes.data;
+    }
+    return transcriptRes.data?.text || JSON.stringify(transcriptRes.data);
+  } catch (err: any) {
+    console.error('[WhatsApp Calling] Failed to download transcript from Meta:', err.response?.data || err.message);
+    return '';
+  }
+}

@@ -10,7 +10,7 @@ export interface IWalletTransaction extends Document {
   // Description & Reference
   description: string;      // e.g. "Template sent to +91987..." or "Manual recharge by admin"
   reference?: string;       // Razorpay payment ID, campaign ID, message ID etc.
-  category: 'template_send' | 'campaign_charge' | 'manual_recharge' | 'auto_recharge' | 'refund' | 'adjustment';
+  category: 'template_send' | 'campaign_charge' | 'manual_recharge' | 'auto_recharge' | 'refund' | 'adjustment' | 'telephony_call';
   
   // Linking
   campaignId?: mongoose.Types.ObjectId;
@@ -31,7 +31,7 @@ const WalletTransactionSchema = new Schema<IWalletTransaction>({
   reference: { type: String, index: true },
   category: {
     type: String,
-    enum: ['template_send', 'campaign_charge', 'manual_recharge', 'auto_recharge', 'refund', 'adjustment'],
+    enum: ['template_send', 'campaign_charge', 'manual_recharge', 'auto_recharge', 'refund', 'adjustment', 'telephony_call'],
     required: true
   },
   

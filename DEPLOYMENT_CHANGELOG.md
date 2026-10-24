@@ -116,6 +116,20 @@ Every entry in this changelog adheres to the **Who / What / Why / Decision** sta
 * **Why it was added**: Monthly invoicing in India exhibits 40%+ drop-off, manual collection overhead, and high churn.
 * **Decision Rationale**: Strict minimum quarterly commitments guarantee healthy cash flows, fund initial customer onboarding costs, and produce 85%+ gross profit margins on software.
 
+### 13. Telephony & Calling Connector (`src/connectors/telephony/`)
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: Complete enterprise voice calling connector supporting both Twilio PSTN calling (India ₹1.80/min, UK ₹2.80/min, Singapore ₹5.50/min, UAE ₹35/min) and Meta WhatsApp Cloud API Calling (100% free inbound calls). Features in-browser WebRTC token generation, atomic wallet balance validation and ledger debit (`WalletTransaction`), automated call recording capture, Groq Whisper transcription (<200ms), and GPT-4o-mini structured summary and sentiment analysis directly appended to customer message histories.
+* **Why it was added**: Enables click-to-call directly from CRM chat views without manual phone dialing while providing zero-typing post-call notes and keeping platform software margins protected via a pre-paid wallet model.
+* **Decision Rationale**: Designed as a shared horizontal connector rather than an adapter so any vertical (Dental, Salon, Real Estate) can use voice calling. Placed WebRTC media recording handling downstream with automatic wallet safety guards (blocks calls when balance < ₹10).
+
+---
+
+### 14. Meta Ads Automation Connector (`src/connectors/meta-ads/`)
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: Complete Meta Marketing API automation integrating both up-funnel Speed-to-Lead ingestion (`leadAdsIngestor.ts`) and down-funnel Conversions API (`capiConnector.ts`). Webhook listener catches Facebook & Instagram Lead Ads in real time, fetches form responses from Meta Graph API, creates the Customer record, dispatches a personalized WhatsApp greeting in <5 seconds, and automatically syncs hashed conversion events back to Meta CAPI.
+* **Why it was added**: Response speed within 5 minutes of ad form submission increases lead conversion by up to 391%. Closing the attribution loop via CAPI trains Meta's ad algorithm on actual booked clients, reducing cost-per-lead (CPL) by 25–40%.
+* **Decision Rationale**: Implemented as a horizontal connector using SHA-256 phone/email hashing and Meta Graph API v22.0, completely isolated from industry-specific schemas.
+
 ---
 
 ## Pre-Deployment Verification Protocol

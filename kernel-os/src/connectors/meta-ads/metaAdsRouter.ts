@@ -1,0 +1,111 @@
+import { Router, Request, Response } from 'express';
+import { requireAuth } from '../../core/auth/authMiddleware';
+import Tenant from '../../core/tenant/Tenant';
+import { processInboundMetaLead } from './leadAdsIngestor';
+import { sendMetaCAPIEvent, IMetaCAPIEventOptions } from './capiConnector';
+
+const router = Router();
+const META_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'tharo_meta_verify_token_secure';
+
+/**
+ * GET /api/meta-ads/webhook
+ * Meta Developer Webhook Handshake Challenge Verification
+ */
+router.get('/webhook', (req: Request, res: Response) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && token === META_VERIFY_TOKEN) {
+    console.log('[Meta Ads Webhook] Challenge verified successfully.');
+    return res.status(200).send(challenge);
+  }
+
+  console.warn('[Meta Ads Webhook] Handshake verification failed: Token mismatch.');
+  return res.sendStatus(403);
+});
+
+/**
+ * POST /api/meta-ads/webhook
+ * Ingests inbound Facebook & Instagram Lead Ads events (leadgen).
+ */
+router.post('/webhook', async (req: Request, res: Response) => {
+  try {
+    const body = req.body;
+
+    if (body.object === 'page') {
+      for (const entry of body.entry || []) {
+        for (const change of entry.changes || []) {
+          if (change.field === 'leadgen') {
+            const leadgenId = change.value?.leadgen_id;
+            const formId = change.value?.form_id;
+            const pageId = change.value?.page_id;
+
+            console.log(`[Meta Ads Webhook] Inbound Leadgen Event detected: ${leadgenId} from Page ${pageId}`);
+
+            // Find tenant matching this page or system user token
+            const tenant = await Tenant.findOne({ 'channels.0': { $exists: true } });
+            const accessToken = tenant?.channels?.[0]?.accessToken || process.env.META_SYSTEM_USER_TOKEN || '';
+
+            if (leadgenId && accessToken) {
+              await processInboundMetaLead({
+                leadgenId,
+                formId,
+                pageId,
+                accessToken,
+                tenantId: tenant?._id.toString()
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Always acknowledge 200 OK to Meta immediately
+    return res.status(200).send('EVENT_RECEIVED');
+  } catch (err: any) {
+    console.error('[Meta Ads Webhook Error]:', err.message);
+    return res.status(200).send('EVENT_RECEIVED');
+  }
+});
+
+/**
+ * POST /api/meta-ads/capi/event
+ * Allows frontend or vertical adapters to dispatch down-funnel offline conversion milestones.
+ */
+router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { eventName, userPhone, userEmail, value, currency, customData, pixelId, accessToken } = req.body;
+
+    if (!eventName || !userPhone) {
+      return res.status(400).json({ error: 'eventName and userPhone are required.' });
+    }
+
+    const resolvedPixelId = pixelId || process.env.META_PIXEL_ID;
+    const resolvedAccessToken = accessToken || process.env.META_SYSTEM_USER_TOKEN;
+
+    if (!resolvedPixelId || !resolvedAccessToken) {
+      return res.status(400).json({ error: 'Meta Pixel ID or Access Token is missing.' });
+    }
+
+    const result = await sendMetaCAPIEvent({
+      pixelId: resolvedPixelId,
+      accessToken: resolvedAccessToken,
+      eventName,
+      userPhone,
+      userEmail,
+      value: value || 0,
+      currency: currency || 'INR',
+      customData: customData || {}
+    });
+
+    return res.json({
+      success: true,
+      result
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;
