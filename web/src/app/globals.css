@@ -42,3 +42,56 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(11, 20, 26, 0.3);
 }
+
+/* ── SOFT MINIMALIST BENTO & STUDIO UI SYSTEM ── */
+.shadow-bento {
+  box-shadow: 0 10px 30px -4px rgba(0, 0, 0, 0.03), 0 4px 12px -2px rgba(0, 0, 0, 0.02);
+}
+
+.shadow-bento-lg {
+  box-shadow: 0 14px 38px -6px rgba(0, 0, 0, 0.05), 0 6px 16px -3px rgba(0, 0, 0, 0.02);
+}
+
+.card-tactile {
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+}
+
+.card-tactile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -8px rgba(0, 0, 0, 0.06), 0 6px 18px -2px rgba(0, 0, 0, 0.03);
+}
+
+/* Depth-of-Field Pull / Gaussian Defocus Reveal (Rack Focus) */
+@keyframes rackFocus {
+  0% {
+    filter: blur(8px);
+    opacity: 0.3;
+    transform: scale(1.015);
+  }
+  100% {
+    filter: blur(0px);
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-rack-focus {
+  animation: rackFocus 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Cascading Layer Reflow (Staggered Settle) */
+@keyframes staggerSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-stagger-settle {
+  animation: staggerSettle 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+

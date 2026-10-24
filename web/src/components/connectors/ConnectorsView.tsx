@@ -412,33 +412,20 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
     }
   };
 
-  // ── CONNECTOR CARDS DATA ───────────────────────────────────────────────────
+  // ── CONNECTOR BENTO TILES DATA ─────────────────────────────────────────────
 
   const connectors = [
     {
       id: 'razorpay' as ConnectorId,
-      name: 'Razorpay Payment Gateway',
+      name: 'Razorpay Gateway',
       category: 'payments',
-      badge: gatewayStatus?.razorpay?.enabled ? 'Active & Connected' : 'Not Configured',
-      badgeColor: gatewayStatus?.razorpay?.enabled
-        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-        : 'bg-amber-50 text-amber-700 border-amber-200',
-      icon: <CreditCard className="w-6 h-6 text-indigo-600" />,
-      iconBg: 'bg-indigo-50 border-indigo-100',
-      description:
-        'Collect domestic payments directly inside WhatsApp chats. Supports Google Pay, PhonePe, Paytm, UPI Intent, Netbanking, and domestic Credit/Debit cards with cryptographic webhook verification.',
-      capabilities: [
-        'Dynamic WhatsApp Payment Link Generation',
-        'HMAC-SHA256 Webhook Verification',
-        'Auto CRM Lead Advancement to "Won"',
-        'Auto Meta CAPI "Purchase" event feedback'
-      ],
-      metrics: [
-        { label: 'Payment Modes', value: 'UPI / Cards / Net' },
-        { label: 'Settlement', value: 'T+1 Days' },
-        { label: 'CAPI Purchase', value: 'Real-time' }
-      ],
-      actionLabel: 'Test Payment Link',
+      badge: gatewayStatus?.razorpay?.enabled ? 'Active & Ready' : 'Setup Required',
+      badgeActive: !!gatewayStatus?.razorpay?.enabled,
+      icon: <CreditCard className="w-5 h-5 text-indigo-600" />,
+      iconBg: 'bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-150/60 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400',
+      tagline: 'Collect domestic UPI Intent, Google Pay, PhonePe & Cards directly inside WhatsApp chats.',
+      specs: ['UPI Intent', 'T+1 Settlement', 'CAPI Sync'],
+      actionLabel: 'Test Link',
       onConfigure: () => {
         setConfigError(null);
         setConfigSuccess(null);
@@ -448,27 +435,14 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
     },
     {
       id: 'stripe' as ConnectorId,
-      name: 'Stripe International Gateway',
+      name: 'Stripe International',
       category: 'payments',
-      badge: gatewayStatus?.stripe?.enabled ? 'Active & Ready' : 'Not Configured',
-      badgeColor: gatewayStatus?.stripe?.enabled
-        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-        : 'bg-amber-50 text-amber-700 border-amber-200',
-      icon: <Globe className="w-6 h-6 text-purple-600" />,
-      iconBg: 'bg-purple-50 border-purple-100',
-      description:
-        'Accept payments from global customers across 135+ currencies. Supports international Visa, Mastercard, American Express, Apple Pay, and Google Pay with replay attack protection.',
-      capabilities: [
-        'Multi-Currency Checkout (USD, EUR, GBP, AED, SGD)',
-        'Apple Pay & Google Pay One-Touch Checkout',
-        'Stripe Signature Replay-Attack Prevention',
-        'Direct link dispatch to WhatsApp chats'
-      ],
-      metrics: [
-        { label: 'Currencies', value: '135+ Global' },
-        { label: 'Security', value: 'PCI-DSS Level 1' },
-        { label: 'CAPI Sync', value: 'Active' }
-      ],
+      badge: gatewayStatus?.stripe?.enabled ? 'Active & Ready' : 'Setup Required',
+      badgeActive: !!gatewayStatus?.stripe?.enabled,
+      icon: <Globe className="w-5 h-5 text-purple-600" />,
+      iconBg: 'bg-purple-50/90 dark:bg-purple-950/40 border border-purple-150/60 dark:border-purple-800/60 text-purple-600 dark:text-purple-400',
+      tagline: 'Accept cross-border payments across 135+ currencies with Apple Pay & card tokenization.',
+      specs: ['135+ Currencies', 'Apple Pay', 'PCI-DSS Level 1'],
       actionLabel: 'Test Checkout',
       onConfigure: () => {
         setConfigError(null);
@@ -478,28 +452,33 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
       onTest: () => setActiveTestModal('stripe')
     },
     {
+      id: 'upicall' as ConnectorId,
+      name: 'Direct NPCI UPI',
+      category: 'payments',
+      badge: '0% Gateway Fee',
+      badgeActive: true,
+      icon: <QrCode className="w-5 h-5 text-amber-600" />,
+      iconBg: 'bg-amber-50/90 dark:bg-amber-950/40 border border-amber-150/60 dark:border-amber-800/60 text-amber-600 dark:text-amber-400',
+      tagline: 'Instant peer-to-merchant UPI deep links and dynamic 300x300 QR codes straight to your VPA.',
+      specs: ['Zero Commission', 'Direct VPA', 'Instant Credit'],
+      actionLabel: 'Test QR Code',
+      onConfigure: () => {
+        setConfigError(null);
+        setConfigSuccess(null);
+        setActiveConfigModal('upicall');
+      },
+      onTest: () => setActiveTestModal('razorpay')
+    },
+    {
       id: 'capi' as ConnectorId,
-      name: 'Meta Ads & CAPI Closed-Loop',
+      name: 'Meta Ads & CAPI',
       category: 'marketing',
       badge: metaStatus?.configured ? 'Active & Verified' : 'Needs Config',
-      badgeColor: metaStatus?.configured
-        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-        : 'bg-blue-50 text-blue-700 border-blue-200',
-      icon: <Target className="w-6 h-6 text-blue-600" />,
-      iconBg: 'bg-blue-50 border-blue-100',
-      description:
-        'Instant Facebook & Instagram Lead Ads ingestion in <5 seconds. Syncs offline qualified milestones via Meta Conversions API (CAPI) to unlock 24% lower CPL in Meta Ads Manager.',
-      capabilities: [
-        'Speed-to-Lead: Instant WhatsApp Greeting in <5s',
-        'Meta Conversion Leads CAPI Sync with lead_id',
-        'Creative-Level Demographic Attribution (metaAdId)',
-        'Graph API v22.0 Webhook verified'
-      ],
-      metrics: [
-        { label: 'Latency', value: '<5s' },
-        { label: 'Match Rate', value: '100% (lead_id)' },
-        { label: 'Cost Reduction', value: 'Up to 24%' }
-      ],
+      badgeActive: !!metaStatus?.configured,
+      icon: <Target className="w-5 h-5 text-blue-600" />,
+      iconBg: 'bg-blue-50/90 dark:bg-blue-950/40 border border-blue-150/60 dark:border-blue-800/60 text-blue-600 dark:text-blue-400',
+      tagline: 'Server-side conversion feedback to optimize Meta Ads ROAS and qualify leads in under 5 seconds.',
+      specs: ['100% Match', 'HMAC SHA-256', 'Graph v21.0'],
       actionLabel: 'Test CAPI Event',
       onConfigure: () => {
         setConfigError(null);
@@ -510,27 +489,14 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
     },
     {
       id: 'telephony' as ConnectorId,
-      name: 'Telephony & Smart Calling',
+      name: 'Telephony & Voice',
       category: 'voice',
-      badge: telephonyStatus?.twilioConfigured ? 'Active & Hybrid' : 'Not Configured',
-      badgeColor: telephonyStatus?.twilioConfigured
-        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-        : 'bg-teal-50 text-teal-700 border-teal-200',
-      icon: <PhoneCall className="w-6 h-6 text-teal-600" />,
-      iconBg: 'bg-teal-50 border-teal-100',
-      description:
-        'Cost-optimized calling engine pairing Twilio Voice (₹0.85/min) for outbound cold calls with WhatsApp Business Inbound Calling (100% Free inbound) and interactive "Call Us" buttons.',
-      capabilities: [
-        'Twilio Voice Outbound Cold Calling Engine',
-        'WhatsApp Business Inbound VoIP (Zero Inbound Charges)',
-        'Dynamic Interactive "Call Us" Buttons in Chat',
-        'Complete call duration & recording webhooks'
-      ],
-      metrics: [
-        { label: 'Inbound Cost', value: '₹0 (WhatsApp)' },
-        { label: 'Outbound Cost', value: '₹0.85/min (Twilio)' },
-        { label: 'Routing', value: 'Smart 4-Scenario' }
-      ],
+      badge: telephonyStatus?.twilioConfigured ? 'Hybrid Active' : 'Setup Required',
+      badgeActive: !!telephonyStatus?.twilioConfigured,
+      icon: <PhoneCall className="w-5 h-5 text-teal-600" />,
+      iconBg: 'bg-teal-50/90 dark:bg-teal-950/40 border border-teal-150/60 dark:border-teal-800/60 text-teal-600 dark:text-teal-400',
+      tagline: 'Smart calling bridge pairing free WhatsApp inbound VoIP with automated Twilio outbound dialer.',
+      specs: ['Voice Routing', 'WhatsApp Buttons', 'Call Recording'],
       actionLabel: 'Simulate Call',
       onConfigure: () => {
         setConfigError(null);
@@ -538,35 +504,6 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
         setActiveConfigModal('telephony');
       },
       onTest: () => setActiveTestModal('telephony')
-    },
-    {
-      id: 'upicall' as ConnectorId,
-      name: 'Direct NPCI UPI Connector',
-      category: 'payments',
-      badge: 'Built-in (0% Fee)',
-      badgeColor: 'bg-amber-50 text-amber-800 border-amber-200',
-      icon: <QrCode className="w-6 h-6 text-amber-600" />,
-      iconBg: 'bg-amber-50 border-amber-100',
-      description:
-        'Zero-commission peer-to-merchant direct UPI intent generation. Creates mobile app deep links (GPay, PhonePe, Paytm) and instant dynamic QR codes directly to your business VPA.',
-      capabilities: [
-        '0% Transaction Fee (Direct Bank Settlement)',
-        'NPCI Standard Deep-Link Intent Protocol',
-        'Real-time Dynamic 300x300 QR Code Generator',
-        'Embeddable in WhatsApp Chat & PDF Invoices'
-      ],
-      metrics: [
-        { label: 'Gateway Fee', value: '₹0 (Zero Fee)' },
-        { label: 'Deep Links', value: 'GPay / PhonePe / Paytm' },
-        { label: 'Settlement', value: 'Direct Account' }
-      ],
-      actionLabel: 'Test UPI Generator',
-      onConfigure: () => {
-        setConfigError(null);
-        setConfigSuccess(null);
-        setActiveConfigModal('upicall');
-      },
-      onTest: () => setActiveTestModal('razorpay')
     }
   ];
 
@@ -575,163 +512,127 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
     : connectors.filter(c => c.category === activeCategory);
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] overflow-y-auto font-sans">
-      {/* Top Banner Header */}
-      <div className="bg-white border-b border-[#e9edef] px-4 md:px-6 py-4 md:py-6 shrink-0 shadow-2xs">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-[#008069]/10 text-[#008069] flex items-center justify-center shrink-0">
-                <Plug className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-lg md:text-xl font-bold text-[#111b21] tracking-tight">
-                  Connectors & Integrations Hub
-                </h1>
-                <p className="text-[11px] md:text-xs text-[#54656f]">
-                  Modular capability pipes plugged into your WhatsApp business kernel. Manage payment gateways, ad automation, and telephony.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Status Pills */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>5 Modular Connectors</span>
-            </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold">
-              <Zap className="w-3.5 h-3.5" />
-              <span>Meta CAPI 100% Match</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      <div className="max-w-6xl mx-auto w-full p-3 sm:p-6 pb-20 sm:pb-8 space-y-4 sm:space-y-6 flex-1">
-        {/* Onboarding Help Banner */}
-        <div className="p-3.5 sm:p-4 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#111b21] shadow-2xs">
-          <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-[#111b21]">
-                How Client Integrations Work in Tharo
-              </div>
-              <p className="text-[#54656f] mt-0.5 leading-relaxed text-[11.5px] sm:text-xs">
-                Connect your business credentials in under 2 minutes using <strong>Bring Your Own Key (BYOK)</strong>. 
-                Click <strong>"Configure & Connect"</strong> on any connector, paste your API keys, and copy the provided webhook endpoint directly into your provider console.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Category Filters Bar */}
-        <div className="flex items-center justify-between border-b border-[#d1d7db] pb-2.5 gap-2 overflow-x-auto scrollbar-none">
-          <div className="flex items-center gap-1.5 shrink-0">
-            {[
-              { id: 'all', label: 'All Connectors' },
-              { id: 'payments', label: 'Payments & Gateways' },
-              { id: 'marketing', label: 'Marketing & Ads' },
-              { id: 'voice', label: 'Telephony & Voice' }
-            ].map(tab => (
+    <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto font-sans select-none">
+      {/* ── SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
+      <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80">
+        {/* Category Filters in Matte-Black Pill Segmented Controller */}
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none p-1 rounded-full bg-slate-100/70 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 w-fit">
+          {[
+            { id: 'all', label: 'All Pipes' },
+            { id: 'payments', label: 'Payments & Gateways' },
+            { id: 'marketing', label: 'Marketing & CAPI' },
+            { id: 'voice', label: 'Telephony & Voice' }
+          ].map(tab => {
+            const isActive = activeCategory === tab.id;
+            return (
               <button
                 key={tab.id}
                 onClick={() => setActiveCategory(tab.id as CategoryFilter)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                  activeCategory === tab.id
-                    ? 'bg-[#008069] text-white shadow-xs'
-                    : 'bg-white text-[#54656f] hover:bg-gray-100 border border-[#e9edef]'
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
                 }`}
               >
                 {tab.label}
               </button>
-            ))}
-          </div>
-
-          <div className="text-xs text-[#667781] hidden sm:block">
-            Workspace: <span className="font-semibold text-[#111b21]">{tenant?.name || 'Tharo Clinic'}</span>
-          </div>
+            );
+          })}
         </div>
 
-        {/* Connectors Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredConnectors.map(connector => (
+        {/* Tactile System Status Capsule */}
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>5 Modular Connectors</span>
+          </div>
+          <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+            <span>BYOK Encrypted</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── SOFT MINIMALIST BENTO GRID ── */}
+      <div className="p-5 md:p-8 max-w-6xl w-full mx-auto flex-1">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
+          {filteredConnectors.map((connector, idx) => (
             <div
               key={connector.id}
-              className="bg-white rounded-xl border border-[#e9edef] p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+              style={{ animationDelay: `${idx * 45}ms` }}
+              className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/70 dark:border-slate-800/80 p-5 shadow-bento card-tactile shadow-bento-hover flex flex-col justify-between space-y-4 animate-stagger-settle relative overflow-hidden group"
             >
-              <div className="space-y-3.5">
-                {/* Header row */}
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${connector.iconBg}`}>
+              {/* Subtle Ambient Hover Glow */}
+              <div className="pointer-events-none absolute -top-12 -right-12 w-28 h-28 bg-[#008069]/5 dark:bg-[#008069]/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500" />
+
+              <div className="space-y-3.5 relative z-10">
+                {/* 1. Top Squircle Icon & Title Row */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs ${connector.iconBg}`}>
                       {connector.icon}
                     </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#111b21]">{connector.name}</h3>
-                      <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded border mt-0.5 ${connector.badgeColor}`}>
-                        {connector.badge}
-                      </span>
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-sm text-slate-900 dark:text-white tracking-tight truncate">
+                        {connector.name}
+                      </h3>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            connector.badgeActive ? 'bg-emerald-500' : 'bg-amber-400'
+                          }`}
+                        />
+                        <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                          {connector.badge}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Description */}
-                <p className="text-xs text-[#54656f] leading-relaxed">
-                  {connector.description}
+                {/* 2. Strict Typographic Tagline (1 Clear Sentence) */}
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed min-h-[34px]">
+                  {connector.tagline}
                 </p>
 
-                {/* Capabilities list */}
-                <div className="p-3 bg-[#f0f2f5]/60 rounded-lg space-y-1.5 border border-[#e9edef]">
-                  <div className="text-[10px] font-bold text-[#667781] uppercase tracking-wider">
-                    Core Capabilities
-                  </div>
-                  {connector.capabilities.map((cap, idx) => (
-                    <div key={idx} className="flex items-center gap-2 text-xs text-[#111b21]">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#008069] shrink-0" />
-                      <span className="truncate">{cap}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Metrics row */}
-                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[#f0f2f5]">
-                  {connector.metrics.map((m, idx) => (
-                    <div key={idx} className="text-center p-1.5 bg-gray-50 rounded">
-                      <div className="text-[10px] text-[#667781] truncate">{m.label}</div>
-                      <div className="text-xs font-bold text-[#111b21] truncate">{m.value}</div>
-                    </div>
+                {/* 3. Tactile Spec Pills (Minimalist tags replacing heavy bullet checklists) */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  {connector.specs.map((spec, sIdx) => (
+                    <span
+                      key={sIdx}
+                      className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"
+                    >
+                      {spec}
+                    </span>
                   ))}
                 </div>
               </div>
 
-              {/* Action Buttons: Configure & Connect + Test */}
-              <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {/* 4. Action Bar (Monochrome Primary Pill + Ghost Test Pill) */}
+              <div className="pt-2 grid grid-cols-2 gap-2 relative z-10">
                 <button
                   type="button"
                   onClick={connector.onConfigure}
-                  className="py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs w-full"
+                  className="py-2 px-3 rounded-xl bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] hover:bg-black dark:hover:bg-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-97 shadow-2xs cursor-pointer"
                 >
                   <Key className="w-3.5 h-3.5" />
-                  <span>Configure & Connect</span>
+                  <span>Configure</span>
                 </button>
+
                 <button
                   type="button"
                   onClick={connector.onTest}
-                  className="py-2 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#111b21] text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-gray-200 w-full"
+                  className="py-2 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-200/60 dark:border-slate-700/60 active:scale-97 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
-                  <span>{connector.actionLabel}</span>
+                  <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                  <span className="truncate">{connector.actionLabel}</span>
                 </button>
               </div>
             </div>
           ))}
         </div>
       </div>
+
 
       {/* ════════════════════════════════════════════════════════════════════════
           CONFIGURATION MODALS (HOW CLIENT CONNECTS)

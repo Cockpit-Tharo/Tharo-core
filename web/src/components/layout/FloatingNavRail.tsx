@@ -307,9 +307,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       <aside
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
-        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 overflow-hidden ${
+        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/70 dark:border-slate-800/80 overflow-hidden ${
           isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-[#111b21]'
-        } ${isExpanded ? 'w-[320px] shadow-xl' : 'w-[72px] shadow-xs'}`}
+        } ${isExpanded ? 'w-[320px] shadow-bento-lg' : 'w-[72px] shadow-bento'}`}
       >
         {/* 1. TOP BRAND ANCHOR: Icon stays strictly in place while text slides in */}
         <div className="h-16 px-4 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">

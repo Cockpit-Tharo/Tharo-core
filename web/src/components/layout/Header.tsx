@@ -96,18 +96,18 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Center: Apple / Linear Style Segmented Pill Controller (Matching Reference Images) */}
-        <nav className="hidden xl:flex items-center bg-white/90 backdrop-blur-md p-1 rounded-full border border-slate-200/80 shadow-xs gap-0.5">
+        {/* Center: Apple / Linear Style Segmented Pill Controller (Monochrome Pill & Segmented Hierarchy) */}
+        <nav className="hidden xl:flex items-center bg-white/80 dark:bg-slate-800/80 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs gap-0.5">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => onTabChange(tab.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-250 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer ${
                   isActive
-                    ? 'bg-[#111b21] text-white shadow-xs scale-102 font-bold'
-                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70'
+                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs scale-102 font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-700/60'
                 }`}
               >
                 {tab.icon}
@@ -128,17 +128,17 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </nav>
 
-        {/* Right: Modern Floating Utility Group (Matching Reference Images) */}
+        {/* Right: Modern Floating Utility Group (Tactile Clean / Studio UI) */}
         <div className="flex items-center gap-2">
           {/* Quick Search Capsule */}
           <button
             onClick={() => onTabChange('chats')}
-            className="hidden sm:flex items-center gap-2 bg-white/90 hover:bg-white text-slate-500 hover:text-slate-900 px-3 py-1.5 rounded-full border border-slate-200/80 shadow-2xs text-xs font-medium transition cursor-pointer"
+            className="hidden sm:flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-medium transition cursor-pointer"
             title="Search chats, contacts or automations"
           >
             <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden lg:inline text-slate-400">Search...</span>
-            <kbd className="hidden lg:inline text-[9px] bg-slate-100 border border-slate-200 text-slate-500 px-1.5 py-0.2 rounded font-mono">
+            <span className="hidden lg:inline text-slate-400 dark:text-slate-500">Search...</span>
+            <kbd className="hidden lg:inline text-[9px] bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 px-1.5 py-0.2 rounded font-mono">
               ⌘K
             </kbd>
           </button>
@@ -146,12 +146,12 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Wallet Balance Capsule with Live Pulsing Indicator */}
           <div
             onClick={() => setIsWorkspaceOpen(true)}
-            className="flex items-center gap-1.5 bg-white/90 hover:bg-white text-slate-800 px-3 py-1.5 rounded-full border border-slate-200/80 shadow-2xs text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-semibold transition cursor-pointer"
             title="Meta WhatsApp Wallet Credits"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[11px] text-slate-400 hidden sm:inline">Balance:</span>
-            <span className="font-bold text-[#111b21]">
+            <span className="font-bold text-[#111b21] dark:text-white">
               ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
             </span>
           </div>
@@ -160,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={onSeedDemo}
             disabled={isLoadingDemo}
-            className="hidden md:flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 px-3 py-1.5 rounded-full border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+            className="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
             title="Re-seed demo customer journeys"
           >
             <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
@@ -170,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Profile Avatar Capsule */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
-            className="w-8.5 h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition"
+            className="w-8.5 h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition"
             title="Line profile & workspace settings"
           >
             {tenant?.name?.charAt(0) || 'T'}

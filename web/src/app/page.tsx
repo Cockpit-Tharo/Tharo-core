@@ -86,7 +86,15 @@ export default function Home() {
   };
 
   return (
-    <div className={`flex h-[100dvh] w-full overflow-hidden ${isDarkMode ? 'bg-[#0b1120] text-slate-100' : 'bg-[#f4f6f8] text-[#111b21]'} font-sans antialiased transition-colors duration-300`}>
+    <div className={`flex h-[100dvh] w-full overflow-hidden ${
+      isDarkMode 
+        ? 'bg-[#090d16] text-slate-100' 
+        : 'bg-[#f8fafc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-50 via-[#f8fafc] to-[#eef2f7] text-[#111b21]'
+    } font-sans antialiased transition-colors duration-300 relative`}>
+      {/* Subtle Studio UI Ambient Diffusion Lighting (Tactile Clean / Studio UI) */}
+      <div className="pointer-events-none absolute -top-32 left-1/4 w-[500px] h-[250px] rounded-full bg-emerald-500/4 dark:bg-emerald-500/8 blur-[100px]" />
+      <div className="pointer-events-none absolute -bottom-32 right-1/4 w-[500px] h-[250px] rounded-full bg-indigo-500/4 dark:bg-indigo-500/8 blur-[100px]" />
+
       {/* ── Left Floating Expandable Workspace Hub Sidebar (Expands on Hover on Desktop & Click on Phone) ── */}
       <FloatingNavRail
         isDarkMode={isDarkMode}
@@ -104,7 +112,7 @@ export default function Home() {
       />
 
       {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative z-10">
         {/* Top Header */}
         <Header
           activeTab={activeTab}
@@ -129,8 +137,13 @@ export default function Home() {
         </div>
       )}
 
-        {/* Main Bento View Shell */}
-        <main className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/80 shadow-xs ${isDarkMode ? 'bg-[#0f172a]' : 'bg-white'} transition-all duration-300`}>
+        {/* Main Bento View Shell with Depth-of-Field Rack Focus Entrance */}
+        <main 
+          key={activeTab}
+          className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/70 dark:border-slate-800/80 shadow-bento ${
+            isDarkMode ? 'bg-[#0f172a]' : 'bg-white'
+          } transition-all duration-300 animate-rack-focus`}
+        >
           {activeTab === 'chats' && (
             <ChatsView
               tenant={tenant}
