@@ -530,35 +530,35 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#f8fafc] font-sans overflow-hidden select-none">
+    <div className="flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#090d16] font-sans overflow-hidden select-none">
       {/* ── MOBILE PHONE TOPBAR (< md) ── */}
-      <div className="md:hidden bg-white border-b border-[#e2e8f0] px-3 py-2 flex flex-col gap-1.5 shrink-0 z-30 shadow-2xs">
+      <div className="md:hidden bg-white/80 dark:bg-[#0b141a]/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 px-4 py-2.5 flex flex-col gap-2 shrink-0 z-30 shadow-2xs">
         {/* Row 1: Sidebar Toggle + Bot Title + Status Badge + Active Switch */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-[#008069] flex items-center gap-1 transition shrink-0"
+              className="p-1.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 flex items-center gap-1 transition shrink-0 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
               title="Toggle Actions Sidebar"
             >
               <PanelLeft className="w-4 h-4" />
-              <span className="text-[11px] font-semibold">Sidebar</span>
+              <span className="text-[11px] font-semibold">Nodes</span>
             </button>
-            <div className="font-bold text-xs text-[#111b21] truncate max-w-[130px]">
+            <div className="font-bold text-xs text-slate-900 dark:text-white truncate max-w-[130px]">
               {workflowName}
             </div>
-            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+            <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 shrink-0">
               v2.4
             </span>
           </div>
 
-          {/* Active Switch */}
-          <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-50 border border-slate-200 rounded-full shrink-0">
+          {/* Active Switch Capsule */}
+          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-full shrink-0 shadow-2xs">
             <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-            <span className="text-[10px] font-semibold text-slate-600">{isEnabled ? 'Active' : 'Off'}</span>
+            <span className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">{isEnabled ? 'Active' : 'Off'}</span>
             <button
               onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-7 h-4 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
+              className={`w-7 h-4 rounded-full transition-colors relative cursor-pointer ${isEnabled ? 'bg-[#111b21] dark:bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
             >
               <div
                 className={`w-2.5 h-2.5 bg-white rounded-full absolute top-0.75 transition-transform ${
@@ -569,45 +569,45 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           </div>
         </div>
 
-        {/* Row 2: Primary Touch Action Buttons (NO + Actions button, sidebar is on the left) */}
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+        {/* Row 2: Primary Touch Action Buttons */}
+        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/60">
           <button
             onClick={handleRunSimulation}
             disabled={isSimulating}
-            className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-[#111b21] text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 border border-slate-200 transition"
+            className="py-2 px-3 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 border border-slate-200/80 dark:border-slate-700/80 transition cursor-pointer"
           >
-            <Play className={`w-3.5 h-3.5 text-[#008069] ${isSimulating ? 'animate-spin' : ''}`} />
-            <span>Simulate Flow</span>
+            <Play className={`w-3.5 h-3.5 text-slate-700 dark:text-slate-300 ${isSimulating ? 'animate-spin' : ''}`} />
+            <span>Simulate</span>
           </button>
 
           <button
             onClick={handleSaveWorkflow}
             disabled={isSaving}
-            className="py-1.5 px-2 bg-[#008069] hover:bg-[#00725c] active:bg-[#00604e] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-xs transition"
+            className="py-2 px-3 bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
           >
             {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>Save Workflow</span>
+            <span>Save Bot</span>
           </button>
         </div>
       </div>
 
       {/* ── DESKTOP TOP ACTION BAR (>= md) ── */}
-      <div className="hidden md:flex h-14 bg-white border-b border-[#e2e8f0] px-4 items-center justify-between shrink-0 shadow-2xs z-30">
-        <div className="flex items-center gap-2">
+      <div className="hidden md:flex px-5 md:px-8 py-3.5 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/80 items-center justify-between shrink-0 shadow-2xs z-30 sticky top-0">
+        <div className="flex items-center gap-3">
           {/* Desktop Sidebar Toggle */}
           <button
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition mr-1"
-            title={isSidebarOpen ? "Collapse Actions Sidebar" : "Expand Actions Sidebar"}
+            className="p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
+            title={isSidebarOpen ? "Collapse Node Library" : "Expand Node Library"}
           >
             <PanelLeft className="w-4 h-4" />
           </button>
 
-          <div className="w-8 h-8 rounded-lg bg-[#008069]/10 text-[#008069] flex items-center justify-center font-bold">
-            <GitBranch className="w-4 h-4" />
+          <div className="w-10 h-10 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-150/60 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shadow-2xs">
+            <GitBranch className="w-5 h-5" />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {isEditingName ? (
               <input
                 type="text"
@@ -616,36 +616,37 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 onBlur={() => setIsEditingName(false)}
                 onKeyDown={e => e.key === 'Enter' && setIsEditingName(false)}
                 autoFocus
-                className="text-sm font-bold text-[#111b21] border border-[#008069] rounded px-2 py-0.5 outline-none"
+                className="text-sm font-bold text-slate-900 dark:text-white border border-slate-400 dark:border-slate-600 rounded-xl px-3 py-1 outline-none bg-white dark:bg-slate-800 shadow-xs"
               />
             ) : (
               <div
                 onClick={() => setIsEditingName(true)}
-                className="text-sm font-bold text-[#111b21] hover:text-[#008069] cursor-pointer flex items-center gap-1.5"
+                className="text-sm font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer flex items-center gap-1.5 transition"
               >
                 <span>{workflowName}</span>
-                <span className="text-xs text-[#94a3b8]">✎</span>
+                <span className="text-xs text-slate-400">✎</span>
               </div>
             )}
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
               v2.4 Auto-Trigger
             </span>
           </div>
         </div>
 
         {/* Right Controls: Status Toggle, Simulate, Save */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg">
-            <span className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-              <span className={`w-2 h-2 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-              <span>{isEnabled ? 'Active' : 'Disabled'}</span>
+        <div className="flex items-center gap-2.5">
+          {/* Active Status Capsule */}
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-full shadow-2xs">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <span>{isEnabled ? 'Live Engine' : 'Paused'}</span>
             </span>
             <button
               onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-9 h-5 rounded-full transition-colors relative ${isEnabled ? 'bg-[#008069]' : 'bg-slate-300'}`}
+              className={`w-8 h-4.5 rounded-full transition-colors relative cursor-pointer ${isEnabled ? 'bg-[#111b21] dark:bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
             >
               <div
-                className={`w-3.5 h-3.5 bg-white rounded-full absolute top-0.75 transition-transform ${
+                className={`w-3 h-3 bg-white rounded-full absolute top-0.75 transition-transform ${
                   isEnabled ? 'right-0.75' : 'left-0.75'
                 }`}
               />
@@ -655,22 +656,23 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           <button
             onClick={handleRunSimulation}
             disabled={isSimulating}
-            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#111b21] text-xs font-semibold flex items-center gap-1.5 transition border border-slate-200"
+            className="px-4 py-2 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition border border-slate-200/80 dark:border-slate-700/80 cursor-pointer shadow-2xs active:scale-97"
           >
-            <Play className={`w-3.5 h-3.5 text-[#008069] ${isSimulating ? 'animate-spin' : ''}`} />
+            <Play className={`w-3.5 h-3.5 text-slate-600 dark:text-slate-300 ${isSimulating ? 'animate-spin' : ''}`} />
             <span>Simulate Flow</span>
           </button>
 
           <button
             onClick={handleSaveWorkflow}
             disabled={isSaving}
-            className="px-4 py-1.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
+            className="px-5 py-2 rounded-xl bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50 cursor-pointer active:scale-97"
           >
             {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             <span>Save Workflow</span>
           </button>
         </div>
       </div>
+
 
       {/* ── MAIN STUDIO WORKSPACE: SIDEBAR + CANVAS ── */}
       <div className="flex-1 flex overflow-hidden relative">

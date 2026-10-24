@@ -128,164 +128,164 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#f0f2f5] select-none overflow-hidden min-h-0">
-      {/* Top Header */}
-      <div className="px-4 py-2.5 sm:px-6 border-b border-[#e9edef] bg-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-[#008069]" />
-            <h1 className="text-[15px] sm:text-[17px] font-bold text-[#111b21] tracking-tight">
-              Appointment & Slot Engine
-            </h1>
-          </div>
-          <span className="text-xs text-[#54656f] font-mono font-medium">
-            {slots.filter((s) => s.isAvailable).length} slots available
-          </span>
-          {activeCustomer && (
-            <span className="text-xs bg-[#008069]/10 text-[#008069] border border-[#008069]/20 px-2.5 py-0.5 rounded-full font-medium">
-              Booking for: <strong className="font-semibold text-[#111b21]">{activeCustomer.name || activeCustomer.phone}</strong>
-            </span>
-          )}
+    <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto select-none min-h-0">
+      {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
+      <div className="px-5 md:px-8 py-3.5 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-20">
+        {/* Clinician / Resource Selector Pill */}
+        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit max-w-full">
+          {resources.map((res) => {
+            const isActive = selectedResource === res.id;
+            return (
+              <button
+                key={res.id}
+                onClick={() => setSelectedResource(res.id)}
+                className={`px-4 py-2 text-xs sm:text-[13px] font-semibold rounded-[16px] transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
+                }`}
+              >
+                {res.name.split(' (')[0]}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Date Selector Controls */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-[#f0f2f5] rounded-lg p-0.5 border border-[#d1d7db]">
+        {/* Date Controls & Status Capsules */}
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          {/* Date Picker Capsule */}
+          <div className="flex items-center bg-white dark:bg-slate-800/90 rounded-full px-2 py-1 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
             <button
               onClick={() => handleShiftDate(-1)}
-              className="p-1 hover:bg-white rounded-md text-[#54656f] transition"
+              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full text-slate-500 transition cursor-pointer"
+              title="Previous Day"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-2 py-0.5 text-xs bg-transparent border-0 font-medium text-[#111b21] focus:outline-none"
+              className="px-2 py-0.5 text-xs bg-transparent border-0 font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
             />
             <button
               onClick={() => handleShiftDate(1)}
-              className="p-1 hover:bg-white rounded-md text-[#54656f] transition"
+              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full text-slate-500 transition cursor-pointer"
+              title="Next Day"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <button
             onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-            className="px-2.5 py-1 text-xs font-medium text-[#111b21] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-lg border border-[#d1d7db] transition"
+            className="px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs transition cursor-pointer"
           >
             Today
           </button>
+
+          {/* Available Slots Indicator */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{slots.filter((s) => s.isAvailable).length} Available</span>
+          </div>
+
+          {activeCustomer && (
+            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+              <span>Patient:</span>
+              <span className="font-bold">{activeCustomer.name || activeCustomer.phone}</span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Main Content Area (Smoothly scrollable on mobile, split-pane on desktop) */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden p-3 md:p-4 gap-3 sm:gap-4 pb-28 md:pb-4 min-h-0">
-        {/* Left Side: Resource & Filter Selection */}
-        <div className="w-full md:w-72 bg-white rounded-xl border border-[#e9edef] shadow-xs p-3.5 sm:p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-3 sm:space-y-4">
-          <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1.5 sm:mb-2">
-              Practitioner / Resource
-            </label>
-            {/* Mobile native dropdown */}
-            <div className="md:hidden">
-              <select
-                value={selectedResource}
-                onChange={(e) => setSelectedResource(e.target.value)}
-                className="w-full p-2.5 rounded-lg border border-[#d1d7db] bg-[#f0f2f5] text-xs font-semibold text-[#111b21] focus:bg-white focus:border-[#008069] outline-none"
+      {/* ── 2. DURATION SELECTOR SUB-BAR ── */}
+      <div className="px-5 md:px-8 py-3 shrink-0 flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 dark:border-slate-800/60">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+            Duration:
+          </span>
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
+            {[15, 30, 45, 60].map((mins) => (
+              <button
+                key={mins}
+                onClick={() => setSlotDuration(mins)}
+                className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  slotDuration === mins
+                    ? 'bg-white dark:bg-slate-700 text-[#111b21] dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
               >
-                {resources.map((res) => (
-                  <option key={res.id} value={res.id}>
-                    {res.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Desktop practitioner list */}
-            <div className="hidden md:block space-y-1.5">
-              {resources.map((res) => {
-                const isSelected = selectedResource === res.id;
-                return (
-                  <button
-                    key={res.id}
-                    onClick={() => setSelectedResource(res.id)}
-                    className={`w-full text-left p-2.5 rounded-lg border text-xs font-medium transition ${
-                      isSelected
-                        ? 'border-[#008069] bg-[#008069]/5 text-[#008069]'
-                        : 'border-[#e9edef] text-[#111b21] hover:bg-[#f5f6f6]'
-                    }`}
-                  >
-                    {res.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1.5 sm:mb-2">
-              Slot Duration
-            </label>
-            <div className="grid grid-cols-3 gap-1 bg-[#f0f2f5] p-1 rounded-lg">
-              {[15, 30, 45].map((mins) => (
-                <button
-                  key={mins}
-                  onClick={() => setSlotDuration(mins)}
-                  className={`py-1 text-xs font-medium rounded transition ${
-                    slotDuration === mins
-                      ? 'bg-white text-[#008069] shadow-xs font-semibold'
-                      : 'text-[#54656f] hover:text-[#111b21]'
-                  }`}
-                >
-                  {mins} min
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-3 bg-[#e9edef]/60 rounded-xl border border-[#d1d7db] text-xs space-y-1 text-[#54656f] hidden sm:block">
-            <div className="font-semibold text-[#111b21]">WhatsApp Automation:</div>
-            <p>
-              When a booking is confirmed, Tharo OS automatically updates the calendar and delivers an immediate WhatsApp confirmation to the patient with location and appointment details.
-            </p>
+                {mins} mins
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Right Side: Available Slots Grid (Scrolls naturally on mobile, internal scroll on desktop) */}
-        <div className="w-full md:flex-1 bg-white rounded-xl border border-[#e9edef] shadow-xs flex flex-col md:overflow-hidden shrink-0 md:shrink">
-          <div className="h-10 px-4 border-b border-[#e9edef] bg-[#f0f2f5] flex items-center justify-between shrink-0">
-            <span className="text-xs font-semibold text-[#111b21]">
-              Daily Schedule for {new Date(selectedDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}
-            </span>
+        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          Viewing schedule for <span className="font-bold text-slate-800 dark:text-slate-200">{resources.find(r => r.id === selectedResource)?.name}</span>
+        </div>
+      </div>
+
+      {/* ── 3. BENTO GRID CONTENT CONTAINER ── */}
+      <div className="p-5 md:p-8 max-w-6xl w-full mx-auto flex-1 space-y-6">
+        {/* Main Slot Grid Bento Card */}
+        <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/70 dark:border-slate-800/80 p-6 shadow-bento relative overflow-hidden group">
+          {/* Subtle Ambient Hover Glow */}
+          <div className="pointer-events-none absolute -top-12 -right-12 w-32 h-32 bg-[#008069]/5 dark:bg-[#008069]/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500" />
+
+          {/* Card Top Title Row */}
+          <div className="flex items-center justify-between gap-3 mb-6 relative z-10">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-150/60 dark:border-emerald-800/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-2xs">
+                <CalendarIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white tracking-tight">
+                  Available Consultation Slots
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {new Date(selectedDate).toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-xs font-mono font-semibold px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50">
+              {slotDuration}m increments
+            </div>
           </div>
 
-          <div className="p-3.5 sm:p-5 md:flex-1 md:overflow-y-auto">
+          {/* Slots Interactive Area */}
+          <div className="relative z-10">
             {isLoading ? (
-              <div className="py-12 text-center text-xs text-[#8696a0]">
-                Scanning calendar availability...
+              <div className="py-16 text-center text-xs text-slate-400 flex flex-col items-center justify-center gap-2">
+                <Clock className="w-5 h-5 animate-spin text-slate-400" />
+                <span>Scanning calendar availability for selected resource...</span>
               </div>
             ) : slots.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#8696a0]">
-                No slots configured for this resource on this day.
+              <div className="py-16 text-center text-xs text-slate-400">
+                No slots configured for this resource on this day. Select another date or resource above.
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                 {slots.map((slot, idx) => (
                   <button
                     key={idx}
                     onClick={() => handleOpenBooking(slot)}
                     disabled={!slot.isAvailable}
-                    className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1 transition ${
+                    className={`p-3.5 rounded-2xl border transition-all duration-150 flex flex-col items-center justify-center gap-1 relative overflow-hidden group ${
                       slot.isAvailable
-                        ? 'border-[#008069]/40 bg-[#008069]/5 hover:bg-[#008069] text-[#008069] hover:text-white group cursor-pointer shadow-xs'
-                        : 'border-[#e9edef] bg-[#f5f6f6] text-[#8696a0] cursor-not-allowed opacity-60'
+                        ? 'border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-[#111b21] hover:border-[#111b21] hover:text-white dark:hover:bg-white dark:hover:text-[#111b21] cursor-pointer shadow-2xs hover:shadow-xs active:scale-97'
+                        : 'border-slate-200/40 dark:border-slate-800/40 bg-slate-100/40 dark:bg-slate-800/20 text-slate-400 dark:text-slate-600 opacity-60 cursor-not-allowed'
                     }`}
                   >
-                    <Clock className="w-4 h-4 mb-0.5 group-hover:scale-110 transition" />
-                    <span className="text-xs font-bold font-mono">{slot.formattedTime}</span>
-                    <span className="text-[10px] font-medium">
+                    <Clock className={`w-4 h-4 mb-0.5 transition-transform duration-200 ${slot.isAvailable ? 'group-hover:scale-110 text-slate-500 group-hover:text-white dark:group-hover:text-[#111b21]' : 'text-slate-300 dark:text-slate-600'}`} />
+                    <span className="text-xs font-bold font-mono tracking-tight">{slot.formattedTime}</span>
+                    <span className={`text-[10px] font-semibold ${
+                      slot.isAvailable 
+                        ? 'text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-200 dark:group-hover:text-emerald-700' 
+                        : 'text-slate-400 dark:text-slate-600'
+                    }`}>
                       {slot.isAvailable ? 'Click to Book' : 'Reserved'}
                     </span>
                   </button>
@@ -294,105 +294,187 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* ── BOTTOM INFO BENTO CARDS (2 Columns) ── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4.5">
+          {/* Card 1: WhatsApp Automation */}
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/70 dark:border-slate-800/80 p-5 shadow-bento flex flex-col justify-between space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-150/60 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 shadow-2xs">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white tracking-tight">
+                    WhatsApp Automation Sync
+                  </h3>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      Active Webhook Trigger
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                When a slot is booked, Tharo OS automatically updates the calendar and dispatches an instant WhatsApp confirmation message with GPS location and appointment details.
+              </p>
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                {['Instant Notification', 'Google Cal Sync', '24h SLA Reminder'].map((spec, sIdx) => (
+                  <span
+                    key={sIdx}
+                    className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"
+                  >
+                    {spec}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Buffer Times & Scheduling Policy */}
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/70 dark:border-slate-800/80 p-5 shadow-bento flex flex-col justify-between space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-150/60 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-2xs">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white tracking-tight">
+                    Buffer Times & Sanity Guard
+                  </h3>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      Zero Double-Booking
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Dynamic concurrency locks prevent race conditions during simultaneous WhatsApp chat bookings. Built-in 10m buffers safeguard doctor turnaround time.
+              </p>
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                {['Concurrency Lock', 'Buffer Protection', 'Doctor Safe'].map((spec, sIdx) => (
+                  <span
+                    key={sIdx}
+                    className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"
+                  >
+                    {spec}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Booking Modal */}
+      {/* ── 4. STUDIO UI BOOKING MODAL ── */}
       {bookingSlot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full overflow-hidden border border-[#e9edef]">
-            <div className="px-5 py-3.5 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
-              <div className="flex items-center gap-2">
-                <CalendarIcon className="w-4 h-4 text-[#008069]" />
-                <h2 className="text-[15px] font-semibold text-[#111b21]">Book Appointment</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200/80 dark:border-slate-800 animate-stagger-settle">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] flex items-center justify-center font-bold">
+                  <CalendarIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Book Appointment</h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{resources.find(r => r.id === selectedResource)?.name}</p>
+                </div>
               </div>
               <button
                 onClick={() => setBookingSlot(null)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] transition"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleConfirmBooking} className="p-5 space-y-4">
+            <form onSubmit={handleConfirmBooking} className="p-6 space-y-4">
               {bookingError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-2">
+                <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-2xl text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
                   <span>{bookingError}</span>
                 </div>
               )}
 
               {bookingSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-700 flex items-center gap-2">
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
                   <span>{bookingSuccess}</span>
                 </div>
               )}
 
-              <div className="p-3 bg-[#f0f2f5] rounded-lg border border-[#e9edef] text-xs flex justify-between items-center">
+              {/* Time Capsule Summary */}
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 text-xs flex justify-between items-center">
                 <div>
-                  <span className="text-[#54656f]">Selected Time:</span>
-                  <div className="font-bold text-[#111b21] font-mono text-sm">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium text-[11px]">Selected Time:</span>
+                  <div className="font-bold text-slate-900 dark:text-white font-mono text-sm mt-0.5">
                     {bookingSlot.formattedTime} ({selectedDate})
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="text-[#54656f]">Duration:</span>
-                  <div className="font-bold text-[#111b21]">{slotDuration} mins</div>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium text-[11px]">Duration:</span>
+                  <div className="font-bold text-slate-900 dark:text-white mt-0.5">{slotDuration} mins</div>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   Customer / Patient Name
                 </label>
                 <input
                   type="text"
                   value={custName}
                   onChange={(e) => setCustName(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                  placeholder="e.g. Rahul Sharma"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   Customer WhatsApp Phone
                 </label>
                 <input
                   type="text"
                   value={custPhone}
                   onChange={(e) => setCustPhone(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                  placeholder="+919876543210"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   Service / Purpose of Visit
                 </label>
                 <input
                   type="text"
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
                   required
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#e9edef]">
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800/80">
                 <button
                   type="button"
                   onClick={() => setBookingSlot(null)}
                   disabled={isSubmitting}
-                  className="px-3 py-1.5 text-xs text-[#54656f] hover:bg-[#e9edef] rounded-md transition"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex items-center gap-1 px-4 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-[#111b21] hover:bg-black dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 rounded-xl shadow-xs transition disabled:opacity-50 cursor-pointer active:scale-97"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{isSubmitting ? 'Confirming...' : 'Confirm & Send WhatsApp'}</span>
@@ -405,3 +487,4 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     </div>
   );
 };
+
