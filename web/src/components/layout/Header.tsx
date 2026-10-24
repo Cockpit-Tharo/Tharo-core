@@ -71,20 +71,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
-    { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-3.5 h-3.5" /> },
-    { id: 'automation', label: 'Automate', icon: <Workflow className="w-3.5 h-3.5" /> },
-    { id: 'segments', label: 'Segments', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'templates', label: 'Templates', icon: <FileText className="w-3.5 h-3.5" /> },
-    { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
-    { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-3.5 h-3.5" /> },
-    { id: 'connectors', label: 'Connectors', icon: <Plug className="w-3.5 h-3.5" /> },
+    { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-4 h-4" /> },
+    { id: 'automation', label: 'Automate', icon: <Workflow className="w-4 h-4" /> },
+    { id: 'segments', label: 'Segments', icon: <Users className="w-4 h-4" /> },
+    { id: 'templates', label: 'Templates', icon: <FileText className="w-4 h-4" /> },
+    { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-4 h-4" /> },
+    { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-4 h-4" /> },
+    { id: 'connectors', label: 'Connectors', icon: <Plug className="w-4 h-4" /> },
   ];
 
   return (
     <>
-      <header className="h-[60px] px-3 md:px-5 flex items-center justify-between select-none shrink-0 z-20">
-        {/* Left: Mobile Drawer Trigger (repetitive page title and subtitle removed completely) */}
-        <div className="flex items-center gap-3">
+      <header className="h-[68px] px-3 sm:px-4 md:px-5 flex items-center justify-between gap-4 select-none shrink-0 z-20">
+        {/* Left Anchor: Balanced width for true-center symmetry */}
+        <div className="flex items-center gap-3 shrink-0 lg:flex-1 lg:max-w-[380px]">
           {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
@@ -95,40 +95,42 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Center: Apple / Linear Style Segmented Pill Controller (Monochrome Pill & Segmented Hierarchy) */}
-        <nav className="hidden xl:flex items-center bg-white/80 dark:bg-slate-800/80 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs gap-0.5">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
+        {/* Center: Broadened Completely with Symmetrically Orgasmic Squircle Edges */}
+        <div className="hidden lg:flex flex-1 justify-center max-w-4xl min-w-0">
+          <nav className="w-full flex items-center bg-white/90 dark:bg-slate-800/90 backdrop-blur-xl p-1.5 rounded-[22px] border border-slate-200/90 dark:border-slate-700/90 shadow-bento gap-1">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => onTabChange(tab.id)}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 sm:px-4 rounded-[16px] text-xs sm:text-[13px] font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-700/60'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+
+            {/* Simulator Special Pill */}
+            {activeTab === 'simulator' && (
               <button
-                key={tab.id}
-                onClick={() => onTabChange(tab.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer ${
-                  isActive
-                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs scale-102 font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-700/60'
-                }`}
+                onClick={() => onTabChange('simulator')}
+                className="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-[16px] text-xs sm:text-[13px] font-bold bg-amber-400 text-amber-950 shadow-xs cursor-pointer scale-[1.01]"
               >
-                {tab.icon}
-                <span>{tab.label}</span>
+                <Play className="w-4 h-4 fill-current" />
+                <span>Simulator</span>
               </button>
-            );
-          })}
+            )}
+          </nav>
+        </div>
 
-          {/* Simulator Special Pill */}
-          {activeTab === 'simulator' && (
-            <button
-              onClick={() => onTabChange('simulator')}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-amber-950 shadow-xs"
-            >
-              <Play className="w-3 h-3 fill-current" />
-              <span>Simulator</span>
-            </button>
-          )}
-        </nav>
-
-        {/* Right: Modern Floating Utility Group (Tactile Clean / Studio UI) */}
-        <div className="flex items-center gap-2">
+        {/* Right: Modern Floating Utility Group (Symmetrically balanced width) */}
+        <div className="flex items-center justify-end gap-2 shrink-0 lg:flex-1 lg:max-w-[380px]">
           {/* Quick Search Capsule */}
           <button
             onClick={() => setIsSearchOpen(true)}

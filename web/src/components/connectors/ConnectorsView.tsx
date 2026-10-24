@@ -516,7 +516,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
       {/* ── SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80">
         {/* Category Filters in Matte-Black Pill Segmented Controller */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none p-1 rounded-full bg-slate-100/70 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 w-fit">
+        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
           {[
             { id: 'all', label: 'All Pipes' },
             { id: 'payments', label: 'Payments & Gateways' },
@@ -528,10 +528,10 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
               <button
                 key={tab.id}
                 onClick={() => setActiveCategory(tab.id as CategoryFilter)}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-5 py-2 text-xs sm:text-[13px] font-semibold rounded-[16px] transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
+                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
                 }`}
               >
                 {tab.label}
