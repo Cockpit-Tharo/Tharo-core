@@ -127,6 +127,9 @@ export default function Home() {
           isLoadingDemo={isLoadingDemo}
           isWorkspaceOpen={isWorkspaceOpen}
           setIsWorkspaceOpen={setIsWorkspaceOpen}
+          onSelectCustomer={setActiveCustomer}
+          onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+          isDarkMode={isDarkMode}
         />
 
       {/* Floating System Toast Notice */}

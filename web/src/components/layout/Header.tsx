@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { TabType, Tenant } from '@/types';
+import React, { useState, useEffect } from 'react';
+import { TabType, Tenant, Customer } from '@/types';
+import { CommandSearchModal } from './CommandSearchModal';
 import {
   MessageSquare,
   Users,
@@ -33,6 +34,9 @@ interface HeaderProps {
   isLoadingDemo: boolean;
   isWorkspaceOpen?: boolean;
   setIsWorkspaceOpen?: (open: boolean) => void;
+  onSelectCustomer?: (customer: Customer | null) => void;
+  onToggleDarkMode?: () => void;
+  isDarkMode?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -43,11 +47,27 @@ export const Header: React.FC<HeaderProps> = ({
   isLoadingDemo,
   isWorkspaceOpen: customIsWorkspaceOpen,
   setIsWorkspaceOpen: customSetIsWorkspaceOpen,
+  onSelectCustomer,
+  onToggleDarkMode,
+  isDarkMode,
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen !== undefined ? customSetIsWorkspaceOpen : setInternalWorkspaceOpen;
   const [showAdapterInfo, setShowAdapterInfo] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  // Global ⌘K / Ctrl+K keyboard shortcut listener
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
@@ -111,24 +131,23 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2">
           {/* Quick Search Capsule */}
           <button
-            onClick={() => onTabChange('chats')}
-            className="hidden sm:flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-medium transition cursor-pointer"
-            title="Search chats, contacts or automations"
+            onClick={() => setIsSearchOpen(true)}
+            className="flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-medium transition cursor-pointer"
+            title="Search chats, contacts, pages or actions (⌘K)"
           >
             <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden lg:inline text-slate-400 dark:text-slate-500">Search...</span>
+            <span className="hidden sm:inline text-slate-400 dark:text-slate-500">Search...</span>
             <kbd className="hidden lg:inline text-[9px] bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 px-1.5 py-0.2 rounded font-mono">
               ⌘K
             </kbd>
           </button>
 
-          {/* Wallet Balance Capsule with Live Pulsing Indicator */}
+          {/* Wallet Balance Capsule */}
           <div
             onClick={() => setIsWorkspaceOpen(true)}
             className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-750 text-slate-800 dark:text-slate-200 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-xs font-semibold transition cursor-pointer"
             title="Meta WhatsApp Wallet Credits"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[11px] text-slate-400 hidden sm:inline">Balance:</span>
             <span className="font-bold text-[#111b21] dark:text-white">
               ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
@@ -200,6 +219,19 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       )}
+
+      {/* Command Search Palette Modal */}
+      <CommandSearchModal
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        tenant={tenant}
+        onTabChange={onTabChange}
+        onSelectCustomer={onSelectCustomer}
+        onSeedDemo={onSeedDemo}
+        onToggleWorkspace={() => setIsWorkspaceOpen(true)}
+        onToggleDarkMode={onToggleDarkMode}
+        isDarkMode={isDarkMode}
+      />
     </>
   );
 };
