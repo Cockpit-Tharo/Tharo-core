@@ -34,11 +34,12 @@
 │  │ SLOT ENGINE          │ GOOGLE REVIEW SHIELD │ DYNAMIC PDF ENGINE   │ UPI PAYMENT  │ │
 │  │ • Atomic Slot Hold   │ • 5-Star Proxy       │ • PDFKit + R2 Stream │ • Dynamic QR │ │
 │  │ • Double-Book Guard  │ • Negative Feedback  │ • Branded Invoices/Rx│ • Auto Webhk │ │
-│  └──────────────────────┴──────────────────────┴──────────────────────┴──────────────┘ │
-│  ┌───────────────────────────────────────────────────────────────────────────────────┐ │
-│  │ META MARKETING API, CONVERSIONS (CAPI) & SPEED-TO-LEAD ENGINE                     │ │
-│  │ • Instant <5s Lead-to-WhatsApp Greeting | Server-Side Pixel Events (CAPI)        │ │
-│  └───────────────────────────────────────────────────────────────────────────────────┘ │
+│  ├──────────────────────┼──────────────────────┴──────────────────────┴──────────────┤ │
+│  │ TELEPHONY & VOICE    │ META MARKETING API, CONVERSIONS (CAPI) & SPEED-TO-LEAD     │ │
+│  │ • Twilio Outbound    │ • Instant <5s Lead-to-WhatsApp Greeting                   │ │
+│  │ • Free WhatsApp Call │ • Server-Side Conversions API (CAPI) Feedback              │ │
+│  │ • Whisper+Sentiment  │ • Graph API Leadgen Form Ingestion                         │ │
+│  └──────────────────────┴────────────────────────────────────────────────────────────┘ │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │               LAYER 1: THE CORE OPERATING KERNEL (`src/core/`)                         │
 │  • Multi-Tenant Webhook Router: Dynamic routing by Meta `metadata.phone_number_id`     │
@@ -212,6 +213,13 @@ The frontend is a high-performance **Next.js 16 (App Router)** client running on
 ### Pipo Booster Add-on Packs
 * **Pipo Mini Booster:** **₹499** (+100 Small Tasks & +10 Big Tasks) $\rightarrow$ *Cost to Tharo: ₹7.50 (98.5% margin)*.
 * **Pipo Pro Booster:** **₹999** (+250 Small Tasks & +30 Big Tasks) $\rightarrow$ *Cost to Tharo: ₹19.80 (98.0% margin)*.
+
+### Telephony & Calling Add-on (Prepaid Wallet Architecture)
+* **Setup / KYC Fee:** **₹999 + GST** (Waived 100% on Semi-Annual and Annual commitments).
+* **Monthly Platform Fee:** **₹0 / mo** (Included free; client pays purely for spoken minutes).
+* **Inbound WhatsApp Calling:** **100% Free Forever (₹0.00/min)** worldwide.
+* **Outbound PSTN Calling:** Deducted from client's pre-funded wallet (`IN: ₹1.80/min`, `UK: ₹2.80/min`, `SG: ₹5.50/min`, `AE: ₹35/min`).
+* **Included Free with Every Call:** Dual-channel audio recording, Groq Whisper transcription (<200ms), and GPT-4o-mini structured summary and sentiment analysis directly appended to CRM notes.
 
 ---
 
