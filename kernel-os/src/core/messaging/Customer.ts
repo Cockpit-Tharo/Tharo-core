@@ -11,6 +11,9 @@ export interface ICustomer extends Document {
   phone: string;                     // Normalized E.164 (+919876543210)
   email?: string;
   metaLeadId?: string;               // Meta Lead Ads leadgen_id for CAPI Conversion Leads
+  metaAdId?: string;                 // Meta Ad ID (critical for creative-level demographic attribution)
+  metaCampaignId?: string;           // Meta Campaign ID
+  metaFormId?: string;               // Meta Instant Form ID
 
   // Assignment & Team
   assignedTo?: mongoose.Types.ObjectId;
@@ -52,6 +55,9 @@ const CustomerSchema = new Schema<ICustomer>({
   phone: { type: String, required: true, trim: true, index: true },
   email: { type: String, trim: true, lowercase: true },
   metaLeadId: { type: String, trim: true, index: true },
+  metaAdId: { type: String, trim: true, index: true },
+  metaCampaignId: { type: String, trim: true },
+  metaFormId: { type: String, trim: true },
 
   assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
   collaborators: [{ type: Schema.Types.ObjectId, ref: 'User' }],

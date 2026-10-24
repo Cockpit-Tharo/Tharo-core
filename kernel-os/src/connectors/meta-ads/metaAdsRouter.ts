@@ -85,6 +85,7 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
     let resolvedPhone = userPhone;
     let resolvedEmail = userEmail;
     let resolvedLeadId = leadId;
+    const resolvedCustomData = { ...(customData || {}) };
 
     if (customerId) {
       const customer = await Customer.findById(customerId);
@@ -92,6 +93,8 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
         if (!resolvedPhone) resolvedPhone = customer.phone;
         if (!resolvedEmail && customer.email) resolvedEmail = customer.email;
         if (!resolvedLeadId && customer.metaLeadId) resolvedLeadId = customer.metaLeadId;
+        if (customer.metaAdId && !resolvedCustomData.adId) resolvedCustomData.adId = customer.metaAdId;
+        if (customer.metaCampaignId && !resolvedCustomData.campaignId) resolvedCustomData.campaignId = customer.metaCampaignId;
       }
     }
 
@@ -111,7 +114,7 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
       leadId: resolvedLeadId,
       value: value || 0,
       currency: currency || 'INR',
-      customData: customData || {}
+      customData: resolvedCustomData
     });
 
     return res.json({
