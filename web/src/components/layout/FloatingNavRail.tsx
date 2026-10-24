@@ -15,7 +15,9 @@ import {
   Plug,
   MessageSquare,
   ChevronRight,
-  X
+  ChevronDown,
+  X,
+  Pin
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -42,46 +44,258 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onCloseMobile
 }) => {
   const [isHovered, setIsHovered] = useState(false);
-  const isExpanded = isHovered || isMobileOpen;
+  const [isPinned, setIsPinned] = useState(false);
+  const [expandedSection, setExpandedSection] = useState<string | null>('adapters');
 
-  // Rail icon shortcuts
-  const railItems = [
+  const isExpanded = isHovered || isPinned;
+
+  // Navigation backbone items - exact vertical positions maintained in both collapsed and expanded states
+  const navItems = [
     {
       id: 'lines',
       label: 'WhatsApp Line',
       sublabel: tenant?.name || 'Primary Clinic Line',
-      icon: <Phone className="w-4 h-4" />
+      icon: <Phone className="w-4 h-4" />,
+      hasDot: true,
+      badge: 'Live'
     },
     {
       id: 'wallet',
       label: 'Meta Wallet',
       sublabel: `INR ${(tenant?.walletBalance ?? 0).toFixed(2)}`,
-      icon: <Wallet className="w-4 h-4" />
+      icon: <Wallet className="w-4 h-4" />,
+      badge: `₹${(tenant?.walletBalance ?? 0).toFixed(0)}`
     },
     {
       id: 'adapters',
       label: 'Domain Adapters',
       sublabel: 'Dental & EHR Active',
-      icon: <Cpu className="w-4 h-4" />
+      icon: <Cpu className="w-4 h-4" />,
+      badge: '4 Active'
     },
     {
       id: 'meta',
       label: 'Cloud API Status',
       sublabel: 'Graph v21.0 Online',
       icon: <ShieldCheck className="w-4 h-4" />,
-      hasDot: true
+      hasDot: true,
+      badge: '24ms'
     },
     {
       id: 'simulator',
       label: 'Flow Simulator',
       sublabel: 'Interactive Sandbox',
-      icon: <Play className="w-4 h-4" />
+      icon: <Play className="w-4 h-4" />,
+      badge: 'Test'
     },
+    {
+      id: 'settings',
+      label: 'Workspace Rules',
+      sublabel: 'Kernel & Multi-Tenant',
+      icon: <Sliders className="w-4 h-4" />
+    }
   ];
+
+  const handleItemClick = (id: string) => {
+    if (!isExpanded) {
+      if (id === 'simulator') {
+        onTabChange('simulator');
+      } else if (id === 'adapters') {
+        onTabChange('connectors');
+      } else {
+        setIsHovered(true);
+        setExpandedSection(id);
+      }
+    } else {
+      setExpandedSection(prev => prev === id ? null : id);
+    }
+  };
+
+  // Shared content for accordion details
+  const renderAccordionContent = (id: string, isMobile = false) => {
+    switch (id) {
+      case 'lines':
+        return (
+          <div className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-500/30 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-[#008069] dark:text-emerald-400 uppercase tracking-wider">
+                ACTIVE WHATSAPP LINE
+              </span>
+              <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live
+              </span>
+            </div>
+            <p className="font-bold text-xs text-slate-900 dark:text-white">
+              {tenant?.name || 'Tharo Flagship Clinic & Salon'}
+            </p>
+            <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-mono">
+              <Phone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+              <span>+91 98765 43210</span>
+            </div>
+            <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-emerald-500/15">
+              <span>Plan: {tenant?.planTier || 'enterprise'}</span>
+              <span className="capitalize">Vertical: {tenant?.vertical || 'Dental'}</span>
+            </div>
+          </div>
+        );
+
+      case 'wallet':
+        return (
+          <div className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                META MESSAGING BALANCE
+              </span>
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 font-bold px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                Active
+              </span>
+            </div>
+            <div className="text-base font-bold text-slate-900 dark:text-white">
+              INR {(tenant?.walletBalance ?? 0).toFixed(2)}
+            </div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+              <span>CAPI prepaid credits</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Auto-Recharge ON</span>
+            </div>
+          </div>
+        );
+
+      case 'adapters':
+        return (
+          <div className="space-y-1.5 text-xs">
+            <div className="p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11px]">Dental Clinic Adapter</div>
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">EHR, Appointments & Recalls</div>
+              </div>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                Active
+              </span>
+            </div>
+
+            <div className="p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11px]">Real Estate Adapter</div>
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">Site Visits & Inquiries</div>
+              </div>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                Installed
+              </span>
+            </div>
+
+            <div className="p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11px]">Salon & Spa Adapter</div>
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">Stylists & Service Menu</div>
+              </div>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                Installed
+              </span>
+            </div>
+
+            <div className="p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11px]">CoEx Bot Engine</div>
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">Human Takeover & Handover</div>
+              </div>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
+                Syncing
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onTabChange('connectors');
+                if (isMobile) onCloseMobile();
+              }}
+              className="w-full py-1.5 px-2.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
+            >
+              <Plug className="w-3.5 h-3.5" />
+              <span>Manage Connectors Hub</span>
+            </button>
+          </div>
+        );
+
+      case 'meta':
+        return (
+          <div className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Webhook Latency</span>
+              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">24 ms</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Meta Graph API</span>
+              <span className="font-mono text-slate-700 dark:text-slate-300 font-semibold">v21.0</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">CAPI HMAC Security</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[10px]">Active</span>
+            </div>
+          </div>
+        );
+
+      case 'simulator':
+        return (
+          <div className="space-y-2 text-xs">
+            <button
+              onClick={() => {
+                onTabChange('simulator');
+                if (isMobile) onCloseMobile();
+              }}
+              className="w-full flex items-center justify-between p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                  <Play className="w-3 h-3 fill-current" />
+                </div>
+                <div className="text-left">
+                  <div className="font-semibold text-[11px] text-slate-900 dark:text-slate-100">WhatsApp Simulator</div>
+                  <div className="text-[9.5px] text-slate-500 dark:text-slate-400">Simulate webhooks & live chat</div>
+                </div>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            <button
+              onClick={async () => {
+                await onSeedDemo();
+                if (isMobile) onCloseMobile();
+              }}
+              disabled={isLoadingDemo}
+              className="w-full flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 py-1.5 px-3 rounded-lg text-[11px] font-semibold border border-slate-200/80 dark:border-slate-700 transition cursor-pointer disabled:opacity-50"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+              <span>{isLoadingDemo ? 'Loading Demo Data...' : 'Reset & Load Demo Data'}</span>
+            </button>
+          </div>
+        );
+
+      case 'settings':
+        return (
+          <div className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Tenant ID</span>
+              <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300 truncate max-w-[130px]">
+                {tenant?.id || 'tenant_default'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Kernel OS</span>
+              <span className="text-[10px] font-semibold text-[#008069] dark:text-emerald-400">v2.4 Production</span>
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
 
   return (
     <>
-      {/* Mobile Backdrop when expanded on mobile */}
+      {/* ── MOBILE BACKDROP MODAL ── */}
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
@@ -89,391 +303,264 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         />
       )}
 
-      {/* Outer Anchor Container (Fixed width placeholder on desktop to prevent layout jitter) */}
-      <div
-        className="hidden lg:block relative shrink-0 my-3 ml-3 select-none w-[68px] z-30"
+      {/* ── DESKTOP SIDEBAR IN NORMAL FLEX FLOW (Pushes content, never overlaps) ── */}
+      <aside
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
+        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 overflow-hidden ${
+          isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-[#111b21]'
+        } ${isExpanded ? 'w-[320px] shadow-xl' : 'w-[72px] shadow-xs'}`}
       >
-        {/* Floating Expandable Sidebar (Pill Rail -> Full Workspace Hub on hover) */}
-        <aside
-          className={`absolute top-0 left-0 bottom-0 rounded-3xl transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col overflow-hidden border border-slate-200/80 shadow-md ${
-            isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-[#111b21]'
-          } ${isHovered ? 'w-[330px] shadow-2xl z-50' : 'w-[68px] shadow-xs'}`}
-        >
-          {!isHovered ? (
-            /* ── COLLAPSED RAIL VIEW (w-[68px]) ── */
-            <div className="flex-1 flex flex-col items-center justify-between py-4 w-[68px]">
-              {/* Minimal Brand Mark (No sparkle icon) */}
-              <div className="flex flex-col items-center gap-2">
-                <div
-                  className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shadow-xs cursor-pointer hover:scale-105 transition"
-                  title="Hover to open Workspace Hub"
-                >
-                  <MessageSquare className="w-4 h-4 fill-white" />
-                </div>
-                <div className="w-7 h-[1px] bg-slate-200/80 my-1" />
-              </div>
+        {/* 1. TOP BRAND ANCHOR: Icon stays strictly in place while text slides in */}
+        <div className="h-16 px-4 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
+          <div
+            className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-xs cursor-pointer hover:scale-105 transition"
+            title="Workspace Hub"
+            onClick={() => setIsPinned(!isPinned)}
+          >
+            <MessageSquare className="w-4 h-4 fill-white" />
+          </div>
 
-              {/* Center Quick Action Icons */}
-              <div className="flex flex-col items-center gap-3 my-auto">
-                {railItems.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      if (item.id === 'simulator') onTabChange('simulator');
-                      if (item.id === 'adapters') onTabChange('connectors');
-                    }}
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#008069] hover:bg-[#008069]/10 transition relative group cursor-pointer"
+          <div
+            className={`ml-3 flex-1 min-w-0 flex items-center justify-between overflow-hidden transition-all duration-300 ${
+              isExpanded ? 'max-w-[240px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
+            }`}
+          >
+            <div>
+              <div className="font-bold text-sm tracking-tight text-slate-900 dark:text-white leading-tight">
+                Workspace Hub
+              </div>
+              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold tracking-tight">
+                Core OS Environment
+              </div>
+            </div>
+
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsPinned(!isPinned);
+              }}
+              className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                isPinned
+                  ? 'bg-[#008069] text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={isPinned ? 'Sidebar Pinned (Click to unpin)' : 'Pin Sidebar Open'}
+            >
+              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* 2. NAVIGATION RAIL BACKBONE: Vertical icons never jump or swap */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1.5 scrollbar-none">
+          {navItems.map((item) => {
+            const isOpen = isExpanded && expandedSection === item.id;
+            return (
+              <div key={item.id} className="w-full flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => handleItemClick(item.id)}
+                  className={`w-full flex items-center p-1 rounded-2xl transition-all cursor-pointer group relative text-left ${
+                    isOpen
+                      ? 'bg-slate-100/90 dark:bg-slate-800/90'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  {/* Fixed Anchor Icon Container (40x40 perfectly centered when sidebar is 72px) */}
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors relative ${
+                      isOpen
+                        ? 'bg-[#008069] text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 group-hover:text-[#008069] dark:group-hover:text-emerald-400 group-hover:bg-[#008069]/10 dark:group-hover:bg-emerald-500/15'
+                    }`}
                   >
                     {item.icon}
                     {item.hasDot && (
-                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0f172a]" />
                     )}
-                    {/* Tooltip */}
-                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition -translate-x-1 group-hover:translate-x-0 flex flex-col items-start gap-0.5">
+                  </div>
+
+                  {/* Tooltip in Collapsed State */}
+                  {!isExpanded && (
+                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 transition -translate-x-1 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10">
                       <span>{item.label}</span>
                       <span className="text-[9.5px] text-slate-400 font-normal">{item.sublabel}</span>
                     </div>
-                  </button>
-                ))}
-              </div>
+                  )}
 
-              {/* Bottom Theme Toggle */}
-              <div className="flex flex-col items-center gap-3 pt-2">
-                <div className="w-7 h-[1px] bg-slate-200/80 mb-0.5" />
-                <button
-                  onClick={onToggleDarkMode}
-                  title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                  className="w-8 h-15 rounded-full bg-slate-100 p-1 flex flex-col items-center justify-between border border-slate-200 cursor-pointer shadow-2xs transition"
-                >
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center transition ${!isDarkMode ? 'bg-white shadow-xs text-amber-500 font-bold' : 'text-slate-400 opacity-60'}`}>
-                    <Sun className="w-3.5 h-3.5" />
-                  </div>
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center transition ${isDarkMode ? 'bg-[#111b21] shadow-xs text-cyan-300 font-bold' : 'text-slate-400 opacity-60'}`}>
-                    <Moon className="w-3.5 h-3.5" />
+                  {/* Label & Details (Smoothly expands out to the right without moving icons) */}
+                  <div
+                    className={`ml-2.5 flex-1 min-w-0 flex items-center justify-between overflow-hidden transition-all duration-300 ${
+                      isExpanded ? 'max-w-[240px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="min-w-0 pr-1">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] text-slate-400 dark:text-slate-500 font-normal truncate">
+                        {item.sublabel}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {item.badge && (
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {item.badge}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#008069]' : ''
+                        }`}
+                      />
+                    </div>
                   </div>
                 </button>
+
+                {/* 3. DEDICATED ACCORDION SUB-PANEL (Beneath navigation items, preserving rail backbone) */}
+                {isOpen && (
+                  <div className="ml-2 pl-3 border-l-2 border-[#008069]/30 dark:border-emerald-500/30 my-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
+                    {renderAccordionContent(item.id)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 4. BOTTOM ANCHORED THEME SWITCHER: Stays in the exact same corner position */}
+        <div className="p-3 shrink-0 border-t border-slate-100 dark:border-slate-800/80">
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            className="w-full flex items-center p-1 rounded-2xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer group relative text-left"
+          >
+            {/* Anchored Theme Icon: Same 40x40 position at bottom-left in both states */}
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 transition-transform active:scale-95 shadow-2xs">
+              {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
+            </div>
+
+            {/* Collapsed Tooltip */}
+            {!isExpanded && (
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-14 bg-[#111b21] dark:bg-slate-800 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-xl z-50 border border-white/10">
+                {isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              </div>
+            )}
+
+            {/* Expanded Theme Label & Toggle Capsule */}
+            <div
+              className={`ml-2.5 flex-1 min-w-0 flex items-center justify-between overflow-hidden transition-all duration-300 ${
+                isExpanded ? 'max-w-[240px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
+              }`}
+            >
+              <div>
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Appearance
+                </div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
+                  {isDarkMode ? 'Dark Mode' : 'Light Mode'}
+                </div>
+              </div>
+
+              {/* Toggle Switch */}
+              <div
+                className={`w-8 h-4.5 rounded-full p-0.5 transition-colors ${
+                  isDarkMode ? 'bg-[#008069]' : 'bg-slate-300 dark:bg-slate-700'
+                } flex items-center`}
+              >
+                <div
+                  className={`w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                    isDarkMode ? 'translate-x-3.5' : 'translate-x-0'
+                  }`}
+                />
               </div>
             </div>
-          ) : (
-            /* ── EXPANDED WORKSPACE HUB VIEW (Matching User Reference Image 2) ── */
-            <div className="flex-1 flex flex-col h-full w-[330px] overflow-hidden animate-in fade-in duration-200">
-              {/* Header */}
-              <div className="h-[52px] bg-[#008069] text-white px-4 flex items-center justify-between shrink-0 shadow-xs">
-                <div className="flex items-center gap-2 font-bold text-sm tracking-tight">
-                  <MessageSquare className="w-4 h-4 fill-white" />
-                  <span>Workspace Hub</span>
-                </div>
-                <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-full text-white">
-                  v2.4 Core OS
-                </span>
-              </div>
+          </button>
+        </div>
+      </aside>
 
-              {/* Scrollable Body */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-[#111b21] text-xs">
-                {/* 1. Active WhatsApp Line Card */}
-                <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/40 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-[#008069] uppercase tracking-wider">
-                      WHATSAPP LINE
-                    </span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  </div>
-                  <p className="font-bold text-sm text-[#111b21]">
-                    {tenant?.name || 'Tharo Flagship Clinic & Salon'}
-                  </p>
-                  <div className="flex items-center gap-1.5 text-xs text-[#54656f] font-mono">
-                    <Phone className="w-3.5 h-3.5 text-[#008069]" />
-                    <span>+91 98765 43210</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[10.5px] text-[#8696a0] pt-1 border-t border-emerald-500/15">
-                    <span>Plan: {tenant?.planTier || 'enterprise'}</span>
-                    <span className="capitalize">Vertical: {tenant?.vertical || 'Dental'}</span>
-                  </div>
-                </div>
-
-                {/* 2. Meta Wallet Balance Card */}
-                <div className="p-3 rounded-xl border border-[#e9edef] bg-white flex items-center justify-between shadow-2xs">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center text-[#008069]">
-                      <Wallet className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-[10.5px] text-slate-500 font-medium">Meta Wallet Balance</div>
-                      <div className="text-sm font-bold text-[#111b21]">
-                        INR {(tenant?.walletBalance ?? 0).toFixed(2)}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 font-bold px-2 py-0.5 rounded-full border border-emerald-200">
-                    Active
-                  </span>
-                </div>
-
-                {/* 3. Domain Specific Adapters & Connectors */}
-                <div className="pt-1 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                      <Cpu className="w-3.5 h-3.5 text-[#008069]" />
-                      <span>Domain Adapters & Connectors</span>
-                    </div>
-                    <span className="text-[9.5px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded">
-                      Core OS
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {/* Dental Clinic Adapter */}
-                    <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-[#111b21]">Dental Clinic Adapter</div>
-                        <div className="text-[10px] text-slate-500">EHR, Appointments & Recalls</div>
-                      </div>
-                      <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-200">
-                        Active
-                      </span>
-                    </div>
-
-                    {/* Real Estate Adapter */}
-                    <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-[#111b21]">Real Estate Adapter</div>
-                        <div className="text-[10px] text-slate-500">Property Inquiries & Site Visits</div>
-                      </div>
-                      <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-slate-50 text-slate-600 border-slate-200">
-                        Installed
-                      </span>
-                    </div>
-
-                    {/* Salon & Spa Adapter */}
-                    <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-[#111b21]">Salon & Spa Adapter</div>
-                        <div className="text-[10px] text-slate-500">Stylists & Service Catalogue</div>
-                      </div>
-                      <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-slate-50 text-slate-600 border-slate-200">
-                        Installed
-                      </span>
-                    </div>
-
-                    {/* CoEx Bot Engine */}
-                    <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-[#111b21]">CoEx Bot Engine</div>
-                        <div className="text-[10px] text-slate-500">Human Takeover & Auto-Handover</div>
-                      </div>
-                      <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-blue-50 text-blue-700 border-blue-200">
-                        Syncing
-                      </span>
-                    </div>
-
-                    {/* Manage Connectors Hub Button */}
-                    <button
-                      type="button"
-                      onClick={() => onTabChange('connectors')}
-                      className="w-full py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
-                    >
-                      <Plug className="w-3.5 h-3.5" />
-                      <span>Manage Connectors Hub (Payments, CAPI, Calls)</span>
-                    </button>
-
-                    {/* Connect Custom Adapter */}
-                    <button
-                      type="button"
-                      onClick={() => onTabChange('connectors')}
-                      className="w-full py-1.5 px-3 rounded-lg border border-dashed border-[#008069]/40 hover:border-[#008069] bg-[#008069]/5 text-[#008069] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <span>+ Connect Custom Domain Adapter</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4. Developer & Sandbox Tools */}
-                <div className="pt-1 border-t border-slate-100 space-y-2">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                    DEVELOPER & SANDBOX TOOLS
-                  </div>
-
-                  {/* Simulator button */}
-                  <button
-                    onClick={() => onTabChange('simulator')}
-                    className="w-full flex items-center justify-between p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md bg-amber-100 text-amber-800 flex items-center justify-center">
-                        <Play className="w-3 h-3 fill-current" />
-                      </div>
-                      <div className="text-left">
-                        <div className="font-semibold text-[11.5px]">WhatsApp Simulator</div>
-                        <div className="text-[9.5px] text-slate-500">Simulate webhooks & live chat</div>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
-                  </button>
-
-                  {/* Reset & Load Demo Data */}
-                  <button
-                    onClick={onSeedDemo}
-                    disabled={isLoadingDemo}
-                    className="w-full flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 py-1.5 px-3 rounded-lg text-xs font-semibold border border-slate-200 transition cursor-pointer disabled:opacity-50"
-                  >
-                    <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-                    <span>{isLoadingDemo ? 'Loading Demo Data...' : 'Reset & Load Demo Data'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Bottom Theme Bar in Expanded State */}
-              <div className="p-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-600">Theme</span>
-                <button
-                  onClick={onToggleDarkMode}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-xs font-medium cursor-pointer shadow-2xs"
-                >
-                  {isDarkMode ? <Moon className="w-3 h-3 text-cyan-400" /> : <Sun className="w-3 h-3 text-amber-500" />}
-                  <span>{isDarkMode ? 'Dark' : 'Light'}</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </aside>
-      </div>
-
-      {/* ── MOBILE DRAWER MODAL (On phone, expands on click) ── */}
+      {/* ── MOBILE SLIDE-IN DRAWER (On Phone, expands on click) ── */}
       {isMobileOpen && (
-        <aside
-          className="lg:hidden fixed inset-y-0 left-0 w-[320px] max-w-[85vw] bg-white text-[#111b21] flex flex-col shadow-2xl z-50 animate-in slide-in-from-left duration-250"
-        >
+        <aside className="lg:hidden fixed inset-y-0 left-0 w-[320px] max-w-[85vw] bg-white dark:bg-[#0f172a] text-[#111b21] dark:text-slate-100 flex flex-col shadow-2xl z-50 animate-in slide-in-from-left duration-250">
           {/* Mobile Header */}
-          <div className="h-[52px] bg-[#008069] text-white px-4 flex items-center justify-between shrink-0 shadow-xs">
-            <div className="flex items-center gap-2 font-bold text-sm tracking-tight">
-              <MessageSquare className="w-4 h-4 fill-white" />
-              <span>Workspace Hub</span>
+          <div className="h-16 px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shadow-xs">
+                <MessageSquare className="w-4 h-4 fill-white" />
+              </div>
+              <div>
+                <div className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">
+                  Workspace Hub
+                </div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold">
+                  Core OS Environment
+                </div>
+              </div>
             </div>
+
             <button
               onClick={onCloseMobile}
-              className="p-1 rounded-full hover:bg-white/15 text-white transition cursor-pointer"
+              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Scrollable Mobile Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
-            {/* WhatsApp Line Card */}
-            <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/40 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#008069] uppercase tracking-wider">
-                  WHATSAPP LINE
-                </span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          {/* Mobile Scrollable Navigation List */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-2 text-xs">
+            {navItems.map((item) => {
+              const isOpen = expandedSection === item.id;
+              return (
+                <div key={item.id} className="w-full flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedSection(prev => prev === item.id ? null : item.id)}
+                    className="w-full flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-700/80 flex items-center justify-center text-[#008069] dark:text-emerald-400 shadow-2xs">
+                        {item.icon}
+                      </div>
+                      <div className="text-left">
+                        <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                          {item.label}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {item.sublabel}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-[#008069]' : ''}`}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div className="ml-2 pl-3 border-l-2 border-[#008069]/30 dark:border-emerald-500/30 my-2 animate-in fade-in duration-200">
+                      {renderAccordionContent(item.id, true)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Mobile Theme Toggle Footer */}
+          <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 flex items-center justify-center text-amber-500 dark:text-cyan-400 shadow-2xs">
+                {isDarkMode ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
               </div>
-              <p className="font-bold text-sm text-[#111b21]">
-                {tenant?.name || 'Tharo Flagship Clinic & Salon'}
-              </p>
-              <div className="flex items-center gap-1.5 text-xs text-[#54656f] font-mono">
-                <Phone className="w-3.5 h-3.5 text-[#008069]" />
-                <span>+91 98765 43210</span>
-              </div>
-              <div className="flex items-center justify-between text-[10.5px] text-[#8696a0] pt-1 border-t border-emerald-500/15">
-                <span>Plan: {tenant?.planTier || 'enterprise'}</span>
-                <span className="capitalize">Vertical: {tenant?.vertical || 'Dental'}</span>
-              </div>
+              <span className="text-xs font-semibold">Appearance</span>
             </div>
-
-            {/* Meta Wallet Balance Card */}
-            <div className="p-3 rounded-xl border border-[#e9edef] bg-white flex items-center justify-between shadow-2xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center text-[#008069]">
-                  <Wallet className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-[10.5px] text-slate-500 font-medium">Meta Wallet Balance</div>
-                  <div className="text-sm font-bold text-[#111b21]">
-                    INR {(tenant?.walletBalance ?? 0).toFixed(2)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Domain Adapters */}
-            <div className="pt-1 border-t border-slate-100 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  DOMAIN ADAPTERS & CONNECTORS
-                </span>
-                <span className="text-[9.5px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded">
-                  Core OS
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-[#111b21]">Dental Clinic Adapter</div>
-                    <div className="text-[10px] text-slate-500">EHR & Recalls</div>
-                  </div>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-200">
-                    Active
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded-lg border border-slate-200/80 bg-white flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-[#111b21]">Real Estate Adapter</div>
-                    <div className="text-[10px] text-slate-500">Property Site Visits</div>
-                  </div>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded border bg-slate-50 text-slate-600 border-slate-200">
-                    Installed
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTabChange('connectors');
-                    onCloseMobile();
-                  }}
-                  className="w-full py-2 px-3 rounded-lg bg-[#008069] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Plug className="w-3.5 h-3.5" />
-                  <span>Manage Connectors Hub</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Sandbox Tools */}
-            <div className="pt-1 border-t border-slate-100 space-y-2">
-              <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                DEVELOPER TOOLS
-              </div>
-              <button
-                onClick={() => {
-                  onTabChange('simulator');
-                  onCloseMobile();
-                }}
-                className="w-full flex items-center justify-between p-2 rounded-lg border border-slate-200 bg-white text-xs font-medium"
-              >
-                <div className="flex items-center gap-2">
-                  <Play className="w-3.5 h-3.5 text-amber-600 fill-current" />
-                  <span>WhatsApp Simulator</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-              </button>
-
-              <button
-                onClick={async () => {
-                  await onSeedDemo();
-                  onCloseMobile();
-                }}
-                disabled={isLoadingDemo}
-                className="w-full flex items-center justify-center gap-1.5 bg-slate-100 text-slate-700 py-1.5 px-3 rounded-lg text-xs font-semibold border border-slate-200 disabled:opacity-50"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-                <span>{isLoadingDemo ? 'Loading...' : 'Reset Demo Data'}</span>
-              </button>
-            </div>
+            <button
+              onClick={onToggleDarkMode}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium shadow-2xs"
+            >
+              <span>{isDarkMode ? 'Dark' : 'Light'}</span>
+            </button>
           </div>
         </aside>
       )}
