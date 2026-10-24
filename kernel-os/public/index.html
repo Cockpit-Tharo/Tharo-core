@@ -807,6 +807,12 @@
         <!-- Top Studio Action Bar matching Image 2 -->
         <div class="bot-studio-topbar">
           <div class="studio-title-group">
+            <button class="btn-sidebar-toggle-desktop" id="btnToggleSidebarDesktop" title="Toggle Actions Sidebar">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <line x1="9" y1="3" x2="9" y2="21"/>
+              </svg>
+            </button>
             <div class="studio-logo-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="6" y1="3" x2="6" y2="15"/>
@@ -852,18 +858,18 @@
 
         <!-- Dedicated Mobile Studio Control Bar (Visible only <= 768px) -->
         <div class="studio-mobile-action-bar">
-          <button class="btn btn-secondary btn-sm studio-btn-actions" id="btnOpenMobilePalette">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#008069" stroke-width="2.5">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
+          <button class="btn btn-secondary btn-sm studio-btn-sidebar" id="btnToggleSidebarMobile">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#008069" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              <line x1="9" y1="3" x2="9" y2="21"/>
             </svg>
-            <span>+ Actions</span>
+            <span>Sidebar</span>
           </button>
           <button class="btn btn-secondary btn-sm" id="btnMobileSimulate">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="#008069">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
-            <span>Simulate</span>
+            <span>Simulate Flow</span>
           </button>
           <button class="btn btn-primary btn-sm btn-studio-save" id="btnMobileSave">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1043,18 +1049,20 @@
             </div>
           </aside>
 
-          <!-- Center Interactive Drag-and-Drop Canvas -->
+          <!-- Center Interactive Drag-and-Drop Canvas (Zoomable & Draggable in all devices) -->
           <div class="studio-canvas-area" id="studioCanvasArea">
-            <!-- Canvas Zoom Overlay -->
+            <!-- Canvas Zoom Overlay (Fixed in corner) -->
             <div class="canvas-zoom-toolbar">
-              <button class="zoom-btn" id="btnZoomOut">-</button>
+              <button class="zoom-btn" id="btnZoomOut" title="Zoom Out">-</button>
               <span class="zoom-text" id="zoomLevelDisplay">100%</span>
-              <button class="zoom-btn" id="btnZoomIn">+</button>
+              <button class="zoom-btn" id="btnZoomIn" title="Zoom In">+</button>
               <button class="zoom-btn" id="btnZoomReset" title="Center view">⛶</button>
             </div>
 
-            <!-- SVG Bezier Connectors Layer -->
-            <svg class="canvas-svg-layer" id="studioSvgLayer" width="100%" height="100%">
+            <!-- Viewport container that transforms (pans and zooms together) -->
+            <div class="studio-canvas-viewport" id="studioCanvasViewport">
+              <!-- SVG Bezier Connectors Layer -->
+              <svg class="canvas-svg-layer" id="studioSvgLayer" width="3600" height="2400">
               <!-- Path 1: Trigger -> Send Template -->
               <path id="svgPath1" d="M 330 185 C 380 185, 380 185, 430 185" stroke="#008069" stroke-width="2.5" fill="none" stroke-dasharray="6,4"></path>
               <!-- Path 2: Send Template -> Time Delay -->
@@ -1230,6 +1238,7 @@
                 <div class="wf-node-hint">Instant feedback loop unlocks 24% lower CPL via Andromeda</div>
               </div>
             </div>
+            </div> <!-- end #studioCanvasViewport -->
           </div>
         </div>
 

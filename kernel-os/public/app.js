@@ -2093,12 +2093,22 @@
     const canvas = document.getElementById('studioCanvasArea');
     if (!canvas) return;
 
+    const viewport = document.getElementById('studioCanvasViewport');
+
     let activeDragNode = null;
     let dragStartX = 0;
     let dragStartY = 0;
     let initialNodeX = 0;
     let initialNodeY = 0;
+
     let currentZoom = 1;
+    let panX = 0;
+    let panY = 0;
+    let isCanvasPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let touchPinchDist = 0;
+    let touchPinchBaseZoom = 1;
 
     // Zoom Controls
     const zoomDisplay = document.getElementById('zoomLevelDisplay');
@@ -2108,29 +2118,33 @@
 
     if (btnZoomIn) {
       btnZoomIn.addEventListener('click', () => {
-        currentZoom = Math.min(1.5, currentZoom + 0.1);
-        applyZoom();
+        currentZoom = Math.min(2.0, Math.round((currentZoom + 0.1) * 10) / 10);
+        applyTransform();
       });
     }
     if (btnZoomOut) {
       btnZoomOut.addEventListener('click', () => {
-        currentZoom = Math.max(0.6, currentZoom - 0.1);
-        applyZoom();
+        currentZoom = Math.max(0.4, Math.round((currentZoom - 0.1) * 10) / 10);
+        applyTransform();
       });
     }
     if (btnZoomReset) {
       btnZoomReset.addEventListener('click', () => {
         currentZoom = 1;
-        applyZoom();
+        panX = 0;
+        panY = 0;
+        applyTransform();
       });
     }
 
-    function applyZoom() {
+    function applyTransform() {
       if (zoomDisplay) zoomDisplay.textContent = `${Math.round(currentZoom * 100)}%`;
-      document.querySelectorAll('.wf-node').forEach(node => {
-        node.style.transform = `scale(${currentZoom})`;
-        node.style.transformOrigin = 'top left';
-      });
+      if (viewport) {
+        viewport.style.transform = `translate(${panX}px, ${panY}px) scale(${currentZoom})`;
+        viewport.style.transformOrigin = '0 0';
+      }
+      canvas.style.backgroundSize = `${24 * currentZoom}px ${24 * currentZoom}px`;
+      canvas.style.backgroundPosition = `${panX}px ${panY}px`;
       updateCurves();
     }
 
@@ -2138,10 +2152,10 @@
       const getPortPos = (elId, portType) => {
         const node = document.getElementById(elId);
         if (!node) return { x: 0, y: 0 };
-        const left = (parseFloat(node.style.left) || 0) * currentZoom;
-        const top = (parseFloat(node.style.top) || 0) * currentZoom;
-        const width = (node.offsetWidth || 270) * currentZoom;
-        const height = (node.offsetHeight || 130) * currentZoom;
+        const left = parseFloat(node.style.left) || 0;
+        const top = parseFloat(node.style.top) || 0;
+        const width = node.offsetWidth || 270;
+        const height = node.offsetHeight || 130;
 
         if (portType === 'left') {
           return { x: left, y: top + height / 2 };
@@ -2178,7 +2192,7 @@
 
     // Attach drag handlers to nodes (mouse + touch)
     const makeDraggable = (node) => {
-      // Mouse down
+      // Mouse down on node
       node.addEventListener('mousedown', (e) => {
         if (e.target.closest('.wf-port') || e.target.closest('.wf-port-branch') || e.target.closest('select') || e.target.closest('input')) {
           return;
@@ -2191,8 +2205,9 @@
         node.style.zIndex = '35';
       });
 
-      // Touch start for mobile phones
+      // Touch start on node
       node.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 1) return;
         if (e.target.closest('.wf-port') || e.target.closest('.wf-port-branch') || e.target.closest('select') || e.target.closest('input')) {
           return;
         }
@@ -2214,60 +2229,165 @@
 
     document.querySelectorAll('.wf-node').forEach(makeDraggable);
 
-    // Mouse drag
+    // Mouse canvas panning & node dragging
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.wf-node') || e.target.closest('.canvas-zoom-toolbar')) return;
+      isCanvasPanning = true;
+      panStartX = e.clientX - panX;
+      panStartY = e.clientY - panY;
+      canvas.style.cursor = 'grabbing';
+    });
+
     window.addEventListener('mousemove', (e) => {
-      if (!activeDragNode) return;
-      const dx = (e.clientX - dragStartX) / currentZoom;
-      const dy = (e.clientY - dragStartY) / currentZoom;
-      activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
-      activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
-      updateCurves();
+      if (isCanvasPanning) {
+        panX = e.clientX - panStartX;
+        panY = e.clientY - panStartY;
+        applyTransform();
+        return;
+      }
+      if (activeDragNode) {
+        const dx = (e.clientX - dragStartX) / currentZoom;
+        const dy = (e.clientY - dragStartY) / currentZoom;
+        activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
+        activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
+        updateCurves();
+      }
     });
 
     window.addEventListener('mouseup', () => {
+      if (isCanvasPanning) {
+        isCanvasPanning = false;
+        canvas.style.cursor = 'grab';
+      }
       if (activeDragNode) {
         activeDragNode.style.zIndex = '10';
         activeDragNode = null;
       }
     });
 
-    // Mobile Phone Touch drag
-    window.addEventListener('touchmove', (e) => {
-      if (!activeDragNode) return;
-      const touch = e.touches[0];
-      const dx = (touch.clientX - dragStartX) / currentZoom;
-      const dy = (touch.clientY - dragStartY) / currentZoom;
-      activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
-      activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
-      updateCurves();
-      if (e.cancelable) e.preventDefault();
+    // Mouse Wheel: Ctrl/Cmd + Wheel = Zoom; Wheel / 2-finger swipe = Pan
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const zoomDelta = -e.deltaY * 0.005;
+        const nextZoom = Math.max(0.4, Math.min(2.0, currentZoom + zoomDelta));
+        currentZoom = Math.round(nextZoom * 100) / 100;
+        applyTransform();
+      } else {
+        panX -= e.deltaX;
+        panY -= e.deltaY;
+        applyTransform();
+      }
     }, { passive: false });
 
-    window.addEventListener('touchend', () => {
-      if (activeDragNode) {
-        activeDragNode.style.zIndex = '10';
+    // Touch: 1-finger canvas drag or node drag, 2-finger pinch-to-zoom
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        isCanvasPanning = false;
         activeDragNode = null;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        touchPinchDist = Math.hypot(dx, dy);
+        touchPinchBaseZoom = currentZoom;
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        if (e.target.closest('.wf-node') || e.target.closest('.canvas-zoom-toolbar')) {
+          return;
+        }
+        isCanvasPanning = true;
+        panStartX = e.touches[0].clientX - panX;
+        panStartY = e.touches[0].clientY - panY;
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && touchPinchDist > 0) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const factor = dist / touchPinchDist;
+        const nextZoom = Math.max(0.4, Math.min(2.0, touchPinchBaseZoom * factor));
+        currentZoom = Math.round(nextZoom * 100) / 100;
+        applyTransform();
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+
+      if (isCanvasPanning && e.touches.length === 1) {
+        panX = e.touches[0].clientX - panStartX;
+        panY = e.touches[0].clientY - panStartY;
+        applyTransform();
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+
+      if (activeDragNode && e.touches.length === 1) {
+        const touch = e.touches[0];
+        const dx = (touch.clientX - dragStartX) / currentZoom;
+        const dy = (touch.clientY - dragStartY) / currentZoom;
+        activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
+        activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
+        updateCurves();
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+
+    window.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) {
+        touchPinchDist = 0;
+      }
+      if (e.touches.length === 0) {
+        isCanvasPanning = false;
+        if (activeDragNode) {
+          activeDragNode.style.zIndex = '10';
+          activeDragNode = null;
+        }
       }
     });
 
-    // ── Mobile Studio Drawer Controls ──
+    // ── Studio Sidebar Controls (Desktop Collapsible & Mobile Sliding Drawer) ──
     const paletteEl = document.getElementById('studioPalette');
-    const btnOpenPalette = document.getElementById('btnOpenMobilePalette');
+    const btnToggleSidebarDesktop = document.getElementById('btnToggleSidebarDesktop');
+    const btnToggleSidebarMobile = document.getElementById('btnToggleSidebarMobile');
     const btnClosePalette = document.getElementById('btnCloseMobilePalette');
     const paletteBackdrop = document.getElementById('studioPaletteBackdrop');
 
-    function openMobilePalette() {
+    function toggleDesktopSidebar() {
+      if (!paletteEl) return;
+      paletteEl.classList.toggle('collapsed');
+      setTimeout(updateCurves, 260);
+    }
+
+    function openMobileSidebar() {
       if (paletteEl) paletteEl.classList.add('open-mobile');
       if (paletteBackdrop) paletteBackdrop.classList.add('visible');
     }
-    function closeMobilePalette() {
+
+    function closeMobileSidebar() {
       if (paletteEl) paletteEl.classList.remove('open-mobile');
       if (paletteBackdrop) paletteBackdrop.classList.remove('visible');
     }
 
-    if (btnOpenPalette) btnOpenPalette.addEventListener('click', openMobilePalette);
-    if (btnClosePalette) btnClosePalette.addEventListener('click', closeMobilePalette);
-    if (paletteBackdrop) paletteBackdrop.addEventListener('click', closeMobilePalette);
+    if (btnToggleSidebarDesktop) btnToggleSidebarDesktop.addEventListener('click', toggleDesktopSidebar);
+    if (btnToggleSidebarMobile) btnToggleSidebarMobile.addEventListener('click', openMobileSidebar);
+    if (btnClosePalette) btnClosePalette.addEventListener('click', closeMobileSidebar);
+    if (paletteBackdrop) paletteBackdrop.addEventListener('click', closeMobileSidebar);
+
+    // Auto-close mobile sidebar when selecting an action so user sees canvas
+    document.querySelectorAll('.palette-item').forEach(item => {
+      item.addEventListener('click', () => {
+        if (window.innerWidth <= 768) {
+          closeMobileSidebar();
+        }
+      });
+    });
+
+    // Initial transform and curve render
+    applyTransform();
 
     // Mobile Simulate & Save buttons
     const btnMobileSim = document.getElementById('btnMobileSimulate');
