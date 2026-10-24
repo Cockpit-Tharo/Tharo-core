@@ -20,7 +20,9 @@ import {
   Cpu,
   Settings,
   ChevronRight,
-  Workflow
+  Workflow,
+  Search,
+  Bell
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -29,6 +31,7 @@ interface HeaderProps {
   tenant: Tenant | null;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
+  onOpenWorkspace?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -41,10 +44,22 @@ export const Header: React.FC<HeaderProps> = ({
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [showAdapterInfo, setShowAdapterInfo] = useState(false);
 
+  // Tab metadata for clean section titles matching reference images
+  const tabMeta: Record<TabType, { title: string; subtitle: string }> = {
+    chats: { title: 'Live Inbox', subtitle: 'Real-time multi-agent routing & customer conversations' },
+    automation: { title: 'Bot Studio', subtitle: 'Visual CTWA lead automation & Meta CAPI pipelines' },
+    segments: { title: 'Audience Segments', subtitle: 'Dynamic high-intent cohort targeting' },
+    templates: { title: 'Meta Templates', subtitle: 'Official WhatsApp Cloud API approved templates' },
+    calendar: { title: 'Calendar & Bookings', subtitle: 'Automated consultation scheduling & slots' },
+    broadcast: { title: 'Campaign Broadcast', subtitle: 'Targeted bulk CTWA messaging campaigns' },
+    connectors: { title: 'Integration Hub', subtitle: 'Razorpay, Stripe & Meta CAPI connectors' },
+    simulator: { title: 'Flow Simulator', subtitle: 'Interactive live test customer journey simulation' },
+  };
+
   // Core navigation tabs for desktop header
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-3.5 h-3.5" /> },
-    { id: 'automation', label: 'Automation', icon: <Workflow className="w-3.5 h-3.5" /> },
+    { id: 'automation', label: 'Automate', icon: <Workflow className="w-3.5 h-3.5" /> },
     { id: 'segments', label: 'Segments', icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'templates', label: 'Templates', icon: <FileText className="w-3.5 h-3.5" /> },
     { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
@@ -54,77 +69,113 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="h-[54px] bg-[#008069] text-white flex items-center justify-between px-3 md:px-4 select-none shrink-0 shadow-sm z-20">
-        {/* Brand & Connection State */}
-        <div className="flex items-center gap-2 md:gap-3">
-          {/* Workspace & Settings Drawer Trigger */}
+      <header className="h-[64px] px-3 md:px-5 flex items-center justify-between select-none shrink-0 z-20">
+        {/* Left: Dynamic Modern Title matching Reference Image */}
+        <div className="flex items-center gap-3">
+          {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}
-            className="p-1.5 -ml-1 rounded-md hover:bg-white/10 active:bg-white/20 text-white transition flex items-center gap-1.5"
-            aria-label="Open Workspace & Adapters Menu"
-            title="Open Workspace, Adapters & Settings"
+            className="lg:hidden p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            title="Open Workspace Menu"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 font-bold text-[15px] md:text-[16px] tracking-tight">
-            <MessageSquare className="w-5 h-5 fill-white text-[#008069]" />
-            <span className="truncate">Tharo WhatsApp</span>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-bold text-lg md:text-xl tracking-tight text-[#111b21]">
+                {tabMeta[activeTab]?.title || 'Dashboard'}
+              </h1>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#008069] border border-emerald-200/60">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#008069] animate-pulse" />
+                Active
+              </span>
+            </div>
+            <p className="hidden md:block text-[11px] text-slate-400 font-medium tracking-tight">
+              {tabMeta[activeTab]?.subtitle || 'WhatsApp Operating System'}
+            </p>
           </div>
         </div>
 
-        {/* Desktop Apple-style Segmented Control Pills (5 Core Operator Tabs) */}
-        <nav className="hidden xl:flex items-center bg-black/15 p-1 rounded-lg gap-0.5 border border-white/10">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[13px] font-medium transition-all ${
-                activeTab === tab.id
-                  ? 'bg-white text-[#008069] shadow-sm font-semibold'
-                  : 'text-white/85 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
+        {/* Center: Apple / Linear Style Segmented Pill Controller (Matching Reference Images) */}
+        <nav className="hidden xl:flex items-center bg-white/90 backdrop-blur-md p-1 rounded-full border border-slate-200/80 shadow-xs gap-0.5">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => onTabChange(tab.id)}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-250 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#111b21] text-white shadow-xs scale-102 font-bold'
+                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
 
-          {/* If Simulator is currently active, show a special pill */}
+          {/* Simulator Special Pill */}
           {activeTab === 'simulator' && (
             <button
               onClick={() => onTabChange('simulator')}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-md text-[13px] font-semibold bg-amber-400 text-amber-950 shadow-sm"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-amber-950 shadow-xs"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
+              <Play className="w-3 h-3 fill-current" />
               <span>Simulator</span>
             </button>
           )}
         </nav>
 
-        {/* Account Info & Workspace Trigger */}
+        {/* Right: Modern Floating Utility Group (Matching Reference Images) */}
         <div className="flex items-center gap-2">
-          {/* Line Name Clickable Pill */}
+          {/* Quick Search Capsule */}
           <button
-            onClick={() => setIsWorkspaceOpen(true)}
-            className="text-[12px] bg-white/10 hover:bg-white/15 active:bg-white/20 px-2.5 py-1 rounded-md border border-white/10 max-w-[130px] sm:max-w-none truncate transition flex items-center gap-1"
-            title="Click to view workspace & line details"
+            onClick={() => onTabChange('chats')}
+            className="hidden sm:flex items-center gap-2 bg-white/90 hover:bg-white text-slate-500 hover:text-slate-900 px-3 py-1.5 rounded-full border border-slate-200/80 shadow-2xs text-xs font-medium transition cursor-pointer"
+            title="Search chats, contacts or automations"
           >
-            <span className="opacity-80 hidden sm:inline">Line: </span>
-            <span className="font-semibold">{tenant?.name || 'Tharo Clinic'}</span>
+            <Search className="w-3.5 h-3.5 text-slate-400" />
+            <span className="hidden lg:inline text-slate-400">Search...</span>
+            <kbd className="hidden lg:inline text-[9px] bg-slate-100 border border-slate-200 text-slate-500 px-1.5 py-0.2 rounded font-mono">
+              ⌘K
+            </kbd>
           </button>
 
-          {/* Desktop Wallet Balance */}
+          {/* Wallet Balance Capsule with Live Pulsing Indicator */}
           <div
             onClick={() => setIsWorkspaceOpen(true)}
-            className="hidden lg:flex items-center gap-1 text-[12px] bg-white/15 hover:bg-white/20 cursor-pointer px-2.5 py-1 rounded-md font-medium border border-white/15 transition"
-            title="Meta WhatsApp Wallet Balance"
+            className="flex items-center gap-1.5 bg-white/90 hover:bg-white text-slate-800 px-3 py-1.5 rounded-full border border-slate-200/80 shadow-2xs text-xs font-semibold transition cursor-pointer"
+            title="Meta WhatsApp Wallet Credits"
           >
-            <span className="opacity-80 text-[11px]">Wallet: </span>
-            <span className="font-semibold text-white">
-              INR {(tenant?.walletBalance ?? 0).toFixed(2)}
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="text-[11px] text-slate-400 hidden sm:inline">Balance:</span>
+            <span className="font-bold text-[#111b21]">
+              ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
             </span>
           </div>
+
+          {/* Demo Data Seeder Capsule */}
+          <button
+            onClick={onSeedDemo}
+            disabled={isLoadingDemo}
+            className="hidden md:flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 px-3 py-1.5 rounded-full border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+            title="Re-seed demo customer journeys"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+            <span>{isLoadingDemo ? 'Seeding...' : 'Load Demo'}</span>
+          </button>
+
+          {/* Profile Avatar Capsule */}
+          <button
+            onClick={() => setIsWorkspaceOpen(true)}
+            className="w-8.5 h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition"
+            title="Line profile & workspace settings"
+          >
+            {tenant?.name?.charAt(0) || 'T'}
+          </button>
         </div>
       </header>
 

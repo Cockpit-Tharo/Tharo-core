@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
+import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
+import { FloatingBottomSwitch } from '@/components/layout/FloatingBottomSwitch';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { SegmentsView } from '@/components/segments/SegmentsView';
 import { TemplatesView } from '@/components/templates/TemplatesView';
@@ -21,6 +23,7 @@ export default function Home() {
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
   const [initialSegmentRules, setInitialSegmentRules] = useState<any>(null);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
+  const [isDarkMode, setIsDarkMode] = useState(false);
 
   // Load tenant metadata & authentication
   const fetchTenantData = async () => {
@@ -83,20 +86,38 @@ export default function Home() {
   };
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-[#efeae2] font-sans antialiased">
-      {/* Top Header */}
-      <Header
+    <div className={`flex h-[100dvh] w-full overflow-hidden ${isDarkMode ? 'bg-[#0b1120] text-slate-100' : 'bg-[#f4f6f8] text-[#111b21]'} font-sans antialiased transition-colors duration-300`}>
+      {/* ── Left Floating Pill Navigation Rail (Matching Reference Images 1 & 2) ── */}
+      <FloatingNavRail
         activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
-          if (tab !== 'broadcast') {
-            setInitialSegmentRules(null);
-          }
+          if (tab !== 'broadcast') setInitialSegmentRules(null);
+        }}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
+        onOpenWorkspace={() => {
+          const btn = document.querySelector('header button[title="Open Workspace Menu"]') as HTMLButtonElement;
+          if (btn) btn.click();
         }}
         tenant={tenant}
-        onSeedDemo={handleSeedDemo}
-        isLoadingDemo={isLoadingDemo}
       />
+
+      {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
+        {/* Top Header */}
+        <Header
+          activeTab={activeTab}
+          onTabChange={(tab) => {
+            setActiveTab(tab);
+            if (tab !== 'broadcast') {
+              setInitialSegmentRules(null);
+            }
+          }}
+          tenant={tenant}
+          onSeedDemo={handleSeedDemo}
+          isLoadingDemo={isLoadingDemo}
+        />
 
       {/* Floating System Toast Notice */}
       {seedNotice && (
@@ -106,143 +127,140 @@ export default function Home() {
         </div>
       )}
 
-      {/* Main View Shell */}
-      <main className="flex-1 flex overflow-hidden relative">
-        {activeTab === 'chats' && (
-          <ChatsView
-            tenant={tenant}
-            activeCustomer={activeCustomer}
-            onSelectCustomer={setActiveCustomer}
-            onRefreshWallet={fetchTenantData}
-            onOpenTemplates={() => setActiveTab('templates')}
-            onOpenCalendar={() => setActiveTab('calendar')}
-          />
+        {/* Main Bento View Shell */}
+        <main className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/80 shadow-xs ${isDarkMode ? 'bg-[#0f172a]' : 'bg-white'} transition-all duration-300`}>
+          {activeTab === 'chats' && (
+            <ChatsView
+              tenant={tenant}
+              activeCustomer={activeCustomer}
+              onSelectCustomer={setActiveCustomer}
+              onRefreshWallet={fetchTenantData}
+              onOpenTemplates={() => setActiveTab('templates')}
+              onOpenCalendar={() => setActiveTab('calendar')}
+            />
+          )}
+
+          {activeTab === 'segments' && (
+            <SegmentsView
+              tenant={tenant}
+              onLaunchCampaign={handleLaunchCampaignFromSegment}
+            />
+          )}
+
+          {activeTab === 'templates' && (
+            <TemplatesView
+              tenant={tenant}
+              activeCustomer={activeCustomer}
+              onRefreshWallet={fetchTenantData}
+              onSelectForBroadcast={(tplName) => {
+                setActiveTab('broadcast');
+              }}
+            />
+          )}
+
+          {activeTab === 'simulator' && (
+            <SimulatorView
+              tenant={tenant}
+              onRefreshData={fetchTenantData}
+            />
+          )}
+
+          {activeTab === 'calendar' && (
+            <CalendarView
+              tenant={tenant}
+              activeCustomer={activeCustomer}
+              onRefreshWallet={fetchTenantData}
+            />
+          )}
+
+          {activeTab === 'broadcast' && (
+            <BroadcastView
+              tenant={tenant}
+              onRefreshWallet={fetchTenantData}
+              initialSegmentRules={initialSegmentRules}
+            />
+          )}
+
+          {activeTab === 'connectors' && (
+            <ConnectorsView tenant={tenant} />
+          )}
+
+          {activeTab === 'automation' && (
+            <AutomationView tenant={tenant} />
+          )}
+        </main>
+
+        {/* Floating Bottom Switcher (Matching Fluenta / Ember toggle from user reference images) */}
+        <FloatingBottomSwitch
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+        />
+
+        {/* Mobile Floating Pill Navigation Dock (matching iOS capsule dock) */}
+        {!(activeTab === 'chats' && activeCustomer !== null) && (
+          <nav className="xl:hidden mx-3 mb-3 h-14 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full flex items-center justify-around text-[#54656f] shrink-0 z-30 select-none shadow-xl px-2">
+            <button
+              onClick={() => setActiveTab('chats')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'chats' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Chats</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('automation')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <Workflow className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Studio</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('segments')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'segments' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Audience</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('templates')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'templates' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Templates</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('broadcast')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'broadcast' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Campaigns</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('connectors')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'connectors' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+              }`}
+            >
+              <Plug className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Connect</span>
+            </button>
+          </nav>
         )}
-
-        {activeTab === 'segments' && (
-          <SegmentsView
-            tenant={tenant}
-            onLaunchCampaign={handleLaunchCampaignFromSegment}
-          />
-        )}
-
-        {activeTab === 'templates' && (
-          <TemplatesView
-            tenant={tenant}
-            activeCustomer={activeCustomer}
-            onRefreshWallet={fetchTenantData}
-            onSelectForBroadcast={(tplName) => {
-              setActiveTab('broadcast');
-            }}
-          />
-        )}
-
-        {activeTab === 'simulator' && (
-          <SimulatorView
-            tenant={tenant}
-            onRefreshData={fetchTenantData}
-          />
-        )}
-
-        {activeTab === 'calendar' && (
-          <CalendarView
-            tenant={tenant}
-            activeCustomer={activeCustomer}
-            onRefreshWallet={fetchTenantData}
-          />
-        )}
-
-        {activeTab === 'broadcast' && (
-          <BroadcastView
-            tenant={tenant}
-            onRefreshWallet={fetchTenantData}
-            initialSegmentRules={initialSegmentRules}
-          />
-        )}
-
-        {activeTab === 'connectors' && (
-          <ConnectorsView tenant={tenant} />
-        )}
-
-        {activeTab === 'automation' && (
-          <AutomationView tenant={tenant} />
-        )}
-      </main>
-
-      {/* Mobile Bottom Navigation Dock (Hidden when inside active chat on mobile) */}
-      {!(activeTab === 'chats' && activeCustomer !== null) && (
-        <nav className="xl:hidden min-h-[56px] pb-2 pt-1 bg-white border-t border-[#e9edef] grid grid-cols-7 w-full text-[#54656f] shrink-0 z-30 select-none shadow-xs px-0.5">
-          <button
-            onClick={() => setActiveTab('chats')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'chats' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Chats</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('automation')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'automation' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Workflow className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Automate</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('segments')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'segments' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Segments</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('templates')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'templates' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Templates</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('calendar')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'calendar' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Calendar className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Calendar</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('broadcast')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'broadcast' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Megaphone className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Broadcast</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('connectors')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-0.5 min-w-0 ${
-              activeTab === 'connectors' ? 'text-[#008069] font-bold' : 'hover:text-[#111b21]'
-            }`}
-          >
-            <Plug className="w-4 h-4 shrink-0" />
-            <span className="text-[9px] truncate w-full text-center">Connect</span>
-          </button>
-        </nav>
-      )}
+      </div>
     </div>
   );
 }
