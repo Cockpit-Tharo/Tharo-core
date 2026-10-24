@@ -2267,7 +2267,8 @@
 
     // Mouse Wheel: Ctrl/Cmd + Wheel = Zoom; Wheel / 2-finger swipe = Pan
     canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
       if (e.ctrlKey || e.metaKey) {
         const zoomDelta = -e.deltaY * 0.005;
         const nextZoom = Math.max(0.4, Math.min(2.0, currentZoom + zoomDelta));
@@ -2277,6 +2278,21 @@
         panX -= e.deltaX;
         panY -= e.deltaY;
         applyTransform();
+      }
+    }, { passive: false });
+
+    // Prevent Safari macOS/iOS full page pinch-zoom gestures
+    const preventGesture = (e) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    canvas.addEventListener('gesturestart', preventGesture, { passive: false });
+    canvas.addEventListener('gesturechange', preventGesture, { passive: false });
+    canvas.addEventListener('gestureend', preventGesture, { passive: false });
+
+    // Fallback: If Ctrl/Cmd + wheel fires anywhere inside canvas, stop browser page zoom
+    window.addEventListener('wheel', (e) => {
+      if ((e.ctrlKey || e.metaKey) && canvas.contains(e.target)) {
+        if (e.cancelable) e.preventDefault();
       }
     }, { passive: false });
 

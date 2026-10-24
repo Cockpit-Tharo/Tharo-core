@@ -385,19 +385,55 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
     setTouchPinchDist(null);
   };
 
-  // Wheel zoom (Ctrl+wheel / Trackpad pinch) & Trackpad scroll pan
-  const handleWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const zoomDelta = -e.deltaY * 0.005;
-      setZoom(z => Math.min(2.0, Math.max(0.4, Number((z + zoomDelta).toFixed(2)))));
-    } else {
-      setPan(p => ({
-        x: p.x - e.deltaX,
-        y: p.y - e.deltaY
-      }));
-    }
-  };
+  // Native non-passive Wheel & Gesture listeners to completely isolate canvas zooming from browser zoom
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Prevent browser default page zoom or page scrolling
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+
+      if (e.ctrlKey || e.metaKey) {
+        // Trackpad pinch-to-zoom or Ctrl/Cmd + Wheel zoom
+        const zoomDelta = -e.deltaY * 0.005;
+        setZoom(z => Math.min(2.0, Math.max(0.4, Number((z + zoomDelta).toFixed(2)))));
+      } else {
+        // Trackpad 2-finger scroll or wheel panning
+        setPan(p => ({
+          x: p.x - e.deltaX,
+          y: p.y - e.deltaY
+        }));
+      }
+    };
+
+    // Prevent Safari whole-page pinch-zoom gestures
+    const preventGesture = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+    };
+
+    // Fallback: If wheel event with ctrl/meta fires anywhere inside canvas, prevent browser zoom
+    const onWindowWheel = (e: WheelEvent) => {
+      if ((e.ctrlKey || e.metaKey) && el.contains(e.target as Node)) {
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', preventGesture, { passive: false });
+    el.addEventListener('gesturechange', preventGesture, { passive: false });
+    el.addEventListener('gestureend', preventGesture, { passive: false });
+    window.addEventListener('wheel', onWindowWheel, { passive: false });
+
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', preventGesture);
+      el.removeEventListener('gesturechange', preventGesture);
+      el.removeEventListener('gestureend', preventGesture);
+      window.removeEventListener('wheel', onWindowWheel);
+    };
+  }, []);
 
   // Connect Nodes
   const handlePortClick = (e: React.MouseEvent, nodeId: string, isSource: boolean) => {
@@ -738,7 +774,6 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           onTouchMove={handleCanvasMove}
           onMouseUp={handleCanvasEnd}
           onTouchEnd={handleCanvasEnd}
-          onWheel={handleWheel}
           className="flex-1 w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc]"
           style={{
             backgroundImage: 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
