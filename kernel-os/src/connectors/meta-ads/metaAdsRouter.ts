@@ -126,4 +126,65 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * GET /api/meta-ads/config
+ * Returns current Meta Ads / CAPI integration status
+ */
+router.get('/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    const metaConfig = tenant?.integrations?.metaAds;
+
+    const pixelId = metaConfig?.pixelId || process.env.META_PIXEL_ID || '';
+    const hasToken = Boolean(metaConfig?.accessToken || process.env.META_SYSTEM_USER_TOKEN);
+
+    return res.json({
+      success: true,
+      configured: Boolean(pixelId && hasToken),
+      pixelId: pixelId ? `${pixelId.slice(0, 4)}••••${pixelId.slice(-4)}` : '',
+      testEventCode: metaConfig?.testEventCode || '',
+      webhookUrl: 'https://api.tharo.tech/api/meta-ads/webhook',
+      verifyToken: 'tharo_meta_verify_token_secure'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * PUT /api/meta-ads/config
+ * Saves merchant Meta Pixel ID and Conversions API System User Access Token
+ */
+router.put('/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+
+    const { pixelId, accessToken, testEventCode } = req.body;
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (!tenant.integrations) {
+      tenant.integrations = {};
+    }
+
+    tenant.integrations.metaAds = {
+      enabled: Boolean(pixelId && accessToken),
+      pixelId: pixelId?.trim(),
+      accessToken: accessToken?.trim(),
+      testEventCode: testEventCode?.trim()
+    };
+
+    await tenant.save();
+
+    return res.json({
+      success: true,
+      message: 'Meta Ads & Conversions API credentials saved successfully.'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;

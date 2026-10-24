@@ -26,11 +26,15 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId) : null;
 
+    const rzpConfig = tenant?.paymentGateways?.razorpay;
+    const stripeConfig = tenant?.paymentGateways?.stripe;
+    const upiConfig = tenant?.paymentGateways?.upiDirect;
+
     const hasRazorpay = Boolean(
-      tenant?.paymentGateways?.razorpay?.keyId || process.env.RAZORPAY_KEY_ID
+      rzpConfig?.keyId || process.env.RAZORPAY_KEY_ID
     );
     const hasStripe = Boolean(
-      tenant?.paymentGateways?.stripe?.secretKey || process.env.STRIPE_SECRET_KEY
+      stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY
     );
 
     return res.json({
@@ -39,19 +43,81 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
         razorpay: {
           enabled: hasRazorpay,
           displayName: 'Razorpay (UPI, GPay, PhonePe, Cards)',
-          supportedCurrencies: ['INR']
+          supportedCurrencies: ['INR'],
+          keyIdMasked: rzpConfig?.keyId ? `${rzpConfig.keyId.slice(0, 10)}••••` : (process.env.RAZORPAY_KEY_ID ? 'Configured (Env)' : ''),
+          hasWebhookSecret: Boolean(rzpConfig?.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET)
         },
         stripe: {
           enabled: hasStripe,
           displayName: 'Stripe (Global Credit/Debit Cards, Apple Pay)',
-          supportedCurrencies: ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD']
+          supportedCurrencies: ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD'],
+          publishableKeyMasked: stripeConfig?.publishableKey ? `${stripeConfig.publishableKey.slice(0, 8)}••••` : (process.env.STRIPE_PUBLISHABLE_KEY ? 'Configured (Env)' : ''),
+          hasWebhookSecret: Boolean(stripeConfig?.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET)
         },
         upiDirect: {
           enabled: true,
           displayName: 'Direct NPCI UPI (Zero Transaction Fee)',
-          supportedCurrencies: ['INR']
+          supportedCurrencies: ['INR'],
+          vpa: upiConfig?.vpa || 'merchant@upi',
+          payeeName: upiConfig?.payeeName || tenant?.name || 'Tharo Clinic'
         }
       }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * PUT /api/payments/gateways/config
+ * Saves merchant API credentials for Razorpay, Stripe, or Direct UPI
+ */
+router.put('/gateways/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) {
+      return res.status(400).json({ error: 'Tenant context required.' });
+    }
+
+    const { gateway, config } = req.body;
+    if (!gateway || !config) {
+      return res.status(400).json({ error: 'gateway and config are required.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (!tenant.paymentGateways) {
+      tenant.paymentGateways = {};
+    }
+
+    if (gateway === 'razorpay') {
+      tenant.paymentGateways.razorpay = {
+        enabled: config.enabled !== false,
+        keyId: config.keyId?.trim(),
+        keySecret: config.keySecret?.trim(),
+        webhookSecret: config.webhookSecret?.trim()
+      };
+    } else if (gateway === 'stripe') {
+      tenant.paymentGateways.stripe = {
+        enabled: config.enabled !== false,
+        publishableKey: config.publishableKey?.trim(),
+        secretKey: config.secretKey?.trim(),
+        webhookSecret: config.webhookSecret?.trim()
+      };
+    } else if (gateway === 'upiDirect') {
+      tenant.paymentGateways.upiDirect = {
+        enabled: config.enabled !== false,
+        vpa: config.vpa?.trim(),
+        payeeName: config.payeeName?.trim()
+      };
+    }
+
+    await tenant.save();
+
+    return res.json({
+      success: true,
+      message: `${gateway.toUpperCase()} configuration saved successfully.`
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

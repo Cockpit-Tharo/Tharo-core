@@ -213,4 +213,63 @@ router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * GET /api/telephony/config
+ * Returns active telephony configuration status
+ */
+router.get('/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    const telConfig = tenant?.integrations?.telephony;
+
+    const hasTwilio = Boolean(telConfig?.twilioAccountSid || process.env.TWILIO_ACCOUNT_SID);
+
+    return res.json({
+      success: true,
+      twilioConfigured: hasTwilio,
+      accountSidMasked: telConfig?.twilioAccountSid ? `${telConfig.twilioAccountSid.slice(0, 6)}••••` : (process.env.TWILIO_ACCOUNT_SID ? 'Configured (Env)' : ''),
+      phoneNumber: telConfig?.twilioPhoneNumber || process.env.TWILIO_PHONE_NUMBER || '+1 (555) 019-2831',
+      whatsappVoipEnabled: true
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * PUT /api/telephony/config
+ * Saves merchant Twilio credentials
+ */
+router.put('/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+
+    const { twilioAccountSid, twilioAuthToken, twilioPhoneNumber } = req.body;
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (!tenant.integrations) {
+      tenant.integrations = {};
+    }
+
+    tenant.integrations.telephony = {
+      enabled: Boolean(twilioAccountSid && twilioAuthToken),
+      twilioAccountSid: twilioAccountSid?.trim(),
+      twilioAuthToken: twilioAuthToken?.trim(),
+      twilioPhoneNumber: twilioPhoneNumber?.trim()
+    };
+
+    await tenant.save();
+
+    return res.json({
+      success: true,
+      message: 'Telephony & Twilio credentials saved successfully.'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;

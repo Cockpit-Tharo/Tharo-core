@@ -80,6 +80,27 @@ export interface ITenant extends Document {
       secretKey?: string;
       webhookSecret?: string;
     };
+    upiDirect?: {
+      enabled: boolean;
+      vpa?: string;
+      payeeName?: string;
+    };
+  };
+
+  // Modular integrations (Meta Ads CAPI, Telephony/Twilio)
+  integrations?: {
+    metaAds?: {
+      enabled: boolean;
+      pixelId?: string;
+      accessToken?: string;
+      testEventCode?: string;
+    };
+    telephony?: {
+      enabled: boolean;
+      twilioAccountSid?: string;
+      twilioAuthToken?: string;
+      twilioPhoneNumber?: string;
+    };
   };
 
   active: boolean;
@@ -166,6 +187,25 @@ const TenantSchema = new Schema<ITenant>({
       publishableKey: { type: String, trim: true },
       secretKey: { type: String, trim: true },
       webhookSecret: { type: String, trim: true }
+    },
+    upiDirect: {
+      enabled: { type: Boolean, default: true },
+      vpa: { type: String, trim: true },
+      payeeName: { type: String, trim: true }
+    }
+  },
+  integrations: {
+    metaAds: {
+      enabled: { type: Boolean, default: false },
+      pixelId: { type: String, trim: true },
+      accessToken: { type: String, trim: true },
+      testEventCode: { type: String, trim: true }
+    },
+    telephony: {
+      enabled: { type: Boolean, default: false },
+      twilioAccountSid: { type: String, trim: true },
+      twilioAuthToken: { type: String, trim: true },
+      twilioPhoneNumber: { type: String, trim: true }
     }
   },
   active: { type: Boolean, default: true }
