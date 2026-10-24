@@ -47,6 +47,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'templates', label: 'Templates', icon: <FileText className="w-3.5 h-3.5" /> },
     { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-3.5 h-3.5" /> },
     { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-3.5 h-3.5" /> },
+    { id: 'connectors', label: 'Connectors', icon: <Plug className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -257,13 +258,26 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                   </div>
 
+                  {/* Open Connectors Hub Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTabChange('connectors');
+                      setIsWorkspaceOpen(false);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs"
+                  >
+                    <Plug className="w-3.5 h-3.5" />
+                    <span>Manage Connectors Hub (Payments, CAPI, Calls)</span>
+                  </button>
+
                   {/* Add / Connect Custom Adapter Button */}
                   <button
                     type="button"
                     onClick={() => setShowAdapterInfo(true)}
                     className="w-full py-2 px-3 rounded-lg border border-dashed border-[#008069]/40 hover:border-[#008069] bg-[#008069]/5 text-[#008069] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                   >
-                    <span>+ Connect Custom Adapter</span>
+                    <span>+ Connect Custom Domain Adapter</span>
                   </button>
                 </div>
               </div>

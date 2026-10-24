@@ -14,7 +14,10 @@ import {
   CheckCircle,
   FileText,
   AlertTriangle,
-  RotateCcw
+  RotateCcw,
+  CreditCard,
+  PhoneCall,
+  Target
 } from 'lucide-react';
 
 interface CustomerDrawerProps {
@@ -35,6 +38,80 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [currentLeadStage, setCurrentLeadStage] = useState(customer.leadStage || 'new');
   const [currentStatus, setCurrentStatus] = useState(customer.chatStatus || 'open');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [quickPaymentNotice, setQuickPaymentNotice] = useState<string | null>(null);
+  const [isQuickActionLoading, setIsQuickActionLoading] = useState(false);
+
+  const handleSendPaymentLink = async () => {
+    setIsQuickActionLoading(true);
+    setQuickPaymentNotice(null);
+    try {
+      await apiClient('/api/payments/razorpay/create-link', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: customer._id,
+          amount: 500,
+          description: 'Consultation & Service Deposit',
+          customerPhone: customer.phone,
+          customerName: customer.name,
+          notifyViaWhatsApp: true
+        })
+      });
+      setQuickPaymentNotice('Payment link sent via WhatsApp!');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } catch (err: any) {
+      setQuickPaymentNotice(err.message || 'Payment link creation failed');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } finally {
+      setIsQuickActionLoading(false);
+    }
+  };
+
+  const handleSyncMetaCAPI = async () => {
+    setIsQuickActionLoading(true);
+    setQuickPaymentNotice(null);
+    try {
+      await apiClient('/api/meta-ads/capi/event', {
+        method: 'POST',
+        body: JSON.stringify({
+          eventName: 'QualifiedLead',
+          customerId: customer._id,
+          userPhone: customer.phone,
+          value: 1000,
+          currency: 'INR'
+        })
+      });
+      setQuickPaymentNotice('Synced Qualified Lead with Meta CAPI!');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } catch (err: any) {
+      setQuickPaymentNotice(err.message || 'CAPI sync failed');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } finally {
+      setIsQuickActionLoading(false);
+    }
+  };
+
+  const handleWhatsAppCallInvite = async () => {
+    setIsQuickActionLoading(true);
+    setQuickPaymentNotice(null);
+    try {
+      await apiClient('/api/telephony/whatsapp/send-call-invite', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: tenant?.id,
+          toPhone: customer.phone,
+          agentName: 'Customer Support Lead',
+          slotText: 'now or in next 15 minutes'
+        })
+      });
+      setQuickPaymentNotice('Call invitation button sent on WhatsApp!');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } catch (err: any) {
+      setQuickPaymentNotice(err.message || 'Call invite failed');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } finally {
+      setIsQuickActionLoading(false);
+    }
+  };
 
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,6 +280,57 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             <option value="won">Won / Closed</option>
             <option value="lost">Lost</option>
           </select>
+        </div>
+
+        {/* Connected Quick Actions (Payments, Calling, CAPI) */}
+        <div className="p-2.5 bg-[#008069]/5 rounded-xl border border-[#008069]/20 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-[#008069] uppercase tracking-wider">
+              Connected Fast Actions
+            </span>
+            {isQuickActionLoading && <RotateCcw className="w-3 h-3 text-[#008069] animate-spin" />}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={handleSendPaymentLink}
+              disabled={isQuickActionLoading}
+              className="p-1.5 rounded-lg bg-white border border-[#d1d7db] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 disabled:opacity-50"
+              title="Generate & send Razorpay link on WhatsApp"
+            >
+              <CreditCard className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="text-[10px] font-semibold text-[#111b21]">Pay Link</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleWhatsAppCallInvite}
+              disabled={isQuickActionLoading}
+              className="p-1.5 rounded-lg bg-white border border-[#d1d7db] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 disabled:opacity-50"
+              title="Send WhatsApp Call Us Button"
+            >
+              <PhoneCall className="w-3.5 h-3.5 text-teal-600" />
+              <span className="text-[10px] font-semibold text-[#111b21]">Call Us</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSyncMetaCAPI}
+              disabled={isQuickActionLoading}
+              className="p-1.5 rounded-lg bg-white border border-[#d1d7db] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 disabled:opacity-50"
+              title="Send Qualified Lead milestone to Meta CAPI"
+            >
+              <Target className="w-3.5 h-3.5 text-blue-600" />
+              <span className="text-[10px] font-semibold text-[#111b21]">Meta CAPI</span>
+            </button>
+          </div>
+
+          {quickPaymentNotice && (
+            <div className="text-[10px] text-emerald-700 font-semibold text-center bg-white p-1 rounded border border-emerald-200">
+              {quickPaymentNotice}
+            </div>
+          )}
         </div>
 
         {/* Tags Studio */}
