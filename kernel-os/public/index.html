@@ -1015,131 +1015,249 @@
             <!-- SVG Bezier Connectors Layer -->
             <svg class="canvas-svg-layer" id="studioSvgLayer" width="100%" height="100%">
               <!-- Path 1: Trigger -> Send Template -->
-              <path id="svgPath1" d="M 370 185 C 445 185, 445 260, 520 260" stroke="#008069" stroke-width="2.5" fill="none" stroke-dasharray="6,4"></path>
+              <path id="svgPath1" d="M 330 185 C 380 185, 380 185, 430 185" stroke="#008069" stroke-width="2.5" fill="none" stroke-dasharray="6,4"></path>
               <!-- Path 2: Send Template -> Time Delay -->
-              <path id="svgPath2" d="M 800 260 C 850 260, 850 260, 900 260" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
-              <!-- Path 3: Time Delay -> Razorpay -->
-              <path id="svgPath3" d="M 1160 260 C 1220 260, 1220 170, 1280 170" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
-              <!-- Path 4: Razorpay -> Meta CAPI -->
-              <path id="svgPath4" d="M 1540 170 C 1600 170, 1220 380, 1280 380" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <path id="svgPath2" d="M 700 185 C 745 185, 745 185, 790 185" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <!-- Path 3: Time Delay -> True/False Condition -->
+              <path id="svgPath3" d="M 1060 185 C 1100 185, 1100 185, 1140 185" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <!-- Path 4 (False branch): Condition -> Send Razorpay Payment Link -->
+              <path id="svgPathFalse" d="M 1410 215 C 1460 215, 1460 295, 1510 295" stroke="#ef4444" stroke-width="2.5" fill="none"></path>
+              <!-- Path 5: Razorpay Payment Link -> Meta CAPI Purchase -->
+              <path id="svgPath4" d="M 1780 295 C 1830 295, 1830 145, 1880 145" stroke="#94a3b8" stroke-width="2.5" fill="none"></path>
+              <!-- Path 6 (True branch): Condition -> Direct Meta CAPI / Confirmation -->
+              <path id="svgPathTrue" d="M 1410 145 C 1645 145, 1645 145, 1880 145" stroke="#10b981" stroke-width="2" fill="none" stroke-dasharray="4,4"></path>
             </svg>
 
             <!-- Pre-loaded Connected Nodes matching Image 2 -->
             <!-- NODE 1: TRIGGER (On Lead from CTWA) -->
-            <div class="wf-node wf-node-trigger" id="wfNode1" style="left: 90px; top: 110px;">
+            <div class="wf-node wf-node-trigger" id="wfNode1" style="left: 60px; top: 100px;">
               <div class="wf-node-header">
                 <div class="wf-node-badge">TRIGGER</div>
                 <div class="wf-node-title">
                   <span>🔆 On Lead from CTWA</span>
                 </div>
-                <span class="wf-node-menu">⋮</span>
+                <span class="wf-node-menu" data-node="wfNode1" title="Configure Node">⋮</span>
               </div>
               <div class="wf-node-body">
                 <div class="wf-field">
                   <label>Connected Account</label>
-                  <div class="wf-input-select">
-                    <span class="wf-avatar-mini">🏢</span>
-                    <span>Acme Inc</span>
-                    <span class="wf-select-arrow">▾</span>
-                  </div>
+                  <select class="wf-select-control" id="node1Account">
+                    <option value="acme" selected>🏢 Acme Health &amp; Realty Inc</option>
+                    <option value="clinic">🏥 Tharo Clinic Global</option>
+                    <option value="salon">✂️ Luxe Salon &amp; MedSpa</option>
+                  </select>
                 </div>
                 <div class="wf-field">
                   <label>Ad Set</label>
-                  <div class="wf-input-select">
-                    <span>All Ad Sets</span>
-                    <span class="wf-select-arrow">▾</span>
-                  </div>
+                  <select class="wf-select-control" id="node1AdSet">
+                    <option value="all" selected>All Ad Sets (Broad Andromeda)</option>
+                    <option value="retargeting">Retargeting • 30d Visitors</option>
+                    <option value="lookalike">Lookalike 1% High LTV Buyers</option>
+                  </select>
                 </div>
                 <div class="wf-field">
                   <label>Select Campaigns</label>
-                  <div class="wf-input-select">
-                    <span>Summer Offers</span>
-                    <span class="wf-select-arrow">▾</span>
-                  </div>
+                  <select class="wf-select-control" id="node1Campaign">
+                    <option value="summer" selected>Summer Offers 2026 (Scale)</option>
+                    <option value="vip">VIP Consultation CTWA</option>
+                    <option value="festival">Festival Flash Offer</option>
+                  </select>
                 </div>
               </div>
               <div class="wf-port wf-port-out" title="Output port" data-node="wfNode1"></div>
             </div>
 
             <!-- NODE 2: ACTION (Send Template) matching Image 2 -->
-            <div class="wf-node wf-node-action" id="wfNode2" style="left: 520px; top: 185px;">
+            <div class="wf-node wf-node-action" id="wfNode2" style="left: 430px; top: 110px;">
               <div class="wf-port wf-port-in" title="Input port" data-node="wfNode2"></div>
               <div class="wf-node-header">
                 <div class="wf-node-badge wf-badge-msg">MESSAGING</div>
                 <div class="wf-node-title">
                   <span>✉️ Send Template</span>
                 </div>
-                <span class="wf-node-menu">⋮</span>
+                <span class="wf-node-menu" data-node="wfNode2" title="Configure Node">⋮</span>
               </div>
               <div class="wf-node-body">
                 <div class="wf-field">
                   <label>Select Template</label>
-                  <div class="wf-input-select">
-                    <span>Summer offer carousel</span>
-                    <span class="wf-select-arrow">▾</span>
-                  </div>
+                  <select class="wf-select-control" id="node2Template">
+                    <option value="summer_carousel" selected>Summer offer carousel (Approved)</option>
+                    <option value="consult_booking">Consultation booking v2 (Approved)</option>
+                    <option value="instant_video">Instant welcome video (Approved)</option>
+                  </select>
                 </div>
-                <div class="wf-node-hint">Sends approved Meta interactive carousel</div>
+                <div class="wf-node-hint">Sends approved Meta interactive carousel message</div>
               </div>
               <div class="wf-port wf-port-out" title="Output port" data-node="wfNode2"></div>
             </div>
 
             <!-- NODE 3: LOGIC (Time Delay) -->
-            <div class="wf-node wf-node-logic" id="wfNode3" style="left: 900px; top: 195px;">
+            <div class="wf-node wf-node-logic" id="wfNode3" style="left: 790px; top: 120px;">
               <div class="wf-port wf-port-in" title="Input port" data-node="wfNode3"></div>
               <div class="wf-node-header">
                 <div class="wf-node-badge wf-badge-logic">LOGIC</div>
                 <div class="wf-node-title">
                   <span>⏱️ Time Delay</span>
                 </div>
-                <span class="wf-node-menu">⋮</span>
+                <span class="wf-node-menu" data-node="wfNode3" title="Configure Node">⋮</span>
               </div>
               <div class="wf-node-body">
                 <div class="wf-field">
                   <label>Wait Duration</label>
-                  <div class="wf-input-static">15 Minutes</div>
+                  <select class="wf-select-control" id="node3Duration">
+                    <option value="5">5 Minutes (Fast Triage)</option>
+                    <option value="15" selected>15 Minutes (Recommended)</option>
+                    <option value="60">1 Hour</option>
+                    <option value="1440">24 Hours (Next Day Follow-up)</option>
+                  </select>
                 </div>
+                <div class="wf-node-hint">Allows lead window to respond before qualification</div>
               </div>
               <div class="wf-port wf-port-out" title="Output port" data-node="wfNode3"></div>
             </div>
 
+            <!-- NODE 3b: LOGIC (True or False Condition with Dual Branch Ports) -->
+            <div class="wf-node wf-node-logic" id="wfNodeCondition" style="left: 1140px; top: 100px;">
+              <div class="wf-port wf-port-in" title="Input port" data-node="wfNodeCondition"></div>
+              <div class="wf-node-header">
+                <div class="wf-node-badge wf-badge-logic">LOGIC</div>
+                <div class="wf-node-title">
+                  <span>🔀 True / False Condition</span>
+                </div>
+                <span class="wf-node-menu" data-node="wfNodeCondition" title="Configure Node">⋮</span>
+              </div>
+              <div class="wf-node-body">
+                <div class="wf-field">
+                  <label>Evaluation Rule</label>
+                  <select class="wf-select-control" id="nodeCondField">
+                    <option value="advance_paid" selected>Advance Paid == True</option>
+                    <option value="lead_score">Lead Score &gt; 80</option>
+                    <option value="intent">Intent == High Priority</option>
+                  </select>
+                </div>
+                <div class="wf-node-hint">Branches based on live customer status</div>
+              </div>
+              <!-- Dual Branch Output Ports -->
+              <span class="branch-label-hint branch-label-true">TRUE</span>
+              <div class="wf-port-branch wf-port-true" title="Branch: Condition is TRUE" data-node="wfNodeCondition" data-branch="true">✓</div>
+              <span class="branch-label-hint branch-label-false">FALSE</span>
+              <div class="wf-port-branch wf-port-false" title="Branch: Condition is FALSE" data-node="wfNodeCondition" data-branch="false">✕</div>
+            </div>
+
             <!-- NODE 4: CONNECTORS (Send Razorpay Payment Link) -->
-            <div class="wf-node wf-node-pay" id="wfNode4" style="left: 1280px; top: 95px;">
+            <div class="wf-node wf-node-pay" id="wfNode4" style="left: 1510px; top: 215px;">
               <div class="wf-port wf-port-in" title="Input port" data-node="wfNode4"></div>
               <div class="wf-node-header">
                 <div class="wf-node-badge wf-badge-pay">PAYMENTS</div>
                 <div class="wf-node-title">
                   <span>💳 Send Razorpay Link</span>
                 </div>
-                <span class="wf-node-menu">⋮</span>
+                <span class="wf-node-menu" data-node="wfNode4" title="Configure Node">⋮</span>
               </div>
               <div class="wf-node-body">
                 <div class="wf-field">
                   <label>Amount (INR ₹)</label>
-                  <div class="wf-input-static">₹ 1,500.00 • Consultation Advance</div>
+                  <input type="text" class="wf-input-control" id="node4Amount" value="₹ 1,500.00" placeholder="e.g. ₹ 1,500.00">
+                </div>
+                <div class="wf-field">
+                  <label>Payment Purpose</label>
+                  <input type="text" class="wf-input-control" id="node4Desc" value="Consultation Advance Token" placeholder="Purpose">
                 </div>
               </div>
               <div class="wf-port wf-port-out" title="Output port" data-node="wfNode4"></div>
             </div>
 
             <!-- NODE 5: CONNECTORS (Dispatch Meta CAPI Purchase) -->
-            <div class="wf-node wf-node-capi" id="wfNode5" style="left: 1280px; top: 305px;">
+            <div class="wf-node wf-node-capi" id="wfNode5" style="left: 1880px; top: 85px;">
               <div class="wf-port wf-port-in" title="Input port" data-node="wfNode5"></div>
               <div class="wf-node-header">
                 <div class="wf-node-badge wf-badge-capi">META ADS</div>
                 <div class="wf-node-title">
                   <span>🎯 Meta CAPI Purchase</span>
                 </div>
-                <span class="wf-node-menu">⋮</span>
+                <span class="wf-node-menu" data-node="wfNode5" title="Configure Node">⋮</span>
               </div>
               <div class="wf-node-body">
                 <div class="wf-field">
-                  <label>Event Name</label>
-                  <div class="wf-input-static">Purchase (Conversion Value: ₹1500)</div>
+                  <label>Conversion Event</label>
+                  <select class="wf-select-control" id="node5Event">
+                    <option value="Purchase" selected>Purchase (Value: ₹1,500)</option>
+                    <option value="Schedule">Schedule Appointment</option>
+                    <option value="Lead">Lead Qualified</option>
+                  </select>
                 </div>
-                <div class="wf-node-hint">Feedback loop unlocks 24% lower CPL</div>
+                <div class="wf-node-hint">Instant feedback loop unlocks 24% lower CPL via Andromeda</div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Node Configuration Inspector Slide-out Drawer -->
+        <div class="studio-inspector-drawer" id="studioInspectorDrawer">
+          <div class="inspector-header">
+            <h3 id="inspectorTitle">Node Inspector</h3>
+            <button id="btnCloseInspector" style="background:none;border:none;cursor:pointer;font-size:16px;color:#94a3b8;padding:4px;">✕</button>
+          </div>
+          <div class="inspector-body" id="inspectorBody">
+            <div class="inspector-field">
+              <label>Selected Node</label>
+              <input type="text" class="wf-input-control" id="inspNodeLabel" readonly>
+            </div>
+            <div class="inspector-field">
+              <label>Category</label>
+              <input type="text" class="wf-input-control" id="inspNodeCategory" readonly>
+            </div>
+            <div class="inspector-field">
+              <label>Execution Trigger Mode</label>
+              <select class="wf-select-control" id="inspExecutionMode">
+                <option value="auto" selected>Synchronous Real-time Webhook</option>
+                <option value="queued">Asynchronous BullMQ Queue</option>
+                <option value="retry">Retry with Exponential Backoff</option>
+              </select>
+              <div class="inspector-field-hint">Kernel OS handles retry policies and dead-letter queues.</div>
+            </div>
+            <div class="inspector-field">
+              <label>Meta CAPI Attribution</label>
+              <select class="wf-select-control" id="inspAttribution">
+                <option value="fbclid" selected>Auto-extract fbclid &amp; Hash Phone (SHA256)</option>
+                <option value="manual">Manual Conversion Token</option>
+              </select>
+              <div class="inspector-field-hint">Ensures 9.8/10 Event Quality Score on Meta Graph API.</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btnApplyInspector" style="margin-top: 10px; width: 100%;">Apply Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulated WhatsApp Phone Frame Modal -->
+      <div class="studio-phone-modal-overlay" id="studioPhoneModal" style="display: none;">
+        <div class="studio-phone-frame">
+          <div class="phone-speaker-notch"></div>
+          <div class="phone-chat-header">
+            <div class="phone-user-info">
+              <div class="phone-avatar">🏢</div>
+              <div>
+                <div style="font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px;">
+                  <span>Acme Health &amp; Realty</span>
+                  <span style="font-size: 11px; color: #a7f3d0;">✓</span>
+                </div>
+                <div style="font-size: 10px; opacity: 0.85;">WhatsApp Official Business Account</div>
+              </div>
+            </div>
+            <button class="btn-close-sim-phone" id="btnClosePhoneSim">✕</button>
+          </div>
+
+          <!-- Phone Chat Scrollable Canvas -->
+          <div class="phone-chat-canvas" id="phoneChatCanvas">
+            <!-- Dynamically populated with chat bubbles during simulation -->
+          </div>
+
+          <div class="phone-chat-footer">
+            <div class="phone-sim-status" id="phoneSimStatus">
+              <span class="status-indicator-dot"></span>
+              <span>Workflow active • Listening for events</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btnReplayPhoneSim" style="font-size: 10px; padding: 4px 8px;">Replay</button>
           </div>
         </div>
       </div>

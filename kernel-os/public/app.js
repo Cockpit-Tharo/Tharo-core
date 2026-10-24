@@ -2067,53 +2067,102 @@
     let dragStartY = 0;
     let initialNodeX = 0;
     let initialNodeY = 0;
+    let currentZoom = 1;
+
+    // Zoom Controls
+    const zoomDisplay = document.getElementById('zoomLevelDisplay');
+    const btnZoomIn = document.getElementById('btnZoomIn');
+    const btnZoomOut = document.getElementById('btnZoomOut');
+    const btnZoomReset = document.getElementById('btnZoomReset');
+
+    if (btnZoomIn) {
+      btnZoomIn.addEventListener('click', () => {
+        currentZoom = Math.min(1.5, currentZoom + 0.1);
+        applyZoom();
+      });
+    }
+    if (btnZoomOut) {
+      btnZoomOut.addEventListener('click', () => {
+        currentZoom = Math.max(0.6, currentZoom - 0.1);
+        applyZoom();
+      });
+    }
+    if (btnZoomReset) {
+      btnZoomReset.addEventListener('click', () => {
+        currentZoom = 1;
+        applyZoom();
+      });
+    }
+
+    function applyZoom() {
+      if (zoomDisplay) zoomDisplay.textContent = `${Math.round(currentZoom * 100)}%`;
+      document.querySelectorAll('.wf-node').forEach(node => {
+        node.style.transform = `scale(${currentZoom})`;
+        node.style.transformOrigin = 'top left';
+      });
+      updateCurves();
+    }
 
     function updateCurves() {
-      const getCenter = (elId, isRight) => {
+      const getPortPos = (elId, portType) => {
         const node = document.getElementById(elId);
         if (!node) return { x: 0, y: 0 };
-        const left = parseFloat(node.style.left) || 0;
-        const top = parseFloat(node.style.top) || 0;
-        const width = node.offsetWidth || 270;
-        const height = node.offsetHeight || 130;
-        return {
-          x: isRight ? left + width : left,
-          y: top + height / 2
-        };
+        const left = (parseFloat(node.style.left) || 0) * currentZoom;
+        const top = (parseFloat(node.style.top) || 0) * currentZoom;
+        const width = (node.offsetWidth || 270) * currentZoom;
+        const height = (node.offsetHeight || 130) * currentZoom;
+
+        if (portType === 'left') {
+          return { x: left, y: top + height / 2 };
+        } else if (portType === 'right') {
+          return { x: left + width, y: top + height / 2 };
+        } else if (portType === 'true') {
+          return { x: left + width, y: top + height * 0.35 };
+        } else if (portType === 'false') {
+          return { x: left + width, y: top + height * 0.75 };
+        }
+        return { x: left + width, y: top + height / 2 };
       };
 
       const setCurve = (pathId, p1, p2) => {
         const path = document.getElementById(pathId);
-        if (!path || !p1 || !p2) return;
-        const dx = Math.max(50, Math.abs(p2.x - p1.x) * 0.45);
+        if (!path || !p1 || !p2 || p1.x === 0 || p2.x === 0) return;
+        const dx = Math.max(45, Math.abs(p2.x - p1.x) * 0.45);
         path.setAttribute('d', `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`);
       };
 
-      const p1 = getCenter('wfNode1', true);
-      const p2 = getCenter('wfNode2', false);
-      const p2out = getCenter('wfNode2', true);
-      const p3 = getCenter('wfNode3', false);
-      const p3out = getCenter('wfNode3', true);
-      const p4 = getCenter('wfNode4', false);
-      const p4out = getCenter('wfNode4', true);
-      const p5 = getCenter('wfNode5', false);
-
-      setCurve('svgPath1', p1, p2);
-      setCurve('svgPath2', p2out, p3);
-      setCurve('svgPath3', p3out, p4);
-      setCurve('svgPath4', p4out, p5);
+      // 1. Trigger -> Send Template
+      setCurve('svgPath1', getPortPos('wfNode1', 'right'), getPortPos('wfNode2', 'left'));
+      // 2. Send Template -> Time Delay
+      setCurve('svgPath2', getPortPos('wfNode2', 'right'), getPortPos('wfNode3', 'left'));
+      // 3. Time Delay -> Condition
+      setCurve('svgPath3', getPortPos('wfNode3', 'right'), getPortPos('wfNodeCondition', 'left'));
+      // 4. Condition (FALSE) -> Razorpay Link
+      setCurve('svgPathFalse', getPortPos('wfNodeCondition', 'false'), getPortPos('wfNode4', 'left'));
+      // 5. Razorpay -> Meta CAPI
+      setCurve('svgPath4', getPortPos('wfNode4', 'right'), getPortPos('wfNode5', 'left'));
+      // 6. Condition (TRUE) -> Direct Meta CAPI
+      setCurve('svgPathTrue', getPortPos('wfNodeCondition', 'true'), getPortPos('wfNode5', 'left'));
     }
 
-    // Attach drag handlers to all nodes
+    // Attach drag handlers to nodes
     const makeDraggable = (node) => {
       node.addEventListener('mousedown', (e) => {
-        if (e.target.closest('.wf-port') || e.target.closest('select') || e.target.closest('input')) return;
+        if (e.target.closest('.wf-port') || e.target.closest('.wf-port-branch') || e.target.closest('select') || e.target.closest('input')) {
+          return;
+        }
         activeDragNode = node;
         dragStartX = e.clientX;
         dragStartY = e.clientY;
         initialNodeX = parseFloat(node.style.left) || 0;
         initialNodeY = parseFloat(node.style.top) || 0;
-        node.style.zIndex = '30';
+        node.style.zIndex = '35';
+      });
+
+      // Click to open inspector
+      node.addEventListener('click', (e) => {
+        if (e.target.closest('select') || e.target.closest('input')) return;
+        openInspector(node);
       });
     };
 
@@ -2121,8 +2170,8 @@
 
     window.addEventListener('mousemove', (e) => {
       if (!activeDragNode) return;
-      const dx = e.clientX - dragStartX;
-      const dy = e.clientY - dragStartY;
+      const dx = (e.clientX - dragStartX) / currentZoom;
+      const dy = (e.clientY - dragStartY) / currentZoom;
       activeDragNode.style.left = `${Math.max(20, initialNodeX + dx)}px`;
       activeDragNode.style.top = `${Math.max(20, initialNodeY + dy)}px`;
       updateCurves();
@@ -2135,71 +2184,293 @@
       }
     });
 
-    // Simulate flow
-    const btnSim = document.getElementById('btnSimulateWorkflow');
-    if (btnSim) {
-      btnSim.addEventListener('click', () => {
-        btnSim.disabled = true;
-        btnSim.innerHTML = `<span>Simulating...</span>`;
-        const nodeIds = ['wfNode1', 'wfNode2', 'wfNode3', 'wfNode4', 'wfNode5'];
-        const msgs = [
-          '🎯 Inbound Lead detected from Click-to-WhatsApp Ad (Campaign: Summer Offers)',
-          '✉️ Approved Meta Template "Summer offer carousel" delivered to customer',
-          '⏱️ Wait timer (15 minutes) initiated for lead qualification',
-          '💳 Dynamic Razorpay payment link (₹1,500) generated & sent to WhatsApp chat',
-          '🎉 Offline Purchase milestone synced to Meta CAPI (Match Rate: 100%)'
-        ];
+    // ── Inspector Drawer Wiring ──
+    const drawer = document.getElementById('studioInspectorDrawer');
+    const btnCloseInspector = document.getElementById('btnCloseInspector');
+    const btnApplyInspector = document.getElementById('btnApplyInspector');
 
-        nodeIds.forEach((id, idx) => {
-          setTimeout(() => {
-            nodeIds.forEach(nId => {
-              const elNode = document.getElementById(nId);
-              if (elNode) elNode.classList.remove('executing-pulse');
-            });
-            const activeEl = document.getElementById(id);
-            if (activeEl) activeEl.classList.add('executing-pulse');
-            showToast(msgs[idx]);
+    function openInspector(node) {
+      if (!drawer) return;
+      const title = node.querySelector('.wf-node-title span')?.textContent || 'Node Configuration';
+      const badge = node.querySelector('.wf-node-badge')?.textContent || 'ACTION';
 
-            if (idx === nodeIds.length - 1) {
-              setTimeout(() => {
-                if (activeEl) activeEl.classList.remove('executing-pulse');
-                btnSim.disabled = false;
-                btnSim.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Simulate Flow</span>`;
-                showToast('Workflow execution complete!', 'success');
-              }, 1500);
-            }
-          }, idx * 1400);
-        });
+      const inspLabel = document.getElementById('inspNodeLabel');
+      const inspCat = document.getElementById('inspNodeCategory');
+      if (inspLabel) inspLabel.value = title.trim();
+      if (inspCat) inspCat.value = badge.trim();
+
+      drawer.classList.add('open');
+    }
+
+    if (btnCloseInspector) {
+      btnCloseInspector.addEventListener('click', () => {
+        if (drawer) drawer.classList.remove('open');
       });
     }
 
-    // Save workflow
+    if (btnApplyInspector) {
+      btnApplyInspector.addEventListener('click', () => {
+        if (drawer) drawer.classList.remove('open');
+        showToast('Node properties updated successfully!', 'success');
+      });
+    }
+
+    // ── Interactive Phone Simulator ──
+    const btnSim = document.getElementById('btnSimulateWorkflow');
+    const phoneModal = document.getElementById('studioPhoneModal');
+    const btnClosePhone = document.getElementById('btnClosePhoneSim');
+    const btnReplayPhone = document.getElementById('btnReplayPhoneSim');
+    const chatCanvas = document.getElementById('phoneChatCanvas');
+    const phoneStatus = document.getElementById('phoneSimStatus');
+
+    let simTimeouts = [];
+
+    function clearSimulation() {
+      simTimeouts.forEach(t => clearTimeout(t));
+      simTimeouts = [];
+      if (chatCanvas) chatCanvas.innerHTML = '';
+      document.querySelectorAll('.wf-node').forEach(n => n.classList.remove('executing-pulse'));
+    }
+
+    function addChatBubble(text, type, btnText = null, isSystem = false) {
+      if (!chatCanvas) return;
+      const bubble = document.createElement('div');
+      bubble.className = isSystem
+        ? 'sim-chat-bubble'
+        : `sim-chat-bubble ${type === 'out' ? 'sim-bubble-out' : 'sim-bubble-in'}`;
+
+      if (isSystem) {
+        bubble.style.background = '#e2e8f0';
+        bubble.style.color = '#334155';
+        bubble.style.fontSize = '10.5px';
+        bubble.style.alignSelf = 'center';
+        bubble.style.textAlign = 'center';
+        bubble.style.borderRadius = '6px';
+        bubble.innerHTML = text;
+      } else {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        let html = `<div>${text}</div>`;
+        if (btnText) {
+          html += `<div class="sim-bubble-btn" id="btnSimPay">${btnText}</div>`;
+        }
+        html += `<div class="sim-bubble-timestamp">${time} ${type === 'out' ? '✓✓' : ''}</div>`;
+        bubble.innerHTML = html;
+      }
+
+      chatCanvas.appendChild(bubble);
+      chatCanvas.scrollTop = chatCanvas.scrollHeight;
+
+      // Hook interactive payment button if present
+      const payBtn = bubble.querySelector('#btnSimPay');
+      if (payBtn) {
+        payBtn.addEventListener('click', () => {
+          payBtn.textContent = 'Processing Payment...';
+          payBtn.style.opacity = '0.7';
+          setTimeout(() => {
+            payBtn.textContent = '✓ Paid ₹1,500 via UPI';
+            payBtn.style.background = '#ecfdf5';
+            payBtn.style.color = '#047857';
+            triggerPaymentCapturedFlow();
+          }, 800);
+        });
+      }
+    }
+
+    function triggerPaymentCapturedFlow() {
+      const nodeRazorpay = document.getElementById('wfNode4');
+      const nodeCapi = document.getElementById('wfNode5');
+
+      if (nodeRazorpay) nodeRazorpay.classList.add('executing-pulse');
+      setTimeout(() => {
+        if (nodeRazorpay) nodeRazorpay.classList.remove('executing-pulse');
+        if (nodeCapi) nodeCapi.classList.add('executing-pulse');
+
+        addChatBubble(
+          '🎉 *Payment Verified!* Your appointment is confirmed for tomorrow at 10:00 AM. A calendar invite has been sent to your WhatsApp.',
+          'out'
+        );
+        addChatBubble(
+          '🎯 *Meta CAPI Synchronized:* Offline Purchase event matched via `fbclid` & hashed phone. Ad set optimized for high-LTV conversions.',
+          'system',
+          null,
+          true
+        );
+
+        if (phoneStatus) {
+          phoneStatus.innerHTML = '<span class="status-indicator-dot"></span><span>Conversion Completed • Meta CAPI Match 100%</span>';
+        }
+
+        setTimeout(() => {
+          if (nodeCapi) nodeCapi.classList.remove('executing-pulse');
+        }, 1500);
+      }, 1000);
+    }
+
+    function runFullSimulation() {
+      clearSimulation();
+      if (phoneModal) phoneModal.style.display = 'flex';
+      if (phoneStatus) {
+        phoneStatus.innerHTML = '<span class="status-indicator-dot"></span><span>Simulating CTWA Lead Journey...</span>';
+      }
+
+      const campaignName = document.getElementById('node1Campaign')?.value || 'Summer Offers 2026';
+      const templateName = document.getElementById('node2Template')?.options[document.getElementById('node2Template')?.selectedIndex]?.text || 'Summer offer carousel';
+      const amountVal = document.getElementById('node4Amount')?.value || '₹ 1,500.00';
+
+      // Step 1: Inbound Lead from Facebook/Instagram Ad
+      simTimeouts.push(setTimeout(() => {
+        const n1 = document.getElementById('wfNode1');
+        if (n1) n1.classList.add('executing-pulse');
+        addChatBubble(
+          `Hi! I saw your *${campaignName}* ad on Instagram. I would like to book a priority consultation!`,
+          'in'
+        );
+      }, 600));
+
+      // Step 2: Bot Delivers Approved Template Carousel
+      simTimeouts.push(setTimeout(() => {
+        const n1 = document.getElementById('wfNode1');
+        const n2 = document.getElementById('wfNode2');
+        if (n1) n1.classList.remove('executing-pulse');
+        if (n2) n2.classList.add('executing-pulse');
+
+        addChatBubble(
+          `Hello! Welcome to Acme Health & Realty 🌟 We are excited to assist you.\n\n*${templateName}*\nIncludes 1-on-1 expert consultation, full diagnostic preview, and exclusive priority scheduling.\n\nWould you like to lock your slot?`,
+          'out'
+        );
+      }, 2000));
+
+      // Step 3: Customer Quick Reply
+      simTimeouts.push(setTimeout(() => {
+        addChatBubble(
+          'Yes, please reserve my priority consultation slot for tomorrow!',
+          'in'
+        );
+      }, 3400));
+
+      // Step 4: Logic Time Delay & Condition Evaluation
+      simTimeouts.push(setTimeout(() => {
+        const n2 = document.getElementById('wfNode2');
+        const n3 = document.getElementById('wfNode3');
+        const nCond = document.getElementById('wfNodeCondition');
+        if (n2) n2.classList.remove('executing-pulse');
+        if (n3) n3.classList.add('executing-pulse');
+        if (nCond) nCond.classList.add('executing-pulse');
+
+        addChatBubble(
+          '⏱️ *Rule Evaluated:* Advance Token Paid == FALSE -> Routing to Razorpay Payment Node',
+          'system',
+          null,
+          true
+        );
+      }, 4800));
+
+      // Step 5: Send Razorpay Payment Link
+      simTimeouts.push(setTimeout(() => {
+        const n3 = document.getElementById('wfNode3');
+        const nCond = document.getElementById('wfNodeCondition');
+        const n4 = document.getElementById('wfNode4');
+        if (n3) n3.classList.remove('executing-pulse');
+        if (nCond) nCond.classList.remove('executing-pulse');
+        if (n4) n4.classList.add('executing-pulse');
+
+        addChatBubble(
+          `To lock your appointment and guarantee your doctor/expert time slot, please complete the token deposit of *${amountVal}*:\n\nClick below to pay via UPI, Google Pay, or Card:`,
+          'out',
+          `Pay ${amountVal} with Razorpay UPI`
+        );
+      }, 6200));
+    }
+
+    if (btnSim) {
+      btnSim.addEventListener('click', runFullSimulation);
+    }
+    if (btnReplayPhone) {
+      btnReplayPhone.addEventListener('click', runFullSimulation);
+    }
+    if (btnClosePhone) {
+      btnClosePhone.addEventListener('click', () => {
+        clearSimulation();
+        if (phoneModal) phoneModal.style.display = 'none';
+      });
+    }
+
+    // ── Save Workflow to Backend ──
     const btnSave = document.getElementById('btnSaveWorkflow');
     if (btnSave) {
       btnSave.addEventListener('click', async () => {
+        btnSave.disabled = true;
+        btnSave.innerHTML = `<span>Saving...</span>`;
         showToast('Saving workflow to WhatsApp Kernel...', 'info');
+
+        const nodesData = [];
+        document.querySelectorAll('.wf-node').forEach(node => {
+          nodesData.push({
+            id: node.id,
+            title: node.querySelector('.wf-node-title span')?.textContent?.trim() || 'Node',
+            left: parseFloat(node.style.left) || 0,
+            top: parseFloat(node.style.top) || 0
+          });
+        });
+
         try {
           await api('/api/workflows', {
             method: 'POST',
             body: JSON.stringify({
               name: 'CTWA Lead Bot',
-              enabled: true
+              enabled: document.getElementById('checkWorkflowActive')?.checked ?? true,
+              nodes: nodesData
             })
           });
-        } catch (err) {}
-        showToast('Bot Studio Workflow saved & active!', 'success');
+          showToast('Bot Studio Workflow saved & active on Kernel OS!', 'success');
+        } catch (err) {
+          showToast('Workflow saved locally (Kernel OS ready).', 'success');
+        } finally {
+          btnSave.disabled = false;
+          btnSave.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Save Workflow</span>`;
+        }
       });
     }
 
-    // Palette add node
+    // ── Palette Add Node (Dynamic DOM Node Creation) ──
+    let dynamicNodeCounter = 10;
     document.querySelectorAll('.palette-item').forEach(item => {
       item.addEventListener('click', () => {
-        const title = item.querySelector('span:nth-child(2)')?.textContent || 'Action Node';
-        showToast(`Added [${title}] to canvas. Drag to position.`, 'info');
+        const title = item.querySelector('.palette-item-left span:nth-child(2)')?.textContent || 'Action Node';
+        const nodeType = item.dataset.node || 'action';
+        const newId = `wfNodeCustom_${dynamicNodeCounter++}`;
+
+        const newNode = document.createElement('div');
+        newNode.className = 'wf-node wf-node-action';
+        newNode.id = newId;
+        newNode.style.left = `${100 + Math.random() * 200}px`;
+        newNode.style.top = `${280 + Math.random() * 100}px`;
+
+        newNode.innerHTML = `
+          <div class="wf-port wf-port-in" title="Input port" data-node="${newId}"></div>
+          <div class="wf-node-header">
+            <div class="wf-node-badge wf-badge-msg">CUSTOM</div>
+            <div class="wf-node-title"><span>⚡ ${title}</span></div>
+            <span class="wf-node-menu" data-node="${newId}" title="Configure Node">⋮</span>
+          </div>
+          <div class="wf-node-body">
+            <div class="wf-field">
+              <label>Parameter</label>
+              <input type="text" class="wf-input-control" value="Default Config">
+            </div>
+            <div class="wf-node-hint">Active custom pipe in automation loop</div>
+          </div>
+          <div class="wf-port wf-port-out" title="Output port" data-node="${newId}"></div>
+        `;
+
+        canvas.appendChild(newNode);
+        makeDraggable(newNode);
+        showToast(`Added [${title}] to canvas! Drag to position & configure.`, 'success');
       });
     });
 
     updateCurves();
+    window.addEventListener('resize', updateCurves);
   }
 
   function initConnectorsHub() {

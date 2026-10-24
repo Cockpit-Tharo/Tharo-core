@@ -96,15 +96,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Initial workflow matching Image 2 ("Bot Studio • CTWA Lead Bot")
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     {
       id: 'node-trigger-ctwa',
       type: 'trigger_ctwa',
       label: 'On Lead from CTWA',
       category: 'trigger',
-      x: 100,
-      y: 120,
+      x: 60,
+      y: 110,
       config: {
         connectedAccount: 'Acme Inc',
         adSet: 'All Ad Sets',
@@ -116,8 +115,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
       type: 'send_template',
       label: 'Send Template',
       category: 'messaging',
-      x: 520,
-      y: 200,
+      x: 430,
+      y: 120,
       config: {
         templateTitle: 'Summer offer carousel',
         templateName: 'summer_offer_carousel'
@@ -128,11 +127,22 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
       type: 'time_delay',
       label: 'Time Delay',
       category: 'logic',
-      x: 900,
-      y: 200,
+      x: 800,
+      y: 130,
       config: {
         duration: 15,
         unit: 'minutes'
+      }
+    },
+    {
+      id: 'node-condition-logic',
+      type: 'condition',
+      label: 'True or false condition',
+      category: 'logic',
+      x: 1160,
+      y: 110,
+      config: {
+        conditionRule: 'advance_paid'
       }
     },
     {
@@ -140,11 +150,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
       type: 'payment_razorpay',
       label: 'Send Razorpay Payment Link',
       category: 'connectors',
-      x: 1260,
-      y: 110,
+      x: 1540,
+      y: 230,
       config: {
-        amount: 1500,
-        description: 'Consultation & Advance Booking'
+        amount: '₹ 1,500.00',
+        description: 'Consultation Advance Token'
       }
     },
     {
@@ -152,8 +162,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
       type: 'capi_milestone',
       label: 'Dispatch Meta CAPI Purchase',
       category: 'connectors',
-      x: 1260,
-      y: 320,
+      x: 1540,
+      y: 80,
       config: {
         eventName: 'Purchase',
         value: 1500
@@ -164,9 +174,19 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
   const [edges, setEdges] = useState<WorkflowEdge[]>([
     { id: 'edge-1', source: 'node-trigger-ctwa', target: 'node-send-template' },
     { id: 'edge-2', source: 'node-send-template', target: 'node-time-delay' },
-    { id: 'edge-3', source: 'node-time-delay', target: 'node-payment-razorpay' },
-    { id: 'edge-4', source: 'node-payment-razorpay', target: 'node-capi-milestone' }
+    { id: 'edge-3', source: 'node-time-delay', target: 'node-condition-logic' },
+    { id: 'edge-4', source: 'node-condition-logic', target: 'node-payment-razorpay', label: 'FALSE' },
+    { id: 'edge-5', source: 'node-payment-razorpay', target: 'node-capi-milestone' },
+    { id: 'edge-6', source: 'node-condition-logic', target: 'node-capi-milestone', label: 'TRUE' }
   ]);
+
+  const updateNodeConfig = (id: string, key: string, value: any) => {
+    setNodes(prev =>
+      prev.map(n =>
+        n.id === id ? { ...n, config: { ...n.config, [key]: value } } : n
+      )
+    );
+  };
 
   // Load workflow from backend
   useEffect(() => {
@@ -681,30 +701,45 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     </div>
                   </div>
 
-                  {/* Node Body Fields (Matching Image 2 Node Details) */}
+                  {/* Node Body Fields */}
                   <div className="p-3 text-xs space-y-2.5 bg-slate-50/50 rounded-b-xl">
                     {node.type === 'trigger_ctwa' && (
                       <>
                         <div>
                           <label className="text-[10px] font-semibold text-slate-500 block">Connected Account</label>
-                          <div className="mt-0.5 p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium flex items-center justify-between">
-                            <span>{node.config.connectedAccount || 'Acme Inc'}</span>
-                            <ChevronDown className="w-3 h-3 text-slate-400" />
-                          </div>
+                          <select
+                            value={node.config.connectedAccount || 'Acme Inc'}
+                            onChange={e => updateNodeConfig(node.id, 'connectedAccount', e.target.value)}
+                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                          >
+                            <option value="Acme Inc">🏢 Acme Health &amp; Realty</option>
+                            <option value="Apex Clinics">🏥 Apex Clinics Global</option>
+                            <option value="Luxe Salon">✂️ Luxe Salon &amp; MedSpa</option>
+                          </select>
                         </div>
                         <div>
                           <label className="text-[10px] font-semibold text-slate-500 block">Ad Set</label>
-                          <div className="mt-0.5 p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium flex items-center justify-between">
-                            <span>{node.config.adSet || 'All Ad Sets'}</span>
-                            <ChevronDown className="w-3 h-3 text-slate-400" />
-                          </div>
+                          <select
+                            value={node.config.adSet || 'All Ad Sets'}
+                            onChange={e => updateNodeConfig(node.id, 'adSet', e.target.value)}
+                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                          >
+                            <option value="All Ad Sets">All Ad Sets (Broad Andromeda)</option>
+                            <option value="Retargeting 30d">Retargeting • 30d Visitors</option>
+                            <option value="Lookalike 1%">Lookalike 1% Buyers</option>
+                          </select>
                         </div>
                         <div>
                           <label className="text-[10px] font-semibold text-slate-500 block">Select Campaigns</label>
-                          <div className="mt-0.5 p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium flex items-center justify-between">
-                            <span>{node.config.campaign || 'Summer Offers'}</span>
-                            <ChevronDown className="w-3 h-3 text-slate-400" />
-                          </div>
+                          <select
+                            value={node.config.campaign || 'Summer Offers'}
+                            onChange={e => updateNodeConfig(node.id, 'campaign', e.target.value)}
+                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                          >
+                            <option value="Summer Offers">Summer Offers 2026 (Scale)</option>
+                            <option value="VIP Consultation">VIP Consultation CTWA</option>
+                            <option value="Festival Flash">Festival Flash Offer</option>
+                          </select>
                         </div>
                       </>
                     )}
@@ -712,27 +747,70 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     {node.type === 'send_template' && (
                       <div>
                         <label className="text-[10px] font-semibold text-slate-500 block">Select Template</label>
-                        <div className="mt-0.5 p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium flex items-center justify-between">
-                          <span className="truncate">{node.config.templateTitle || 'Summer offer carousel'}</span>
-                          <ChevronDown className="w-3 h-3 text-slate-400" />
-                        </div>
+                        <select
+                          value={node.config.templateTitle || 'Summer offer carousel'}
+                          onChange={e => updateNodeConfig(node.id, 'templateTitle', e.target.value)}
+                          className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                        >
+                          <option value="Summer offer carousel">Summer offer carousel (Approved)</option>
+                          <option value="Consultation booking v2">Consultation booking v2 (Approved)</option>
+                          <option value="Instant welcome video">Instant welcome video (Approved)</option>
+                        </select>
+                        <div className="text-[10px] text-slate-400 mt-1">Sends approved Meta interactive carousel</div>
                       </div>
                     )}
 
                     {node.type === 'time_delay' && (
                       <div>
                         <label className="text-[10px] font-semibold text-slate-500 block">Wait Duration</label>
-                        <div className="mt-0.5 p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium">
-                          {node.config.duration || 15} {node.config.unit || 'minutes'}
-                        </div>
+                        <select
+                          value={node.config.duration || 15}
+                          onChange={e => updateNodeConfig(node.id, 'duration', Number(e.target.value))}
+                          className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                        >
+                          <option value={5}>5 Minutes (Fast Triage)</option>
+                          <option value={15}>15 Minutes (Recommended)</option>
+                          <option value={60}>1 Hour</option>
+                          <option value={1440}>24 Hours (Next Day Follow-up)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {node.type === 'condition' && (
+                      <div>
+                        <label className="text-[10px] font-semibold text-amber-700 block">Evaluation Rule</label>
+                        <select
+                          value={node.config.conditionRule || 'advance_paid'}
+                          onChange={e => updateNodeConfig(node.id, 'conditionRule', e.target.value)}
+                          className="mt-0.5 w-full p-1.5 bg-white border border-amber-200 rounded text-amber-950 text-[11px] font-semibold outline-none focus:border-amber-500"
+                        >
+                          <option value="advance_paid">Advance Paid == True</option>
+                          <option value="lead_score">Lead Score &gt; 80</option>
+                          <option value="intent">Intent == High Priority</option>
+                        </select>
+                        <div className="text-[10px] text-slate-400 mt-1">Dual branches: Green (TRUE), Red (FALSE)</div>
                       </div>
                     )}
 
                     {node.type === 'payment_razorpay' && (
-                      <div>
-                        <label className="text-[10px] font-semibold text-indigo-700 block">Razorpay Payment Link</label>
-                        <div className="mt-0.5 p-1.5 bg-indigo-50/60 border border-indigo-200 rounded text-indigo-950 text-[11px] font-bold">
-                          ₹{node.config.amount || 1500} • {node.config.description || 'Advance Booking'}
+                      <div className="space-y-2">
+                        <div>
+                          <label className="text-[10px] font-semibold text-indigo-700 block">Amount (INR ₹)</label>
+                          <input
+                            type="text"
+                            value={node.config.amount || '₹ 1,500.00'}
+                            onChange={e => updateNodeConfig(node.id, 'amount', e.target.value)}
+                            className="mt-0.5 w-full p-1.5 bg-white border border-indigo-200 rounded text-indigo-950 text-[11px] font-bold outline-none focus:border-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-indigo-700 block">Purpose</label>
+                          <input
+                            type="text"
+                            value={node.config.description || 'Consultation Advance Token'}
+                            onChange={e => updateNodeConfig(node.id, 'description', e.target.value)}
+                            className="mt-0.5 w-full p-1.5 bg-white border border-indigo-200 rounded text-indigo-950 text-[11px] font-medium outline-none focus:border-indigo-500"
+                          />
                         </div>
                       </div>
                     )}
@@ -740,9 +818,16 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     {node.type === 'capi_milestone' && (
                       <div>
                         <label className="text-[10px] font-semibold text-blue-700 block">Meta CAPI Event</label>
-                        <div className="mt-0.5 p-1.5 bg-blue-50/60 border border-blue-200 rounded text-blue-950 text-[11px] font-bold">
-                          {node.config.eventName || 'Purchase'} (₹{node.config.value || 1500})
-                        </div>
+                        <select
+                          value={node.config.eventName || 'Purchase'}
+                          onChange={e => updateNodeConfig(node.id, 'eventName', e.target.value)}
+                          className="mt-0.5 w-full p-1.5 bg-white border border-blue-200 rounded text-blue-950 text-[11px] font-bold outline-none focus:border-blue-500"
+                        >
+                          <option value="Purchase">Purchase (Value: ₹1,500)</option>
+                          <option value="Schedule">Schedule Appointment</option>
+                          <option value="Lead">Lead Qualified</option>
+                        </select>
+                        <div className="text-[10px] text-slate-400 mt-1">Direct feedback loop to Meta Andromeda algorithm</div>
                       </div>
                     )}
                   </div>
@@ -762,18 +847,42 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     </div>
                   )}
 
-                  {/* Output Port (Right Side Handle) */}
-                  <div
-                    onClick={e => handlePortClick(e, node.id, true)}
-                    className={`absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
-                      connectingSourceId === node.id
-                        ? 'bg-[#008069] border-white ring-2 ring-emerald-300 scale-125'
-                        : 'bg-white border-slate-300 hover:border-[#008069]'
-                    }`}
-                    title="Connect output port"
-                  >
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#008069]" />
-                  </div>
+                  {/* Output Port(s) (Right Side Handle) */}
+                  {node.type === 'condition' ? (
+                    <>
+                      {/* TRUE Port (Green) */}
+                      <span className="absolute right-4 top-[32%] text-[9px] font-bold text-emerald-600 uppercase">TRUE</span>
+                      <div
+                        onClick={e => handlePortClick(e, node.id, true)}
+                        className="absolute -right-2.5 top-[35%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-emerald-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
+                        title="Branch: TRUE"
+                      >
+                        ✓
+                      </div>
+
+                      {/* FALSE Port (Red) */}
+                      <span className="absolute right-4 top-[72%] text-[9px] font-bold text-red-500 uppercase">FALSE</span>
+                      <div
+                        onClick={e => handlePortClick(e, node.id, true)}
+                        className="absolute -right-2.5 top-[75%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-red-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
+                        title="Branch: FALSE"
+                      >
+                        ✕
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      onClick={e => handlePortClick(e, node.id, true)}
+                      className={`absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
+                        connectingSourceId === node.id
+                          ? 'bg-[#008069] border-white ring-2 ring-emerald-300 scale-125'
+                          : 'bg-white border-slate-300 hover:border-[#008069]'
+                      }`}
+                      title="Connect output port"
+                    >
+                      <div className="w-1.5 h-1.5 rounded-full bg-[#008069]" />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -781,44 +890,101 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
         </div>
       </div>
 
-      {/* ── SIMULATION EXECUTION MODAL ── */}
+      {/* ── LIVE WHATSAPP PHONE SIMULATOR MODAL ── */}
       {showSimModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#008069] flex items-center justify-center">
-                  <Play className="w-4 h-4 fill-current" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-[380px] h-[660px] bg-white rounded-[36px] border-8 border-slate-900 shadow-2xl flex flex-col overflow-hidden relative animate-in fade-in zoom-in-95 duration-200">
+            {/* Phone Notch */}
+            <div className="w-28 h-4 bg-slate-900 rounded-b-xl mx-auto shrink-0 z-20" />
+
+            {/* WhatsApp Header */}
+            <div className="bg-[#008069] text-white px-4 py-2.5 flex items-center justify-between shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-white text-[#008069] font-bold flex items-center justify-center text-xs">
+                  🏢
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Live Workflow Simulation</h3>
-                  <p className="text-[11px] text-slate-500">Testing Click-to-WhatsApp Ad lead progression</p>
+                  <div className="text-xs font-bold flex items-center gap-1">
+                    <span>Acme Health &amp; Realty</span>
+                    <span className="text-[10px] text-emerald-200">✓</span>
+                  </div>
+                  <div className="text-[10px] opacity-80">WhatsApp Verified Business</div>
                 </div>
-              </div>
-              <button onClick={() => setShowSimModal(false)} className="p-1 rounded-full text-slate-400 hover:bg-slate-100">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Terminal Style Execution Log */}
-            <div className="p-3 bg-slate-900 text-emerald-400 font-mono text-[11px] rounded-lg h-56 overflow-y-auto space-y-1.5">
-              {simulationLogs.map((log, idx) => (
-                <div key={idx} className="leading-relaxed">
-                  {log}
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                <span>Simulating against WhatsApp Kernel OS</span>
               </div>
               <button
                 onClick={() => setShowSimModal(false)}
-                className="px-4 py-2 bg-[#008069] text-white font-semibold rounded-lg text-xs"
+                className="w-6 h-6 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center text-xs"
               >
-                Close Simulator
+                ✕
+              </button>
+            </div>
+
+            {/* WhatsApp Chat Canvas */}
+            <div className="flex-1 bg-[#efeae2] p-3 overflow-y-auto space-y-2.5 text-xs font-sans">
+              {/* Ad Card Trigger */}
+              <div className="bg-white rounded-lg p-2.5 shadow-2xs max-w-[85%] self-start border border-slate-200">
+                <div className="text-[10px] uppercase font-bold text-emerald-700 tracking-wide">Sponsored Ad Click</div>
+                <p className="mt-1 text-slate-800">
+                  Hi! I saw your <strong>Summer Offers 2026</strong> ad on Instagram. I would like to book a priority consultation!
+                </p>
+                <div className="text-[9px] text-slate-400 text-right mt-1">10:42 AM</div>
+              </div>
+
+              {/* Bot Template Reply */}
+              <div className="bg-[#d9fdd3] rounded-lg p-2.5 shadow-2xs max-w-[85%] ml-auto text-slate-800">
+                <p className="font-semibold">Welcome to Acme Health &amp; Realty 🌟</p>
+                <p className="mt-1">
+                  Here is our Summer 2026 Package. Includes 1-on-1 expert consultation, full diagnostic preview, and priority slot.
+                </p>
+                <div className="mt-2 p-1.5 bg-white/90 border border-emerald-300 rounded text-center font-bold text-emerald-800 text-[11px]">
+                  Lock Priority Slot
+                </div>
+                <div className="text-[9px] text-slate-500 text-right mt-1">10:42 AM ✓✓</div>
+              </div>
+
+              {/* Customer Tap */}
+              <div className="bg-white rounded-lg p-2 shadow-2xs max-w-[80%] self-start text-slate-800">
+                <p>Yes, please reserve my priority consultation slot for tomorrow!</p>
+                <div className="text-[9px] text-slate-400 text-right mt-1">10:43 AM</div>
+              </div>
+
+              {/* System Wait & Evaluation */}
+              <div className="p-1.5 bg-slate-200/90 rounded text-[10px] text-slate-600 text-center font-mono">
+                ⏱️ 15m Lead Delay: Advance Paid == FALSE
+              </div>
+
+              {/* Razorpay Payment Link */}
+              <div className="bg-[#d9fdd3] rounded-lg p-2.5 shadow-2xs max-w-[85%] ml-auto text-slate-800">
+                <p>To confirm your slot, please complete the token advance deposit of <strong>₹1,500.00</strong>:</p>
+                <button
+                  onClick={() => {
+                    setSimulationLogs(prev => [...prev, '✓ Payment of ₹1,500 received via UPI! Meta CAPI dispatched.']);
+                    showToast('Payment verified via Razorpay HMAC! Meta CAPI Purchase logged.');
+                  }}
+                  className="mt-2 w-full py-2 bg-[#008069] hover:bg-[#00725c] text-white font-bold rounded-lg text-center text-xs shadow-xs"
+                >
+                  💳 Pay ₹1,500 via UPI / Card
+                </button>
+                <div className="text-[9px] text-slate-500 text-right mt-1">10:43 AM ✓✓</div>
+              </div>
+
+              {/* Confirmation Bubble */}
+              <div className="p-1.5 bg-emerald-100/90 border border-emerald-300 rounded text-[10px] text-emerald-900 text-center font-semibold">
+                🎯 Meta CAPI Purchase Event Synced (Score: 10/10)
+              </div>
+            </div>
+
+            {/* Phone Footer */}
+            <div className="bg-[#f0f2f5] px-4 py-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Simulation Active</span>
+              </div>
+              <button
+                onClick={() => setShowSimModal(false)}
+                className="px-3 py-1 bg-[#008069] text-white rounded font-bold text-xs"
+              >
+                Close
               </button>
             </div>
           </div>
