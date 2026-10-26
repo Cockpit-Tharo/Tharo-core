@@ -549,7 +549,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
     let sourcePortY = sourceDim.height / 2;
     if (sourceNode.type === 'condition') {
       // Condition nodes have dual branches: TRUE at top 35%, FALSE at top 75%
-      sourcePortY = edge.label === 'FALSE' ? sourceDim.height * 0.75 : sourceDim.height * 0.35;
+      const isFalseBranch =
+        edge.label === 'FALSE' ||
+        edge.label?.toLowerCase().includes('unpaid') ||
+        edge.label?.toLowerCase().includes('false') ||
+        edge.label?.toLowerCase().includes('no');
+      sourcePortY = isFalseBranch ? sourceDim.height * 0.75 : sourceDim.height * 0.35;
     }
 
     // Target input port is always vertically centered on the left border
@@ -563,10 +568,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
     const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
     const pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
-    const midX = (x1 + x2) / 2;
-    const midY = (y1 + y2) / 2;
-
-    return { pathD, x1, y1, x2, y2, midX, midY };
+    return { pathD, x1, y1, x2, y2 };
   };
 
   return (
@@ -867,7 +869,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
               const targetNode = nodes.find(n => n.id === edge.target);
               if (!sourceNode || !targetNode) return null;
 
-              const { pathD, midX, midY } = getCurveData(edge, sourceNode, targetNode);
+              const { pathD } = getCurveData(edge, sourceNode, targetNode);
               const isStepActive = isSimulating && simulationStepIndex >= idx;
 
               return (
@@ -888,30 +890,6 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     strokeDasharray={isStepActive ? '6 4' : 'none'}
                     className={isStepActive ? 'animate-pulse' : ''}
                   />
-                  {/* Branch condition tag badge on edge midpoint */}
-                  {edge.label && (
-                    <g transform={`translate(${midX}, ${midY})`}>
-                      <rect
-                        x="-18"
-                        y="-9"
-                        width="36"
-                        height="18"
-                        rx="9"
-                        fill={edge.label === 'TRUE' ? '#10b981' : '#ef4444'}
-                        className="shadow-2xs"
-                      />
-                      <text
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fill="white"
-                        fontSize="8.5"
-                        fontWeight="bold"
-                        letterSpacing="0.5"
-                      >
-                        {edge.label}
-                      </text>
-                    </g>
-                  )}
                 </g>
               );
             })}
