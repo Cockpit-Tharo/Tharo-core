@@ -156,6 +156,17 @@ Every entry in this changelog adheres to the **Who / What / Why / Decision** sta
 
 ---
 
+### 18. Bot Studio Dynamic Port Anchoring & Organic Connection Curve Architecture
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: 
+  * Replaced static height assumptions in `AutomationView.tsx` with dynamic DOM element measurement via `nodeRefs.current[node.id].offsetHeight` and type-aware height fallbacks (`trigger_ctwa: 236px`, `payment_razorpay: 176px`, `condition: 132px`, `time_delay: 112px`).
+  * SVG bezier curves now originate and terminate with 100% pixel precision directly at the center coordinates of card port handles (`(sourceNode.x + sourceDim.width, sourceNode.y + sourcePortY)` to `(targetNode.x, targetNode.y + targetPortY)`).
+  * Removed unintended red midpoint edge badges and refined conditional branch routing so `TRUE` and `FALSE` branches anchor cleanly to their respective port handles.
+* **Why it was added**: In multi-input cards like "On Lead from CTWA", hardcoded card heights caused connection curves to emerge ~50px above the port circle into thin air. Additionally, seed edge labels were inadvertently rendered as truncated red pills on top of connection lines.
+* **Decision Rationale**: Real-time DOM element observation ensures connections adapt dynamically if card contents or form fields change size, while clean SVG paths preserve standard node-canvas aesthetics without visual clutter or clipping.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
