@@ -101,6 +101,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const canvasRef = useRef<HTMLDivElement>(null);
+  const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [, setMeasureTick] = useState(0);
+
+  useEffect(() => {
+    // Re-render once after mount so nodeRefs are measured
+    setMeasureTick(t => t + 1);
+  }, []);
 
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     {
@@ -515,18 +522,51 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
     });
   };
 
-  // Compute Bezier Curve for SVG line connecting 2 nodes
-  const getCurvePath = (sourceNode: WorkflowNode, targetNode: WorkflowNode) => {
-    const nodeWidth = 280;
-    const nodeHeight = 130;
+  // Dynamically compute node dimensions & precise port anchor points
+  const getNodeDimensions = (node: WorkflowNode) => {
+    const el = nodeRefs.current[node.id];
+    if (el && el.offsetHeight > 0) {
+      return { width: el.offsetWidth || 280, height: el.offsetHeight };
+    }
+    // High-precision fallback if DOM element not yet mounted
+    const fallbackHeights: Record<string, number> = {
+      trigger_ctwa: 236,
+      payment_razorpay: 176,
+      time_delay: 112,
+      condition: 132,
+      send_template: 132,
+      capi_milestone: 132
+    };
+    return { width: 280, height: fallbackHeights[node.type] || 132 };
+  };
 
-    const x1 = sourceNode.x + nodeWidth;
-    const y1 = sourceNode.y + nodeHeight / 2;
+  // Compute Bezier Curve for SVG line connecting 2 nodes with exact port coordinates
+  const getCurveData = (edge: WorkflowEdge, sourceNode: WorkflowNode, targetNode: WorkflowNode) => {
+    const sourceDim = getNodeDimensions(sourceNode);
+    const targetDim = getNodeDimensions(targetNode);
+
+    // Calculate exact Y coordinate of source port
+    let sourcePortY = sourceDim.height / 2;
+    if (sourceNode.type === 'condition') {
+      // Condition nodes have dual branches: TRUE at top 35%, FALSE at top 75%
+      sourcePortY = edge.label === 'FALSE' ? sourceDim.height * 0.75 : sourceDim.height * 0.35;
+    }
+
+    // Target input port is always vertically centered on the left border
+    const targetPortY = targetDim.height / 2;
+
+    const x1 = sourceNode.x + sourceDim.width;
+    const y1 = sourceNode.y + sourcePortY;
     const x2 = targetNode.x;
-    const y2 = targetNode.y + nodeHeight / 2;
+    const y2 = targetNode.y + targetPortY;
 
     const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
-    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+
+    return { pathD, x1, y1, x2, y2, midX, midY };
   };
 
   return (
@@ -827,7 +867,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
               const targetNode = nodes.find(n => n.id === edge.target);
               if (!sourceNode || !targetNode) return null;
 
-              const pathD = getCurvePath(sourceNode, targetNode);
+              const { pathD, midX, midY } = getCurveData(edge, sourceNode, targetNode);
               const isStepActive = isSimulating && simulationStepIndex >= idx;
 
               return (
@@ -848,6 +888,30 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                     strokeDasharray={isStepActive ? '6 4' : 'none'}
                     className={isStepActive ? 'animate-pulse' : ''}
                   />
+                  {/* Branch condition tag badge on edge midpoint */}
+                  {edge.label && (
+                    <g transform={`translate(${midX}, ${midY})`}>
+                      <rect
+                        x="-18"
+                        y="-9"
+                        width="36"
+                        height="18"
+                        rx="9"
+                        fill={edge.label === 'TRUE' ? '#10b981' : '#ef4444'}
+                        className="shadow-2xs"
+                      />
+                      <text
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="white"
+                        fontSize="8.5"
+                        fontWeight="bold"
+                        letterSpacing="0.5"
+                      >
+                        {edge.label}
+                      </text>
+                    </g>
+                  )}
                 </g>
               );
             })}
@@ -868,6 +932,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
               return (
                 <div
                   key={node.id}
+                  ref={el => { nodeRefs.current[node.id] = el; }}
                   style={{ transform: `translate(${node.x}px, ${node.y}px)`, touchAction: 'none' }}
                   onMouseDown={e => handleNodeStart(e, node.id)}
                   onTouchStart={e => handleNodeStart(e, node.id)}
