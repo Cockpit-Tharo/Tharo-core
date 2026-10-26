@@ -132,8 +132,33 @@ Every entry in this changelog adheres to the **Who / What / Why / Decision** sta
 
 ---
 
+### 15. Soft Minimalist Bento Grid & Studio UI Across All Modules
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: Complete visual redesign of all primary CRM modules (`TemplatesView.tsx`, `BroadcastView.tsx`, `SegmentsView.tsx`, `CalendarView.tsx`, `SimulatorView.tsx`, `AutomationView.tsx`) adopting the Soft Minimalist Bento Grid / Studio UI aesthetics pioneered on `ConnectorsView.tsx`. Features squircle modular compartments (`rounded-3xl border-slate-200/70 shadow-bento`), pure white card surfaces (`#ffffff` / dark `#0f172a`), ambient diffusion glow, monochrome pill segmented controllers (`bg-[#111b21]` / `bg-white`), tactile status capsules, and high-fidelity smartphone simulator preview. WhatsApp (`ChatsView.tsx`) remained preserved as-is.
+* **Why it was added**: Legacy views suffered from visual fragmentation, harsh borders, repetitive header text, and drab MVP aesthetics. Providing a cohesive, premium Studio UI across all modules dramatically enhances customer trust, visual delight, and platform ergonomics.
+* **Decision Rationale**: Kept core logic, data fetching hooks, and state management identical while replacing ad-hoc inline styles with cohesive design tokens. Decoupled navigation state and preserved WhatsApp Web standard chat styling to avoid disturbing active agent conversational workflows.
+
+---
+
+### 16. Floating Nav Rail Tooltip Architecture & Morphing Flex-Flow Sidebar
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: Upgraded `FloatingNavRail.tsx` to an in-flow flex drawer (`w-[72px]` collapsed to `w-[320px]` expanded). Fixed tooltip clipping by switching to `overflow-visible` when collapsed, enabling unclipped floating dark squircle tooltips (`bg-[#111b21] dark:bg-slate-800 text-white rounded-2xl shadow-2xl`) that slide out on hover with item labels, live status badges (`Live`, `₹71450`, `Active`), and descriptive sublabels. Added subtle squircle micro-scaling (`scale-105`) and background tint on hover.
+* **Why it was added**: Collapsed rail icons previously lacked labels, forcing users to guess icon purposes or expand the sidebar. Parent containers with `overflow-hidden` previously clipped floating tooltips.
+* **Decision Rationale**: Retained standard document flex flow (`display: flex`) so expanding the rail naturally pushes adjacent viewport panes without absolute overlay obstruction. Using `overflow-visible` exclusively in the collapsed state permits floating tooltips while preserving `overflow-y-auto` when the accordion is expanded.
+
+---
+
+### 17. Left-Anchored Header Navigation & Global ⌘K Command Search Integration
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: Refactored `Header.tsx` layout to anchor the main pill segmented navigation (`Chats`, `Automate`, `Segments`, `Templates`, `Calendar`, `Broadcast`, `Connectors`) directly to the left, eliminating dead space and preventing collision or overlap with right-hand utility capsules (`Search`, `Balance`, `Load Demo`, avatar). Integrated `CommandSearchModal.tsx` accessible via global `⌘K` / `Ctrl+K` keyboard shortcut for fast navigation, lead search, and tenant controls.
+* **Why it was added**: Center-anchored flex layouts with rigid margins caused navigation pills to overflow and stamp directly on top of wallet balance indicators on 13" and 14" laptop screens.
+* **Decision Rationale**: Moving navigation tabs into a left-aligned flex container with `justify-between` guarantees maximum horizontal separation between navigation tabs and utility capsules. The `⌘K` command palette provides high-velocity keyboard-driven navigation without cluttering the persistent header.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
 2. Verify all secrets are isolated to `.env` and zero API tokens are staged.
 3. Append a new entry to this document if any architectural, schema, or API changes were introduced.
+
