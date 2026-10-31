@@ -45,7 +45,8 @@ devRouter.get('/demo-token', async (_req: Request, res: Response) => {
       userId: user._id.toString(),
       tenantId: effectiveTenantId,
       role: user.role,
-      email: user.email
+      email: user.email,
+      assignedQueues: user.assignedQueues || []
     });
     return res.status(200).json({
       token,

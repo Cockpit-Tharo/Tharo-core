@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
@@ -13,7 +14,13 @@ import { CalendarView } from '@/components/calendar/CalendarView';
 import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
-import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow } from 'lucide-react';
+import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
+import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
+import { useNotificationManager } from '@/hooks/useNotificationManager';
+import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
+import { UserProfileModal } from '@/components/profile/UserProfileModal';
+import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
+import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<TabType>('chats');
@@ -24,6 +31,60 @@ export default function Home() {
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
+
+  const notificationManager = useNotificationManager();
+  useMobileKeyboardViewport();
+
+  // Hydrate theme on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('tharo_theme');
+      if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        setIsDarkMode(true);
+        document.documentElement.classList.add('dark');
+      } else {
+        setIsDarkMode(false);
+        document.documentElement.classList.remove('dark');
+      }
+    } catch {
+      // Safe fallback
+    }
+  }, []);
+
+  // 45° Diagonal Slide Transition with W3C View Transitions API
+  const handleToggleTheme = () => {
+    const willBeDark = !isDarkMode;
+
+    const applyTheme = () => {
+      if (willBeDark) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      setIsDarkMode(willBeDark);
+      try {
+        localStorage.setItem('tharo_theme', willBeDark ? 'dark' : 'light');
+      } catch {
+        // Safe fallback
+      }
+    };
+
+    const doc = document as any;
+    // Fallback if browser doesn't support View Transitions or user prefers reduced motion
+    if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      applyTheme();
+      return;
+    }
+
+    doc.startViewTransition(() => {
+      flushSync(() => {
+        applyTheme();
+      });
+    });
+  };
 
   // Load tenant metadata & authentication
   const fetchTenantData = async () => {
@@ -85,8 +146,67 @@ export default function Home() {
     setActiveTab('broadcast');
   };
 
+  // Contextual step suggestion for the current active tab
+  const getContextualStepInfo = () => {
+    switch (activeTab) {
+      case 'chats':
+        return {
+          title: 'Active Inquiries',
+          hint: 'Amit Verma awaiting consultation slot. 24h care window active (₹0 Meta fee).',
+          cta: 'Book Slot or Dispatch',
+          action: () => setActiveTab('templates')
+        };
+      case 'templates':
+        return {
+          title: '4 Templates Approved',
+          hint: 'Meta-approved templates ready for broadcast dispatches or composer.',
+          cta: 'Filter Audience in Segments',
+          action: () => setActiveTab('segments')
+        };
+      case 'segments':
+        return {
+          title: '428 Audience Contacts Ready',
+          hint: 'Criteria filtered. Ready to schedule outbound WhatsApp campaign.',
+          cta: 'Launch in Broadcast',
+          action: () => setActiveTab('broadcast')
+        };
+      case 'broadcast':
+        return {
+          title: 'Tier 10K Headroom Free (95.7%)',
+          hint: 'Dispatches automatically paced at a safe 80 msg/sec to protect your WhatsApp number.',
+          cta: 'View All Playbooks',
+          action: () => setActiveTab('suggestions')
+        };
+      case 'automation':
+        return {
+          title: 'CTWA Lead Bot Active',
+          hint: 'Lead bot qualification ready. Test execution in Flow Simulator.',
+          cta: 'Open Flow Simulator',
+          action: () => setActiveTab('simulator')
+        };
+      case 'calendar':
+        return {
+          title: 'Appointment Sync Active',
+          hint: 'Booked consultations synced with Dental EHR domain adapter.',
+          cta: 'Review Connectors',
+          action: () => setActiveTab('connectors')
+        };
+      case 'connectors':
+        return {
+          title: 'Graph v21.0 Connected',
+          hint: 'Meta webhook verified with HMAC SHA256 signature check.',
+          cta: 'Explore Playbooks',
+          action: () => setActiveTab('suggestions')
+        };
+      default:
+        return null;
+    }
+  };
+
+  const currentStep = getContextualStepInfo();
+
   return (
-    <div className={`flex h-[100dvh] w-full overflow-hidden ${
+    <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${
       isDarkMode 
         ? 'dark bg-[#090d16] text-slate-100' 
         : 'bg-[#f8fafc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-50 via-[#f8fafc] to-[#eef2f7] text-[#111b21]'
@@ -98,7 +218,7 @@ export default function Home() {
       {/* ── Left Floating Expandable Workspace Hub Sidebar (Expands on Hover on Desktop & Click on Phone) ── */}
       <FloatingNavRail
         isDarkMode={isDarkMode}
-        onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
+        onToggleDarkMode={handleToggleTheme}
         tenant={tenant}
         activeTab={activeTab}
         onTabChange={(tab) => {
@@ -128,9 +248,56 @@ export default function Home() {
           isWorkspaceOpen={isWorkspaceOpen}
           setIsWorkspaceOpen={setIsWorkspaceOpen}
           onSelectCustomer={setActiveCustomer}
-          onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+          onToggleDarkMode={handleToggleTheme}
           isDarkMode={isDarkMode}
+          onOpenNotifications={() => setIsNotificationOpen(true)}
+          unreadNotificationCount={notificationManager.unreadCount}
+          onOpenProfile={() => setIsProfileOpen(true)}
         />
+
+        {/* Contextual "What's Next?" Guidance Strip */}
+        {activeTab !== 'suggestions' && !isNextStepDismissed && currentStep && (
+          <div className="mx-2 sm:mx-3 my-1 px-3 sm:px-3.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2.5 text-xs shrink-0 animate-in fade-in duration-150">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex items-center justify-center w-5 h-5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0 font-bold text-[10px]">
+                <Sparkles className="w-3 h-3" />
+              </span>
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="font-semibold text-slate-800 dark:text-slate-200 shrink-0">
+                  Next Step:
+                </span>
+                <span className="text-slate-500 dark:text-slate-400 truncate">
+                  {currentStep.hint}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                onClick={currentStep.action}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 dark:bg-slate-100 hover:bg-slate-900 dark:hover:bg-white text-white dark:text-slate-900 font-semibold text-[11px] shadow-2xs transition cursor-pointer flex items-center gap-1"
+              >
+                <span>{currentStep.cta}</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+
+              <button
+                onClick={() => setActiveTab('suggestions')}
+                className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer hidden md:inline"
+              >
+                All Playbooks
+              </button>
+
+              <button
+                onClick={() => setIsNextStepDismissed(true)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold p-0.5 ml-0.5 cursor-pointer"
+                title="Dismiss hint"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Floating System Toast Notice */}
       {seedNotice && (
@@ -155,6 +322,7 @@ export default function Home() {
               onRefreshWallet={fetchTenantData}
               onOpenTemplates={() => setActiveTab('templates')}
               onOpenCalendar={() => setActiveTab('calendar')}
+              isDarkMode={isDarkMode}
             />
           )}
 
@@ -204,17 +372,26 @@ export default function Home() {
           )}
 
           {activeTab === 'automation' && (
-            <AutomationView tenant={tenant} />
+            <AutomationView tenant={tenant} isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'suggestions' && (
+            <SuggestionsView
+              tenant={tenant}
+              onTabChange={setActiveTab}
+              activeCustomer={activeCustomer}
+              onSelectCustomer={setActiveCustomer}
+            />
           )}
         </main>
 
         {/* Mobile Floating Pill Navigation Dock (matching iOS capsule dock) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav className="xl:hidden mx-3 mb-3 h-14 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full flex items-center justify-around text-[#54656f] shrink-0 z-30 select-none shadow-xl px-2">
+          <nav className="xl:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
               onClick={() => setActiveTab('chats')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'chats' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5 shrink-0" />
@@ -224,7 +401,7 @@ export default function Home() {
             <button
               onClick={() => setActiveTab('automation')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <Workflow className="w-3.5 h-3.5 shrink-0" />
@@ -234,7 +411,7 @@ export default function Home() {
             <button
               onClick={() => setActiveTab('segments')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'segments' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'segments' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
@@ -244,7 +421,7 @@ export default function Home() {
             <button
               onClick={() => setActiveTab('templates')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'templates' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <FileText className="w-3.5 h-3.5 shrink-0" />
@@ -254,7 +431,7 @@ export default function Home() {
             <button
               onClick={() => setActiveTab('broadcast')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'broadcast' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <Megaphone className="w-3.5 h-3.5 shrink-0" />
@@ -264,14 +441,67 @@ export default function Home() {
             <button
               onClick={() => setActiveTab('connectors')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'connectors' ? 'text-white bg-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21]'
+                activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <Plug className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Connect</span>
             </button>
+
+            <button
+              onClick={() => setActiveTab('suggestions')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="text-[9px] truncate">Tips</span>
+            </button>
           </nav>
         )}
+
+        {/* Real-time Notification Flyout Drawer */}
+        <NotificationDrawer
+          isOpen={isNotificationOpen}
+          onClose={() => setIsNotificationOpen(false)}
+          notifications={notificationManager.notifications}
+          unreadCount={notificationManager.unreadCount}
+          permission={notificationManager.permission}
+          isSoundEnabled={notificationManager.isSoundEnabled}
+          onRequestPermission={notificationManager.requestDesktopPermission}
+          onToggleSound={notificationManager.toggleSound}
+          onMarkAsRead={notificationManager.markAsRead}
+          onMarkAllAsRead={notificationManager.markAllAsRead}
+          onClearAll={notificationManager.clearAll}
+          onSelectCustomer={(_idOrPhone) => {
+            setActiveTab('chats');
+          }}
+          onTestNotification={() => {
+            notificationManager.pushNotification({
+              type: 'message',
+              title: 'New WhatsApp Message',
+              body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
+              customerName: 'Dr. Priya Mehta',
+              phone: '+919876543210',
+              priority: 'high'
+            });
+          }}
+          isDarkMode={isDarkMode}
+        />
+
+        {/* Valid & Filled Operator/Business Profile Modal */}
+        <UserProfileModal
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          tenant={tenant}
+          isDarkMode={isDarkMode}
+        />
+
+        {/* Pipo AI: Silent Voice-to-Action Copilot (Alt+V) */}
+        <PipoFloatingMic
+          tenantId={tenant?.id}
+          onActionComplete={fetchTenantData}
+        />
       </div>
     </div>
   );

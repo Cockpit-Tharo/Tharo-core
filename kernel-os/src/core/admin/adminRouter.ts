@@ -7,6 +7,7 @@ import User from '../auth/User';
 import Tenant from '../tenant/Tenant';
 import { syncTenantTemplates } from '../templates/templateSyncService';
 import WalletTransaction from '../wallet/WalletTransaction';
+import { creditTenantWallet } from '../wallet/walletService';
 import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
 import { replayDeadLetter } from '../webhook/webhookRouter';
 
@@ -321,18 +322,9 @@ router.post('/tenants/:tenantId/wallet/recharge', async (req: Request, res: Resp
     const tenant = await Tenant.findById(req.params.tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-    const balanceBefore = tenant.wallet.balance;
-    const balanceAfter = balanceBefore + parse.data.amount;
-
-    tenant.wallet.balance = balanceAfter;
-    await tenant.save();
-
-    await WalletTransaction.create({
+    const result = await creditTenantWallet({
       tenantId: tenant._id,
-      type: 'credit',
       amount: parse.data.amount,
-      balanceBefore,
-      balanceAfter,
       description: parse.data.description,
       reference: parse.data.reference,
       category: 'manual_recharge',
@@ -340,7 +332,7 @@ router.post('/tenants/:tenantId/wallet/recharge', async (req: Request, res: Resp
     });
 
     console.log(`[Admin] Wallet recharged ₹${parse.data.amount} for tenant ${tenant.slug} by ${req.user!.email}`);
-    return res.status(200).json({ newBalance: balanceAfter, transaction: { amount: parse.data.amount, type: 'credit' } });
+    return res.status(200).json({ newBalance: result.balanceAfter, transaction: result.transaction });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

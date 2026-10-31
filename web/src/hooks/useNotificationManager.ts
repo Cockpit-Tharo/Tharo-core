@@ -1,0 +1,255 @@
+'use client';
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+
+export interface AppNotification {
+  id: string;
+  type: 'message' | 'call' | 'sla_breach' | 'system' | 'wallet';
+  title: string;
+  body: string;
+  timestamp: Date;
+  read: boolean;
+  customerId?: string;
+  customerName?: string;
+  phone?: string;
+  actionUrl?: string;
+  priority?: 'normal' | 'high' | 'urgent';
+}
+
+/**
+ * Plays a pleasant, dual-harmonic notification chime using Web Audio API.
+ * Eliminates need for external sound files or asset loading latency.
+ */
+function playSyntheticChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+
+    const ctx = new AudioContextClass();
+    const now = ctx.currentTime;
+
+    // Harmonic Tone 1 (Warm Root: 880 Hz / A5)
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(880, now);
+
+    gain1.gain.setValueAtTime(0.001, now);
+    gain1.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.25);
+
+    // Harmonic Tone 2 (Crisp Chime: 1320 Hz / E6 - Fifth)
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(1320, now + 0.07);
+
+    gain2.gain.setValueAtTime(0.001, now + 0.07);
+    gain2.gain.exponentialRampToValueAtTime(0.22, now + 0.09);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.07);
+    osc2.stop(now + 0.38);
+  } catch (err) {
+    console.warn('[Notification Audio] Web Audio playback prevented by browser policy:', err);
+  }
+}
+
+const DEFAULT_NOTIFICATIONS: AppNotification[] = [
+  {
+    id: 'notif_1',
+    type: 'message',
+    title: 'New WhatsApp Lead',
+    body: 'Dr. Rahul Sharma: "Hi, I saw your dental implant campaign on Instagram. What is the consultation fee?"',
+    timestamp: new Date(Date.now() - 4 * 60 * 1000),
+    read: false,
+    customerName: 'Dr. Rahul Sharma',
+    phone: '+919876543210',
+    priority: 'high'
+  },
+  {
+    id: 'notif_2',
+    type: 'sla_breach',
+    title: '30-Minute SLA Alert',
+    body: 'Priya Patel has been awaiting reply for 32 minutes in Queue: Support.',
+    timestamp: new Date(Date.now() - 32 * 60 * 1000),
+    read: false,
+    customerName: 'Priya Patel',
+    phone: '+919820011223',
+    priority: 'urgent'
+  },
+  {
+    id: 'notif_3',
+    type: 'wallet',
+    title: 'Meta Template Dispatched',
+    body: 'Booking Confirmation template sent to Amit Verma. Billed at ₹0.85.',
+    timestamp: new Date(Date.now() - 85 * 60 * 1000),
+    read: true,
+    priority: 'normal'
+  }
+];
+
+export function useNotificationManager() {
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [permission, setPermission] = useState<NotificationPermission>('default');
+  const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
+  const originalTitleRef = useRef<string>('');
+
+  // Initial load: Register Service Worker & check desktop permission
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    originalTitleRef.current = document.title;
+
+    // Load sound preference
+    const storedSound = localStorage.getItem('tharo_notification_sound');
+    if (storedSound !== null) {
+      setIsSoundEnabled(storedSound === 'true');
+    }
+
+    // Check HTML5 Notification permission
+    if ('Notification' in window) {
+      setPermission(Notification.permission);
+    }
+
+    // Register Service Worker for background Web Push
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          console.log('[Web Push SW] Service Worker registered with scope:', reg.scope);
+        })
+        .catch((err) => {
+          console.warn('[Web Push SW] Service Worker registration failed:', err);
+        });
+    }
+
+    // Seed initial notifications if empty
+    setNotifications(DEFAULT_NOTIFICATIONS);
+  }, []);
+
+  // Update browser document title with unread badge count
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const unread = notifications.filter((n) => !n.read).length;
+    const baseTitle = originalTitleRef.current || 'Tharo WhatsApp Kernel OS';
+    if (unread > 0) {
+      document.title = `(${unread}) ${baseTitle}`;
+    } else {
+      document.title = baseTitle;
+    }
+  }, [notifications]);
+
+  // Request native OS Notification permission
+  const requestDesktopPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      alert('Desktop notifications are not supported in this browser.');
+      return 'denied';
+    }
+
+    try {
+      const res = await Notification.requestPermission();
+      setPermission(res);
+      if (res === 'granted') {
+        playSyntheticChime();
+        new Notification('🔔 Notifications Enabled!', {
+          body: 'You will now receive desktop alerts for incoming WhatsApp messages and calls.',
+          icon: '/favicon.ico'
+        });
+      }
+      return res;
+    } catch (err) {
+      console.error('[Notification Permission Error]', err);
+      return 'denied';
+    }
+  }, []);
+
+  // Toggle audio chime
+  const toggleSound = useCallback(() => {
+    setIsSoundEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('tharo_notification_sound', String(next));
+      if (next) playSyntheticChime();
+      return next;
+    });
+  }, []);
+
+  // Push new notification into the stack (plays sound & triggers desktop banner)
+  const pushNotification = useCallback(
+    (item: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => {
+      const newNotif: AppNotification = {
+        ...item,
+        id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        timestamp: new Date(),
+        read: false
+      };
+
+      setNotifications((prev) => [newNotif, ...prev]);
+
+      // Play audio chime if enabled
+      if (isSoundEnabled) {
+        playSyntheticChime();
+      }
+
+      // Show native OS desktop notification if permitted
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          const banner = new Notification(newNotif.title, {
+            body: newNotif.body,
+            icon: '/favicon.ico',
+            tag: newNotif.id
+          });
+          banner.onclick = () => {
+            window.focus();
+            banner.close();
+          };
+        } catch (e) {
+          console.warn('[Desktop Notification Error]', e);
+        }
+      }
+    },
+    [isSoundEnabled]
+  );
+
+  const markAsRead = useCallback((id: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+    );
+  }, []);
+
+  const markAllAsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const clearAll = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  return {
+    notifications,
+    unreadCount,
+    permission,
+    isSoundEnabled,
+    requestDesktopPermission,
+    toggleSound,
+    pushNotification,
+    markAsRead,
+    markAllAsRead,
+    clearAll,
+    playChime: playSyntheticChime
+  };
+}

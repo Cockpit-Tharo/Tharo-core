@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
-import Tenant from '../tenant/Tenant';
+import Tenant, { getTenantByPhoneNumberIdCached } from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import WebhookDeadLetter from './WebhookDeadLetter';
@@ -12,6 +12,10 @@ import { handleAIAutoReply } from '../ai/aiReplyEngine';
 import MetaTemplate from '../templates/MetaTemplate';
 import { getActiveSession } from '../session/sessionService';
 import { classifyMessageIntent } from '../messaging/intentClassifier';
+import { tripCircuitBreaker } from '../resilience/circuitBreaker';
+import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
+import WalletTransaction from '../wallet/WalletTransaction';
+import { creditTenantWallet } from '../wallet/walletService';
 
 const META_APP_SECRET = process.env.META_APP_SECRET || '';
 const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
@@ -116,6 +120,29 @@ export async function processWebhookPayload(payload: any) {
         continue;
       }
 
+      // ── ACCOUNT UPDATE WEBHOOK (Tier Upgrades & Restrictions) ───────────────
+      if (change.field === 'account_update') {
+        const val = change.value;
+        if (val) {
+          console.log(`[Meta Account Webhook] Received account_update:`, val);
+          const phone = val.phone_number;
+          const tenant = phone ? await Tenant.findOne({ 'channels.displayPhoneNumber': phone }) : null;
+          if (tenant) {
+            const channel = tenant.channels.find(c => c.displayPhoneNumber === phone);
+            if (channel) {
+              if (val.event === 'DISABLED' || val.event === 'RESTRICTED') {
+                await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, `WABA account status: ${val.event}`, 'RESTRICTED');
+              } else if (val.current_limit) {
+                channel.messagingLimitTier = val.current_limit;
+                await tenant.save();
+                console.log(`[Tier Upgrade] Channel ${channel.displayPhoneNumber} upgraded to ${val.current_limit}`);
+              }
+            }
+          }
+        }
+        continue;
+      }
+
       if (change.field !== 'messages' || !change.value) continue;
 
       const value = change.value;
@@ -124,8 +151,8 @@ export async function processWebhookPayload(payload: any) {
 
       const incomingPhoneNumberId = metadata.phone_number_id;
 
-      // MULTI-TENANT RESOLUTION: Find tenant and specific channel by phoneNumberId
-      const tenant = await Tenant.findOne({ 'channels.phoneNumberId': incomingPhoneNumberId });
+      // MULTI-TENANT RESOLUTION: Find tenant and specific channel by phoneNumberId (Redis-cached <1ms)
+      const tenant = await getTenantByPhoneNumberIdCached(incomingPhoneNumberId);
       if (!tenant) {
         console.warn(`[Router] No tenant registered for Meta Phone Number ID: ${incomingPhoneNumberId}`);
         continue;
@@ -141,16 +168,55 @@ export async function processWebhookPayload(payload: any) {
         const newStatus = statusObj.status;
 
         if (wamid && newStatus) {
+          const updateFields: any = { status: newStatus };
+
+          // Extract detailed Meta error code & description on delivery failure
+          if (newStatus === 'failed' && statusObj.errors?.[0]) {
+            const err = statusObj.errors[0];
+            updateFields.errorCode = err.code;
+            updateFields.errorDetails = err.message || err.title || err.error_data?.details || 'Meta delivery failed';
+            console.warn(`[Webhook Delivery Alert] Message ${wamid} failed with Meta code ${err.code}: ${updateFields.errorDetails}`);
+          }
+
           const updated = await Message.findOneAndUpdate(
             { whatsappMessageId: wamid, tenantId: tenant._id },
-            { status: newStatus }
+            updateFields,
+            { new: true }
           );
 
           if (updated) {
+            // Auto-refund failed template send to eliminate merchant financial loss
+            if (newStatus === 'failed' && updated.messageType === 'template' && !updated.isRefunded) {
+              const claimed = await Message.findOneAndUpdate(
+                { _id: updated._id, isRefunded: false },
+                { $set: { isRefunded: true } },
+                { new: true }
+              );
+
+              if (claimed) {
+                const refundAmount = 0.85;
+                try {
+                  await creditTenantWallet({
+                    tenantId: tenant._id,
+                    amount: refundAmount,
+                    description: `Auto-refund for undelivered Meta template (${updateFields.errorDetails || 'Meta Error'})`,
+                    reference: wamid,
+                    category: 'refund',
+                    messageId: updated._id
+                  });
+                  console.log(`[Wallet Guard] Auto-refunded ₹${refundAmount} for failed template message ${wamid} to tenant ${tenant.slug}`);
+                } catch (creditErr: any) {
+                  console.error(`[Wallet Alert] Failed to credit refund for message ${wamid}:`, creditErr.message);
+                }
+              }
+            }
+
             await broadcastRealtimeEvent(tenant._id.toString(), 'message:status_updated', {
               messageId: updated._id,
               whatsappMessageId: wamid,
-              status: newStatus
+              status: newStatus,
+              errorCode: updated.errorCode,
+              errorDetails: updated.errorDetails
             });
           }
         }
@@ -233,12 +299,19 @@ export async function processWebhookPayload(payload: any) {
           const mediaId = messageObj.audio?.id;
           content = '[Voice Note]';
 
-          // Stream to Cloudflare R2 Vault and Transcribe with Groq Whisper
+          // Stream to Cloudflare R2 Vault and Transcribe with Groq Whisper (Rate-Guarded)
           if (mediaId) {
             const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaId, 'audio/ogg');
             mediaUrl = r2Result.publicUrl;
-            transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
-            content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
+
+            const rateCheck = await checkAudioTranscriptionRate(customer.phone);
+            if (rateCheck.allowed) {
+              transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
+              content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
+            } else {
+              console.warn(`[Whisper Guard] Audio transcription throttled for ${customer.phone}`);
+              content = '[Voice Note - Transcription throttled]';
+            }
           }
         } else if (['image', 'document', 'video'].includes(messageObj.type)) {
           const mediaMeta = messageObj[messageObj.type];

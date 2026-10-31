@@ -94,7 +94,13 @@
   - `realty.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "realty"` $\rightarrow$ Mounts Real Estate Vertical Adapter.
   - `clinic.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "clinic"` $\rightarrow$ Mounts Dental/Clinic Adapter.
   - `salon.tharo.tech` $\rightarrow$ Resolves `tenantSlug: "salon"` $\rightarrow$ Mounts Salon Adapter.
-* **Authentication:** Stateless Jose JWT (`tharo_token`) + Tenant context (`x-tenant-id`). Self-healing retry on 401/403/404 via `api.ts`.
+* **Authentication & Zero-Trust Tenant Scoping:** Stateless Jose JWT (`tharo_token`) + Tenant context (`x-tenant-id`). 
+  - `enforceTenantScope.ts` middleware scans all request channels (`query.tenantId`, `body.tenantId`, `x-tenant-id`, `params.tenantId`) and strictly matches authenticated `req.user.tenantId` (returns HTTP 403 on mismatch).
+  - RBAC: Sensitive operations (CSV exports, template mutations) gated strictly to `TENANT_ADMIN` and `SUPER_ADMIN`.
+  - Queue Scoping: Inbound chats and customer lists scoped to agent's `assignedQueues`.
+  - Redis Distributed Leaky Bucket: Atomic Lua script (`LEAKY_BUCKET_LUA`) enforces strict 80 msg/sec Meta tier ceilings without lock contention.
+  - MongoDB ACID Sessions: Atomic conditional debits (`$inc` + `{ 'wallet.balance': { $gte: amount } }`) eliminate double-spending race conditions.
+  - Self-healing retry on 401/403/404 via `api.ts`.
 
 ---
 
@@ -118,9 +124,11 @@ tharo-core/
 │   │   │   ├── upiConnector.ts    # Dynamic UPI QR generator
 │   │   │   └── reviewConnector.ts # Google Review Shield Proxy
 │   │   ├── core/                  # Domain-Agnostic Operating Kernel
-│   │   │   ├── auth/              # JWT RBAC, agentRouter, authRouter
+│   │   │   ├── auth/              # JWT RBAC, agentRouter, authRouter, enforceTenantScope
 │   │   │   ├── messaging/         # smartInterceptor, customerRouter
 │   │   │   ├── queue/             # dispatchEngine (durable ticker, rate pacer)
+│   │   │   ├── resilience/        # Redis Leaky Bucket token pacer & distributed counters
+│   │   │   ├── wallet/            # MongoDB ACID transaction sessions & balance ledger
 │   │   │   ├── webhook/           # webhookRouter (HMAC-SHA256, deduplication)
 │   │   │   └── events/            # pusherService (sub-second UI events)
 │   │   ├── models/                # Mongoose Models (Tenant, Customer, Message, etc.)

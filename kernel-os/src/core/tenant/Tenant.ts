@@ -12,6 +12,12 @@ export interface IWhatsAppChannel {
   messagingLimitTier: 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'UNLIMITED';
   isDefault: boolean;
   assignedQueues: string[];
+  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED';
+  circuitBreakerOpen?: boolean;
+  circuitBreakerTrippedAt?: Date;
+  circuitBreakerReason?: string;
+  dailyUniqueContacts24h?: number;
+  dailyUniqueContactsResetAt?: Date;
 }
 
 export interface ITenant extends Document {
@@ -87,6 +93,12 @@ export interface ITenant extends Document {
     };
   };
 
+  // Pipo AI Silent Voice Copilot Quota & Usage
+  pipoUsage?: {
+    tasksUsed: number;
+    quota: number;
+  };
+
   // Modular integrations (Meta Ads CAPI, Telephony/Twilio)
   integrations?: {
     metaAds?: {
@@ -119,7 +131,13 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   qualityRating: { type: String, enum: ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'], default: 'GREEN' },
   messagingLimitTier: { type: String, default: 'TIER_250' },
   isDefault: { type: Boolean, default: false },
-  assignedQueues: [{ type: String }]
+  assignedQueues: [{ type: String }],
+  status: { type: String, enum: ['CONNECTED', 'RESTRICTED', 'RATE_LIMITED', 'PAYMENT_ISSUE', 'DISCONNECTED'], default: 'CONNECTED' },
+  circuitBreakerOpen: { type: Boolean, default: false },
+  circuitBreakerTrippedAt: { type: Date },
+  circuitBreakerReason: { type: String },
+  dailyUniqueContacts24h: { type: Number, default: 0 },
+  dailyUniqueContactsResetAt: { type: Date, default: Date.now }
 }, { _id: false });
 
 const TenantSchema = new Schema<ITenant>({
@@ -194,6 +212,10 @@ const TenantSchema = new Schema<ITenant>({
       payeeName: { type: String, trim: true }
     }
   },
+  pipoUsage: {
+    tasksUsed: { type: Number, default: 0 },
+    quota: { type: Number, default: 1000 }
+  },
   integrations: {
     metaAds: {
       enabled: { type: Boolean, default: false },
@@ -211,4 +233,47 @@ const TenantSchema = new Schema<ITenant>({
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
-export default mongoose.model<ITenant>('Tenant', TenantSchema);
+export const Tenant = mongoose.model<ITenant>('Tenant', TenantSchema);
+export default Tenant;
+
+// ── REDIS DISTRIBUTED CACHING HELPERS FOR HIGH-THROUGHPUT WEBHOOK ROUTING ──────
+import { cacheGet, cacheSet, cacheDel } from '../resilience/redisClient';
+
+/**
+ * Resolves a Tenant by Meta Phone Number ID with sub-millisecond Redis caching.
+ * Falls back transparently to MongoDB if Redis is offline or on cache miss.
+ */
+export async function getTenantByPhoneNumberIdCached(phoneNumberId: string): Promise<ITenant | null> {
+  const cacheKey = `cache:tenant:phone:${phoneNumberId}`;
+  
+  // 1. Check Redis cache (<1ms)
+  try {
+    const cached = await cacheGet<any>(cacheKey);
+    if (cached) {
+      return Tenant.hydrate(cached);
+    }
+  } catch (err) {
+    // Continue to MongoDB on Redis failure
+  }
+
+  // 2. Query MongoDB on cache miss
+  const tenant = await Tenant.findOne({ 'channels.phoneNumberId': phoneNumberId });
+  if (tenant) {
+    // Cache for 5 minutes (300 seconds)
+    await cacheSet(cacheKey, tenant.toObject(), 300);
+  }
+  return tenant;
+}
+
+/**
+ * Invalidates the Redis cache for all phone numbers associated with a tenant.
+ */
+export async function invalidateTenantCache(tenant: ITenant): Promise<void> {
+  if (tenant.channels && Array.isArray(tenant.channels)) {
+    for (const ch of tenant.channels) {
+      if (ch.phoneNumberId) {
+        await cacheDel(`cache:tenant:phone:${ch.phoneNumberId}`);
+      }
+    }
+  }
+}

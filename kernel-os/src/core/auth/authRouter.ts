@@ -54,7 +54,8 @@ router.post('/login', async (req: Request, res: Response) => {
       userId: user._id.toString(),
       tenantId: user.tenantId?.toString() || null,
       role: user.role,
-      email: user.email
+      email: user.email,
+      assignedQueues: user.assignedQueues || []
     };
 
     const accessToken = signAccessToken(payload);
@@ -117,7 +118,8 @@ router.post('/refresh', async (req: Request, res: Response) => {
       userId: user._id.toString(),
       tenantId: user.tenantId?.toString() || null,
       role: user.role,
-      email: user.email
+      email: user.email,
+      assignedQueues: user.assignedQueues || []
     };
     const newAccessToken = signAccessToken(newPayload);
     const newRefreshToken = signRefreshToken(newPayload);

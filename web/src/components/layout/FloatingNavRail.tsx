@@ -4,21 +4,29 @@ import React, { useState } from 'react';
 import { TabType, Tenant } from '@/types';
 import {
   Phone,
-  Cpu,
   Wallet,
-  Play,
   Sun,
   Moon,
-  Sliders,
-  ShieldCheck,
-  RotateCw,
-  Plug,
   MessageSquare,
   ChevronRight,
   ChevronDown,
   X,
   PanelLeftOpen,
-  PanelLeftClose
+  PanelLeftClose,
+  Stethoscope,
+  Scissors,
+  Building2,
+  CalendarClock,
+  ClipboardList,
+  HeartPulse,
+  Sparkles,
+  ArrowRight,
+  Calendar,
+  Layers,
+  Plug,
+  CheckCircle2,
+  Clock,
+  AlertCircle
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -48,7 +56,68 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
-  // Navigation backbone items - exact vertical positions maintained in both collapsed and expanded states
+  // Active vertical adapter selection (defaults to tenant vertical, switchable live)
+  const [selectedVertical, setSelectedVertical] = useState<'dental' | 'salon' | 'real_estate'>(
+    (tenant?.vertical as 'dental' | 'salon' | 'real_estate') || 'dental'
+  );
+
+  // Vertical domain configuration
+  const getVerticalConfig = (v: 'dental' | 'salon' | 'real_estate') => {
+    switch (v) {
+      case 'dental':
+        return {
+          id: 'dental',
+          label: 'Dental Clinic Engine',
+          sublabel: 'EHR, Appointments & Recalls',
+          icon: <Stethoscope className="w-4 h-4" />,
+          chairsLabel: 'Chair Scheduler',
+          chairsSublabel: 'Dr. Saachi & Dr. Priya',
+          chairsBadge: '8 Slots',
+          recordsLabel: 'Patient EHR & Care',
+          recordsSublabel: 'RCT, Implants, Aligners',
+          recordsBadge: '142 Active',
+          recallsLabel: 'Preventive Recalls',
+          recallsSublabel: '6-Month Due Checkups',
+          recallsBadge: '24 Due',
+        };
+      case 'salon':
+        return {
+          id: 'salon',
+          label: 'Salon & Spa Hub',
+          sublabel: 'Stylists & Beauty Menu',
+          icon: <Scissors className="w-4 h-4" />,
+          chairsLabel: 'Stylist Stations',
+          chairsSublabel: 'Kabir & Ananya',
+          chairsBadge: '6 Slots',
+          recordsLabel: 'Client Hair & Skin',
+          recordsSublabel: 'Balayage, Keratin, Facials',
+          recordsBadge: '88 Active',
+          recallsLabel: '4-Week Re-booking',
+          recallsSublabel: 'Color Touch-up Cycle',
+          recallsBadge: '18 Due',
+        };
+      case 'real_estate':
+        return {
+          id: 'real_estate',
+          label: 'Real Estate Engine',
+          sublabel: 'Units, Site Visits & Leads',
+          icon: <Building2 className="w-4 h-4" />,
+          chairsLabel: 'Site Visit Slots',
+          chairsSublabel: 'Tower B Open House',
+          chairsBadge: '12 Visits',
+          recordsLabel: 'Buyer Unit Profiles',
+          recordsSublabel: '2BHK, 3BHK Penthouse',
+          recordsBadge: '64 Active',
+          recallsLabel: 'Lead Re-engagement',
+          recallsSublabel: 'Price Sheet Follow-ups',
+          recallsBadge: '31 Leads',
+        };
+    }
+  };
+
+  const vConfig = getVerticalConfig(selectedVertical);
+
+  // Navigation backbone items - 100% focused on business domain operations
   const navItems = [
     {
       id: 'lines',
@@ -67,44 +136,38 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     },
     {
       id: 'adapters',
-      label: 'Domain Adapters',
-      sublabel: 'Dental & EHR Active',
-      icon: <Cpu className="w-4 h-4" />,
-      badge: '4 Active'
+      label: vConfig.label,
+      sublabel: vConfig.sublabel,
+      icon: vConfig.icon,
+      badge: 'Active'
     },
     {
-      id: 'meta',
-      label: 'Cloud API Status',
-      sublabel: 'Graph v21.0 Online',
-      icon: <ShieldCheck className="w-4 h-4" />,
-      hasDot: true,
-      badge: '24ms'
+      id: 'appointments',
+      label: vConfig.chairsLabel,
+      sublabel: vConfig.chairsSublabel,
+      icon: <CalendarClock className="w-4 h-4" />,
+      badge: vConfig.chairsBadge
     },
     {
-      id: 'simulator',
-      label: 'Flow Simulator',
-      sublabel: 'Interactive Sandbox',
-      icon: <Play className="w-4 h-4" />,
-      badge: 'Test'
+      id: 'records',
+      label: vConfig.recordsLabel,
+      sublabel: vConfig.recordsSublabel,
+      icon: <ClipboardList className="w-4 h-4" />,
+      badge: vConfig.recordsBadge
     },
     {
-      id: 'settings',
-      label: 'Workspace Rules',
-      sublabel: 'Kernel & Multi-Tenant',
-      icon: <Sliders className="w-4 h-4" />
+      id: 'recalls',
+      label: vConfig.recallsLabel,
+      sublabel: vConfig.recallsSublabel,
+      icon: <HeartPulse className="w-4 h-4" />,
+      badge: vConfig.recallsBadge
     }
   ];
 
   const handleItemClick = (id: string) => {
     if (!isExpanded) {
-      if (id === 'simulator') {
-        onTabChange('simulator');
-      } else if (id === 'adapters') {
-        onTabChange('connectors');
-      } else {
-        setIsExpanded(true);
-        setExpandedSection(id);
-      }
+      setIsExpanded(true);
+      setExpandedSection(id);
     } else {
       setExpandedSection(prev => prev === id ? null : id);
     }
@@ -115,12 +178,12 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     switch (id) {
       case 'lines':
         return (
-          <div className="p-3 rounded-2xl border border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-950/30 dark:border-emerald-500/30 space-y-2 text-xs">
+          <div className="p-3 rounded-2xl border border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-950/40 dark:border-emerald-500/30 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold text-[#008069] dark:text-emerald-400 uppercase tracking-wider">
                 ACTIVE WHATSAPP LINE
               </span>
-              <span className="flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">
+              <span className="flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live
               </span>
@@ -132,75 +195,113 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               <Phone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
               <span>+91 98765 43210</span>
             </div>
-            <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-slate-400 pt-1.5 border-t border-emerald-500/15">
+            <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-slate-400 pt-1.5 border-t border-emerald-500/15 dark:border-emerald-500/20">
               <span>Plan: {tenant?.planTier || 'enterprise'}</span>
-              <span className="capitalize">Vertical: {tenant?.vertical || 'Dental'}</span>
+              <span className="capitalize">Tier: 10K / 24h</span>
             </div>
           </div>
         );
 
       case 'wallet':
         return (
-          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 space-y-2 text-xs shadow-2xs">
+          <div className="p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 space-y-2 text-xs shadow-2xs">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 META MESSAGING BALANCE
               </span>
-              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 font-bold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 font-bold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-700/60">
                 Active
               </span>
             </div>
-            <div className="text-base font-bold text-slate-950 dark:text-white">
-              INR {(tenant?.walletBalance ?? 0).toFixed(2)}
+            <div className="text-lg font-black text-slate-950 dark:text-white font-mono tracking-tight">
+              ₹{(tenant?.walletBalance ?? 1450.50).toFixed(2)}
             </div>
-            <div className="text-[10.5px] text-slate-600 dark:text-slate-400 flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-700/80">
               <span>CAPI prepaid credits</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Auto-Recharge ON</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold">Auto-Recharge ON</span>
             </div>
           </div>
         );
 
       case 'adapters':
         return (
-          <div className="space-y-1.5 text-xs">
-            <div className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 flex items-center justify-between shadow-2xs">
-              <div>
-                <div className="font-bold text-slate-900 dark:text-white text-[11.5px]">Dental Clinic Adapter</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">EHR, Appointments & Recalls</div>
-              </div>
-              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                Active
-              </span>
+          <div className="space-y-2.5 text-xs">
+            {/* 1-Click Vertical Adapter Switcher */}
+            <div className="p-1 bg-slate-100 dark:bg-slate-900 rounded-xl grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedVertical('dental')}
+                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                  selectedVertical === 'dental'
+                    ? 'bg-white dark:bg-slate-800 text-[#008069] dark:text-emerald-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <span>Dental</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedVertical('salon')}
+                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                  selectedVertical === 'salon'
+                    ? 'bg-white dark:bg-slate-800 text-[#008069] dark:text-emerald-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <span>Salon</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedVertical('real_estate')}
+                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                  selectedVertical === 'real_estate'
+                    ? 'bg-white dark:bg-slate-800 text-[#008069] dark:text-emerald-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <span>Real Estate</span>
+              </button>
             </div>
 
-            <div className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 flex items-center justify-between shadow-2xs">
-              <div>
-                <div className="font-bold text-slate-900 dark:text-white text-[11.5px]">Real Estate Adapter</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Site Visits & Inquiries</div>
+            {/* Active Vertical Operating Card */}
+            <div className="p-3 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 space-y-2 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 dark:text-white text-[11.5px] flex items-center gap-1.5">
+                  {vConfig.icon}
+                  {vConfig.label}
+                </span>
+                <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/60">
+                  Active
+                </span>
               </div>
-              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full border bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                Installed
-              </span>
-            </div>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                {selectedVertical === 'dental' && 'Universal EHR schema, odontogram charting, chair booking & 6-month automated checkup recalls.'}
+                {selectedVertical === 'salon' && 'Stylist chair stations, beauty service menus, hair color formulas & 4-week re-booking cycles.'}
+                {selectedVertical === 'real_estate' && 'Site visit coordination, 2/3BHK unit inventory, buyer budget qualification & floor plan drops.'}
+              </p>
 
-            <div className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 flex items-center justify-between shadow-2xs">
-              <div>
-                <div className="font-bold text-slate-900 dark:text-white text-[11.5px]">Salon & Spa Adapter</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Stylists & Service Menu</div>
+              {/* Registered Domain Lifecycle Hooks */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-700/80 space-y-1">
+                <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">Active Domain Hooks</div>
+                <div className="grid grid-cols-2 gap-1 text-[10px] font-medium text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span>Inbound NLP</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span>Auto-Recalls</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span>Slot Sync</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span>Media Intake</span>
+                  </div>
+                </div>
               </div>
-              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full border bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                Installed
-              </span>
-            </div>
-
-            <div className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 flex items-center justify-between shadow-2xs">
-              <div>
-                <div className="font-bold text-slate-900 dark:text-white text-[11.5px]">CoEx Bot Engine</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Human Takeover & Handover</div>
-              </div>
-              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800">
-                Syncing
-              </span>
             </div>
 
             <button
@@ -217,72 +318,239 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           </div>
         );
 
-      case 'meta':
+      case 'appointments':
         return (
-          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 space-y-2 text-xs shadow-2xs">
+          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 space-y-2.5 text-xs shadow-2xs">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">Webhook Latency</span>
-              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">24 ms</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">Meta Graph API</span>
-              <span className="font-mono text-slate-900 dark:text-slate-200 font-bold">v21.0</span>
-            </div>
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">CAPI HMAC Security</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[10.5px]">Active</span>
-            </div>
-          </div>
-        );
-
-      case 'simulator':
-        return (
-          <div className="space-y-2 text-xs">
-            <button
-              onClick={() => {
-                onTabChange('simulator');
-                if (isMobile) onCloseMobile();
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
-                  <Play className="w-3 h-3 fill-current" />
-                </div>
-                <div className="text-left">
-                  <div className="font-bold text-[11.5px] text-slate-900 dark:text-white">WhatsApp Simulator</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Simulate webhooks & live chat</div>
-                </div>
-              </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            <button
-              onClick={async () => {
-                await onSeedDemo();
-                if (isMobile) onCloseMobile();
-              }}
-              disabled={isLoadingDemo}
-              className="w-full flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 py-2 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 transition cursor-pointer disabled:opacity-50"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-              <span>{isLoadingDemo ? 'Loading Demo Data...' : 'Reset & Load Demo Data'}</span>
-            </button>
-          </div>
-        );
-
-      case 'settings':
-        return (
-          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-850 space-y-2 text-xs shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">Tenant ID</span>
-              <span className="font-mono text-[10.5px] text-slate-900 dark:text-slate-200 font-bold truncate max-w-[130px]">
-                {tenant?.id || 'tenant_default'}
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                TODAY&apos;S SCHEDULE & CHAIRS
+              </span>
+              <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-800">
+                {selectedVertical === 'dental' ? '4 Free Slots' : selectedVertical === 'salon' ? '3 Free Slots' : '6 Available Visits'}
               </span>
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">Kernel OS</span>
-              <span className="text-[10.5px] font-bold text-[#008069] dark:text-emerald-400">v2.4 Production</span>
+
+            {selectedVertical === 'dental' ? (
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Chair 1: Dr. Saachi</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">10:00 AM • RCT</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Next open slot: <span className="font-semibold text-slate-700 dark:text-slate-300">11:30 AM (45 min)</span>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Chair 2: Dr. Priya</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">10:30 AM • Consult</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Next open slot: <span className="font-semibold text-slate-700 dark:text-slate-300">01:00 PM (Scaling)</span>
+                  </div>
+                </div>
+              </div>
+            ) : selectedVertical === 'salon' ? (
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Station 1: Kabir</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">11:00 AM • Balayage</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Next open slot: <span className="font-semibold text-slate-700 dark:text-slate-300">02:30 PM (Keratin)</span>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Station 2: Ananya</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">10:00 AM • Facial</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Next open slot: <span className="font-semibold text-slate-700 dark:text-slate-300">12:30 PM (Manicure)</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Tower A: Penthouse</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">11:00 AM • Mr. Gupta</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Chauffeur: <span className="font-semibold text-slate-700 dark:text-slate-300">Confirmed via WhatsApp</span>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>Tower B: 3BHK Flat</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[10px]">02:00 PM • Dr. Sharma</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Floor plan brochure: <span className="font-semibold text-slate-700 dark:text-slate-300">Delivered</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onTabChange('calendar');
+                if (isMobile) onCloseMobile();
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200/80 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Open Appointment Calendar</span>
+            </button>
+          </div>
+        );
+
+      case 'records':
+        return (
+          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 space-y-2.5 text-xs shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                {selectedVertical === 'dental' ? 'ACTIVE CLINICAL CASES' : selectedVertical === 'salon' ? 'VIP CLIENT PROFILES' : 'BUYER UNIT PROFILES'}
+              </span>
+              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                {vConfig.recordsBadge}
+              </span>
+            </div>
+
+            {selectedVertical === 'dental' ? (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">RCT (Root Canal)</div>
+                    <div className="text-slate-500 dark:text-slate-400">18 cases in progress</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">Dental Implants</div>
+                    <div className="text-slate-500 dark:text-slate-400">12 surgical stages</div>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[10.5px]">
+                  <div className="flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Medical Alert: Amit Verma</span>
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-300 text-[10px] mt-0.5">
+                    Upper Right #14 • Diabetic, Penicillin Allergy
+                  </div>
+                </div>
+              </div>
+            ) : selectedVertical === 'salon' ? (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">Balayage & Color</div>
+                    <div className="text-slate-500 dark:text-slate-400">26 active clients</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">Hydrafacials</div>
+                    <div className="text-slate-500 dark:text-slate-400">22 glow sessions</div>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10.5px]">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-300">
+                    VIP Profile: Sneha Roy
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-300 text-[10px] mt-0.5">
+                    Formula: Ash Blonde 9.1 (Ammonia-free bleach only)
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">3BHK Luxury</div>
+                    <div className="text-slate-500 dark:text-slate-400">32 high-intent leads</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50">
+                    <div className="font-bold text-slate-900 dark:text-white">Penthouse Suite</div>
+                    <div className="text-slate-500 dark:text-slate-400">8 pre-qualified</div>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 text-[10.5px]">
+                  <div className="font-bold text-blue-800 dark:text-blue-300">
+                    High-Budget: Vikram Malhotra
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-300 text-[10px] mt-0.5">
+                    Budget ₹2.2 Cr • Pre-approved HDFC Home Loan
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onTabChange('segments');
+                if (isMobile) onCloseMobile();
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200/80 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Filter Audience Segments</span>
+            </button>
+          </div>
+        );
+
+      case 'recalls':
+        return (
+          <div className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 space-y-2.5 text-xs shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                AUTOMATED CARE & RETENTION
+              </span>
+              <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-800">
+                {vConfig.recallsBadge}
+              </span>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
+              <div className="font-bold text-slate-900 dark:text-white text-[11px]">
+                {selectedVertical === 'dental' ? '6-Month Preventive Checkup Cycle' : selectedVertical === 'salon' ? '4-Week Color Touch-up Cycle' : 'Site Visit Drip Nurture'}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                {selectedVertical === 'dental' && 'Auto-scheduled 180 days post-procedure. Dispatches via approved WhatsApp template with 1-tap booking.'}
+                {selectedVertical === 'salon' && 'Dispatched 25 days post-color with personalized stylist link & WhatsApp menu combo offer.'}
+                {selectedVertical === 'real_estate' && 'Dispatches price comparison sheets and construction progress video 48h after site visits.'}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onTabChange('automation');
+                  if (isMobile) onCloseMobile();
+                }}
+                className="py-2 px-2.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1 transition shadow-xs cursor-pointer"
+              >
+                <span>View in Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onTabChange('broadcast');
+                  if (isMobile) onCloseMobile();
+                }}
+                className="py-2 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200/80 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+              >
+                <span>Dispatch Batch</span>
+              </button>
             </div>
           </div>
         );
@@ -306,7 +574,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       <aside
         className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
           isExpanded ? 'overflow-hidden w-[320px] shadow-bento-lg' : 'overflow-visible w-[72px] shadow-bento'
-        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative z-30`}
+        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
       >
         {/* 1. TOP OF SIDEBAR: SIDEBAR OPEN ICON (Click to expand / collapse) */}
         <div className="h-16 px-4 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
@@ -316,17 +584,17 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               type="button"
               onClick={() => setIsExpanded(true)}
               className="w-10 h-10 rounded-2xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-[#008069] dark:hover:text-emerald-400 hover:bg-[#008069]/10 dark:hover:bg-emerald-500/15 flex items-center justify-center shrink-0 border border-slate-200/80 dark:border-slate-700/80 transition-all shadow-2xs cursor-pointer group relative"
-              title="Open Sidebar"
+              title="Open Domain Operations Hub"
             >
               <PanelLeftOpen className="w-5 h-5 transition-transform group-hover:scale-110 text-slate-600 dark:text-slate-300" />
               {/* Tooltip */}
               <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition-all duration-200 -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 drop-shadow-xl">
-                <span className="font-bold text-xs text-white">Workspace Hub</span>
-                <span className="text-[10px] text-slate-300 font-normal">Click to expand sidebar</span>
+                <span className="font-bold text-xs text-white">Domain Operations Hub</span>
+                <span className="text-[10px] text-slate-300 font-normal">Click to expand vertical tools</span>
               </div>
             </button>
           ) : (
-            /* Expanded State: Brand Squircle + "Workspace Hub" + Collapse Button */
+            /* Expanded State: Brand Squircle + "Domain Hub" + Collapse Button */
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -334,10 +602,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="font-extrabold text-sm tracking-tight text-slate-950 dark:text-white leading-tight truncate">
-                    Workspace Hub
+                    Domain Hub
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold tracking-tight truncate">
-                    Core OS Environment
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold tracking-tight truncate capitalize">
+                    {selectedVertical} Operations
                   </div>
                 </div>
               </div>
@@ -463,7 +731,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </div>
             )}
 
-
             {/* Expanded Theme Label & Toggle Capsule */}
             <div
               className={`ml-2.5 flex-1 min-w-0 flex items-center justify-between overflow-hidden transition-all duration-300 ${
@@ -507,10 +774,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </div>
               <div>
                 <div className="font-extrabold text-sm tracking-tight text-slate-950 dark:text-white">
-                  Workspace Hub
+                  Domain Hub
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                  Core OS Environment
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold capitalize">
+                  {selectedVertical} Operations
                 </div>
               </div>
             </div>

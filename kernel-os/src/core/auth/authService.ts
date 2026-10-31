@@ -13,6 +13,7 @@ export interface IJwtPayload {
   tenantId: string | null;
   role: string;
   email: string;
+  assignedQueues?: string[];
 }
 
 // ── Password Hashing ────────────────────────────────────────────────────────

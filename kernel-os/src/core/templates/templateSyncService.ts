@@ -2,6 +2,7 @@ import axios from 'axios';
 import mongoose from 'mongoose';
 import MetaTemplate from './MetaTemplate';
 import Tenant from '../tenant/Tenant';
+import Snippet from '../messaging/Snippet';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 
@@ -75,6 +76,23 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
           );
 
           totalSynced++;
+
+          // Also keep a verified quick copy in Snippet collection for instant free-form reuse
+          if (tpl.status === 'APPROVED' && bodyComponent?.text) {
+            await Snippet.findOneAndUpdate(
+              { tenantId, code: tpl.name },
+              {
+                $set: {
+                  tenantId,
+                  code: tpl.name,
+                  title: tpl.name.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
+                  content: bodyComponent.text,
+                  category: tpl.category || 'General'
+                }
+              },
+              { upsert: true }
+            );
+          }
         } catch (templateErr: any) {
           console.error(`[Template Sync] Error saving template "${tpl.name}":`, templateErr.message);
           totalErrors++;
@@ -363,6 +381,27 @@ export async function seedDefaultTemplatesIfEmpty(tenantId: string, wabaId = 'wa
   ];
 
   await MetaTemplate.insertMany(defaults);
+
+  // Seed matching verified snippets so composers have immediate 1-tap shortcuts
+  for (const def of defaults) {
+    const bodyComp = def.components?.find((c: any) => c.type === 'BODY');
+    if (bodyComp?.text) {
+      await Snippet.findOneAndUpdate(
+        { tenantId, code: def.name },
+        {
+          $set: {
+            tenantId,
+            code: def.name,
+            title: def.displayName || def.name,
+            content: bodyComp.text,
+            category: def.category
+          }
+        },
+        { upsert: true }
+      );
+    }
+  }
+
   return defaults.length;
 }
 

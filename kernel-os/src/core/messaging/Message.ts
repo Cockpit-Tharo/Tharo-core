@@ -25,9 +25,11 @@ export interface IMessage extends Document {
   mimeType?: string;
   fileName?: string;
 
-  // Meta Message Tracking
   whatsappMessageId?: string;
   contextMessageId?: string; // ID of message being replied to
+  errorCode?: number;        // Meta Graph API error code (e.g. 131026, 131047, 132001)
+  errorDetails?: string;     // Raw Meta error description
+  isRefunded?: boolean;      // If template fee was refunded upon delivery failure
 
   // Reactions & Interactive Metadata
   customerReaction?: string;
@@ -92,6 +94,9 @@ const MessageSchema = new Schema<IMessage>({
 
   whatsappMessageId: { type: String, index: true },
   contextMessageId: { type: String },
+  errorCode: { type: Number },
+  errorDetails: { type: String },
+  isRefunded: { type: Boolean, default: false },
 
   customerReaction: { type: String },
   agentReaction: { type: String },

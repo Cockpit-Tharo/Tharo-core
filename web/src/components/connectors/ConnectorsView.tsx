@@ -1659,9 +1659,36 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
             </form>
 
             {telephonyResult && (
-              <div className="p-3 bg-teal-50/60 border border-teal-200 rounded-lg space-y-1 text-xs">
+              <div className={`p-3 rounded-lg space-y-1 text-xs border ${
+                telephonyResult.error
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-teal-50/60 border-teal-200 text-teal-900'
+              }`}>
                 {telephonyResult.error ? (
-                  <div className="text-red-600 font-semibold">{telephonyResult.error}</div>
+                  <div className="space-y-1.5">
+                    <div className="font-semibold flex items-start gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                      <span>{telephonyResult.error}</span>
+                    </div>
+                    {callType === 'whatsapp_button' && (
+                      telephonyResult.error.toLowerCase().includes('not registered on whatsapp') ||
+                      telephonyResult.error.toLowerCase().includes('not on whatsapp')
+                    ) && (
+                      <div className="pt-1 border-t border-red-200 flex items-center justify-between">
+                        <span className="text-[11px] text-red-600">Switch to Twilio carrier PSTN call:</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCallType('outbound_twilio');
+                            setTelephonyResult(null);
+                          }}
+                          className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-semibold text-[10px]"
+                        >
+                          Switch to Twilio Voice
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <>
                     <div className="font-bold text-teal-900 flex items-center gap-1.5">

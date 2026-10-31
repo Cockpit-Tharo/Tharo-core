@@ -17,6 +17,7 @@ import {
   Phone,
   Search
 } from 'lucide-react';
+import { RoleGuard } from '../auth/RoleGuard';
 
 interface SegmentsViewProps {
   tenant: Tenant | null;
@@ -120,8 +121,9 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
   const handleExportCsv = async () => {
     try {
       setExportNotice(null);
-      const res = await apiClient('/api/customers/export/csv');
-      const blob = new Blob([res.csvContent || 'Name,Phone,Status\n'], { type: 'text/csv' });
+      const res = await apiClient<string | { csvContent?: string }>('/api/customers/export/csv');
+      const csvText = typeof res === 'string' ? res : (res?.csvContent || '');
+      const blob = new Blob([csvText || 'Name,Phone,Status\n'], { type: 'text/csv' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -199,14 +201,16 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
             <span>Reset</span>
           </button>
 
-          <button
-            onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition cursor-pointer"
-            title="Export CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Export CSV</span>
-          </button>
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
+              onClick={handleExportCsv}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition cursor-pointer"
+              title="Export CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              <span>Export CSV</span>
+            </button>
+          </RoleGuard>
 
           <button
             onClick={() =>
@@ -218,7 +222,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
               })
             }
             disabled={totalCount === 0}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 shadow-xs transition cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#008069] hover:bg-[#00725c] text-white shadow-xs transition cursor-pointer disabled:opacity-50"
           >
             <Megaphone className="w-4 h-4" />
             <span>Launch Campaign</span>
@@ -231,7 +235,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
         {/* Left Column: Filter Controls in Bento Squircle Card */}
         <div className="w-full md:w-80 bg-white dark:bg-slate-800/90 rounded-[24px] border border-slate-200/80 dark:border-slate-700/80 shadow-bento p-5 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-5">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700/80">
-            <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+            <span className="text-sm font-semibold text-slate-800 dark:text-white flex items-center gap-2">
               <Filter className="w-4 h-4 text-slate-500" />
               <span>Audience Filters</span>
             </span>
@@ -240,7 +244,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
           {/* Lead Stages */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-2">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               Lead Stage
             </label>
             <div className="space-y-1.5">
@@ -252,7 +256,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
                     onClick={() => toggleStage(stage.id)}
                     className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition select-none ${
                       isChecked
-                        ? 'border-slate-900 bg-[#111b21] text-white dark:bg-white dark:text-[#111b21] font-semibold shadow-2xs'
+                        ? 'border-[#008069] bg-[#008069] text-white font-semibold'
                         : 'border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 hover:bg-slate-100/80 text-slate-700 dark:text-slate-200'
                     }`}
                   >
@@ -271,7 +275,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
           {/* 24-Hour WhatsApp Window */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-2">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               WhatsApp 24h Window
             </label>
             <div className="grid grid-cols-3 gap-1 bg-slate-100/80 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700">
@@ -316,7 +320,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
           {/* Tags Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-2">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               Customer Tags
             </label>
             <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
@@ -331,7 +335,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
                       onClick={() => toggleTag(tag.name)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                         isSelected
-                          ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] border-slate-900 shadow-2xs font-bold'
+                          ? 'bg-[#008069] text-white border-[#008069] font-bold'
                           : 'bg-slate-100/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200/70'
                       }`}
                     >
@@ -354,7 +358,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
           {/* Inactivity Threshold */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
               Inactive For (Days)
             </label>
             <input
@@ -369,40 +373,21 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
 
         {/* Right Column: Audience Metrics & Customer Table */}
         <div className="flex-1 flex flex-col h-full bg-white dark:bg-slate-800/90 rounded-[24px] border border-slate-200/80 dark:border-slate-700/80 shadow-bento overflow-hidden">
-          {/* Top Audience Intelligence Bento Cards */}
-          <div className="p-5 border-b border-slate-100 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/40 grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-2xs flex flex-col justify-between">
-              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Audience Reach
-              </div>
-              <div className="text-3xl font-extrabold text-slate-900 dark:text-white mt-1 font-mono">
-                {totalCount.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Verified contacts matching criteria</div>
+          {/* Audience Summary Bar — horizontal, asymmetric */}
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-700/80 bg-white dark:bg-slate-900/30 flex items-center justify-between gap-6 flex-wrap">
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-extrabold text-slate-900 dark:text-white leading-none">{totalCount.toLocaleString()}</span>
+              <span className="text-sm text-slate-400 font-medium">contacts matched</span>
             </div>
-
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-2xs flex flex-col justify-between">
-              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Estimated Broadcast Spend
+            <div className="flex items-center gap-5 flex-wrap text-sm">
+              <div className="flex flex-col">
+                <span className="text-xs text-slate-400">Est. broadcast spend</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">{estimatedCost}</span>
               </div>
-              <div className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
-                {estimatedCost}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Based on Meta standard tariff</div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-2xs flex flex-col justify-between">
-              <div>
-                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  Delivery Eligibility
-                </div>
-                <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                  Opt-out contacts automatically excluded.
-                </div>
-              </div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 mt-2">
+              <div className="h-8 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
+              <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Zero spam penalty guarantee</span>
+                <span>Opt-outs auto-excluded</span>
               </div>
             </div>
           </div>
@@ -419,7 +404,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
           <div className="flex-1 overflow-auto">
             <table className="w-full min-w-[620px] text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700/80 sticky top-0 font-bold uppercase text-[11px] tracking-wider z-10">
+                <tr className="bg-slate-50/80 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700/80 sticky top-0 font-semibold text-xs z-10">
                   <th className="py-3 px-5">Contact</th>
                   <th className="py-3 px-5">Phone</th>
                   <th className="py-3 px-5">Lead Stage</th>

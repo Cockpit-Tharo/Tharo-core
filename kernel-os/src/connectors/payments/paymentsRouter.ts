@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../core/auth/authMiddleware';
+import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
 import Tenant from '../../core/tenant/Tenant';
 import {
   createRazorpayPaymentLink,
@@ -128,7 +129,7 @@ router.put('/gateways/config', requireAuth, async (req: Request, res: Response) 
  * POST /api/payments/razorpay/create-link
  * Generates dynamic payment link via Razorpay
  */
-router.post('/razorpay/create-link', requireAuth, async (req: Request, res: Response) => {
+router.post('/razorpay/create-link', requireAuth, paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {
@@ -275,7 +276,7 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
  * POST /api/payments/stripe/create-link
  * Generates dynamic checkout session via Stripe
  */
-router.post('/stripe/create-link', requireAuth, async (req: Request, res: Response) => {
+router.post('/stripe/create-link', requireAuth, paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {

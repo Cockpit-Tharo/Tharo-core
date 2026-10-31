@@ -17,10 +17,21 @@ import {
   Send,
   Trash2,
   ArrowLeft,
-  Smartphone
+  Smartphone,
+  Sparkles,
+  ShieldCheck,
+  CheckCheck,
+  Copy,
+  Layers,
+  Tag,
+  Radio,
+  Sliders,
+  ChevronRight,
+  Info
 } from 'lucide-react';
 import { CreateTemplateModal } from './CreateTemplateModal';
 import { DispatchTemplateModal } from './DispatchTemplateModal';
+import { RoleGuard } from '../auth/RoleGuard';
 
 interface TemplatesViewProps {
   tenant: Tenant | null;
@@ -44,6 +55,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
   const [mobileView, setMobileView] = useState<'list' | 'preview'>('list');
+  const [copiedVar, setCopiedVar] = useState<string | null>(null);
   
   // Real-time variable tester values
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
@@ -84,22 +96,22 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       tenantId: 'demo',
       wabaId: 'waba_mock',
       metaTemplateId: 'meta_002',
-      name: 'summer_offer_carousel',
-      displayName: 'Summer Privilege Offer Carousel',
+      name: 'consultation_followup',
+      displayName: 'Post Consultation Care & Privilege Offer',
       language: 'en',
       category: 'MARKETING',
       status: 'APPROVED',
       bodyVariableCount: 2,
       hasButtons: true,
       components: [
-        { type: 'HEADER', format: 'TEXT', text: 'Special Summer Privilege Offer' },
-        { type: 'BODY', text: 'Hi {{1}}, welcome! Explore our exclusive seasonal packages with up to {{2}} courtesy savings valid this month.' },
-        { type: 'FOOTER', text: 'Limited slots available' },
+        { type: 'HEADER', format: 'TEXT', text: 'Special Care Follow-up' },
+        { type: 'BODY', text: 'Hi {{1}}, thank you for visiting us today. As discussed, your personalized treatment plan is ready. Book your next appointment within 7 days to receive {{2}} courtesy savings.' },
+        { type: 'FOOTER', text: 'Valid across flagship clinics' },
         {
           type: 'BUTTONS',
           buttons: [
-            { type: 'URL', text: 'Explore Packages', url: 'https://tharo.tech/offers' },
-            { type: 'PHONE_NUMBER', text: 'Call Us Now', phone_number: '+919876543210' }
+            { type: 'URL', text: 'View Treatment Plan', url: 'https://tharo.tech/plan' },
+            { type: 'PHONE_NUMBER', text: 'Call Desk Now', phone_number: '+919876543210' }
           ]
         }
       ]
@@ -110,7 +122,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       wabaId: 'waba_mock',
       metaTemplateId: 'meta_003',
       name: 'payment_receipt_ack',
-      displayName: 'Instant Payment Acknowledgment',
+      displayName: 'Instant Payment Acknowledgment & Invoice',
       language: 'en',
       category: 'UTILITY',
       status: 'APPROVED',
@@ -118,7 +130,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       hasButtons: true,
       components: [
         { type: 'HEADER', format: 'TEXT', text: 'Payment Received' },
-        { type: 'BODY', text: 'Thank you {{1}}! We have successfully received your payment of {{2}} for {{3}}. Your booking reference has been confirmed.' },
+        { type: 'BODY', text: 'Thank you {{1}}! We have successfully received your payment of {{2}} for {{3}}. Your official tax invoice has been generated.' },
         { type: 'FOOTER', text: 'Tharo Automated Collections' },
         {
           type: 'BUTTONS',
@@ -181,7 +193,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
     const initialVars: Record<string, string> = {};
     unique.forEach((v: string, idx: number) => {
-      if (idx === 0) initialVars[v] = activeCustomer?.name || 'Ramesh Gupta';
+      if (idx === 0) initialVars[v] = activeCustomer?.name || 'Amit Verma';
       else if (idx === 1) initialVars[v] = 'Tomorrow 10:30 AM';
       else if (idx === 2) initialVars[v] = 'Dr. Saachi';
       else initialVars[v] = 'Care Desk';
@@ -220,6 +232,25 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     }
   };
 
+  // Helper to render formatted template body with styled variable badges
+  const renderFormattedCardBody = (rawText: string) => {
+    if (!rawText) return 'No content defined.';
+    const parts = rawText.split(/(\{\{\d+\}\})/g);
+    return parts.map((part, idx) => {
+      if (/^\{\{\d+\}\}$/.test(part)) {
+        return (
+          <span
+            key={idx}
+            className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-mono text-[10.5px] font-bold border border-emerald-500/20"
+          >
+            {part}
+          </span>
+        );
+      }
+      return part;
+    });
+  };
+
   // Helper to render live bubble text with replaced variables
   const renderBubbleBody = () => {
     if (!activeTemplate) return 'Select a template from the left library to preview its layout and test dynamic variables.';
@@ -236,209 +267,212 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const buttonsComp = (activeTemplate?.components || []).find(c => c.type === 'BUTTONS');
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-transparent overflow-hidden select-none font-sans">
+    <div className="flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#090d16] overflow-hidden select-none font-sans transition-colors duration-200">
       {/* Template error / info banner */}
       {templateNotice && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 px-5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between shrink-0">
-          <span>{templateNotice}</span>
-          <button onClick={() => setTemplateNotice(null)} className="text-amber-600 hover:text-amber-800 dark:hover:text-amber-100 font-bold text-xs">Dismiss</button>
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/60 px-5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between shrink-0 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>{templateNotice}</span>
+          </div>
+          <button onClick={() => setTemplateNotice(null)} className="text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-100 font-bold text-xs">✕</button>
         </div>
       )}
 
-      {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
-      <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80">
-        {/* Category Filters in Matte-Black Pill Segmented Controller */}
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
-          {[
-            { id: 'ALL', label: 'All Templates' },
-            { id: 'UTILITY', label: 'Utility & Reminders' },
-            { id: 'MARKETING', label: 'Marketing & Offers' },
-            { id: 'AUTHENTICATION', label: 'Authentication & OTP' }
-          ].map((cat) => {
-            const isActive = selectedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-5 py-2 text-xs sm:text-[13px] font-semibold rounded-[16px] transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Tactile System Status & Actions */}
-        <div className="flex items-center gap-2 flex-wrap text-xs">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{stats.approved}/{stats.total} Approved</span>
+      {/* ── 1. UNIFIED COMMAND STRIP (Tactile, Balanced, Anti-Slop) ── */}
+      <div className="px-5 md:px-8 py-3.5 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-[#0f172a]/70 backdrop-blur-md">
+        {/* Left: Search & Category Filter Pills */}
+        <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+          {/* Quick Search */}
+          <div className="relative w-48 sm:w-60 shrink-0">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter templates..."
+              className="w-full pl-8.5 pr-3 py-1.5 text-xs bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl outline-none focus:border-[#008069] dark:focus:border-emerald-500 text-slate-900 dark:text-white placeholder:text-slate-400 transition"
+            />
           </div>
 
-          <button
-            onClick={handleSyncFromMeta}
-            disabled={isSyncing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition cursor-pointer disabled:opacity-50"
-            title="Sync with Meta WhatsApp Cloud API"
-          >
-            <RotateCw className={`w-3.5 h-3.5 text-slate-500 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
-          </button>
+          {/* Category Tabs in Clean Glass Capsule */}
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 overflow-x-auto scrollbar-none">
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'UTILITY', label: 'Utility' },
+              { id: 'MARKETING', label: 'Marketing' },
+              { id: 'AUTHENTICATION', label: 'Auth & OTP' }
+            ].map((cat) => {
+              const isActive = selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#008069] text-white shadow-2xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 shadow-xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Template</span>
-          </button>
+          {/* Status Mini Filter */}
+          <div className="hidden xl:flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 pl-1">
+            <span>Status:</span>
+            {['ALL', 'APPROVED', 'PENDING'].map((st) => (
+              <button
+                key={st}
+                onClick={() => setSelectedStatus(st)}
+                className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                  selectedStatus === st
+                    ? 'font-bold text-[#008069] dark:text-emerald-400 bg-[#008069]/10'
+                    : 'hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {st === 'ALL' ? 'Any' : st.toLowerCase()}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {/* ── 2. FILTER & SEARCH SECONDARY BAR ── */}
-      <div className={`${mobileView === 'preview' ? 'hidden lg:flex' : 'flex'} px-5 md:px-8 py-3 items-center justify-between gap-3 flex-wrap shrink-0 border-b border-slate-100 dark:border-slate-800/60`}>
-        <div className="relative flex-1 min-w-[200px] max-w-xs">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search templates by keyword..."
-            className="w-full pl-8.5 pr-3 py-1.5 text-xs bg-slate-100/70 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl outline-none focus:border-slate-400 dark:focus:border-slate-500 transition"
-          />
-        </div>
+        {/* Right: Telemetry Count & Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 text-[11px] font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{stats.approved} Approved Meta Templates</span>
+          </div>
 
-        {/* Status Filter Chips */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/70 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 overflow-x-auto">
-          {['ALL', 'APPROVED', 'PENDING', 'REJECTED'].map((st) => (
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
             <button
-              key={st}
-              onClick={() => setSelectedStatus(st)}
-              className={`px-3 py-1 text-[11px] font-semibold rounded-lg transition whitespace-nowrap cursor-pointer ${
-                selectedStatus === st
-                  ? 'bg-white dark:bg-slate-700 text-[#111b21] dark:text-white shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
+              onClick={handleSyncFromMeta}
+              disabled={isSyncing}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition cursor-pointer disabled:opacity-50"
+              title="Sync live status with Meta Cloud API"
             >
-              {st === 'ALL' ? 'All Status' : st.charAt(0) + st.slice(1).toLowerCase()}
+              <RotateCw className={`w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>Sync</span>
             </button>
-          ))}
+          </RoleGuard>
+
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Template</span>
+            </button>
+          </RoleGuard>
         </div>
       </div>
 
-      {/* Mobile View Switcher */}
-      <div className="lg:hidden px-4 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full">
-          <button
-            onClick={() => setMobileView('list')}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 ${
-              mobileView === 'list'
-                ? 'bg-white dark:bg-slate-700 text-[#111b21] dark:text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Templates ({templates.length})</span>
-          </button>
-          <button
-            onClick={() => setMobileView('preview')}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 ${
-              mobileView === 'preview'
-                ? 'bg-white dark:bg-slate-700 text-[#111b21] dark:text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Preview</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── 3. MAIN BENTO WORKSPACE GRID ── */}
-      <div className="flex-1 p-3 sm:p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 sm:gap-6 overflow-hidden min-h-0">
-        {/* Left: Template Cards Column */}
-        <div className={`${mobileView === 'list' ? 'flex' : 'hidden'} lg:flex flex-col overflow-y-auto pr-0 lg:pr-1 space-y-3.5 pb-24 lg:pb-0`}>
+      {/* ── 2. TWO-COLUMN STUDIO WORKSPACE ── */}
+      <div className="flex-1 p-3 sm:p-5 lg:p-6 grid grid-cols-1 lg:grid-cols-[1fr_440px] gap-4 sm:gap-6 overflow-hidden min-h-0">
+        {/* LEFT COLUMN: Clean Template Library */}
+        <div className={`${mobileView === 'list' ? 'flex' : 'hidden'} lg:flex flex-col overflow-y-auto pr-0 lg:pr-1.5 space-y-3 pb-24 lg:pb-0`}>
           {templates.length === 0 ? (
-            <div className="bg-white dark:bg-slate-800/80 rounded-[24px] p-12 text-center border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 shadow-2xs">
-              <FileText className="w-10 h-10 mx-auto mb-3 opacity-40 text-slate-400" />
-              <div className="font-bold text-base text-slate-800 dark:text-slate-200">No templates found</div>
-              <div className="text-xs text-slate-400 mt-1">Adjust filters or click "New Template" to draft an approved message.</div>
+            <div className="bg-white dark:bg-[#0f172a] rounded-3xl p-12 text-center border border-dashed border-slate-200 dark:border-slate-800 text-slate-400">
+              <FileText className="w-10 h-10 mx-auto mb-3 opacity-30 text-[#008069]" />
+              <div className="font-bold text-sm text-slate-800 dark:text-slate-200">No Meta Templates Found</div>
+              <div className="text-xs text-slate-400 mt-1">Adjust search filters or tap "Create Template" to submit a new message template.</div>
             </div>
           ) : (
             templates.map((tpl) => {
               const isSelected = activeTemplate?._id === tpl._id;
               const body = (tpl.components || []).find(c => c.type === 'BODY');
               const status = tpl.status || 'PENDING';
+              const isApproved = status === 'APPROVED';
 
               return (
                 <div
                   key={tpl._id}
                   onClick={() => selectTemplate(tpl, true)}
-                  className={`bg-white dark:bg-slate-800/90 rounded-[22px] p-5 border transition-all cursor-pointer ${
+                  className={`rounded-2xl p-4 transition-all duration-200 cursor-pointer border ${
                     isSelected
-                      ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/10 dark:ring-white/10 shadow-bento-lg bg-slate-50/50 dark:bg-slate-800'
-                      : 'border-slate-200/80 dark:border-slate-700/80 shadow-bento hover:shadow-bento-lg hover:border-slate-300 dark:hover:border-slate-600'
+                      ? 'bg-white dark:bg-[#131d24] border-[#008069] dark:border-[#008069] ring-2 ring-[#008069]/15 shadow-bento'
+                      : 'bg-white/80 dark:bg-[#0f172a] border-slate-200/90 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
                   }`}
                 >
+                  {/* Card Header */}
                   <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${
+                        tpl.category === 'UTILITY'
+                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60'
+                          : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60'
+                      }`}>
                         {tpl.category}
                       </span>
-                      <span
-                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 ${
-                          status === 'APPROVED'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60'
-                            : status === 'PENDING'
-                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/60'
-                            : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/60'
-                        }`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          status === 'APPROVED' ? 'bg-emerald-500' : status === 'PENDING' ? 'bg-amber-500' : 'bg-rose-500'
-                        }`} />
+
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                        isApproved
+                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20'
+                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
+                      }`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${isApproved ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                         <span>{status}</span>
                       </span>
                     </div>
-                    <span className="text-[11px] font-medium text-slate-400">
+
+                    <span className="text-[11px] font-mono font-semibold text-slate-400">
                       {tpl.bodyVariableCount || 0} Variables
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white mt-1">
-                    <span>{tpl.name}</span>
-                    <span className="text-xs font-normal text-slate-400">({tpl.language})</span>
+                  {/* Template Title & Display */}
+                  <div className="mb-2">
+                    <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>{tpl.name}</span>
+                      <span className="text-xs font-mono font-normal text-slate-400">({tpl.language})</span>
+                    </div>
+                    {tpl.displayName && tpl.displayName !== tpl.name && (
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {tpl.displayName}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mb-3 mt-0.5">{tpl.displayName || tpl.name}</div>
-
-                  <div className="text-xs text-slate-700 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-900/60 p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 line-clamp-3 leading-relaxed font-sans">
-                    {body?.text || 'No message content defined.'}
+                  {/* Body Preview with Highlighted Variables */}
+                  <div className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-[#090d16]/80 p-3 rounded-xl border border-slate-200/60 dark:border-slate-800/60 leading-relaxed font-sans line-clamp-2">
+                    {renderFormattedCardBody(body?.text || '')}
                   </div>
 
-                  <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 text-xs">
-                    <span className="text-slate-400 font-medium">Cost: ₹0.85 (Meta Fee)</span>
-                    <div className="flex items-center gap-2">
+                  {/* Card Footer */}
+                  <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                      <span>Fee:</span>
+                      <strong className="text-slate-800 dark:text-slate-200 font-mono">₹0.85</strong>
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">(₹0 in-window)</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           selectTemplate(tpl, true);
                         }}
-                        className="px-3.5 py-1.5 text-xs font-semibold bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 rounded-xl shadow-xs transition cursor-pointer"
+                        className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#008069] text-white shadow-2xs'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/10 hover:text-[#008069]'
+                        }`}
                       >
                         Preview & Test
                       </button>
-                      <button
-                        onClick={(e) => handleDeleteTemplate(tpl._id, e)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer"
-                        title="Delete Template"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+
+                      <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                        <button
+                          onClick={(e) => handleDeleteTemplate(tpl._id, e)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer"
+                          title="Delete Template"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </RoleGuard>
                     </div>
                   </div>
                 </div>
@@ -447,91 +481,84 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           )}
         </div>
 
-        {/* Right: WhatsApp Device Simulator & Variable Form */}
-        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex bg-white dark:bg-slate-800/90 rounded-[26px] border border-slate-200/80 dark:border-slate-700/80 flex-col overflow-hidden shadow-bento h-full min-h-0`}>
-          {/* Phone Mockup Screen Top */}
-          <div className="bg-[#111b21] dark:bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0 border-b border-slate-800">
-            <div className="flex items-center gap-2.5">
-              {/* Mobile Back Button to Template List */}
+        {/* RIGHT COLUMN: Authentic WhatsApp Phone Simulator & Variable Tester */}
+        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex flex-col bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-bento overflow-hidden h-full min-h-0`}>
+          {/* Simulated WhatsApp Phone Top Bar */}
+          <div className="bg-[#008069] text-white px-4 py-3 flex items-center justify-between shrink-0 shadow-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 onClick={() => setMobileView('list')}
                 className="lg:hidden p-1 -ml-1 rounded-full hover:bg-white/20 text-white transition mr-0.5"
-                title="Back to Templates"
+                title="Back to list"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              <div className="w-8 h-8 rounded-full bg-emerald-600 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
+
+              <div className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center font-bold text-xs shrink-0 ring-2 ring-white/30">
                 {tenant?.name?.charAt(0) || 'T'}
               </div>
+
               <div className="min-w-0">
                 <div className="font-bold text-xs leading-tight truncate">
-                  {tenant?.name || 'Tharo Official Account'}
+                  {tenant?.name || 'Tharo Flagship Clinic'}
                 </div>
-                <div className="text-[10px] text-emerald-400 font-medium flex items-center gap-1 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  <span>WhatsApp Verified</span>
+                <div className="text-[10px] text-emerald-100 flex items-center gap-1 mt-0.2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                  <span>Official WhatsApp Business</span>
                 </div>
               </div>
             </div>
+
+            <span className="text-[10.5px] font-mono text-emerald-100 bg-white/10 px-2 py-0.5 rounded-md">
+              Live Preview
+            </span>
           </div>
 
-          {/* Chat Canvas */}
-          <div className="flex-1 bg-slate-100/60 dark:bg-slate-950/60 p-4 overflow-y-auto flex flex-col justify-start min-h-0">
+          {/* Authentic WhatsApp Chat Background Canvas */}
+          <div className="flex-1 bg-[#efeae2] dark:bg-[#0b141a] p-4 overflow-y-auto flex flex-col justify-start min-h-0 relative">
             {!activeTemplate ? (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 my-auto">
-                <div className="w-14 h-14 rounded-2xl bg-slate-200/80 dark:bg-slate-800 text-slate-500 flex items-center justify-center mb-3 shadow-2xs">
-                  <Smartphone className="w-6 h-6" />
-                </div>
-                <div className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-1">No Template Selected</div>
-                <p className="text-xs text-slate-400 max-w-xs mb-4 leading-relaxed">
-                  {templates.length === 0
-                    ? 'No templates found in library. Tap "Sync" or seed sample templates from the Workspace Menu.'
-                    : 'Choose an approved template to preview its message layout, buttons, and test variable insertion.'}
-                </p>
-                {templates.length > 0 && (
-                  <button
-                    onClick={() => setMobileView('list')}
-                    className="px-4 py-2 bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] rounded-xl text-xs font-semibold shadow-xs transition"
-                  >
-                    Browse Templates
-                  </button>
-                )}
+                <Smartphone className="w-10 h-10 opacity-30 text-[#008069] mb-2" />
+                <div className="font-bold text-sm text-slate-700 dark:text-slate-300">Select a template</div>
+                <p className="text-xs text-slate-500 mt-1">Pick any Meta-approved template to preview its bubble and test parameters.</p>
               </div>
             ) : (
-              <div className="max-w-[340px] ml-auto bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-bento border border-slate-200/80 dark:border-slate-700/80 my-auto sm:my-0 space-y-2">
-                {/* Header */}
-                {headerComp?.text && (
-                  <div className="font-bold text-xs text-slate-900 dark:text-white pb-1.5 border-b border-slate-100 dark:border-slate-700">
-                    {headerComp.text}
+              <div className="max-w-[340px] ml-auto my-auto sm:my-0 space-y-2 animate-in fade-in duration-200">
+                {/* Outbound WhatsApp Message Bubble */}
+                <div className="bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-2xl rounded-tr-none p-3.5 shadow-sm space-y-1.5 border border-emerald-600/10">
+                  {/* Header */}
+                  {headerComp?.text && (
+                    <div className="font-bold text-xs text-[#008069] dark:text-emerald-300 pb-1 border-b border-black/5 dark:border-white/10">
+                      {headerComp.text}
+                    </div>
+                  )}
+
+                  {/* Body Text */}
+                  <div className="text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                    {renderBubbleBody()}
                   </div>
-                )}
 
-                {/* Body */}
-                <div className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
-                  {renderBubbleBody()}
+                  {/* Footer Text */}
+                  {footerComp?.text && (
+                    <div className="text-[10px] text-[#667781] dark:text-[#8696a0] pt-0.5">
+                      {footerComp.text}
+                    </div>
+                  )}
+
+                  {/* Timestamp & Double Blue Ticks */}
+                  <div className="flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-[#8696a0] pt-0.5 font-mono">
+                    <span>10:45 AM</span>
+                    <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
+                  </div>
                 </div>
 
-                {/* Footer */}
-                {footerComp?.text && (
-                  <div className="text-[10px] text-slate-400 pt-1">{footerComp.text}</div>
-                )}
-
-                {/* Timestamp & Double Checkmarks */}
-                <div className="flex items-center justify-end gap-1 text-[10px] text-slate-400 pt-1">
-                  <span>10:45 AM</span>
-                  <span className="flex">
-                    <Check className="w-3 h-3 text-sky-500 stroke-[2.5]" />
-                    <Check className="w-3 h-3 text-sky-500 stroke-[2.5] -ml-2" />
-                  </span>
-                </div>
-
-                {/* Action Buttons */}
+                {/* Interactive WhatsApp Quick Reply / CTA Buttons */}
                 {buttonsComp?.buttons && buttonsComp.buttons.length > 0 && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-700 space-y-1.5">
+                  <div className="space-y-1.5">
                     {buttonsComp.buttons.map((btn, idx) => (
                       <div
                         key={idx}
-                        className="bg-slate-50 dark:bg-slate-700/60 border border-slate-200 dark:border-slate-600 text-[#008069] dark:text-emerald-400 text-xs font-bold py-2 px-3 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-2xs hover:bg-slate-100 transition cursor-pointer"
+                        className="bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-slate-700 text-[#008069] dark:text-emerald-400 text-xs font-bold py-2 px-3 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-xs hover:bg-slate-50 dark:hover:bg-[#2a3942] transition cursor-pointer"
                       >
                         {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
                         {btn.type === 'PHONE_NUMBER' && <PhoneCall className="w-3 h-3" />}
@@ -544,18 +571,21 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             )}
           </div>
 
-          {/* Real-time Variable Tester Inputs */}
+          {/* Dynamic Variable Parameter Playground */}
           {activeTemplate && Object.keys(variableValues).length > 0 && (
-            <div className="p-4 bg-white dark:bg-slate-800 border-t border-slate-200/80 dark:border-slate-700 shrink-0">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white mb-2">
-                <span>Dynamic Variables</span>
-                <span className="text-[10px] font-normal text-slate-400">Updates live in preview</span>
+            <div className="p-3.5 bg-slate-50/80 dark:bg-slate-900/90 border-t border-slate-200/80 dark:border-slate-800 shrink-0">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 mb-2">
+                <span className="flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                  <span>Test Parameters in Preview</span>
+                </span>
+                <span className="text-[10px] font-normal text-slate-400 font-mono">Live substitution</span>
               </div>
 
-              <div className="max-h-[110px] overflow-y-auto space-y-2 pr-1">
+              <div className="max-h-[110px] overflow-y-auto space-y-1.5 pr-1">
                 {Object.keys(variableValues).map((varKey) => (
                   <div key={varKey} className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-2 py-1 rounded-lg min-w-[42px] text-center border border-slate-200 dark:border-slate-600">
+                    <span className="font-mono text-[10px] font-bold bg-[#008069]/10 text-[#008069] dark:text-emerald-300 px-2 py-1 rounded-md min-w-[36px] text-center border border-[#008069]/20">
                       {varKey}
                     </span>
                     <input
@@ -564,7 +594,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       onChange={(e) =>
                         setVariableValues({ ...variableValues, [varKey]: e.target.value })
                       }
-                      className="flex-1 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:border-slate-400 outline-none transition"
+                      className="flex-1 px-2.5 py-1 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:border-[#008069] outline-none transition font-medium"
                     />
                   </div>
                 ))}
@@ -572,21 +602,22 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             </div>
           )}
 
-          {/* Action Footer */}
-          <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-900/80 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between shrink-0 pb-16 sm:pb-3.5">
+          {/* Simulator Action Footer */}
+          <div className="px-5 py-3 bg-white dark:bg-[#0f172a] border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between shrink-0">
             <button
               onClick={() => {
                 if (activeTemplate) onSelectForBroadcast(activeTemplate.name);
               }}
               disabled={!activeTemplate}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition disabled:opacity-40 cursor-pointer"
             >
               Use in Broadcast
             </button>
+
             <button
               onClick={() => setIsDispatchModalOpen(true)}
               disabled={!activeTemplate}
-              className="flex items-center gap-1.5 bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 text-xs font-semibold px-4 py-2 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-40"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Dispatch Test</span>

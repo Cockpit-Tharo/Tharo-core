@@ -88,5 +88,6 @@ const CustomerSchema = new Schema<ICustomer>({
 CustomerSchema.index({ tenantId: 1, phone: 1 }, { unique: true });
 CustomerSchema.index({ tenantId: 1, chatStatus: 1 });
 CustomerSchema.index({ tenantId: 1, leadStage: 1 });
+CustomerSchema.index({ tenantId: 1, chatQueue: 1, chatStatus: 1 });
 
 export default mongoose.model<ICustomer>('Customer', CustomerSchema);

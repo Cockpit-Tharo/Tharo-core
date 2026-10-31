@@ -7,6 +7,9 @@ import { processEndedCall } from './callProcessor';
 import { parseWhatsAppCallWebhook } from './whatsAppCallingService';
 import { THARO_CALL_RATES } from './types';
 
+import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor';
+import { checkWhatsAppNumberExists } from '../../core/messaging/numberVerifier';
+
 const router = Router();
 
 /**
@@ -37,16 +40,17 @@ router.post('/token', requireAuth, async (req: Request, res: Response) => {
 });
 
 /**
- * POST /api/telephony/call
- * Click-to-Call endpoint triggered from frontend CustomerDrawer.
+ * POST /api/telephony/call & POST /api/telephony/twilio/call
+ * Click-to-Call endpoint triggered from frontend CustomerDrawer or ConnectorsView.
  */
-router.post('/call', requireAuth, async (req: Request, res: Response) => {
+const handleOutboundCall = async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = req.user?.tenantId || req.body.tenantId;
     if (!tenantId) {
       return res.status(400).json({ error: 'Tenant ID required.' });
     }
-    const { customerId, toPhone } = req.body;
+    const { customerId } = req.body;
+    const toPhone = req.body.toPhone || req.body.to;
 
     if (!toPhone) {
       return res.status(400).json({ error: 'Destination phone number (toPhone) is required.' });
@@ -70,7 +74,7 @@ router.post('/call', requireAuth, async (req: Request, res: Response) => {
 
     const callResult = await makeOutboundCall({
       to: toPhone,
-      from: tenant.channels?.[0]?.displayPhoneNumber,
+      from: tenant.channels?.[0]?.displayPhoneNumber || tenant.integrations?.telephony?.twilioPhoneNumber,
       tenantId,
       customerId: customerId || '',
       webhookBaseUrl
@@ -80,6 +84,120 @@ router.post('/call', requireAuth, async (req: Request, res: Response) => {
       success: true,
       callSid: callResult.callSid,
       status: callResult.status
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+};
+
+router.post('/call', requireAuth, handleOutboundCall);
+router.post('/twilio/call', requireAuth, handleOutboundCall);
+
+/**
+ * POST /api/telephony/whatsapp/send-call-invite
+ * Sends a WhatsApp interactive invite / call-us notification to the customer.
+ */
+router.post('/whatsapp/send-call-invite', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId || req.body.tenantId;
+    if (!tenantId) {
+      return res.status(400).json({ error: 'Tenant ID required.' });
+    }
+    const toPhone = req.body.toPhone || req.body.to;
+    if (!toPhone) {
+      return res.status(400).json({ error: 'Recipient phone number is required.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const channel = tenant.channels?.[0];
+    if (!channel) {
+      return res.status(400).json({ error: 'No active WhatsApp channel configured for this tenant.' });
+    }
+
+    // Backup Verification: Check if number is on WhatsApp
+    const check = await checkWhatsAppNumberExists(toPhone, channel);
+    if (!check.isOnWhatsApp) {
+      return res.status(400).json({
+        success: false,
+        error: check.error || `Recipient phone number (+${check.phone}) is not registered on WhatsApp.`,
+        isOnWhatsApp: false,
+        phone: check.phone
+      });
+    }
+
+    let customer = req.body.customerId ? await Customer.findById(req.body.customerId) : null;
+    if (!customer) {
+      const cleanPhone = toPhone.replace(/[^0-9]/g, '');
+      customer = await Customer.findOne({ tenantId, phone: { $regex: cleanPhone } });
+    }
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId,
+        phone: toPhone.replace(/[^0-9]/g, ''),
+        name: req.body.customerName || 'Customer',
+        chatStatus: 'open'
+      });
+    }
+
+    const businessPhone = tenant.channels?.[0]?.displayPhoneNumber || tenant.integrations?.telephony?.twilioPhoneNumber || '+91 (555) 019-2831';
+    const agentName = req.body.agentName || 'Care Specialist';
+    const slotText = req.body.slotText || 'today';
+
+    const inviteText = `📞 *Voice Consultation Request*\n\nHello ${customer.name || 'there'}, our ${agentName} is ready to connect with you (${slotText}). You can reach our direct clinic line at ${businessPhone} or tap below.`;
+
+    const result = await sendWhatsAppSmartMessage({
+      tenantId: tenant._id.toString(),
+      customerId: customer._id.toString(),
+      customText: inviteText
+    });
+
+    return res.json({
+      success: true,
+      message: 'WhatsApp Call Invite dispatched to customer.',
+      result
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/telephony/whatsapp/verify-number
+ * Proactive backup check to verify if a number is registered on WhatsApp before calling.
+ */
+router.post('/whatsapp/verify-number', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId || req.body.tenantId;
+    const phone = req.body.phone || req.body.toPhone || req.body.to;
+    if (!phone) {
+      return res.status(400).json({ error: 'Phone number is required.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const channel = tenant.channels?.[0];
+    if (!channel) {
+      return res.status(400).json({ error: 'No active WhatsApp channel configured.' });
+    }
+
+    const result = await checkWhatsAppNumberExists(phone, channel);
+    if (!result.isOnWhatsApp) {
+      return res.status(400).json({
+        success: false,
+        isOnWhatsApp: false,
+        phone: result.phone,
+        error: result.error || `Phone number +${result.phone} is not registered on WhatsApp.`
+      });
+    }
+
+    return res.json({
+      success: true,
+      isOnWhatsApp: true,
+      phone: result.phone,
+      waId: result.waId
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

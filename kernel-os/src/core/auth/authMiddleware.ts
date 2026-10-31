@@ -126,3 +126,6 @@ export const requireActiveBilling = async (req: Request, res: Response, next: Ne
     return res.status(500).json({ error: 'Failed to verify tenant billing status.' });
   }
 };
+
+export { enforceTenantScope, extractTenantCandidates } from './enforceTenantScope';
+

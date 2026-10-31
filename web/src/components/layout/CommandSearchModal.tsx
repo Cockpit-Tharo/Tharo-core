@@ -22,7 +22,8 @@ import {
   CornerDownLeft,
   Loader2,
   Phone,
-  Tag
+  Tag,
+  Sparkles
 } from 'lucide-react';
 
 interface CommandSearchModalProps {
@@ -181,6 +182,17 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       icon: <Plug className="w-4 h-4 text-indigo-500" />,
       action: () => {
         onTabChange('connectors');
+        onClose();
+      },
+    },
+    {
+      id: 'nav-suggestions',
+      category: 'Navigation',
+      title: 'Suggestions & Playbooks',
+      subtitle: 'Next-step navigator, interactive workflows & WhatsApp cheat sheet',
+      icon: <Sparkles className="w-4 h-4 text-slate-500 dark:text-slate-400" />,
+      action: () => {
+        onTabChange('suggestions');
         onClose();
       },
     },

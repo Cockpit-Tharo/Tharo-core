@@ -4,6 +4,7 @@ import Tenant from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
 import Message from '../../core/messaging/Message';
 import WalletTransaction from '../../core/wallet/WalletTransaction';
+import { debitTenantWallet } from '../../core/wallet/walletService';
 import { transcribeAudioStream } from '../../core/voice/whisperService';
 import { ICallEndedPayload, ICallAIAnalysisResult, SupportedCallCountry, THARO_CALL_RATES } from './types';
 
@@ -44,7 +45,9 @@ export function calculateCallCost(payload: {
   const country = resolveCountryFromPhone(payload.phone);
   const rateConfig = THARO_CALL_RATES[country] || THARO_CALL_RATES.OTHER;
   const billedMinutes = Math.max(1, Math.ceil(payload.durationSeconds / 60));
-  const ratePerMinute = rateConfig.outboundPstnRatePerMin;
+  const ratePerMinute = payload.channel === 'WHATSAPP_CALLING'
+    ? rateConfig.outboundWhatsAppRatePerMin
+    : rateConfig.outboundPstnRatePerMin;
   const totalCost = Number((billedMinutes * ratePerMinute).toFixed(2));
 
   return { country, billedMinutes, ratePerMinute, totalCost };
@@ -158,26 +161,20 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     direction
   });
 
-  // 2. Atomic Wallet Deduction (if cost > 0)
+  // 2. Atomic Wallet Deduction with ACID ledger entry (if cost > 0)
   if (totalCost > 0) {
-    const balanceBefore = tenant.wallet.balance;
-    const balanceAfter = Math.max(0, balanceBefore - totalCost);
-    tenant.wallet.balance = balanceAfter;
-    await tenant.save();
-
-    await WalletTransaction.create({
-      tenantId: tenant._id,
-      type: 'debit',
-      amount: totalCost,
-      balanceBefore,
-      balanceAfter,
-      description: `Telephony ${channel} (${country}): ${billedMinutes} min call to ${targetPhone}`,
-      reference: callSid,
-      category: 'telephony_call',
-      createdAt: new Date()
-    });
-
-    console.log(`[Telephony Wallet] Debited ₹${totalCost} for Call ${callSid}. Balance: ₹${balanceAfter}`);
+    try {
+      const debitResult = await debitTenantWallet({
+        tenantId: tenant._id,
+        amount: totalCost,
+        description: `Telephony ${channel} (${country}): ${billedMinutes} min call to ${targetPhone}`,
+        reference: callSid,
+        category: 'telephony_call'
+      });
+      console.log(`[Telephony Wallet] Debited ₹${totalCost} for Call ${callSid}. Balance: ₹${debitResult.balanceAfter}`);
+    } catch (debitErr: any) {
+      console.error(`[Telephony Wallet] Failed to debit call ${callSid}:`, debitErr.message);
+    }
   }
 
   // 3. Audio Transcription

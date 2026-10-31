@@ -24,7 +24,8 @@ import MetaTemplate from './core/templates/MetaTemplate';
 
 // Auth & Security
 import authRouter from './core/auth/authRouter';
-import { requireAuth, requireActiveBilling } from './core/auth/authMiddleware';
+import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
+import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
 
 // Feature Routers
 import adminRouter from './core/admin/adminRouter';
@@ -35,6 +36,7 @@ import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
 import workflowRouter from './core/automation/workflowRouter';
+import pipoRouter from './core/pipo/pipoRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -43,6 +45,7 @@ import Customer from './core/messaging/Customer';
 import { adaptersRegistry, getAdapterForVertical } from './adapters';
 import WalletTransaction from './core/wallet/WalletTransaction';
 import { getAvailableSlots, holdSlot, confirmReservation } from './connectors/calendar/slotReservationEngine';
+import { initRedis, acquireLock, releaseLock } from './core/resilience/redisClient';
 
 dotenv.config();
 
@@ -148,34 +151,55 @@ app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
 app.use('/api/admin', adminRouter);
 
 // ── 10. BROADCAST CAMPAIGN & SEGMENTATION ROUTES ──────────────────────────────
-app.use('/api/campaigns', campaignRouter);
+app.use('/api/campaigns', tenantApiLimiter, campaignRouter);
 
 // ── 11. CUSTOMER CRM & CONVERSATION ROUTES ────────────────────────────────────
-app.use('/api/customers', customerRouter);
+app.use('/api/customers', tenantApiLimiter, customerRouter);
 
 // ── 12. AGENT TEAM & ROUTING ROUTES ───────────────────────────────────────────
-app.use('/api/agents', agentRouter);
+app.use('/api/agents', tenantApiLimiter, agentRouter);
 
 // ── 13. ANALYTICS & REPORTING ROUTES ──────────────────────────────────────────
-app.use('/api/analytics', analyticsRouter);
+app.use('/api/analytics', tenantApiLimiter, analyticsRouter);
 
 // ── 14. TELEPHONY & VOICE CALLING CONNECTOR ─────────────────────────────────
-app.use('/api/telephony', telephonyRouter);
+app.use('/api/telephony', tenantApiLimiter, telephonyRouter);
 
 // ── 15. META ADS AUTOMATION CONNECTOR (LeadGen & CAPI) ──────────────────────
-app.use('/api/meta-ads', metaAdsRouter);
+app.use('/api/meta-ads', tenantApiLimiter, metaAdsRouter);
 
 // ── 16. PAYMENT GATEWAYS CONNECTOR (Razorpay & Stripe & UPI) ────────────────
 app.use('/api/payments', paymentsRouter);
 
 // ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
-app.use('/api/workflows', workflowRouter);
+app.use('/api/workflows', tenantApiLimiter, workflowRouter);
+
+// ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT ──────────────────────────────
+app.use('/api/pipo', tenantApiLimiter, pipoRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
-app.post('/api/messages/send', messageLimiter, requireAuth, requireActiveBilling, async (req, res) => {
+app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
+  // Read-only accounts (VIEWER) cannot dispatch messages
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot send messages.' });
+  }
+
   // Tenant isolation check
-  if (req.user!.role !== 'SUPER_ADMIN' && req.body.tenantId !== req.user!.tenantId) {
-    return res.status(403).json({ error: 'Tenant access denied.' });
+  if (req.user!.role !== 'SUPER_ADMIN') {
+    const candidateIds = [
+      req.body.tenantId,
+      req.query?.tenantId,
+      req.headers?.['x-tenant-id'],
+      req.headers?.['tenant-id']
+    ].filter(Boolean);
+
+    const hasConflict = candidateIds.some(id => id !== req.user!.tenantId);
+    if (hasConflict || req.body.tenantId !== req.user!.tenantId) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
   }
 
   // Resolve customer by phone if customerId not provided
@@ -192,11 +216,24 @@ app.post('/api/messages/send', messageLimiter, requireAuth, requireActiveBilling
     req.body.customerId = cust._id.toString();
   }
 
+  // Distributed Conversation Mutex: Prevents concurrent agent reply collision
+  const conversationLockKey = `lock:dispatch:${req.body.tenantId}:${req.body.customerId}`;
+  const lockToken = await acquireLock(conversationLockKey, 3);
+  if (!lockToken) {
+    return res.status(409).json({
+      error: 'CONCURRENT_DISPATCH',
+      message: 'Another team member is currently dispatching a message to this customer. Please wait a moment.'
+    });
+  }
+
   try {
-    const result = await sendWhatsAppSmartMessage(req.body);
+    const result = await sendWhatsAppSmartMessage({ ...req.body, userRole: req.user?.role });
     return res.status(200).json(result);
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    const status = err.status || 400;
+    return res.status(status).json({ error: err.message });
+  } finally {
+    await releaseLock(conversationLockKey, lockToken);
   }
 });
 
@@ -287,13 +324,16 @@ app.get('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
+app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({ error: 'Access denied.' });
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
     }
 
     const {
@@ -377,19 +417,37 @@ app.post('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       { upsert: true, new: true }
     );
 
-    return res.status(201).json({ message: 'Template saved and approved.', template });
+    // Simultaneously create a verified copy as a quick Snippet for 1-tap composer lookup & free-form reuse
+    await Snippet.findOneAndUpdate(
+      { tenantId: tenant._id, code: cleanName },
+      {
+        $set: {
+          tenantId: tenant._id,
+          code: cleanName,
+          title: displayName ? displayName.trim() : cleanName,
+          content: bodyText.trim(),
+          category: category.toUpperCase()
+        }
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(201).json({ message: 'Template saved, verified, and quick-copy snippet created.', template });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
-app.delete('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
+app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({ error: 'Access denied.' });
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
     }
 
     const deleted = await MetaTemplate.findOneAndDelete({
@@ -404,13 +462,16 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => 
   }
 });
 
-app.post('/api/tenants/:slug/templates/sync', requireAuth, async (req, res) => {
+app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({ error: 'Access denied.' });
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
     }
 
     const seeded = await seedDefaultTemplatesIfEmpty(tenant._id.toString());
@@ -812,9 +873,17 @@ app.use((err: any, _req: any, res: any, _next: any) => {
 async function bootstrap() {
   try {
     let mongoUri = MONGO_URI;
+    const mongooseConnectionOptions: mongoose.ConnectOptions = {
+      maxPoolSize: 50,
+      minPoolSize: 10,
+      socketTimeoutMS: 45000,
+      serverSelectionTimeoutMS: 5000,
+      readPreference: 'secondaryPreferred'
+    };
+
     try {
       console.log(`[Kernel OS v2.0] Connecting to MongoDB (${mongoUri.includes('mongodb+srv') ? 'Atlas' : 'Local'})...`);
-      await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 2000 });
+      await mongoose.connect(mongoUri, mongooseConnectionOptions);
       console.log(' [Database] MongoDB connection established.');
     } catch (connectErr: any) {
       if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI) {
@@ -822,12 +891,15 @@ async function bootstrap() {
         const { MongoMemoryServer } = await import('mongodb-memory-server');
         const mongod = await MongoMemoryServer.create();
         mongoUri = mongod.getUri();
-        await mongoose.connect(mongoUri);
+        await mongoose.connect(mongoUri, mongooseConnectionOptions);
         console.log(` [Database] Embedded in-memory MongoDB online: ${mongoUri}`);
       } else {
         throw connectErr;
       }
     }
+
+    // Initialize distributed Redis cache and rate limiting engine
+    initRedis();
 
     // Daily template sync (runs 10s after startup, then every 24h)
     const runTemplateSyncDaily = () => {

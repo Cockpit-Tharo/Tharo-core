@@ -18,6 +18,22 @@
   --text-secondary: #667781;
 }
 
+.dark {
+  --wa-green: #00a884;
+  --wa-green-dark: #008069;
+  --wa-teal: #00a884;
+  --wa-chat-bg: #0b141a;
+  --wa-bubble-out: #005c4b;
+  --wa-bubble-in: #202c33;
+  --wa-check-blue: #53bdeb;
+  --bg-app: #090d16;
+  --bg-panel: #0f172a;
+  --border-light: #1e293b;
+  --border-strong: #334155;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+}
+
 html,
 body {
   background: var(--bg-app);
@@ -100,4 +116,107 @@ body {
 .animate-stagger-settle {
   animation: staggerSettle 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* ── DIAGONAL SLIDE THEME TRANSITION (W3C View Transitions API) ── */
+::view-transition-group(root) {
+  animation-duration: 650ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Outgoing snapshot remains seated */
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* Incoming snapshot slides across diagonally */
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Light -> Dark: 45° diagonal slice sweeping from top-right to bottom-left */
+.dark::view-transition-new(root) {
+  animation: diagonalSlideToDark 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Dark -> Light: 45° diagonal slice sweeping from bottom-left to top-right */
+:root:not(.dark)::view-transition-new(root) {
+  animation: diagonalSlideToLight 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes diagonalSlideToDark {
+  0% {
+    clip-path: polygon(160% -60%, 160% -60%, 160% -60%, 160% -60%);
+  }
+  100% {
+    clip-path: polygon(-160% -60%, 160% 260%, 160% -60%, 160% -60%);
+  }
+}
+
+@keyframes diagonalSlideToLight {
+  0% {
+    clip-path: polygon(-60% 160%, -60% 160%, -60% 160%, -60% 160%);
+  }
+  100% {
+    clip-path: polygon(260% 160%, -60% -160%, -60% 160%, -60% 160%);
+  }
+}
+
+/* ── TYPOGRAPHY REFINEMENTS ── */
+/* Tabular figures for numbers (prevents layout shift in counters) */
+.font-mono,
+.tabular,
+[class*="font-mono"],
+time {
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+/* Fluid body text — prevent text that's too faint */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── SCROLLBAR REFINEMENTS (dark mode aware) ── */
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ── FOCUS RING ── */
+:focus-visible {
+  outline: 2px solid #008069;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── SMOOTH TRANSITIONS FOR THEME ── */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Page-level fade-in on load */
+@keyframes pageFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-page-in {
+  animation: pageFadeIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Accessibility: respect user preferences for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
 

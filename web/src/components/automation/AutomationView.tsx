@@ -45,6 +45,7 @@ import {
 
 interface AutomationViewProps {
   tenant: Tenant | null;
+  isDarkMode?: boolean;
 }
 
 interface WorkflowNode {
@@ -64,7 +65,7 @@ interface WorkflowEdge {
   label?: string;
 }
 
-export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
+export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMode }) => {
   const [workflowId, setWorkflowId] = useState<string>('wf-ctwa-default');
   const [workflowName, setWorkflowName] = useState('Bot Studio • CTWA Lead Bot');
   const [isEditingName, setIsEditingName] = useState(false);
@@ -728,21 +729,21 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
         {/* ── UNIFIED LEFT ACTIONS SIDEBAR (Desktop Collapsible & Mobile Slide-in Drawer) ── */}
         <aside
-          className={`bg-white border-r border-[#e2e8f0] flex-col shrink-0 shadow-xs z-40 transition-all duration-200 ${
+          className={`bg-white dark:bg-[#0b141a] border-r border-[#e2e8f0] dark:border-slate-800 flex-col shrink-0 shadow-xs z-40 transition-all duration-200 ${
             isSidebarOpen
               ? 'fixed md:static inset-y-0 left-0 w-72 max-w-[85vw] flex shadow-2xl md:shadow-none'
               : 'hidden'
           }`}
         >
           {/* Sidebar Top Header with Close Button */}
-          <div className="p-3 border-b border-[#e2e8f0] flex items-center justify-between">
+          <div className="p-3 border-b border-[#e2e8f0] dark:border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[#008069]" />
-              <span className="text-xs font-bold text-[#111b21]">Action Library</span>
+              <Sliders className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
+              <span className="text-xs font-bold text-[#111b21] dark:text-white">Action Library</span>
             </div>
             <button
               onClick={() => setIsSidebarOpen(false)}
-              className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-600 transition"
+              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
               title="Close Sidebar"
             >
               <X className="w-4 h-4" />
@@ -750,7 +751,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           </div>
 
           {/* Search Box */}
-          <div className="p-3 border-b border-[#e2e8f0]">
+          <div className="p-3 border-b border-[#e2e8f0] dark:border-slate-800">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -758,7 +759,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                 placeholder="Search for Actions"
                 value={searchPalette}
                 onChange={e => setSearchPalette(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs outline-none focus:border-[#008069]"
+                className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-[#008069] text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -773,7 +774,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
               return (
                 <div key={cat.title} className="space-y-1.5">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2 px-1">
                     {cat.title}
                   </div>
                   <div className="space-y-1">
@@ -786,15 +787,15 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                             setIsSidebarOpen(false);
                           }
                         }}
-                        className="flex items-center justify-between p-2 rounded-lg border border-slate-100 hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition text-xs text-[#111b21] group shadow-2xs"
+                        className="flex items-center justify-between p-2 rounded-lg border border-slate-100 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer transition text-xs text-[#111b21] dark:text-slate-100 group shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <div className="p-1 rounded bg-slate-50 border border-slate-100 group-hover:scale-105 transition shrink-0">
+                          <div className="p-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 group-hover:scale-105 transition shrink-0">
                             {item.icon}
                           </div>
                           <span className="font-medium text-[11.5px] truncate">{item.label}</span>
                         </div>
-                        <Plus className="w-3 h-3 text-slate-400 group-hover:text-[#008069] transition shrink-0" />
+                        <Plus className="w-3 h-3 text-slate-400 group-hover:text-[#008069] dark:group-hover:text-emerald-400 transition shrink-0" />
                       </div>
                     ))}
                   </div>
@@ -803,8 +804,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
             })}
           </div>
 
-          <div className="p-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#008069] shrink-0" />
+          <div className="p-3 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
             <span>Click any node to append to canvas. Drag ports to link steps.</span>
           </div>
         </aside>
@@ -818,38 +819,40 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
           onTouchMove={handleCanvasMove}
           onMouseUp={handleCanvasEnd}
           onTouchEnd={handleCanvasEnd}
-          className="flex-1 w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc]"
+          className="flex-1 w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc] dark:bg-[#090d16]"
           style={{
-            backgroundImage: 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
+            backgroundImage: isDarkMode
+              ? 'radial-gradient(#334155 1.2px, transparent 1.2px)'
+              : 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
             backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
             backgroundPosition: `${pan.x}px ${pan.y}px`,
             touchAction: 'none'
           }}
         >
           {/* Zoom & Canvas Controls Overlay (Floating safely above mobile bottom dock) */}
-          <div className="absolute bottom-20 right-3 md:bottom-5 md:right-5 z-30 flex items-center gap-1 bg-white/90 backdrop-blur-xs p-1.5 rounded-xl border border-slate-200 shadow-md">
+          <div className="absolute bottom-20 right-3 md:bottom-5 md:right-5 z-30 flex items-center gap-1 bg-white dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-md">
             <button
               onClick={() => setZoom(z => Math.max(0.5, z - 0.1))}
-              className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
+              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
               title="Zoom Out"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="text-[11px] font-bold text-slate-700 px-1">{Math.round(zoom * 100)}%</span>
+            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 px-1">{Math.round(zoom * 100)}%</span>
             <button
               onClick={() => setZoom(z => Math.min(1.5, z + 0.1))}
-              className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
+              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
               title="Zoom In"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            <div className="w-px h-4 bg-slate-200 mx-0.5" />
+            <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
             <button
               onClick={() => {
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
-              className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600"
+              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
               title="Reset View"
             >
               <Maximize2 className="w-4 h-4" />
@@ -914,31 +917,31 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                   style={{ transform: `translate(${node.x}px, ${node.y}px)`, touchAction: 'none' }}
                   onMouseDown={e => handleNodeStart(e, node.id)}
                   onTouchStart={e => handleNodeStart(e, node.id)}
-                  className={`absolute pointer-events-auto w-[280px] bg-white rounded-xl border transition-shadow shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing ${
+                  className={`absolute pointer-events-auto w-[280px] bg-white dark:bg-[#0f172a] rounded-xl border transition-shadow shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing ${
                     isExecutingNow
                       ? 'border-[#008069] ring-4 ring-[#008069]/20 shadow-lg scale-102 transition-transform'
                       : isSelected
                       ? 'border-[#008069] ring-2 ring-[#008069]/20'
-                      : 'border-slate-200'
+                      : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
-                  {/* Node Header matching Image 2 */}
-                  <div className="p-3 border-b border-slate-100 flex items-center justify-between">
+                  {/* Node Header */}
+                  <div className="p-3 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span
                         className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
                           node.category === 'trigger'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
                             : node.category === 'connectors'
-                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60'
                             : node.category === 'logic'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                            : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
                         }`}
                       >
                         {node.category.toUpperCase()}
                       </span>
-                      <h4 className="text-xs font-bold text-[#111b21] truncate">{node.label}</h4>
+                      <h4 className="text-xs font-bold text-[#111b21] dark:text-white truncate">{node.label}</h4>
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -947,7 +950,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                           e.stopPropagation();
                           handleDeleteNode(node.id);
                         }}
-                        className="p-1 text-slate-400 hover:text-red-500 rounded"
+                        className="p-1 text-slate-400 hover:text-red-500 rounded transition"
                         title="Delete node"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -956,15 +959,15 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                   </div>
 
                   {/* Node Body Fields */}
-                  <div className="p-3 text-xs space-y-2.5 bg-slate-50/50 rounded-b-xl">
+                  <div className="p-3 text-xs space-y-2.5 bg-slate-50/50 dark:bg-slate-900/60 rounded-b-xl">
                     {node.type === 'trigger_ctwa' && (
                       <>
                         <div>
-                          <label className="text-[10px] font-semibold text-slate-500 block">Connected Account</label>
+                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Connected Account</label>
                           <select
                             value={node.config.connectedAccount || 'Acme Inc'}
                             onChange={e => updateNodeConfig(node.id, 'connectedAccount', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
                           >
                             <option value="Acme Inc">🏢 Acme Health &amp; Realty</option>
                             <option value="Apex Clinics">🏥 Apex Clinics Global</option>
@@ -972,11 +975,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                           </select>
                         </div>
                         <div>
-                          <label className="text-[10px] font-semibold text-slate-500 block">Ad Set</label>
+                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Ad Set</label>
                           <select
                             value={node.config.adSet || 'All Ad Sets'}
                             onChange={e => updateNodeConfig(node.id, 'adSet', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
                           >
                             <option value="All Ad Sets">All Ad Sets (Broad Andromeda)</option>
                             <option value="Retargeting 30d">Retargeting • 30d Visitors</option>
@@ -984,11 +987,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                           </select>
                         </div>
                         <div>
-                          <label className="text-[10px] font-semibold text-slate-500 block">Select Campaigns</label>
+                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Select Campaigns</label>
                           <select
                             value={node.config.campaign || 'Summer Offers'}
                             onChange={e => updateNodeConfig(node.id, 'campaign', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
                           >
                             <option value="Summer Offers">Summer Offers 2026 (Scale)</option>
                             <option value="VIP Consultation">VIP Consultation CTWA</option>
@@ -1000,27 +1003,27 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
                     {node.type === 'send_template' && (
                       <div>
-                        <label className="text-[10px] font-semibold text-slate-500 block">Select Template</label>
+                        <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Select Template</label>
                         <select
                           value={node.config.templateTitle || 'Summer offer carousel'}
                           onChange={e => updateNodeConfig(node.id, 'templateTitle', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
                         >
                           <option value="Summer offer carousel">Summer offer carousel (Approved)</option>
                           <option value="Consultation booking v2">Consultation booking v2 (Approved)</option>
                           <option value="Instant welcome video">Instant welcome video (Approved)</option>
                         </select>
-                        <div className="text-[10px] text-slate-400 mt-1">Sends approved Meta interactive carousel</div>
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Sends approved Meta interactive carousel</div>
                       </div>
                     )}
 
                     {node.type === 'time_delay' && (
                       <div>
-                        <label className="text-[10px] font-semibold text-slate-500 block">Wait Duration</label>
+                        <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Wait Duration</label>
                         <select
                           value={node.config.duration || 15}
                           onChange={e => updateNodeConfig(node.id, 'duration', Number(e.target.value))}
-                          className="mt-0.5 w-full p-1.5 bg-white border border-slate-200 rounded text-slate-800 text-[11px] font-medium outline-none focus:border-[#008069]"
+                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
                         >
                           <option value={5}>5 Minutes (Fast Triage)</option>
                           <option value={15}>15 Minutes (Recommended)</option>
@@ -1032,38 +1035,38 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
                     {node.type === 'condition' && (
                       <div>
-                        <label className="text-[10px] font-semibold text-amber-700 block">Evaluation Rule</label>
+                        <label className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 block">Evaluation Rule</label>
                         <select
                           value={node.config.conditionRule || 'advance_paid'}
                           onChange={e => updateNodeConfig(node.id, 'conditionRule', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white border border-amber-200 rounded text-amber-950 text-[11px] font-semibold outline-none focus:border-amber-500"
+                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-700/80 rounded text-amber-950 dark:text-amber-200 text-[11px] font-semibold outline-none focus:border-amber-500"
                         >
                           <option value="advance_paid">Advance Paid == True</option>
                           <option value="lead_score">Lead Score &gt; 80</option>
                           <option value="intent">Intent == High Priority</option>
                         </select>
-                        <div className="text-[10px] text-slate-400 mt-1">Dual branches: Green (TRUE), Red (FALSE)</div>
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Dual branches: Green (TRUE), Red (FALSE)</div>
                       </div>
                     )}
 
                     {node.type === 'payment_razorpay' && (
                       <div className="space-y-2">
                         <div>
-                          <label className="text-[10px] font-semibold text-indigo-700 block">Amount (INR ₹)</label>
+                          <label className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-400 block">Amount (INR ₹)</label>
                           <input
                             type="text"
                             value={node.config.amount || '₹ 1,500.00'}
                             onChange={e => updateNodeConfig(node.id, 'amount', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white border border-indigo-200 rounded text-indigo-950 text-[11px] font-bold outline-none focus:border-indigo-500"
+                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700/80 rounded text-indigo-950 dark:text-indigo-200 text-[11px] font-bold outline-none focus:border-indigo-500"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] font-semibold text-indigo-700 block">Purpose</label>
+                          <label className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-400 block">Purpose</label>
                           <input
                             type="text"
                             value={node.config.description || 'Consultation Advance Token'}
                             onChange={e => updateNodeConfig(node.id, 'description', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white border border-indigo-200 rounded text-indigo-950 text-[11px] font-medium outline-none focus:border-indigo-500"
+                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700/80 rounded text-indigo-950 dark:text-indigo-200 text-[11px] font-medium outline-none focus:border-indigo-500"
                           />
                         </div>
                       </div>
@@ -1071,17 +1074,17 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
 
                     {node.type === 'capi_milestone' && (
                       <div>
-                        <label className="text-[10px] font-semibold text-blue-700 block">Meta CAPI Event</label>
+                        <label className="text-[10px] font-semibold text-blue-700 dark:text-blue-400 block">Meta CAPI Event</label>
                         <select
                           value={node.config.eventName || 'Purchase'}
                           onChange={e => updateNodeConfig(node.id, 'eventName', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white border border-blue-200 rounded text-blue-950 text-[11px] font-bold outline-none focus:border-blue-500"
+                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-700/80 rounded text-blue-950 dark:text-blue-200 text-[11px] font-bold outline-none focus:border-blue-500"
                         >
                           <option value="Purchase">Purchase (Value: ₹1,500)</option>
                           <option value="Schedule">Schedule Appointment</option>
                           <option value="Lead">Lead Qualified</option>
                         </select>
-                        <div className="text-[10px] text-slate-400 mt-1">Direct feedback loop to Meta Andromeda algorithm</div>
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Direct feedback loop to Meta Andromeda algorithm</div>
                       </div>
                     )}
                   </div>
@@ -1093,11 +1096,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                       className={`absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
                         connectingSourceId
                           ? 'bg-emerald-500 border-white ring-2 ring-emerald-300 scale-125'
-                          : 'bg-white border-slate-300 hover:border-[#008069]'
+                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 hover:border-[#008069]'
                       }`}
                       title="Connect input port"
                     >
-                      <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                      <div className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-300" />
                     </div>
                   )}
 
@@ -1105,7 +1108,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                   {node.type === 'condition' ? (
                     <>
                       {/* TRUE Port (Green) */}
-                      <span className="absolute right-4 top-[32%] text-[9px] font-bold text-emerald-600 uppercase">TRUE</span>
+                      <span className="absolute right-4 top-[32%] text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">TRUE</span>
                       <div
                         onClick={e => handlePortClick(e, node.id, true)}
                         className="absolute -right-2.5 top-[35%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-emerald-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
@@ -1115,7 +1118,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                       </div>
 
                       {/* FALSE Port (Red) */}
-                      <span className="absolute right-4 top-[72%] text-[9px] font-bold text-red-500 uppercase">FALSE</span>
+                      <span className="absolute right-4 top-[72%] text-[9px] font-bold text-red-500 dark:text-red-400 uppercase">FALSE</span>
                       <div
                         onClick={e => handlePortClick(e, node.id, true)}
                         className="absolute -right-2.5 top-[75%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-red-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
@@ -1130,11 +1133,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant }) => {
                       className={`absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
                         connectingSourceId === node.id
                           ? 'bg-[#008069] border-white ring-2 ring-emerald-300 scale-125'
-                          : 'bg-white border-slate-300 hover:border-[#008069]'
+                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 hover:border-[#008069]'
                       }`}
                       title="Connect output port"
                     >
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#008069]" />
+                      <div className="w-1.5 h-1.5 rounded-full bg-[#008069] dark:bg-emerald-400" />
                     </div>
                   )}
                 </div>

@@ -62,16 +62,16 @@ export const PdfModal: React.FC<PdfModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden border border-[#e9edef]">
+      <div className="bg-white dark:bg-[#111b21] rounded-xl shadow-2xl max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden border border-[#e9edef] dark:border-[#202c33] transition-colors">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#e9edef] flex items-center justify-between bg-[#f0f2f5]">
+        <div className="px-5 py-3.5 border-b border-[#e9edef] dark:border-[#202c33] flex items-center justify-between bg-[#f0f2f5] dark:bg-[#202c33] transition-colors">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-[#008069]" />
-            <h2 className="text-[16px] font-semibold text-[#111b21]">Generate & Dispatch PDF Receipt</h2>
+            <FileSpreadsheet className="w-4 h-4 text-[#008069] dark:text-[#00a884]" />
+            <h2 className="text-[16px] font-semibold text-[#111b21] dark:text-[#e9edef]">Generate & Dispatch PDF Receipt</h2>
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] transition"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -80,7 +80,7 @@ export const PdfModal: React.FC<PdfModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleGenerateAndSend} className="flex-1 overflow-y-auto p-5 space-y-4">
           {errorMsg && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-2">
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
               <span>{errorMsg}</span>
             </div>
@@ -88,26 +88,26 @@ export const PdfModal: React.FC<PdfModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+              <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
                 Document Title
               </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+              <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
                 Reference ID
               </label>
               <input
                 type="text"
                 value={refNumber}
                 onChange={(e) => setRefNumber(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
                 required
               />
             </div>
@@ -115,19 +115,19 @@ export const PdfModal: React.FC<PdfModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+              <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
                 Item / Service Description
               </label>
               <input
                 type="text"
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+              <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
                 Amount (INR)
               </label>
               <input
@@ -135,39 +135,39 @@ export const PdfModal: React.FC<PdfModalProps> = ({
                 step="0.01"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
                 required
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] uppercase mb-1">
+            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
               Customer Notes / Terms
             </label>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+              className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
             />
           </div>
 
-          <div className="p-3 bg-[#f0f2f5] rounded-lg border border-[#e9edef] text-xs space-y-1">
-            <div className="text-[11px] font-semibold text-[#111b21]">Delivery Method:</div>
-            <p className="text-[#54656f]">
+          <div className="p-3 bg-[#f0f2f5] dark:bg-[#202c33]/50 rounded-lg border border-[#e9edef] dark:border-[#2a3942] text-xs space-y-1">
+            <div className="text-[11px] font-semibold text-[#111b21] dark:text-[#e9edef]">Delivery Method:</div>
+            <p className="text-[#54656f] dark:text-[#8696a0]">
               Auto-renders a professional PDF document branded with {tenant?.name || 'Clinic'}, saves public download URL, and dispatches directly via WhatsApp document attachment.
             </p>
           </div>
         </form>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#e9edef] bg-[#f0f2f5] flex items-center justify-end gap-2">
+        <div className="px-5 py-3 border-t border-[#e9edef] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-end gap-2 transition-colors">
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="px-3 py-1.5 text-xs text-[#54656f] hover:bg-[#e9edef] rounded-md transition"
+            className="px-3 py-1.5 text-xs text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#202c33] rounded-md transition"
           >
             Cancel
           </button>

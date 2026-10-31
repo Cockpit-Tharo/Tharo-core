@@ -9,6 +9,7 @@ export interface IScheduledMessage extends Document {
   campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
 
   jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'custom';
+  priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
   status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
 
@@ -44,6 +45,11 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     required: true,
     index: true
   },
+  priority: {
+    type: Number,
+    default: 5,
+    index: true
+  },
   scheduledAt: { type: Date, required: true, index: true },
   status: {
     type: String,
@@ -69,7 +75,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
 }, { timestamps: true });
 
 // CRITICAL INDEX: Used by the 1-minute ticker to query and lock due jobs atomically in < 1ms
-ScheduledMessageSchema.index({ status: 1, scheduledAt: 1 });
+ScheduledMessageSchema.index({ status: 1, priority: 1, scheduledAt: 1 });
 
 // Automated TTL index: Completed/Cancelled jobs are purged after 30 days to keep DB under 512MB
 ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });

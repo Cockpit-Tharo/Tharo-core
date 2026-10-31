@@ -6,25 +6,55 @@ import { stringify as csvStringify } from 'csv-stringify/sync';
 import Customer from './Customer';
 import User from '../auth/User';
 import Message from './Message';
-import { requireAuth } from '../auth/authMiddleware';
+import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { enforceTenantScope, extractTenantCandidates } from '../auth/enforceTenantScope';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import Tenant from '../tenant/Tenant';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import Snippet from './Snippet';
+import { checkWhatsAppNumberExists } from './numberVerifier';
 
 const router = Router();
 
-// All customer routes require authentication
+// All customer routes require authentication and zero-trust tenant scoping
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 // Helper: Resolve effective tenant ID for the request
-async function getTenantId(req: Request): Promise<string | null> {
-  const candidate = (req.query.tenantId as string) || 
-                    (req.body?.tenantId as string) || 
-                    (req.headers['x-tenant-id'] as string) || 
-                    req.user?.tenantId;
-  if (candidate) return candidate;
+async function getTenantId(req: Request, res?: Response): Promise<string | null> {
+  const candidates = extractTenantCandidates(req);
+
+  // Strictly enforce req.user.tenantId for all non-superadmin users
+  if (req.user && req.user.role !== 'SUPER_ADMIN') {
+    if (!req.user.tenantId) {
+      const responseObj = res || (req as any).res;
+      if (responseObj && !responseObj.headersSent) {
+        responseObj.status(403).json({
+          error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+          code: 'TENANT_ACCESS_DENIED'
+        });
+      }
+      return null;
+    }
+
+    const hasConflict = candidates.some(id => id !== req.user!.tenantId);
+    if (hasConflict) {
+      const responseObj = res || (req as any).res;
+      if (responseObj && !responseObj.headersSent) {
+        responseObj.status(403).json({
+          error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+          code: 'TENANT_ACCESS_DENIED'
+        });
+      }
+      return null;
+    }
+    return req.user.tenantId;
+  }
+
+  // Super-admin resolution
+  if (candidates.length > 0) return candidates[0];
+  if (req.user?.tenantId) return req.user.tenantId;
 
   if (req.user?.role === 'SUPER_ADMIN') {
     const defaultTenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
@@ -50,8 +80,11 @@ const AssignAgentSchema = z.object({
 
 // ── 1. GET /api/customers :  List with Pagination & Filters ───────────────────
 router.get('/', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     const page = parseInt(req.query.page as string) || 1;
@@ -77,6 +110,38 @@ router.get('/', async (req: Request, res: Response) => {
     }
     if (req.query.tag) {
       query.tags = req.query.tag;
+    }
+
+    // Queue-Scoped Agent Isolation
+    if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
+      const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
+      if (dbUser?.assignedQueues) {
+        req.user.assignedQueues = dbUser.assignedQueues;
+      }
+    }
+
+    if (req.user?.role === 'AGENT' && req.user.assignedQueues && req.user.assignedQueues.length > 0) {
+      const allowedQueues = req.user.assignedQueues;
+      if (req.query.chatQueue && req.query.chatQueue !== 'all') {
+        const rawQueue = req.query.chatQueue;
+        const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
+        const matched = requested.filter(q => allowedQueues.includes(q));
+        if (matched.length === 1) {
+          query.chatQueue = matched[0];
+        } else if (matched.length > 1) {
+          query.chatQueue = { $in: matched };
+        } else {
+          query.chatQueue = { $in: [] }; // Agent not authorized for requested department
+        }
+      } else {
+        query.chatQueue = { $in: allowedQueues };
+      }
+    } else if (req.query.chatQueue && req.query.chatQueue !== 'all') {
+      if (Array.isArray(req.query.chatQueue)) {
+        query.chatQueue = { $in: req.query.chatQueue.map(String) };
+      } else {
+        query.chatQueue = req.query.chatQueue;
+      }
     }
 
     if (req.query.search) {
@@ -120,8 +185,11 @@ router.get('/', async (req: Request, res: Response) => {
 
 // ── 2. GET /api/customers/:id :  360° Profile ────────────────────────────────
 router.get('/:id', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     const customer = await Customer.findOne({
@@ -138,10 +206,87 @@ router.get('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// ── GET /api/customers/:id/verify-whatsapp :  Check WhatsApp Registration ─────
+router.get('/:id/verify-whatsapp', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const tenant = await Tenant.findById(tenantId);
+    const channel = tenant?.channels?.[0];
+    if (!channel) return res.status(400).json({ error: 'No active WhatsApp channel configured.' });
+
+    const result = await checkWhatsAppNumberExists(customer.phone, channel);
+    if (!result.isOnWhatsApp) {
+      return res.status(400).json({
+        success: false,
+        isOnWhatsApp: false,
+        phone: result.phone,
+        error: result.error || `Phone number +${result.phone} is not registered on WhatsApp.`
+      });
+    }
+
+    return res.json({
+      success: true,
+      isOnWhatsApp: true,
+      phone: result.phone,
+      waId: result.waId
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── POST /api/customers/verify-number :  Ad-hoc WhatsApp Number Check ────────
+router.post('/verify-number', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const phone = req.body.phone || req.body.toPhone;
+    if (!phone) return res.status(400).json({ error: 'Phone number is required.' });
+
+    const tenant = await Tenant.findById(tenantId);
+    const channel = tenant?.channels?.[0];
+    if (!channel) return res.status(400).json({ error: 'No active WhatsApp channel configured.' });
+
+    const result = await checkWhatsAppNumberExists(phone, channel);
+    if (!result.isOnWhatsApp) {
+      return res.status(400).json({
+        success: false,
+        isOnWhatsApp: false,
+        phone: result.phone,
+        error: result.error || `Phone number +${result.phone} is not registered on WhatsApp.`
+      });
+    }
+
+    return res.json({
+      success: true,
+      isOnWhatsApp: true,
+      phone: result.phone,
+      waId: result.waId
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── GET /api/customers/:id/messages :  Paginated Message Thread ─────────────
 router.get('/:id/messages', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     const page = parseInt(req.query.page as string) || 1;
@@ -173,8 +318,11 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
 
 // ── 3. PUT /api/customers/:id :  Update Details & Custom Fields ──────────────
 router.put('/:id', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const parse = UpdateCustomerSchema.safeParse(req.body);
   if (!parse.success) {
@@ -220,8 +368,11 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 // ── 4. PUT /api/customers/:id/assign :  Assign to Agent ──────────────────────
 router.put('/:id/assign', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const parse = AssignAgentSchema.safeParse(req.body);
   if (!parse.success) {
@@ -267,8 +418,11 @@ router.put('/:id/assign', async (req: Request, res: Response) => {
 
 // ── 5. DELETE /api/customers/:id :  Soft Delete ──────────────────────────────
 router.delete('/:id', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     const customer = await Customer.findOneAndUpdate(
@@ -295,8 +449,11 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
 // ── 6. POST /api/customers/import :  CSV / JSON Bulk Import ───────────────────
 router.post('/import', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     let records: any[] = [];
@@ -346,6 +503,19 @@ router.post('/import', async (req: Request, res: Response) => {
       const email = (row.email || row.Email || '').toString().trim();
       const tags = row.tags ? (typeof row.tags === 'string' ? row.tags.split(';').map((t: string) => t.trim()) : row.tags) : [];
 
+      // Optional WhatsApp verification on import
+      if (req.query.verifyWhatsApp === 'true') {
+        const tenant = await Tenant.findById(tenantId);
+        const channel = tenant?.channels?.[0];
+        if (channel) {
+          const check = await checkWhatsAppNumberExists(phone, channel);
+          if (!check.isOnWhatsApp) {
+            errors.push({ row: i + 1, phone, error: `Recipient is not on WhatsApp: ${check.error}` });
+            continue;
+          }
+        }
+      }
+
       try {
         const existing = await Customer.findOne({ tenantId, phone });
         if (existing) {
@@ -391,12 +561,15 @@ router.post('/import', async (req: Request, res: Response) => {
 });
 
 // ── 7. GET /api/customers/export :  Export to CSV ─────────────────────────────
-router.get('/export/csv', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
-    const query: any = { tenantId, isDeleted: { $ne: true } };
+    const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true } };
     if (req.query.leadStage) query.leadStage = req.query.leadStage;
     if (req.query.chatStatus) query.chatStatus = req.query.chatStatus;
 
@@ -426,8 +599,11 @@ router.get('/export/csv', async (req: Request, res: Response) => {
 
 // ── 8. POST /api/customers/:id/notes :  Add Internal Staff Note ─────────────
 router.post('/:id/notes', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const content = req.body.content || req.body.note;
   if (!content || !content.trim()) {
@@ -464,8 +640,11 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
 
 // ── 9. POST /api/customers/:id/resume-bot :  Clear CoEx Mute Lock ─────────────
 router.post('/:id/resume-bot', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   try {
     const customer = await Customer.findOneAndUpdate(
@@ -485,8 +664,15 @@ router.post('/:id/resume-bot', async (req: Request, res: Response) => {
 
 // ── 10. POST /api/customers/:id/send-pdf :  Dynamic PDF Receipt & Dispatch ────
 router.post('/:id/send-pdf', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot send messages.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const { title, itemName, amount, notes } = req.body;
 
@@ -521,7 +707,8 @@ router.post('/:id/send-pdf', async (req: Request, res: Response) => {
       customerId: customer._id.toString(),
       mediaUrl: pdfResult.publicUrl,
       mediaType: 'document',
-      customText: `[Document] ${title || 'Receipt'} (${refNumber}) for INR ${parsedAmount.toFixed(2)}: ${pdfResult.publicUrl}`
+      customText: `[Document] ${title || 'Receipt'} (${refNumber}) for INR ${parsedAmount.toFixed(2)}: ${pdfResult.publicUrl}`,
+      userRole: req.user?.role
     });
 
     return res.status(200).json({
@@ -536,8 +723,11 @@ router.post('/:id/send-pdf', async (req: Request, res: Response) => {
 
 // ── 11. PUT /api/customers/:id/status :  Update Conversation Lifecycle Status ─
 router.put('/:id/status', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const chatStatus = req.body.chatStatus || req.body.status;
   if (!['open', 'awaiting_reply', 'resolved', 'expired'].includes(chatStatus)) {
@@ -561,8 +751,11 @@ router.put('/:id/status', async (req: Request, res: Response) => {
 
 // ── 12. POST /api/customers/:id/tags :  Add Tag(s) to Customer ────────────────
 router.post('/:id/tags', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const { tag } = req.body;
   if (!tag || !tag.trim()) {
@@ -589,8 +782,11 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
 
 // ── 13. DELETE /api/customers/:id/tags/:tag :  Remove Tag from Customer ───────
 router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const targetTag = req.params.tag.toLowerCase();
 
@@ -614,6 +810,13 @@ router.get('/tenants/:slug/tags', async (req: Request, res: Response) => {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
+
     const tagsAgg = await Customer.aggregate([
       { $match: { tenantId: tenant._id, isDeleted: { $ne: true } } },
       { $unwind: '$tags' },
@@ -634,6 +837,13 @@ router.get('/tenants/:slug/snippets', async (req: Request, res: Response) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
 
     let snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
 
@@ -689,6 +899,13 @@ router.post('/tenants/:slug/snippets', async (req: Request, res: Response) => {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
+
     const cleanCode = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
 
     const snippet = await Snippet.findOneAndUpdate(
@@ -715,6 +932,13 @@ router.delete('/tenants/:slug/snippets/:id', async (req: Request, res: Response)
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
+
     await Snippet.findOneAndDelete({ _id: req.params.id, tenantId: tenant._id });
     return res.status(200).json({ message: 'Snippet deleted.' });
   } catch (err: any) {
@@ -724,8 +948,11 @@ router.delete('/tenants/:slug/snippets/:id', async (req: Request, res: Response)
 
 // ── 18. POST /api/customers/segment-query :  Multi-Criteria Segmentation Hub ──
 router.post('/segment-query', async (req: Request, res: Response) => {
-  const tenantId = await getTenantId(req);
-  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
 
   const {
     stages,
@@ -741,6 +968,32 @@ router.post('/segment-query', async (req: Request, res: Response) => {
       tenantId: new mongoose.Types.ObjectId(tenantId),
       isDeleted: { $ne: true }
     };
+
+    // Queue-Scoped Agent Isolation
+    if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
+      const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
+      if (dbUser?.assignedQueues) {
+        req.user.assignedQueues = dbUser.assignedQueues;
+      }
+    }
+
+    const rawQueue = req.body.queues || req.body.chatQueue;
+    if (req.user?.role === 'AGENT' && req.user.assignedQueues && req.user.assignedQueues.length > 0) {
+      const allowedQueues = req.user.assignedQueues;
+      if (rawQueue && rawQueue !== 'all') {
+        const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
+        const matched = requested.filter(q => allowedQueues.includes(q));
+        query.chatQueue = { $in: matched };
+      } else {
+        query.chatQueue = { $in: allowedQueues };
+      }
+    } else if (rawQueue && rawQueue !== 'all') {
+      if (Array.isArray(rawQueue)) {
+        query.chatQueue = { $in: rawQueue.map(String) };
+      } else {
+        query.chatQueue = rawQueue;
+      }
+    }
 
     if (Array.isArray(stages) && stages.length > 0 && !stages.includes('all')) {
       query.leadStage = { $in: stages };

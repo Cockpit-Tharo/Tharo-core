@@ -32,6 +32,8 @@ import { QuickButtonsModal } from './QuickButtonsModal';
 import { PdfModal } from './PdfModal';
 import { CustomerDrawer } from './CustomerDrawer';
 import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
+import { CallCustomerModal } from './CallCustomerModal';
+import { RoleGuard } from '../auth/RoleGuard';
 
 interface ChatsViewProps {
   tenant: Tenant | null;
@@ -40,6 +42,7 @@ interface ChatsViewProps {
   onRefreshWallet: () => void;
   onOpenTemplates: () => void;
   onOpenCalendar?: () => void;
+  isDarkMode?: boolean;
 }
 
 export const ChatsView: React.FC<ChatsViewProps> = ({
@@ -49,6 +52,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onRefreshWallet,
   onOpenTemplates,
   onOpenCalendar,
+  isDarkMode,
 }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -63,6 +67,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [sendError, setSendError] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showQuickActions, setShowQuickActions] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasMoreCustomers, setHasMoreCustomers] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   // Modals
   const [isSnippetsOpen, setIsSnippetsOpen] = useState(false);
@@ -70,9 +77,41 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isPdfOpen, setIsPdfOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
+  const [selectedCallCustomer, setSelectedCallCustomer] = useState<Customer | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Auto-restore customer draft from sessionStorage across tab navigation & unmounts
+  useEffect(() => {
+    const custId = activeCustomer?._id;
+    if (!custId) {
+      setInputText('');
+      return;
+    }
+    try {
+      const saved = sessionStorage.getItem(`draft_${custId}`);
+      setInputText(saved || '');
+    } catch {
+      // Safe fallback
+    }
+  }, [activeCustomer?._id]);
+
+  const handleInputChange = (val: string) => {
+    setInputText(val);
+    const custId = activeCustomer?._id;
+    if (custId) {
+      try {
+        if (val.trim()) {
+          sessionStorage.setItem(`draft_${custId}`, val);
+        } else {
+          sessionStorage.removeItem(`draft_${custId}`);
+        }
+      } catch {
+        // Safe fallback
+      }
+    }
+  };
 
   // Debounce search input
   const handleSearchChange = (val: string) => {
@@ -81,12 +120,33 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     searchDebounceRef.current = setTimeout(() => setDebouncedSearch(val), 300);
   };
 
-  // Fetch customers list
-  const fetchCustomers = async () => {
-    if (!tenant) return;
-    setIsLoadingCustomers(true);
+  const handleExportCsv = async () => {
     try {
-      let url = `/api/customers?tenantId=${tenant.id}&limit=100`;
+      const res = await apiClient<string>('/api/customers/export/csv');
+      const csvContent = typeof res === 'string' ? res : (res as any)?.csvContent || '';
+      const blob = new Blob([csvContent], { type: 'text/csv' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `customers_${Date.now()}.csv`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error('Failed to export CSV:', err);
+    }
+  };
+
+  // Fetch customers list with cursor/page pagination
+  const fetchCustomers = async (pageToFetch = 1) => {
+    if (!tenant) return;
+    if (pageToFetch === 1) {
+      setIsLoadingCustomers(true);
+    } else {
+      setIsLoadingMore(true);
+    }
+
+    try {
+      let url = `/api/customers?tenantId=${tenant.id}&page=${pageToFetch}&limit=50`;
       if (selectedQueue === 'urgent') {
         url += `&queue=urgent`;
       } else if (selectedQueue === 'sla') {
@@ -101,18 +161,33 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
 
       const res = await apiClient(url);
-      setCustomers(res.customers || []);
+      const newItems: Customer[] = res.customers || [];
+      const total = res.total || 0;
 
-      // If active customer not set or no longer exists, select first only on desktop
-      if (!activeCustomer && res.customers && res.customers.length > 0) {
-        if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-          onSelectCustomer(res.customers[0]);
+      if (pageToFetch === 1) {
+        setCustomers(newItems);
+        setCurrentPage(1);
+        // If active customer not set or no longer exists, select first only on desktop
+        if (!activeCustomer && newItems.length > 0) {
+          if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+            onSelectCustomer(newItems[0]);
+          }
         }
+      } else {
+        setCustomers((prev) => {
+          const existingIds = new Set(prev.map(c => c._id));
+          const uniqueNew = newItems.filter(c => !existingIds.has(c._id));
+          return [...prev, ...uniqueNew];
+        });
+        setCurrentPage(pageToFetch);
       }
+
+      setHasMoreCustomers(pageToFetch * 50 < total);
     } catch (err) {
       console.error('Failed to fetch customers:', err);
     } finally {
       setIsLoadingCustomers(false);
+      setIsLoadingMore(false);
     }
   };
 
@@ -154,6 +229,49 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     } else {
       setMessages([]);
     }
+  }, [activeCustomer?._id]);
+
+  // Periodic silent catch-up sync for active chat thread (with document.hidden battery/CPU guard)
+  useEffect(() => {
+    if (!activeCustomer) return;
+
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        const custId = activeCustomer._id;
+        const url = tenant ? `/api/customers/${custId}/messages?tenantId=${tenant.id}` : `/api/customers/${custId}/messages`;
+        apiClient(url).then(res => {
+          if (res?.messages) {
+            setMessages(prev => {
+              const existingIds = new Set(prev.map(m => m._id));
+              const hasNew = res.messages.some((m: Message) => !existingIds.has(m._id));
+              if (!hasNew && prev.length === res.messages.length) return prev;
+              return [...res.messages].sort(
+                (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+              );
+            });
+          }
+        }).catch(() => {});
+      }
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, [activeCustomer?._id, tenant?.id]);
+
+  // Re-sync messages and contacts on window focus or network reconnect
+  useEffect(() => {
+    const handleReconnected = () => {
+      if (activeCustomer) {
+        fetchMessages(activeCustomer._id);
+      }
+      fetchCustomers();
+    };
+
+    window.addEventListener('focus', handleReconnected);
+    window.addEventListener('online', handleReconnected);
+    return () => {
+      window.removeEventListener('focus', handleReconnected);
+      window.removeEventListener('online', handleReconnected);
+    };
   }, [activeCustomer?._id]);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -234,11 +352,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         onRefreshWallet();
       }
 
+      const custId = activeCustomer._id;
+      if (custId) {
+        try {
+          sessionStorage.removeItem(`draft_${custId}`);
+        } catch {
+          // Safe fallback
+        }
+      }
+
       await fetchMessages(activeCustomer._id);
       await fetchCustomers();
     } catch (err: any) {
       setSendError(err.message || 'Failed to send message.');
       setInputText(content); // Restore so user doesn't lose their message
+      const custId = activeCustomer._id;
+      if (custId) {
+        try {
+          sessionStorage.setItem(`draft_${custId}`, content);
+        } catch {
+          // Safe fallback
+        }
+      }
     } finally {
       setIsSending(false);
     }
@@ -254,27 +389,39 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const windowStatus = get24HourStatus();
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-white select-none relative">
+    <div className="flex-1 flex overflow-hidden bg-white dark:bg-[#0b141a] select-none relative">
       {/* ── COLUMN 1 & 2: QUEUES & CONVERSATION LIST ── */}
       <div
-        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] flex flex-col h-full bg-[#f0f2f5]/40 shrink-0 ${
+        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] dark:border-[#202c33] flex flex-col h-full bg-[#f0f2f5]/40 dark:bg-[#111b21] shrink-0 ${
           activeCustomer ? 'hidden md:flex' : 'flex'
         }`}
       >
         {/* Streamlined Search & Queue Control (Reclaimed vertical space) */}
-        <div className="p-2.5 bg-white border-b border-[#e9edef] space-y-2">
-          {/* Search Box */}
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
-              <Search className="w-3.5 h-3.5" />
-            </span>
-            <input
-              type="text"
-              placeholder="Search contacts by name or phone..."
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-[#f0f2f5] border border-[#e9edef] rounded-lg focus:outline-none focus:bg-white focus:border-[#008069] transition"
-            />
+        <div className="p-2.5 bg-white dark:bg-[#111b21] border-b border-[#e9edef] dark:border-[#202c33] space-y-2">
+          {/* Search Box & Export Trigger */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
+                <Search className="w-3.5 h-3.5" />
+              </span>
+              <input
+                type="text"
+                placeholder="Search..."
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-[#f0f2f5] dark:bg-[#202c33] border border-[#e9edef] dark:border-[#222d34] rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#202c33] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] transition"
+              />
+            </div>
+            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="p-1.5 text-slate-500 hover:text-[#008069] dark:text-slate-400 dark:hover:text-emerald-400 hover:bg-[#f0f2f5] dark:hover:bg-[#202c33] rounded-lg transition cursor-pointer"
+                title="Export CSV"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+              </button>
+            </RoleGuard>
           </div>
 
           {/* Apple Segmented Queue Pills */}
@@ -288,17 +435,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 key={q.id}
                 onClick={() => setSelectedQueue(q.id)}
-                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 ${
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${
                   selectedQueue === q.id
                     ? 'bg-[#008069] text-white shadow-xs'
-                    : 'bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]'
+                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942]'
                 }`}
               >
                 <span>{q.label}</span>
                 {q.id === 'all' && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] text-[#54656f]'
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
+                      selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] dark:bg-[#2a3942] text-[#54656f] dark:text-[#8696a0]'
                     }`}
                   >
                     {customers.length}
@@ -310,7 +457,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         </div>
 
         {/* Customer Feed */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60">
+        <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60 dark:divide-[#202c33]">
           {isLoadingCustomers ? (
             <div className="p-8 text-center text-xs text-[#8696a0]">Loading contacts...</div>
           ) : customers.length === 0 ? (
@@ -331,24 +478,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   key={c._id}
                   onClick={() => onSelectCustomer(c)}
                   className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
-                    isSelected ? 'bg-[#ebebeb]' : 'hover:bg-[#f5f6f6] bg-white'
+                    isSelected ? 'bg-[#ebebeb] dark:bg-[#2a3942]' : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]/70 bg-white dark:bg-[#111b21]'
                   }`}
                 >
                   <div className="relative shrink-0">
-                    <div className="w-11 h-11 rounded-full bg-[#008069]/10 text-[#008069] border border-[#008069]/20 flex items-center justify-center font-bold text-sm">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center font-semibold text-sm">
                       {initial}
                     </div>
                     {hasUnread && !isSelected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#008069] border-2 border-white" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#008069] border-2 border-white dark:border-[#111b21]" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
-                      <span className={`text-sm md:text-xs truncate ${hasUnread && !isSelected ? 'font-bold text-[#111b21]' : 'font-semibold text-[#111b21]'}`}>
+                      <span className={`text-sm md:text-xs truncate ${hasUnread && !isSelected ? 'font-bold text-[#111b21] dark:text-[#e9edef]' : 'font-semibold text-[#111b21] dark:text-[#e9edef]'}`}>
                         {c.name || c.phone}
                       </span>
                       {c.lastInteraction && (
-                        <span className="text-[10px] text-[#8696a0] shrink-0 font-mono">
+                        <span className="text-[10px] text-[#8696a0] shrink-0">
                           {new Date(c.lastInteraction).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -357,17 +504,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[11px] truncate flex-1 ${hasUnread && !isSelected ? 'text-[#111b21] font-medium' : 'text-[#8696a0]'}`}>
+                      <span className={`text-[11px] truncate flex-1 ${hasUnread && !isSelected ? 'text-[#111b21] dark:text-[#e9edef] font-medium' : 'text-[#8696a0]'}`}>
                         {preview ?? c.phone}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         {c.slaBreached && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 text-red-700">
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300">
                             SLA
                           </span>
                         )}
                         {c.tags && c.tags.length > 0 && (
-                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 text-[#008069] font-medium truncate max-w-[60px]">
+                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 dark:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 font-medium truncate max-w-[60px]">
                             {typeof c.tags[0] === 'string' ? c.tags[0] : (c.tags[0] as any)?.name || String(c.tags[0])}
                           </span>
                         )}
@@ -378,24 +525,36 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               );
             })
           )}
+          {hasMoreCustomers && (
+            <div className="p-3 text-center border-t border-[#e9edef]/60 dark:border-[#202c33]">
+              <button
+                type="button"
+                onClick={() => fetchCustomers(currentPage + 1)}
+                disabled={isLoadingMore}
+                className="text-xs font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+              >
+                {isLoadingMore ? 'Loading more contacts...' : 'Load more contacts'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ── COLUMN 3: ACTIVE CONVERSATION THREAD ── */}
       {activeCustomer ? (
         <div
-          className={`flex-1 flex flex-col h-full bg-[#efeae2] relative min-w-0 ${
+          className={`flex-1 flex flex-col h-full bg-[#efeae2] dark:bg-[#0b141a] relative min-w-0 ${
             activeCustomer ? 'flex w-full' : 'hidden md:flex'
           }`}
         >
           {/* Thread Header */}
-          <div className="h-[54px] px-3 md:px-4 border-b border-[#d1d7db] bg-[#f0f2f5] flex items-center justify-between shrink-0 select-none shadow-xs">
+          <div className="h-[54px] px-3 md:px-4 border-b border-[#d1d7db] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between shrink-0 select-none shadow-xs">
             {/* Customer Info & Mobile Back Button */}
             <div className="flex items-center gap-2 min-w-0">
               {/* Back to chat list on mobile */}
               <button
                 onClick={() => onSelectCustomer(null)}
-                className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/5 text-[#54656f] transition shrink-0"
+                className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/5 text-[#54656f] dark:text-[#aebac1] transition shrink-0"
                 aria-label="Back to contacts"
               >
                 <ArrowLeft className="w-5 h-5" />
@@ -410,76 +569,38 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs md:text-sm font-bold text-[#111b21] flex items-center gap-2 truncate">
+                  <div className="text-xs md:text-sm font-bold text-[#111b21] dark:text-[#e9edef] flex items-center gap-2 truncate">
                     <span className="truncate">{activeCustomer.name}</span>
-                    <span className="text-[11px] font-normal text-[#54656f] font-mono hidden sm:inline">
+                    <span className="text-[11px] font-normal text-[#54656f] dark:text-[#8696a0] font-mono hidden sm:inline">
                       {activeCustomer.phone}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#54656f] font-medium truncate">
+                  <div className="text-[11px] text-[#54656f] dark:text-[#8696a0] font-medium truncate">
                     {windowStatus.text}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Action Bar */}
+            {/* Action Bar (Clean Desktop & Mobile) */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Desktop Quick Modals */}
-              <div className="hidden md:flex items-center gap-1.5">
-                <button
-                  onClick={() => setIsSnippetsOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                  title="Canned Shortcuts"
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#008069]" />
-                  <span className="hidden sm:inline">Snippets</span>
-                </button>
+              {/* Direct Call Button (Twilio PSTN or WhatsApp Calling) */}
+              <button
+                onClick={() => setSelectedCallCustomer(activeCustomer)}
+                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 rounded-lg border border-emerald-200 dark:border-emerald-800 transition cursor-pointer shadow-2xs"
+                title="Call Customer (Twilio Voice or WhatsApp)"
+              >
+                <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden sm:inline">Call</span>
+              </button>
 
-                <button
-                  onClick={() => setIsButtonsOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                  title="Interactive Buttons"
-                >
-                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
-                  <span className="hidden sm:inline">Buttons</span>
-                </button>
-
-                <button
-                  onClick={() => setIsPdfOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                  title="Send PDF Document"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
-                  <span className="hidden sm:inline">PDF Receipt</span>
-                </button>
-
-                {onOpenCalendar && (
-                  <button
-                    onClick={onOpenCalendar}
-                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#54656f] hover:text-[#111b21] hover:bg-white rounded-md border border-[#d1d7db] transition"
-                    title="Book Appointment Slot for this Customer"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-[#008069]" />
-                    <span className="hidden sm:inline">Book Slot</span>
-                  </button>
-                )}
-
-                <button
-                  onClick={() => setIsTemplateModalOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-xs transition"
-                  title="Send Approved Template"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Template</span>
-                </button>
-              </div>
-
-              {/* CRM Info Toggle Button (both mobile and desktop) */}
+              {/* CRM Contact Profile Toggle Button */}
               <button
                 onClick={() => setIsDrawerOpen(!isDrawerOpen)}
-                className={`p-1.5 rounded-md border border-[#d1d7db] transition ${
-                  isDrawerOpen ? 'bg-white text-[#008069]' : 'text-[#54656f] hover:bg-white'
+                className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${
+                  isDrawerOpen
+                    ? 'bg-white dark:bg-[#2a3942] text-[#008069] dark:text-emerald-400 border-[#d1d7db] dark:border-[#374248]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
                 }`}
                 title="Toggle Contact Profile"
               >
@@ -491,9 +612,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           {/* Message Stream */}
           <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
             {isLoadingMessages ? (
-              <div className="text-center text-xs text-[#54656f] py-8">Loading messages...</div>
+              <div className="text-center text-xs text-[#54656f] dark:text-[#8696a0] py-8">Loading messages...</div>
             ) : messages.length === 0 ? (
-              <div className="text-center text-xs text-[#54656f] py-12">
+              <div className="text-center text-xs text-[#54656f] dark:text-[#8696a0] py-12">
                 No messages yet. Send a message or dispatch an approved template below.
               </div>
             ) : (
@@ -507,41 +628,41 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     {/* Date Separator */}
                     {showSep && (
                       <div className="flex items-center gap-2 my-2">
-                        <div className="flex-1 h-px bg-[#d1d7db]/60" />
-                        <span className="text-[10px] font-semibold text-[#8696a0] bg-[#efeae2] px-2.5 py-0.5 rounded-full select-none">
+                        <div className="flex-1 h-px bg-[#d1d7db]/60 dark:bg-[#202c33]" />
+                        <span className="text-[10px] font-semibold text-[#8696a0] bg-[#efeae2] dark:bg-[#182229] border border-transparent dark:border-[#222d34] px-2.5 py-0.5 rounded-full select-none shadow-2xs">
                           {getDateLabel(m.createdAt)}
                         </span>
-                        <div className="flex-1 h-px bg-[#d1d7db]/60" />
+                        <div className="flex-1 h-px bg-[#d1d7db]/60 dark:bg-[#202c33]" />
                       </div>
                     )}
 
                     {isInternal ? (
-                      <div className="max-w-md mx-auto p-3 bg-amber-50 border border-amber-200 rounded-xl shadow-xs text-xs">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 mb-1">
-                          <Lock className="w-3 h-3 text-amber-700" />
+                      <div className="max-w-md mx-auto p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 rounded-xl shadow-xs text-xs">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                          <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                           <span>Internal Note (Team only)</span>
-                          <span className="text-[10px] text-amber-700 font-mono ml-auto">
+                          <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono ml-auto">
                             {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        <p className="text-amber-950 whitespace-pre-wrap">{m.content}</p>
+                        <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap">{m.content}</p>
                       </div>
                     ) : (
                       <div className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}>
                         <div
                           className={`max-w-[70%] p-2.5 rounded-lg shadow-xs text-xs leading-relaxed relative ${
                             isOutbound
-                              ? 'bg-[#d9fdd3] text-[#111b21] rounded-tr-none'
-                              : 'bg-white text-[#111b21] rounded-tl-none border border-[#e9edef]'
+                              ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
+                              : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
                           }`}
                         >
                           {!isOutbound && m.senderType && m.senderType !== 'customer' && (
-                            <div className="text-[10px] font-semibold text-[#008069] mb-1">
+                            <div className="text-[10px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
                               {m.senderType.toUpperCase()}
                             </div>
                           )}
                           <p className="whitespace-pre-wrap break-words">{m.content}</p>
-                          <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] font-mono select-none">
+                          <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] dark:text-[#8696a0] font-mono select-none">
                             <span>
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
@@ -550,9 +671,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 {m.status === 'read' ? (
                                   <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
                                 ) : m.status === 'delivered' ? (
-                                  <CheckCheck className="w-3.5 h-3.5 text-[#667781]" />
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#667781] dark:text-[#8696a0]" />
                                 ) : (
-                                  <Check className="w-3.5 h-3.5 text-[#667781]" />
+                                  <Check className="w-3.5 h-3.5 text-[#667781] dark:text-[#8696a0]" />
                                 )}
                               </span>
                             )}
@@ -568,19 +689,58 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
 
           {/* Composer Footer */}
-          <div className="p-2.5 md:p-3 bg-[#f0f2f5] border-t border-[#d1d7db] shrink-0">
+          <div className="p-2.5 md:p-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#d1d7db] dark:border-[#202c33] shrink-0">
             {/* Inline send error */}
             {sendError && (
-              <div className="mb-2 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 flex items-center justify-between gap-2">
+              <div className="mb-2 px-3 py-1.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-lg text-[11px] text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
                 <span>{sendError}</span>
                 <button onClick={() => setSendError(null)} className="shrink-0 text-red-400 hover:text-red-600 transition"><X className="w-3 h-3" /></button>
               </div>
             )}
-            {/* Mobile Collapsible Quick Actions Bar (Smooth height & opacity animation) */}
-            <div className={`md:hidden overflow-hidden transition-all duration-200 ease-in-out ${
-              showQuickActions ? 'max-h-16 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0'
+            {/* Expandable Quick Actions Bar (Desktops & Phones via + Button) */}
+            <div className={`overflow-hidden transition-all duration-200 ease-in-out ${
+              showQuickActions ? 'max-h-20 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0 pointer-events-none'
             }`}>
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSnippetsOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
+                  title="Canned Quick Responses"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                  <span>Snippets</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsButtonsOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
+                  title="Interactive Quick Reply CTA Buttons"
+                >
+                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                  <span>Buttons</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPdfOpen(true);
+                    setShowQuickActions(false);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
+                  title="Generate & Send PDF Receipt / Bill"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                  <span>PDF Receipt</span>
+                </button>
+
                 {onOpenCalendar && (
                   <button
                     type="button"
@@ -588,52 +748,22 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       onOpenCalendar();
                       setShowQuickActions(false);
                     }}
-                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
+                    title="Book Calendar Appointment Slot"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-[#008069]" />
+                    <Calendar className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
                     <span>Book Slot</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSnippetsOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#008069]" />
-                  <span>Snippets</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsButtonsOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
-                >
-                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069]" />
-                  <span>Buttons</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPdfOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#111b21] bg-white rounded-md border border-[#d1d7db] shrink-0 shadow-xs"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069]" />
-                  <span>PDF Receipt</span>
-                </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     setIsTemplateModalOpen(true);
                     setShowQuickActions(false);
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#008069] rounded-md shrink-0 shadow-xs"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shrink-0 shadow-xs transition-all cursor-pointer hover:scale-[1.02]"
+                  title="Dispatch Meta-Approved Template"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Template</span>
@@ -641,16 +771,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            {/* Mode Switch: Internal Note vs Customer Message (Compact & sleek) */}
+            {/* Mode Switch: Internal Note vs Customer Message */}
             <div className="flex items-center justify-between mb-1.5 px-0.5">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setIsInternalNote(!isInternalNote)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition border ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition border cursor-pointer ${
                     isInternalNote
                       ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
-                      : 'bg-white text-[#54656f] border-[#d1d7db] hover:text-[#111b21] hover:bg-slate-50'
+                      : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] border-[#d1d7db] dark:border-[#374248] hover:text-[#111b21] dark:hover:text-white'
                   }`}
                   title={isInternalNote ? 'Switch back to WhatsApp reply' : 'Add private internal team note'}
                 >
@@ -659,15 +789,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 </button>
 
                 {isInternalNote && (
-                  <span className="text-[10px] text-amber-700 font-medium hidden sm:inline">
+                  <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium hidden sm:inline">
                     (Visible to clinic staff only)
                   </span>
                 )}
               </div>
 
               {!windowStatus.isOpen && !isInternalNote && (
-                <div className="text-[10px] text-amber-800 font-medium flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                  <AlertTriangle className="w-3 h-3 text-amber-600" />
+                <div className="text-[10px] text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800/60">
+                  <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span className="hidden sm:inline">24h closed: dispatch template to reply</span>
                   <span className="sm:hidden">Template required</span>
                 </div>
@@ -676,25 +806,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {/* Input Box & Action */}
             <form onSubmit={handleSendMessage} className="flex items-end gap-2">
-              {/* Mobile Quick Action Toggle (+) */}
+              {/* Expandable Quick Action Toggle (+) for BOTH Desktop & Mobile */}
               <button
                 type="button"
                 onClick={() => setShowQuickActions(!showQuickActions)}
-                className={`md:hidden w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition ${
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
                   showQuickActions
-                    ? 'bg-black/10 text-[#111b21] border-[#d1d7db]'
-                    : 'bg-white text-[#54656f] border-[#d1d7db] hover:bg-slate-50'
+                    ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
+                    : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
                 }`}
                 aria-label="Toggle Quick Actions"
+                title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions (Snippets, Buttons, PDF, Templates)'}
               >
-                {showQuickActions ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
               </button>
 
               <div className="relative flex-1">
                 <textarea
                   rows={2}
                   value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
+                  onChange={(e) => handleInputChange(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder={
                     isInternalNote
@@ -705,12 +836,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   }
                   disabled={!windowStatus.isOpen && !isInternalNote}
                   maxLength={1024}
-                  className={`w-full px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] disabled:cursor-not-allowed leading-snug transition ${
+                  className={`w-full px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] dark:disabled:bg-[#111b21] disabled:cursor-not-allowed leading-snug transition ${
                     inputText.length > 800 ? 'pb-5' : ''
                   } ${
                     isInternalNote
-                      ? 'bg-amber-50/70 border-amber-300 focus:border-amber-500 text-amber-950 placeholder-amber-700/60'
-                      : 'bg-white border-[#d1d7db] focus:border-[#008069]'
+                      ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60'
+                      : 'bg-white dark:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0]'
                   }`}
                 />
                 {/* Character count */}
@@ -730,7 +861,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   !inputText.trim() ||
                   isSending
                 }
-                className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                   isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
                 }`}
                 title={isInternalNote ? 'Save internal note' : 'Send WhatsApp message'}
@@ -741,12 +872,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="hidden md:flex flex-1 flex-col items-center justify-center bg-[#f0f2f5] text-[#54656f] p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-white flex items-center justify-center shadow-xs border border-[#e9edef] mb-3">
-            <User className="w-8 h-8 text-[#008069]" />
+        <div className="hidden md:flex flex-1 flex-col items-center justify-center bg-[#f0f2f5] dark:bg-[#111b21] text-[#54656f] dark:text-[#8696a0] p-8 text-center">
+          <div className="w-16 h-16 rounded-full bg-white dark:bg-[#202c33] flex items-center justify-center shadow-xs border border-[#e9edef] dark:border-[#2a3942] mb-3">
+            <User className="w-8 h-8 text-[#008069] dark:text-emerald-400" />
           </div>
-          <h3 className="text-base font-semibold text-[#111b21] mb-1">Pick a Patient Conversation</h3>
-          <p className="text-xs text-[#54656f] max-w-sm">
+          <h3 className="text-base font-semibold text-[#111b21] dark:text-[#e9edef] mb-1">Pick a Patient Conversation</h3>
+          <p className="text-xs text-[#54656f] dark:text-[#8696a0] max-w-sm">
             Select a conversation from the left queue to view chat history, add private team notes, or schedule an appointment.
           </p>
         </div>
@@ -808,6 +939,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           defaultTemplate={approvedTemplates[0] || null}
           activeCustomer={activeCustomer}
           onClose={() => setIsTemplateModalOpen(false)}
+          onSuccess={() => {
+            if (activeCustomer) fetchMessages(activeCustomer._id);
+            onRefreshWallet();
+          }}
+        />
+      )}
+
+      {/* Call Customer Modal (Twilio Voice & WhatsApp Calling) */}
+      {selectedCallCustomer && (
+        <CallCustomerModal
+          tenant={tenant}
+          customer={selectedCallCustomer}
+          onClose={() => setSelectedCallCustomer(null)}
           onSuccess={() => {
             if (activeCustomer) fetchMessages(activeCustomer._id);
             onRefreshWallet();

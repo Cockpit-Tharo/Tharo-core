@@ -1,0 +1,30 @@
+{
+  "name": "Tharo WhatsApp Kernel OS",
+  "short_name": "Tharo",
+  "description": "Universal Enterprise WhatsApp Operating Base Layer & Multi-Channel CRM",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111b21",
+  "theme_color": "#008069",
+  "orientation": "portrait-primary",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open Chats",
+      "url": "/?tab=chats",
+      "description": "View live WhatsApp conversations"
+    },
+    {
+      "name": "Campaigns",
+      "url": "/?tab=broadcast",
+      "description": "Launch broadcast messaging campaigns"
+    }
+  ]
+}

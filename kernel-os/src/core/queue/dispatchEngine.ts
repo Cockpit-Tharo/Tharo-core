@@ -4,6 +4,7 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { redisLeakyBucketAcquire } from '../resilience/redisClient';
 
 const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
 
@@ -37,23 +38,50 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.log(`[Queue Recovery] Unlocked ${recoveredLocks.modifiedCount} stale crashed jobs.`);
     }
 
-    // ── STEP B: DISPATCH DUE QUEUE JOBS ──────────────────────────────────────
-    const dueJobs = await ScheduledMessage.find({
-      status: 'pending',
-      scheduledAt: { $lte: now }
-    })
-      .sort({ scheduledAt: 1 })
-      .limit(BATCH_SIZE);
+    // ── STEP B: DISPATCH DUE QUEUE JOBS (Fair-Share Round-Robin + Multi-Priority) ──
+    const rawDueJobs = await ScheduledMessage.aggregate([
+      {
+        $match: {
+          status: 'pending',
+          scheduledAt: { $lte: now }
+        }
+      },
+      {
+        $sort: {
+          priority: 1,      // Priority first: OTP & Transactional alerts take precedence
+          scheduledAt: 1    // Oldest scheduled first
+        }
+      },
+      {
+        $group: {
+          _id: '$tenantId',
+          jobs: { $push: '$$ROOT' }
+        }
+      },
+      {
+        // Fair-share slice: max 15 jobs per tenant per batch to prevent single-tenant head-of-line blocking
+        $project: {
+          tenantJobs: { $slice: ['$jobs', 15] }
+        }
+      },
+      {
+        $unwind: '$tenantJobs'
+      },
+      {
+        $replaceRoot: { newRoot: '$tenantJobs' }
+      },
+      {
+        $limit: BATCH_SIZE
+      }
+    ]);
+
+    const dueJobs = rawDueJobs.map(doc => ScheduledMessage.hydrate(doc));
 
     if (dueJobs.length > 0) {
       console.log(`[Queue Dispatcher] Found ${dueJobs.length} due jobs. Processing batch...`);
 
       for (let i = 0; i < dueJobs.length; i++) {
         const job = dueJobs[i];
-        // Pacing delay (50ms per message = max 20 msgs/sec per worker node to protect Meta Quality Rating)
-        if (i > 0) {
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
 
         // Atomic lock to guarantee zero duplicate sends under ticker retries
         const lockedJob = await ScheduledMessage.findOneAndUpdate(
@@ -63,6 +91,22 @@ export async function handleCronDispatch(req: Request, res: Response) {
         );
 
         if (!lockedJob) continue; // Another concurrent ticker instance already grabbed it
+
+        // Distributed Leaky Bucket Pacer with Dedicated 15% Headroom:
+        // Priority <= 2 (OTPs, urgent appointment alerts) access full 80 msg/sec ceiling.
+        // Bulk marketing campaigns pace against 85% capacity (68 msg/sec), guaranteeing permanent headroom for transactional delivery.
+        const isPriority = (lockedJob.priority ?? 5) <= 2;
+        const channelKey = lockedJob.channelPhoneNumberId || 'default_channel';
+        const bucketCapacity = isPriority ? 80 : 68;
+        const leakRate = isPriority ? 80 : 68;
+
+        const pacerResult = await redisLeakyBucketAcquire(channelKey, bucketCapacity, leakRate);
+        if (pacerResult && pacerResult.delayMs > 0) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(pacerResult.delayMs, 1000)));
+        } else if (i > 0) {
+          // Safe 15ms baseline delay between consecutive dispatches
+          await new Promise(resolve => setTimeout(resolve, 15));
+        }
 
           try {
             // Send via Smart Interceptor
@@ -95,6 +139,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
             lockedJob.attempts += 1;
             lockedJob.lastError = sendErr.message;
 
+            const isCircuitBreaker = sendErr.message.includes('Circuit breaker') || sendErr.message.includes('halted on channel');
+
             if (lockedJob.attempts >= lockedJob.maxAttempts) {
               lockedJob.status = 'failed';
               if (lockedJob.campaignId) {
@@ -103,10 +149,16 @@ export async function handleCronDispatch(req: Request, res: Response) {
             } else {
               // Re-queue with exponential backoff (retry after 2 minutes)
               lockedJob.status = 'pending';
-              lockedJob.scheduledAt = new Date(Date.now() + 2 * 60 * 1000);
+              lockedJob.scheduledAt = new Date(Date.now() + (isCircuitBreaker ? 5 * 60 * 1000 : 2 * 60 * 1000));
             }
             await lockedJob.save();
             errors.push({ jobId: lockedJob._id, error: sendErr.message });
+
+            // High-Scale Fail-Fast: If channel circuit breaker tripped, pause the batch to protect remaining jobs
+            if (isCircuitBreaker) {
+              console.warn('[Queue Engine] Channel circuit breaker tripped. Pausing remaining batch execution.');
+              break;
+            }
           }
         }
       }

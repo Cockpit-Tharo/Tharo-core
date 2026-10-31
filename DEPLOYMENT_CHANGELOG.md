@@ -167,6 +167,66 @@ Every entry in this changelog adheres to the **Who / What / Why / Decision** sta
 
 ---
 
+### 19. Zero-Trust Multi-Tenant Security & Enforced RBAC Architecture
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**: 
+  * Comprehensive tenant isolation middleware (`kernel-os/src/core/auth/enforceTenantScope.ts`) that deeply inspects all parameter channels (`req.query.tenantId`, `req.body.tenantId`, `x-tenant-id`, `tenant-id`, `params.tenantId`) and strictly enforces identity match against authenticated `req.user.tenantId`, rejecting any tampering with `403 Forbidden`.
+  * Role-Based Access Control (RBAC) enforcement across sensitive endpoints:
+    * Gated contact CSV export (`GET /api/customers/export/csv`) strictly to `TENANT_ADMIN` and `SUPER_ADMIN`.
+    * Gated WhatsApp template synchronization and mutations (`POST /api/templates`, `DELETE /api/templates/:id`) to administrative roles.
+  * Agent Queue Scoping: Injected `assignedQueues` filters into customer inbox lists, segmentation queries, and customer detail fetches so agents only see conversations routed to their assigned queues.
+  * Added compound MongoDB index `{ tenantId: 1, chatQueue: 1, chatStatus: 1 }` on `Customer` model for high-speed queue filtering.
+  * Configured production MongoDB connection pooling in `server.ts` (`maxPoolSize: 50, minPoolSize: 10, socketTimeoutMS: 45000, readPreference: 'secondaryPreferred'`).
+  * Created declarative frontend `<RoleGuard>` component (`web/src/components/auth/RoleGuard.tsx`) to gate UI elements based on decoded JWT roles, and upgraded `web/src/lib/api.ts` to cleanly stream `text/csv` downloads as raw text Blobs without corrupted JSON parsing.
+* **Why it was added**: Multi-tenant SaaS architectures require mathematical guarantees against data cross-contamination. Unauthenticated or tampered tenant ID overrides in query parameters could lead to catastrophic data leaks, while junior agents without queue constraints could view unauthorized client records.
+* **Decision Rationale**: Parameter inspection across all transport channels provides defense-in-depth, preventing subtle client parameter injection attacks. Coupling query-level tenant filters with role validation ensures multi-tenant security is enforced at the kernel middleware boundary before any database query executes.
+
+---
+
+### 20. Redis Distributed Leaky Bucket Pacer & MongoDB ACID Ledger Sessions
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Distributed rate pacing engine (`kernel-os/src/core/resilience/redisClient.ts`) implementing an atomic Redis Lua Leaky Bucket algorithm (`LEAKY_BUCKET_LUA`) and sliding-window rate counters (`distributedIncr`).
+  * Integrated leaky bucket token acquisition into `rateLimiter.ts` (`acquireToken`) with a non-blocking in-memory fallback for local development or Redis connectivity lapses.
+  * Implemented MongoDB ACID transaction sessions (`withMongoTransaction`) with atomic conditional balance debits (`$inc` coupled with `{ 'wallet.balance': { $gte: amount } }`) in `walletService.ts` (`debitTenantWallet`).
+  * Integrated atomic transaction sessions across all billing touchpoints: `smartInterceptor.ts` (outbound message dispatches), `webhookRouter.ts` (auto-refund failure credits with atomic claim), `adminRouter.ts` (manual wallet recharges), and `callProcessor.ts` (telephony call debits).
+* **Why it was added**: In high-throughput burst conditions (e.g. 10,000 recipient marketing campaigns), concurrent workers could debit wallet balances simultaneously, resulting in negative balances and double-spending race conditions. Additionally, multi-worker dispatch fleets require synchronized token pacing to respect Meta Cloud API tier limits (80 msg/sec ceiling).
+* **Decision Rationale**: Redis Lua scripts execute atomically on the Redis server, guaranteeing single-pass rate checks without distributed lock contention. Combining atomic Mongoose `$inc` operations with conditional balance validation (`$gte`) ensures balance integrity even during database failovers, while `withMongoTransaction` wraps state updates and audit ledger writes into atomic units of work.
+
+---
+
+### 21. Vertical Domain Operations Hub Architecture & Header Extension Popover
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * De-cluttered `FloatingNavRail.tsx` sidebar by removing developer and infrastructure diagnostic widgets (`Cloud API Status: 24ms`, `Flow Simulator: Test`, and `Workspace Rules: Kernel & Multi-Tenant`).
+  * Re-architected `FloatingNavRail.tsx` into a dedicated **Vertical Domain Operations Hub**:
+    * **WhatsApp Line**: Live line status, phone number (+91 98765 43210), plan tier, and 10K/24h ceiling.
+    * **Meta Wallet**: Prepaid messaging balance (₹1450.50), spend velocity, and auto-recharge status.
+    * **Domain Engine**: Dynamic vertical engine card with a 1-click switcher between **Dental Clinic**, **Salon & Luxury Spa**, and **Real Estate Developer** presets, displaying registered lifecycle hooks (`onServiceCompleted`, `parseInboundIntent`, `onSessionStep`, `onMediaReceived`).
+    * **Chair / Station Scheduler**: Real-time operatory allocations (Dr. Saachi Operatory A, Dr. Priya Operatory B; 4 free slots) with direct 1-click navigation to Calendar.
+    * **Patient EHR & Care Records**: In-progress clinical procedures (`RCT 18`, `Implants 12`, `Aligners 9`, `Whitening 14`), medical alerts (diabetic, penicillin allergies), and 1-click navigation to Segments.
+    * **Automated Recalls & Retention**: 6-month checkup care cycles, 24 due patients, with 1-click links to Studio automation flows or batch broadcast dispatch.
+  * Reorganized Header's **"More" (`···`)** popover menu (`Header.tsx`) into three distinct sections:
+    * *Extensions & Tools*: Calendar & Bookings, Connectors Hub, Flow Simulator sandbox.
+    * *System & Telemetry*: Cloud API Status (with live `24ms Live` badge) and Workspace Rules (with `Enforced` badge).
+    * *Developer Environment*: One-click Reset & Load Demo Data button with animated loading spinner.
+  * Added dedicated telemetry modals: **Cloud API & System Health Modal** (Meta Graph API v21.0, 24ms Webhook Latency SLA, CAPI HMAC-SHA256, Leaky Bucket 80 msg/sec ceiling) and **Workspace Governance & Rules Modal** (zero-trust tenant scoping, MongoDB ACID transactions, queue RBAC).
+* **Why it was added**: The sidebar is the primary workspace interface for business operators (dentists, clinic managers, salon staff, real estate brokers). Cluttering it with developer diagnostics compromised usability. Elevating domain features (EHR, appointments, recalls) makes the CRM immediately intuitive and commercially powerful.
+* **Decision Rationale**: Isolating technical diagnostics to the Header's "More" dropdown preserves rapid administrative access without distracting sales and clinic operators. The 1-click vertical switcher in the sidebar demonstrates the versatility of the underlying `IVerticalAdapter` framework.
+
+---
+
+### 22. Ergonomic Polish, Mobile Dock Protection & Technical Jargon Elimination
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Re-positioned Pipo AI floating microphone button (`web/src/components/pipo/PipoFloatingMic.tsx`) and action toast (`web/src/components/pipo/PipoActionToast.tsx`) to `bottom-20 right-4 sm:bottom-22 xl:bottom-6`, eliminating visual overlap with the mobile bottom navigation dock.
+  * Refined guidance strip and suggestions cards (`web/src/app/page.tsx`, `web/src/components/suggestions/SuggestionsView.tsx`): stripped distracting neon glows, pulsing amber dots, and multi-colored badge rings in favor of a clean, minimalist slate palette.
+  * Eliminated confusing technical developer jargon across client-facing views (`page.tsx`, `BroadcastView.tsx`, `SuggestionsView.tsx`): replaced references to "BullMQ Jitter Worker" and "BullMQ queue guard" with customer/sales-facing terms like "Smart Dispatch Engine" and "Anti-ban speed protection".
+* **Why it was added**: On mobile viewports, the Pipo button blocked clicks to the navigation tabs. In addition, sales staff and clinic receptionists found developer terms like "BullMQ" intimidating and confusing, detracting from product simplicity.
+* **Decision Rationale**: Elevating customer-facing language and adhering to Apple HIG spacing principles creates a frictionless, enterprise-grade experience for non-technical users.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

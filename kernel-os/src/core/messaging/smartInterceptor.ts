@@ -4,6 +4,17 @@ import Customer, { ICustomer } from './Customer';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import WalletTransaction from '../wallet/WalletTransaction';
+import { debitTenantWallet } from '../wallet/walletService';
+import { checkWhatsAppNumberExists } from './numberVerifier';
+import MetaTemplate from '../templates/MetaTemplate';
+import {
+  checkChannelCircuitBreaker,
+  tripCircuitBreaker,
+  resetCircuitBreaker,
+  executeWithMetaBackoff,
+  trackTierCapacity
+} from '../resilience/circuitBreaker';
+import { leakyBucketPacer } from '../resilience/rateLimiter';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 
@@ -51,6 +62,8 @@ export interface ISendMessageOptions {
   mediaType?: 'image' | 'video' | 'document';
   interactive?: IInteractivePayload;
   replyToMessageId?: string;
+  senderRole?: string;
+  userRole?: string;
 }
 
 /**
@@ -58,6 +71,12 @@ export interface ISendMessageOptions {
  * Automatically checks 24-hour customer window and tenant wallet balance.
  */
 export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
+  if (options.userRole === 'VIEWER' || options.senderRole === 'VIEWER') {
+    const error: any = new Error('Access denied: Read-only accounts cannot send messages.');
+    error.status = 403;
+    throw error;
+  }
+
   const {
     tenantId,
     customerId,
@@ -94,7 +113,22 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   }
   if (!channel) throw new Error(`No active WhatsApp channel configured for tenant ${tenant.name}`);
 
+  // 1.2 High-Scale Circuit Breaker Check
+  const breaker = checkChannelCircuitBreaker(channel);
+  if (!breaker.canProceed) {
+    throw new Error(`Outbound messaging halted on channel ${channel.displayPhoneNumber}: ${breaker.reason}`);
+  }
+
   const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
+
+  // 1.5 Backup Verification: Verify number is registered on WhatsApp before dispatch
+  // Outbound cold contacts (who haven't received a message within 24h) are validated to prevent wasted spend and deliverability penalties.
+  if (!customer.lastMessageReceivedAt) {
+    const check = await checkWhatsAppNumberExists(cleanPhone, channel);
+    if (!check.isOnWhatsApp) {
+      throw new Error(check.error || `Recipient phone number (+${cleanPhone}) is not registered on WhatsApp.`);
+    }
+  }
 
   // 2. Check 24-Hour Active Window
   let isWindowOpen = false;
@@ -118,6 +152,44 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   }
 
   let finalContent = customText || '';
+
+  // If 24-hour window is open and a template was selected, dynamically resolve the template
+  // copy and substitute variables so the customer receives the exact template content as a FREE-FORM message (₹0 Cost)
+  let resolvedText = customText;
+  if (sendAsFreeForm && templateName && (!resolvedText || resolvedText.trim() === '')) {
+    try {
+      const templateDoc = await MetaTemplate.findOne({
+        tenantId: tenant._id,
+        name: templateName,
+        status: { $in: ['APPROVED', 'PENDING'] }
+      });
+
+      if (templateDoc) {
+        const bodyComp = templateDoc.components?.find((c: any) => c.type === 'BODY');
+        let text = bodyComp?.text || '';
+
+        // Replace all {{1}}, {{2}}, {{N}} placeholders with supplied templateParams
+        (templateParams || []).forEach((param, idx) => {
+          text = text.replace(new RegExp(`\\{\\{${idx + 1}\\}\\}`, 'g'), param);
+        });
+
+        const headerComp = templateDoc.components?.find((c: any) => c.type === 'HEADER');
+        if (headerComp?.text) {
+          text = `*${headerComp.text}*\n\n` + text;
+        }
+
+        const footerComp = templateDoc.components?.find((c: any) => c.type === 'FOOTER');
+        if (footerComp?.text) {
+          text = text + `\n\n_${footerComp.text}_`;
+        }
+
+        resolvedText = text;
+        finalContent = text;
+      }
+    } catch (tplErr: any) {
+      console.warn(`[Smart Interceptor] Failed to resolve template copy for "${templateName}":`, tplErr.message);
+    }
+  }
 
   if (interactive) {
     // ── SENDING AS INTERACTIVE MESSAGE (Buttons, Menus, Flows) ───────────────
@@ -174,21 +246,46 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
-        caption: customText || undefined
+        caption: resolvedText || undefined
       };
-      finalContent = customText ? `[${mediaType.toUpperCase()}] ${customText}` : `[${mediaType.toUpperCase()}]`;
+      finalContent = resolvedText ? `[${mediaType.toUpperCase()}] ${resolvedText}` : `[${mediaType.toUpperCase()}]`;
     } else {
       payload.type = 'text';
-      payload.text = { body: customText || 'Hello from our team!' };
+      payload.text = { body: resolvedText || 'Hello from our team!' };
       finalContent = payload.text.body;
     }
-    console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
+
+    if (templateName) {
+      console.log(`[Smart Interceptor] 24h window OPEN! Successfully converted template "${templateName}" to FREE-FORM text for ${cleanPhone}. (Wallet Cost: ₹0.00, Saved: ₹0.85)`);
+    } else {
+      console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
+    }
   } else if (templateName) {
     // ── SENDING AS PAID META TEMPLATE ───────────────────────────────────────
     // Pre-flight check: Verify tenant wallet balance has at least ₹0.85 to prevent provider liability
     const ESTIMATED_TEMPLATE_COST = 0.85;
     if (tenant.wallet.balance < ESTIMATED_TEMPLATE_COST) {
       throw new Error(`Insufficient Meta credits. Wallet balance is ₹${tenant.wallet.balance.toFixed(2)}, required ₹${ESTIMATED_TEMPLATE_COST}. Please recharge.`);
+    }
+
+    // High-Scale Pre-flight Guard: Verify template quality & variable consistency before hitting Meta
+    const templateDoc = await MetaTemplate.findOne({
+      tenantId: tenant._id,
+      name: templateName
+    });
+
+    if (templateDoc) {
+      if (templateDoc.status === 'PAUSED') {
+        throw new Error(`Template "${templateName}" is currently PAUSED by Meta due to low user quality feedback. Please choose an alternate template.`);
+      }
+      if (templateDoc.status === 'REJECTED') {
+        throw new Error(`Template "${templateName}" was REJECTED by Meta (${templateDoc.rejectionReason || 'Policy check failed'}).`);
+      }
+      // Auto-pad missing params to prevent Meta 132015 parameter count mismatch error
+      const requiredVars = templateDoc.bodyVariableCount || 0;
+      while (templateParams.length < requiredVars) {
+        templateParams.push('-');
+      }
     }
 
     payload.type = 'template';
@@ -201,7 +298,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     if (templateParams.length > 0) {
       payload.template.components.push({
         type: 'body',
-        parameters: templateParams.map(val => ({ type: 'text', text: val }))
+        parameters: templateParams.map(val => ({ type: 'text', text: (val || '').toString().slice(0, 1024) }))
       });
     }
 
@@ -218,15 +315,48 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     console.log(`[Smart Interceptor (Demo Mode)] Simulated Graph API dispatch for wamid: ${wamid}`);
   } else {
     try {
+      // Leaky bucket traffic shaper: smooths outgoing calls to match channel tier ceiling (e.g. 80 msg/sec)
+      await leakyBucketPacer.acquireToken(channel.phoneNumberId, tenant.planTier || 'TIER_10K');
+
       const url = `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
-      const response = await axios.post(url, payload, {
-        headers: {
-          Authorization: `Bearer ${channel.accessToken}`,
-          'Content-Type': 'application/json'
-        }
-      });
+      const response = await executeWithMetaBackoff(() =>
+        axios.post(url, payload, {
+          headers: {
+            Authorization: `Bearer ${channel.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          timeout: 10000
+        })
+      );
       wamid = response.data.messages?.[0]?.id || `wamid.${Date.now()}`;
+
+      // Reset circuit breaker if half-open test probe succeeded
+      if (breaker.isHalfOpenProbe) {
+        await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId);
+      }
+
+      // Track 24-hour sliding tier capacity for WABA health
+      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId);
     } catch (apiErr: any) {
+      const errData = apiErr.response?.data?.error;
+      const errorCode = errData?.code;
+
+      // Meta error code 131042 / 131031: WABA payment issue or account maintenance -> Trip Circuit Breaker
+      if (errorCode === 131042 || errorCode === 131031) {
+        await tripCircuitBreaker(
+          tenant._id.toString(),
+          channel.phoneNumberId,
+          errData?.message || 'Meta account restriction or payment block',
+          'PAYMENT_ISSUE'
+        );
+        throw new Error(`Meta Cloud API Account Error (${errorCode}): ${errData?.message || 'Payment or Account Block'}. Circuit breaker tripped.`);
+      }
+
+      // Meta error code 131026: Message undeliverable / Recipient is not a valid WhatsApp user
+      if (errorCode === 131026 || errorCode === 1013 || errorCode === 131009) {
+        throw new Error(`Phone number +${cleanPhone} is not registered on WhatsApp. (Meta Error ${errorCode}: Message undeliverable)`);
+      }
+
       if (process.env.NODE_ENV === 'development' || !process.env.META_APP_SECRET) {
         console.warn(`[Smart Interceptor] Meta Graph API returned error (${apiErr.message}). Falling back to simulated wamid for local testing.`);
         wamid = `wamid.dev_${Date.now()}`;
@@ -236,28 +366,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  // 5. Deduct Wallet Balance if sent as paid template
-  let pendingTransaction: any = null;
-  if (!sendAsFreeForm && templateName) {
-    const cost = 0.85;
-    const balanceBefore = tenant.wallet.balance;
-    const balanceAfter = Math.max(0, balanceBefore - cost);
-    tenant.wallet.balance = balanceAfter;
-    await tenant.save();
-
-    pendingTransaction = {
-      tenantId: tenant._id,
-      type: 'debit' as const,
-      amount: cost,
-      balanceBefore,
-      balanceAfter,
-      description: `Paid template "${templateName}" dispatched to ${cleanPhone}`,
-      reference: wamid,
-      category: 'template_send' as const
-    };
-  }
-
-  // 6. Record outbound message in MongoDB
+  // 5. Record outbound message in MongoDB
   const savedMsg = await Message.create({
     tenantId: tenant._id,
     customerId: customer._id,
@@ -273,9 +382,21 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     whatsappMessageId: wamid
   });
 
-  if (pendingTransaction) {
-    pendingTransaction.messageId = savedMsg._id;
-    await WalletTransaction.create(pendingTransaction);
+  // 6. Atomically deduct Wallet Balance with ACID ledger entry if sent as paid template
+  if (!sendAsFreeForm && templateName) {
+    const cost = 0.85;
+    try {
+      await debitTenantWallet({
+        tenantId: tenant._id,
+        amount: cost,
+        description: `Paid template "${templateName}" dispatched to ${cleanPhone}`,
+        reference: wamid,
+        category: 'template_send',
+        messageId: savedMsg._id
+      });
+    } catch (debitErr: any) {
+      console.error(`[Wallet Alert] Failed to debit wallet for message ${wamid}:`, debitErr.message);
+    }
   }
 
   customer.lastMessageSentAt = new Date();

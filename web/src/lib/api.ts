@@ -25,6 +25,9 @@ export async function getAuthToken(forceRefresh = false): Promise<string> {
           localStorage.setItem('tharo_tenant_id', data.tenant.id);
         }
       }
+      if (data.user?.role && typeof window !== 'undefined') {
+        localStorage.setItem('tharo_user_role', data.user.role);
+      }
       return data.token;
     }
   } catch (err) {
@@ -64,27 +67,37 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   });
 
   let res = await fetch(path, { ...options, headers: buildHeaders(token) });
-  let data = await res.json().catch(() => ({}));
 
-  // Auto-refresh on expired/stale token or missing tenant and retry once
+  // Auto-refresh ONLY on 401 (expired token) or bootstrap 404.
+  // NEVER auto-refresh on 403 Forbidden (RBAC or tenant boundary violations must not elevate privileges).
   if (
     res.status === 401 ||
-    res.status === 403 ||
-    (res.status === 404 && data.error === 'Tenant not found')
+    (res.status === 404 && path.includes('/metadata'))
   ) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('tharo_jwt_token');
       localStorage.removeItem('tharo_tenant_id');
+      localStorage.removeItem('tharo_user_role');
     }
     cachedToken = null;
     cachedTenantId = null;
     token = await getAuthToken(true);
     res = await fetch(path, { ...options, headers: buildHeaders(token) });
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  let data: any;
+  if (contentType.includes('text/csv') || contentType.includes('text/plain')) {
+    data = await res.text().catch(() => '');
+  } else {
     data = await res.json().catch(() => ({}));
   }
 
   if (!res.ok) {
-    throw new Error(data.error || `HTTP error ${res.status}`);
+    const errorMsg = typeof data === 'object' && data?.error 
+      ? data.error 
+      : (typeof data === 'string' && data ? data : `HTTP error ${res.status}`);
+    throw new Error(errorMsg);
   }
 
   return data as T;

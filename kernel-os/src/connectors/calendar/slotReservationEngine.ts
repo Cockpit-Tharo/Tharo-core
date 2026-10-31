@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import SlotReservation, { ISlotReservation, ResourceType } from './SlotReservation';
+import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
 
 export interface IHoldSlotParams {
   tenantId: string;
@@ -55,49 +56,59 @@ export async function holdSlot(params: IHoldSlotParams): Promise<{ success: bool
   const endTime = new Date(startTime.getTime() + durationMinutes * 60 * 1000);
   const now = new Date();
 
-  // Find any overlapping reservations that are either confirmed OR still within their temporary hold
-  const overlapping = await SlotReservation.findOne({
-    tenantId: new mongoose.Types.ObjectId(tenantId),
-    resourceId,
-    status: { $in: ['confirmed', 'temporary_hold'] },
-    $and: [
-      { startTime: { $lt: endTime } },
-      { endTime: { $gt: startTime } },
-      {
-        $or: [
-          { status: 'confirmed' },
-          { status: 'temporary_hold', holdExpiresAt: { $gt: now } }
-        ]
-      }
-    ]
-  });
+  // Distributed Mutex: Serialize concurrent booking attempts for this specific doctor / resource
+  const lockKey = `lock:slot:${tenantId}:${resourceId}`;
+  const lockToken = await acquireLock(lockKey, 5); // 5-second lease window
 
-  if (overlapping) {
-    return {
-      success: false,
-      error: `Slot is no longer available. Reserved from ${overlapping.startTime.toLocaleTimeString()} to ${overlapping.endTime.toLocaleTimeString()}.`
-    };
+  try {
+    // Find any overlapping reservations that are either confirmed OR still within their temporary hold
+    const overlapping = await SlotReservation.findOne({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      resourceId,
+      status: { $in: ['confirmed', 'temporary_hold'] },
+      $and: [
+        { startTime: { $lt: endTime } },
+        { endTime: { $gt: startTime } },
+        {
+          $or: [
+            { status: 'confirmed' },
+            { status: 'temporary_hold', holdExpiresAt: { $gt: now } }
+          ]
+        }
+      ]
+    });
+
+    if (overlapping) {
+      return {
+        success: false,
+        error: `Slot is no longer available. Reserved from ${overlapping.startTime.toLocaleTimeString()} to ${overlapping.endTime.toLocaleTimeString()}.`
+      };
+    }
+
+    const holdExpiresAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
+
+    const reservation = await SlotReservation.create({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: new mongoose.Types.ObjectId(customerId),
+      customerPhone,
+      resourceId,
+      resourceType,
+      resourceName,
+      serviceName,
+      startTime,
+      endTime,
+      status: 'temporary_hold',
+      holdExpiresAt,
+      notes,
+      metadata
+    });
+
+    return { success: true, reservation };
+  } finally {
+    if (lockToken) {
+      await releaseLock(lockKey, lockToken);
+    }
   }
-
-  const holdExpiresAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
-
-  const reservation = await SlotReservation.create({
-    tenantId: new mongoose.Types.ObjectId(tenantId),
-    customerId: new mongoose.Types.ObjectId(customerId),
-    customerPhone,
-    resourceId,
-    resourceType,
-    resourceName,
-    serviceName,
-    startTime,
-    endTime,
-    status: 'temporary_hold',
-    holdExpiresAt,
-    notes,
-    metadata
-  });
-
-  return { success: true, reservation };
 }
 
 /**
