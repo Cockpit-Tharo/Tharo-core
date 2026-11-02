@@ -407,6 +407,42 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 31. Clinical Lifecycle Telemetry, Milestone Rendering & Sidebar Navigation Relocation
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 19:00 IST
+* **What was added**:
+  * **Clinical Booking & Financial Lifecycle Instrumentation (`dentalRouter.ts`)**:
+    * Instrumented `POST /api/dental/appointments` with `APPOINTMENT_BOOKED` telemetry, recording patient details, doctor, dental chair, scheduled datetime, clinical reason for visit, and automated WhatsApp confirmation dispatch status.
+    * Added error capture logging with `APPOINTMENT_BOOKING_FAILED` translated through the universal error taxonomy engine.
+    * Instrumented appointment lifecycle transitions (`APPOINTMENT_STATUS_UPDATED` in `PATCH /appointments/:id/status`), schedule modifications (`APPOINTMENT_RESCHEDULED` in `PUT /appointments/:id`), and cancellations (`APPOINTMENT_DELETED` in `DELETE /appointments/:id`).
+    * Instrumented billing operations including invoice creation (`INVOICE_GENERATED`), payment receipts (`PAYMENT_RECORDED`), and direct WhatsApp receipt dispatches (`INVOICE_DISPATCHED_WHATSAPP`).
+  * **Mongoose Subdocument Nullability Hardening (`SystemEventLog.ts`, `systemLogService.ts`)**:
+    * Fixed subdocument schema defaults for `clientResolution` and `errorDetails` by using explicit sub-schemas configured with `default: null`. This eliminates unwanted `{ actionSteps: [] }` initialization on non-error logs.
+    * Configured `systemLogService` to explicitly pass `null` for resolution and error payloads when logging clean milestone events.
+  * **Milestone Event Detail Card & Resilient Card Rendering (`SystemLogsModal.tsx`)**:
+    * Hardened card title resolution: falls back gracefully to `item.summary` or `item.action` when `friendlyTitle` is not present, resolving blank title labels on info logs.
+    * Guarded the client resolution drawer with `selectedLog.clientResolution?.friendlyTitle`. For non-error milestone logs, it renders a dedicated **Milestone Event Detail Card** with:
+      * "Milestone Completed Cleanly" status badge with check indicator.
+      * Formatted operation metadata (Category, Target, Initiated By, Timestamp).
+      * Clinical parameters grid (Doctor, Chair, Patient, Duration, Confirmation Status).
+      * Reassurance notice confirming zero operational disruption.
+    * Added safety check in `ClientResolutionAlertBanner.tsx` to ensure empty resolution objects never trigger false banners.
+  * **Relocation of System Audit & Logs to Primary Navigation Sidebar (`FloatingNavRail.tsx`, `UserProfileModal.tsx`, `page.tsx`)**:
+    * Completely removed the "System Audit & Error Logs" action button and role guard wrapper from `UserProfileModal.tsx`.
+    * Added a dedicated **System Governance** section with an **Audit & System Logs** button in `FloatingNavRail.tsx`:
+      * **Expanded Sidebar**: Renders full navigation card with title, sublabel ("Milestones & Diagnostics"), and "Live" status badge.
+      * **Collapsed Sidebar**: Renders terminal icon with instant hover tooltip.
+      * **Mobile Drawer**: Added matching entry in the slide-out navigation drawer.
+    * Hooked `onOpenSystemLogs` directly into `FloatingNavRail` from `page.tsx`.
+* **Why it was added**:
+  * Practice staff booking appointments and issuing invoices need confirmation that their operations and automated WhatsApp dispatches are recorded in real-time.
+  * Accessing audit logs from within the user profile modal created unnecessary navigation friction. Moving it directly into the primary sidebar gives operators and administrators instant 1-click access.
+* **Decision Rationale**:
+  * Promoting system audit logs to the persistent sidebar establishes first-class governance alongside clinical modules.
+  * Schema-level null defaults prevent frontend misinterpretation of info logs as unresolved incidents.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
