@@ -1,0 +1,53 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonAppointment extends Document {
+  tenantId: string;
+  clientName: string;
+  clientPhone: string;
+  serviceId?: string;
+  serviceName: string;
+  stylistId?: string;
+  stylistName: string;
+  chairNumber: string;
+  scheduledTime: Date;
+  durationMinutes: number;
+  price: number;
+  status: 'pending' | 'confirmed' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SalonAppointmentSchema = new Schema<ISalonAppointment>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    clientName: { type: String, required: true, trim: true },
+    clientPhone: { type: String, required: true, trim: true, index: true },
+    serviceId: { type: String, trim: true },
+    serviceName: { type: String, required: true, trim: true },
+    stylistId: { type: String, trim: true },
+    stylistName: { type: String, required: true, trim: true },
+    chairNumber: { type: String, required: true, trim: true, index: true },
+    scheduledTime: { type: Date, required: true, index: true },
+    durationMinutes: { type: Number, required: true, default: 45 },
+    price: { type: Number, required: true, default: 0 },
+    status: {
+      type: String,
+      enum: ['pending', 'confirmed', 'in_chair', 'completed', 'cancelled', 'no_show'],
+      default: 'confirmed',
+      index: true
+    },
+    notes: { type: String, trim: true }
+  },
+  {
+    timestamps: true
+  }
+);
+
+SalonAppointmentSchema.index({ tenantId: 1, scheduledTime: 1, chairNumber: 1 });
+
+const SalonAppointment =
+  mongoose.models.SalonAppointment ||
+  mongoose.model<ISalonAppointment>('SalonAppointment', SalonAppointmentSchema);
+
+export default SalonAppointment;

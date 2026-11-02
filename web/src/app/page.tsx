@@ -16,6 +16,7 @@ import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
 import { DentalHubView } from '@/components/dental/DentalHubView';
+import { SalonHubView } from '@/components/salon/SalonHubView';
 import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
@@ -24,8 +25,10 @@ import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
 export default function Home() {
+  const [activeVertical, setActiveVertical] = useState<'dental' | 'salon'>('dental');
   const [activeTab, setActiveTab] = useState<TabType>('dental');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
+  const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
@@ -86,13 +89,23 @@ export default function Home() {
         setActiveCustomer(previous.activeCustomer);
       }
     } else {
-      // If history is empty and not on default dashboard, return to dashboard
-      if (activeTab !== 'dental' || dentalSubTab !== 'dashboard') {
-        setActiveTab('dental');
-        setDentalSubTab('dashboard');
-        setActiveCustomer(null);
-      } else if (typeof window !== 'undefined' && window.history.length > 1) {
-        window.history.back();
+      // If history is empty, return to the active vertical dashboard
+      if (activeVertical === 'salon') {
+        if (activeTab !== 'salon' || salonSubTab !== 'dashboard') {
+          setActiveTab('salon');
+          setSalonSubTab('dashboard');
+          setActiveCustomer(null);
+        } else if (typeof window !== 'undefined' && window.history.length > 1) {
+          window.history.back();
+        }
+      } else {
+        if (activeTab !== 'dental' || dentalSubTab !== 'dashboard') {
+          setActiveTab('dental');
+          setDentalSubTab('dashboard');
+          setActiveCustomer(null);
+        } else if (typeof window !== 'undefined' && window.history.length > 1) {
+          window.history.back();
+        }
       }
     }
   };
@@ -100,7 +113,7 @@ export default function Home() {
   const notificationManager = useNotificationManager();
   useMobileKeyboardViewport();
 
-  // Hydrate theme on mount
+  // Hydrate theme and vertical param on mount
   useEffect(() => {
     try {
       const saved = localStorage.getItem('tharo_theme');
@@ -110,6 +123,19 @@ export default function Home() {
       } else {
         setIsDarkMode(false);
         document.documentElement.classList.remove('dark');
+      }
+
+      // Check URL search params for ?vertical=salon or dental
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const vert = params.get('vertical');
+        if (vert === 'salon') {
+          setActiveVertical('salon');
+          setActiveTab('salon');
+        } else if (vert === 'dental') {
+          setActiveVertical('dental');
+          setActiveTab('dental');
+        }
       }
     } catch {
       // Safe fallback
@@ -291,8 +317,18 @@ export default function Home() {
         tenant={tenant}
         activeTab={activeTab}
         onTabChange={handleNavigateTab}
+        activeVertical={activeVertical}
+        onVerticalChange={(vert) => {
+          setActiveVertical(vert);
+          setActiveTab(vert);
+        }}
         dentalSubTab={dentalSubTab}
         onDentalSubTabChange={handleNavigateDentalSubTab}
+        salonSubTab={salonSubTab}
+        onSalonSubTabChange={(sub) => {
+          setSalonSubTab(sub);
+          setActiveTab('salon');
+        }}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
@@ -425,6 +461,21 @@ export default function Home() {
               isDarkMode={isDarkMode}
               controlledSubTab={dentalSubTab}
               onSubTabChange={handleNavigateDentalSubTab}
+              onSelectCustomer={setActiveCustomer}
+              onNavigateToChats={() => handleNavigateTab('chats')}
+              onBack={handleGoBack}
+            />
+          )}
+
+          {activeTab === 'salon' && (
+            <SalonHubView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              controlledSubTab={salonSubTab}
+              onSubTabChange={(sub) => {
+                setSalonSubTab(sub);
+                setActiveTab('salon');
+              }}
               onSelectCustomer={setActiveCustomer}
               onNavigateToChats={() => handleNavigateTab('chats')}
               onBack={handleGoBack}

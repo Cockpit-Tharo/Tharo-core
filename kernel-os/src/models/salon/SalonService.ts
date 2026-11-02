@@ -1,0 +1,39 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonService extends Document {
+  tenantId: string;
+  name: string;
+  category: string;
+  description?: string;
+  durationMinutes: number;
+  price: number;
+  costPrice?: number;
+  commissionRate: number; // e.g. 15 for 15%
+  isActive: boolean;
+  bufferTimeMinutes?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SalonServiceSchema = new Schema<ISalonService>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    category: { type: String, required: true, trim: true, index: true },
+    description: { type: String, trim: true },
+    durationMinutes: { type: Number, required: true, default: 45 },
+    price: { type: Number, required: true, min: 0 },
+    costPrice: { type: Number, default: 0 },
+    commissionRate: { type: Number, required: true, default: 15, min: 0, max: 100 },
+    isActive: { type: Boolean, default: true, index: true },
+    bufferTimeMinutes: { type: Number, default: 5 }
+  },
+  {
+    timestamps: true
+  }
+);
+
+SalonServiceSchema.index({ tenantId: 1, category: 1, isActive: 1 });
+SalonServiceSchema.index({ tenantId: 1, name: 'text', description: 'text' });
+
+export default mongoose.models.SalonService || mongoose.model<ISalonService>('SalonService', SalonServiceSchema);

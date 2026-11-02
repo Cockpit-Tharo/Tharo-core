@@ -17,7 +17,16 @@ import {
   X,
   PanelLeftOpen,
   PanelLeftClose,
-  Stethoscope
+  Stethoscope,
+  Scissors,
+  UserCheck,
+  Package,
+  Receipt,
+  Clock,
+  Sparkles,
+  Star,
+  ClipboardList,
+  Shuffle
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -26,8 +35,12 @@ interface FloatingNavRailProps {
   tenant: Tenant | null;
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
+  activeVertical?: 'dental' | 'salon';
+  onVerticalChange?: (vertical: 'dental' | 'salon') => void;
   dentalSubTab?: string;
   onDentalSubTabChange?: (subTab: string) => void;
+  salonSubTab?: string;
+  onSalonSubTabChange?: (subTab: string) => void;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -40,8 +53,12 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   tenant,
   activeTab,
   onTabChange,
+  activeVertical = 'dental',
+  onVerticalChange,
   dentalSubTab = 'dashboard',
   onDentalSubTabChange,
+  salonSubTab = 'dashboard',
+  onSalonSubTabChange,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -49,71 +66,53 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
 
-  // Dental Clinic ERP navigation items (Dentobees-inspired hierarchy, 100% clean, no emojis)
+  // Dental Clinic ERP navigation items (Dentobees-inspired hierarchy, 100% clean, preserved)
   const dentalPages = [
-    {
-      id: 'dashboard',
-      label: 'Dashboard',
-      sublabel: 'Cockpit & Daily Pulse',
-      icon: <LayoutDashboard className="w-4 h-4" />
-    },
-    {
-      id: 'appointments',
-      label: 'Appointments',
-      sublabel: 'Chairs & Calendar Grid',
-      icon: <CalendarDays className="w-4 h-4" />,
-      badge: '15 Today'
-    },
-    {
-      id: 'patients',
-      label: 'Patients',
-      sublabel: 'EMR & Medical Alerts',
-      icon: <Users className="w-4 h-4" />,
-      badge: 'EMR'
-    },
-    {
-      id: 'odontogram',
-      label: 'FDI Odontogram',
-      sublabel: 'Full-Arch 11-48 Chart',
-      icon: <Layers className="w-4 h-4" />
-    },
-    {
-      id: 'prescriptions',
-      label: 'Pharmacy (Rx)',
-      sublabel: 'Prescriptions & Safety',
-      icon: <Pill className="w-4 h-4" />
-    },
-    {
-      id: 'pos',
-      label: 'Point of Sale (POS)',
-      sublabel: 'Checkout & Dynamic Pay',
-      icon: <CreditCard className="w-4 h-4" />
-    },
-    {
-      id: 'invoices',
-      label: 'Invoices',
-      sublabel: 'Billing & Ledgers',
-      icon: <FileText className="w-4 h-4" />,
-      badge: '₹2,450'
-    },
-    {
-      id: 'lab_tracker',
-      label: 'Dental Lab',
-      sublabel: 'Prosthetics & Shades',
-      icon: <Truck className="w-4 h-4" />,
-      badge: '3 Active'
-    },
-    {
-      id: 'insurance',
-      label: 'Insurance',
-      sublabel: 'TPA Claims Ledger',
-      icon: <ShieldCheck className="w-4 h-4" />
-    }
+    { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'appointments', label: 'Appointments', sublabel: 'Chairs & Calendar', icon: <CalendarDays className="w-4 h-4" />, badge: '15 Today' },
+    { id: 'patients', label: 'Patients', sublabel: 'EMR & Medical Alerts', icon: <Users className="w-4 h-4" />, badge: 'EMR' },
+    { id: 'odontogram', label: 'FDI Odontogram', sublabel: 'Full-Arch 11-48 Chart', icon: <Layers className="w-4 h-4" /> },
+    { id: 'prescriptions', label: 'Pharmacy (Rx)', sublabel: 'Prescriptions & Safety', icon: <Pill className="w-4 h-4" /> },
+    { id: 'pos', label: 'Point of Sale (POS)', sublabel: 'Checkout & Dynamic Pay', icon: <CreditCard className="w-4 h-4" /> },
+    { id: 'invoices', label: 'Invoices', sublabel: 'Billing & Ledgers', icon: <FileText className="w-4 h-4" />, badge: '₹2,450' },
+    { id: 'lab_tracker', label: 'Dental Lab', sublabel: 'Prosthetics & Shades', icon: <Truck className="w-4 h-4" />, badge: '3 Active' },
+    { id: 'insurance', label: 'Insurance', sublabel: 'TPA Claims Ledger', icon: <ShieldCheck className="w-4 h-4" /> }
   ];
+
+  // Salon & Spa OS navigation items (100% clean operations - no duplicate chat or tour)
+  const salonPages = [
+    { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Daily Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'schedule', label: 'Schedule', sublabel: 'Stylists & Chairs Grid', icon: <CalendarDays className="w-4 h-4" />, badge: 'Active' },
+    { id: 'clients', label: 'Clients', sublabel: 'CRM & Treatment History', icon: <Users className="w-4 h-4" /> },
+    { id: 'services', label: 'Service Menu', sublabel: 'Treatments & Pricing', icon: <Scissors className="w-4 h-4" /> },
+    { id: 'staff', label: 'Staff & Shifts', sublabel: 'Attendance & Commissions', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'pos', label: 'Point of Sale (POS)', sublabel: 'Checkout & Dynamic Pay', icon: <CreditCard className="w-4 h-4" /> },
+    { id: 'invoices', label: 'Invoices', sublabel: 'GST Billing & Ledgers', icon: <FileText className="w-4 h-4" /> },
+    { id: 'inventory', label: 'Inventory', sublabel: 'Products & Reorder Alerts', icon: <Package className="w-4 h-4" /> },
+    { id: 'expenses', label: 'Expenses', sublabel: 'Supplies & Operating Costs', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'waitlist', label: 'Waitlist', sublabel: 'Queue & Slot Openings', icon: <Clock className="w-4 h-4" /> },
+    { id: 'loyalty', label: 'Loyalty & Packages', sublabel: 'Points & Prepaid Credits', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'reviews', label: 'Reputation', sublabel: 'Google Interceptor Flow', icon: <Star className="w-4 h-4" /> },
+    { id: 'forms', label: 'Digital Forms', sublabel: 'Consultations & Consent', icon: <ClipboardList className="w-4 h-4" /> }
+  ];
+
+  const isSalon = activeVertical === 'salon';
+  const currentPages = isSalon ? salonPages : dentalPages;
 
   const handleDentalClick = (subTabId: string) => {
     onTabChange('dental');
     onDentalSubTabChange?.(subTabId);
+  };
+
+  const handleSalonClick = (subTabId: string) => {
+    onTabChange('salon');
+    onSalonSubTabChange?.(subTabId);
+  };
+
+  const handleToggleVertical = () => {
+    const nextVertical = isSalon ? 'dental' : 'salon';
+    onVerticalChange?.(nextVertical);
+    onTabChange(nextVertical);
   };
 
   return (
@@ -132,7 +131,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           isExpanded ? 'overflow-hidden w-[270px] shadow-bento-lg' : 'overflow-visible w-[72px] shadow-bento'
         } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
       >
-        {/* Top of Sidebar: Brand Squircle + Dental Clinic ERP Header */}
+        {/* Top of Sidebar: Brand Squircle + Active Vertical Name */}
         <div className="h-16 px-3.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
           {!isExpanded ? (
             <button
@@ -143,22 +142,22 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             >
               <PanelLeftOpen className="w-5 h-5 text-teal-600 dark:text-teal-400" />
               <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 border border-white/10 text-xs font-bold">
-                Dental Clinic ERP
+                {isSalon ? 'Salon & Spa OS' : 'Dental Clinic ERP'}
               </div>
             </button>
           ) : (
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Stethoscope className="w-5 h-5" />
+                  {isSalon ? <Scissors className="w-5 h-5" /> : <Stethoscope className="w-5 h-5" />}
                 </div>
                 <div className="min-w-0">
                   <div className="font-black text-sm tracking-tight text-slate-950 dark:text-white leading-tight truncate">
-                    Dental Clinic ERP
+                    {isSalon ? 'Salon & Spa OS' : 'Dental Clinic ERP'}
                   </div>
                   <div className="text-[10.5px] text-teal-600 dark:text-teal-400 font-semibold tracking-tight truncate flex items-center gap-1.5 mt-0.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>{tenant?.name || 'Max Dental Studio'}</span>
+                    <span>{isSalon ? (tenant?.name || 'Aura Luxury Salon') : (tenant?.name || 'Max Dental Studio')}</span>
                   </div>
                 </div>
               </div>
@@ -179,21 +178,23 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         <div className={`flex-1 p-2.5 space-y-4 scrollbar-none ${
           isExpanded ? 'overflow-y-auto overflow-x-hidden' : 'overflow-visible'
         }`}>
-          {/* Section 1: Dental Clinic Operations */}
           <div className="space-y-1">
             {isExpanded && (
               <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Clinic Operations
+                {isSalon ? 'Salon Operations' : 'Clinic Operations'}
               </div>
             )}
 
-            {dentalPages.map(page => {
-              const isActive = activeTab === 'dental' && dentalSubTab === page.id;
+            {currentPages.map(page => {
+              const isActive = isSalon
+                ? activeTab === 'salon' && salonSubTab === page.id
+                : activeTab === 'dental' && dentalSubTab === page.id;
+
               return (
                 <button
                   key={page.id}
                   type="button"
-                  onClick={() => handleDentalClick(page.id)}
+                  onClick={() => (isSalon ? handleSalonClick(page.id) : handleDentalClick(page.id))}
                   className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left ${
                     isActive
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
@@ -253,20 +254,46 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               );
             })}
           </div>
-
-
         </div>
 
-        {/* Bottom Theme Appearance Switcher */}
-        <div className={`p-2.5 shrink-0 border-t border-slate-100 dark:border-slate-800/80 ${
+        {/* Bottom Switcher & Theme Control */}
+        <div className={`p-2.5 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 ${
           isExpanded ? '' : 'overflow-visible'
         }`}>
+          {/* Vertical Switcher Button (Dental <-> Salon) */}
+          <button
+            type="button"
+            onClick={handleToggleVertical}
+            className="w-full flex items-center p-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-700 dark:text-amber-400 transition cursor-pointer group relative text-left"
+            title={`Switch to ${isSalon ? 'Dental Clinic' : 'Salon & Spa OS'}`}
+          >
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+              <Shuffle className="w-4 h-4" />
+            </div>
+
+            {!isExpanded && (
+              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 border border-white/10 text-xs font-bold">
+                Switch to {isSalon ? 'Dental Clinic' : 'Salon & Spa OS'}
+              </div>
+            )}
+
+            {isExpanded && (
+              <div className="ml-2 flex-1 min-w-0">
+                <div className="text-[11px] font-bold truncate">Switch Vertical</div>
+                <div className="text-[9.5px] text-amber-600/80 dark:text-amber-400/80 truncate">
+                  Current: {isSalon ? 'Salon OS' : 'Dental Clinic'}
+                </div>
+              </div>
+            )}
+          </button>
+
+          {/* Theme Appearance Switcher */}
           <button
             type="button"
             onClick={onToggleDarkMode}
             className="w-full flex items-center p-1.5 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition cursor-pointer group relative text-left"
           >
-            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
               {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
             </div>
 
@@ -277,9 +304,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             )}
 
             {isExpanded && (
-              <div className="ml-2.5 flex-1 min-w-0 flex items-center justify-between">
+              <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">Appearance</div>
+                  <div className="text-xs font-semibold text-slate-800 dark:text-white">Appearance</div>
                   <div className="text-[10px] text-slate-400">{isDarkMode ? 'Dark Mode' : 'Light Mode'}</div>
                 </div>
 
@@ -306,11 +333,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           <div className="h-16 px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
-                <Stethoscope className="w-4 h-4" />
+                {isSalon ? <Scissors className="w-4 h-4" /> : <Stethoscope className="w-4 h-4" />}
               </div>
               <div>
-                <div className="font-extrabold text-sm text-slate-950 dark:text-white">Dental Clinic ERP</div>
-                <div className="text-[10px] text-teal-600 font-semibold">{tenant?.name || 'Max Dental Studio'}</div>
+                <div className="font-extrabold text-sm text-slate-950 dark:text-white">
+                  {isSalon ? 'Salon & Spa OS' : 'Dental Clinic ERP'}
+                </div>
+                <div className="text-[10px] text-teal-600 font-semibold">{tenant?.name || (isSalon ? 'Aura Salon' : 'Max Dental')}</div>
               </div>
             </div>
 
@@ -323,27 +352,47 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-2">Clinic Operations</div>
-            {dentalPages.map(page => (
+            <div className="flex items-center justify-between px-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {isSalon ? 'Salon Operations' : 'Clinic Operations'}
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleVertical}
+                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-lg"
+              >
+                <Shuffle className="w-3 h-3" />
+                <span>Switch to {isSalon ? 'Dental' : 'Salon'}</span>
+              </button>
+            </div>
+
+            {currentPages.map(page => (
               <button
                 key={page.id}
                 type="button"
                 onClick={() => {
-                  handleDentalClick(page.id);
+                  if (isSalon) {
+                    handleSalonClick(page.id);
+                  } else {
+                    handleDentalClick(page.id);
+                  }
                   onCloseMobile();
                 }}
                 className={`w-full flex items-center justify-between p-2.5 rounded-xl transition text-left relative ${
-                  activeTab === 'dental' && dentalSubTab === page.id
+                  (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
                     ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
                     : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
                 }`}
               >
-                {activeTab === 'dental' && dentalSubTab === page.id && (
+                {((isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)) && (
                   <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
                 )}
                 <div className="flex items-center gap-2.5">
                   <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    activeTab === 'dental' && dentalSubTab === page.id
+                    (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                    (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
                       ? 'text-teal-600 dark:text-teal-400'
                       : 'text-slate-500 dark:text-slate-400'
                   }`}>
@@ -352,11 +401,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   <span className="text-xs">{page.label}</span>
                 </div>
                 {page.badge && (
-                  <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md ${
-                    activeTab === 'dental' && dentalSubTab === page.id
-                      ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  }`}>
+                  <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60">
                     {page.badge}
                   </span>
                 )}
