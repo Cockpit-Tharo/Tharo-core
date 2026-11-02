@@ -37,6 +37,66 @@ export default function Home() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
 
+  // In-App Navigation History Stack (for small back buttons across all views)
+  const [navHistory, setNavHistory] = useState<Array<{
+    tab: TabType;
+    dentalSubTab?: string;
+    activeCustomer?: Customer | null;
+  }>>([]);
+
+  const pushNavState = (currentTab: TabType, currentSubTab?: string, currentCustomer?: Customer | null) => {
+    setNavHistory((prev) => {
+      const last = prev[prev.length - 1];
+      if (
+        last &&
+        last.tab === currentTab &&
+        last.dentalSubTab === currentSubTab &&
+        last.activeCustomer?._id === currentCustomer?._id
+      ) {
+        return prev;
+      }
+      return [...prev.slice(-30), { tab: currentTab, dentalSubTab: currentSubTab, activeCustomer: currentCustomer }];
+    });
+  };
+
+  const handleNavigateTab = (newTab: TabType) => {
+    if (newTab === activeTab) return;
+    pushNavState(activeTab, dentalSubTab, activeCustomer);
+    setActiveTab(newTab);
+    if (newTab !== 'broadcast') {
+      setInitialSegmentRules(null);
+    }
+  };
+
+  const handleNavigateDentalSubTab = (newSubTab: string) => {
+    if (newSubTab === dentalSubTab) return;
+    pushNavState(activeTab, dentalSubTab, activeCustomer);
+    setDentalSubTab(newSubTab);
+  };
+
+  const handleGoBack = () => {
+    if (navHistory.length > 0) {
+      const previous = navHistory[navHistory.length - 1];
+      setNavHistory((prev) => prev.slice(0, -1));
+      setActiveTab(previous.tab);
+      if (previous.dentalSubTab) {
+        setDentalSubTab(previous.dentalSubTab);
+      }
+      if (previous.activeCustomer !== undefined) {
+        setActiveCustomer(previous.activeCustomer);
+      }
+    } else {
+      // If history is empty and not on default dashboard, return to dashboard
+      if (activeTab !== 'dental' || dentalSubTab !== 'dashboard') {
+        setActiveTab('dental');
+        setDentalSubTab('dashboard');
+        setActiveCustomer(null);
+      } else if (typeof window !== 'undefined' && window.history.length > 1) {
+        window.history.back();
+      }
+    }
+  };
+
   const notificationManager = useNotificationManager();
   useMobileKeyboardViewport();
 
@@ -230,12 +290,9 @@ export default function Home() {
         onToggleDarkMode={handleToggleTheme}
         tenant={tenant}
         activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          if (tab !== 'broadcast') setInitialSegmentRules(null);
-        }}
+        onTabChange={handleNavigateTab}
         dentalSubTab={dentalSubTab}
-        onDentalSubTabChange={setDentalSubTab}
+        onDentalSubTabChange={handleNavigateDentalSubTab}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
@@ -247,12 +304,8 @@ export default function Home() {
         {/* Top Header */}
         <Header
           activeTab={activeTab}
-          onTabChange={(tab) => {
-            setActiveTab(tab);
-            if (tab !== 'broadcast') {
-              setInitialSegmentRules(null);
-            }
-          }}
+          onTabChange={handleNavigateTab}
+          onBack={handleGoBack}
           tenant={tenant}
           onSeedDemo={handleSeedDemo}
           isLoadingDemo={isLoadingDemo}
@@ -265,6 +318,7 @@ export default function Home() {
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
           onHomeClick={() => {
+            pushNavState(activeTab, dentalSubTab, activeCustomer);
             setActiveTab('dental');
             setDentalSubTab('dashboard');
             setActiveCustomer(null);
@@ -294,8 +348,9 @@ export default function Home() {
               activeCustomer={activeCustomer}
               onSelectCustomer={setActiveCustomer}
               onRefreshWallet={fetchTenantData}
-              onOpenTemplates={() => setActiveTab('templates')}
-              onOpenCalendar={() => setActiveTab('calendar')}
+              onOpenTemplates={() => handleNavigateTab('templates')}
+              onOpenCalendar={() => handleNavigateTab('calendar')}
+              onBack={handleGoBack}
               isDarkMode={isDarkMode}
             />
           )}
@@ -304,6 +359,7 @@ export default function Home() {
             <SegmentsView
               tenant={tenant}
               onLaunchCampaign={handleLaunchCampaignFromSegment}
+              onBack={handleGoBack}
             />
           )}
 
@@ -312,9 +368,10 @@ export default function Home() {
               tenant={tenant}
               activeCustomer={activeCustomer}
               onRefreshWallet={fetchTenantData}
-              onSelectForBroadcast={(tplName) => {
-                setActiveTab('broadcast');
+              onSelectForBroadcast={(_tplName) => {
+                handleNavigateTab('broadcast');
               }}
+              onBack={handleGoBack}
             />
           )}
 
@@ -322,6 +379,7 @@ export default function Home() {
             <SimulatorView
               tenant={tenant}
               onRefreshData={fetchTenantData}
+              onBack={handleGoBack}
             />
           )}
 
@@ -330,6 +388,7 @@ export default function Home() {
               tenant={tenant}
               activeCustomer={activeCustomer}
               onRefreshWallet={fetchTenantData}
+              onBack={handleGoBack}
             />
           )}
 
@@ -338,23 +397,25 @@ export default function Home() {
               tenant={tenant}
               onRefreshWallet={fetchTenantData}
               initialSegmentRules={initialSegmentRules}
+              onBack={handleGoBack}
             />
           )}
 
           {activeTab === 'connectors' && (
-            <ConnectorsView tenant={tenant} />
+            <ConnectorsView tenant={tenant} onBack={handleGoBack} />
           )}
 
           {activeTab === 'automation' && (
-            <AutomationView tenant={tenant} isDarkMode={isDarkMode} />
+            <AutomationView tenant={tenant} isDarkMode={isDarkMode} onBack={handleGoBack} />
           )}
 
           {activeTab === 'suggestions' && (
             <SuggestionsView
               tenant={tenant}
-              onTabChange={setActiveTab}
+              onTabChange={handleNavigateTab}
               activeCustomer={activeCustomer}
               onSelectCustomer={setActiveCustomer}
+              onBack={handleGoBack}
             />
           )}
 
@@ -363,9 +424,10 @@ export default function Home() {
               tenant={tenant}
               isDarkMode={isDarkMode}
               controlledSubTab={dentalSubTab}
-              onSubTabChange={setDentalSubTab}
+              onSubTabChange={handleNavigateDentalSubTab}
               onSelectCustomer={setActiveCustomer}
-              onNavigateToChats={() => setActiveTab('chats')}
+              onNavigateToChats={() => handleNavigateTab('chats')}
+              onBack={handleGoBack}
             />
           )}
         </main>
@@ -374,7 +436,7 @@ export default function Home() {
         {!(activeTab === 'chats' && activeCustomer !== null) && (
           <nav className="xl:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
-              onClick={() => setActiveTab('chats')}
+              onClick={() => handleNavigateTab('chats')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -384,7 +446,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('automation')}
+              onClick={() => handleNavigateTab('automation')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -394,7 +456,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('segments')}
+              onClick={() => handleNavigateTab('segments')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'segments' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -404,7 +466,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('templates')}
+              onClick={() => handleNavigateTab('templates')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -414,7 +476,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('broadcast')}
+              onClick={() => handleNavigateTab('broadcast')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -424,7 +486,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('connectors')}
+              onClick={() => handleNavigateTab('connectors')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
@@ -434,7 +496,7 @@ export default function Home() {
             </button>
 
             <button
-              onClick={() => setActiveTab('suggestions')}
+              onClick={() => handleNavigateTab('suggestions')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
                 activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}

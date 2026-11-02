@@ -38,13 +38,15 @@ interface TemplatesViewProps {
   activeCustomer: Customer | null;
   onRefreshWallet: () => void;
   onSelectForBroadcast: (templateName: string) => void;
+  onBack?: () => void;
 }
 
 export const TemplatesView: React.FC<TemplatesViewProps> = ({
   tenant,
   activeCustomer,
   onRefreshWallet,
-  onSelectForBroadcast
+  onSelectForBroadcast,
+  onBack
 }) => {
   const [templates, setTemplates] = useState<MetaTemplate[]>([]);
   const [activeTemplate, setActiveTemplate] = useState<MetaTemplate | null>(null);
@@ -281,8 +283,20 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
       {/* ── 1. UNIFIED COMMAND STRIP (Tactile, Balanced, Anti-Slop) ── */}
       <div className="px-5 md:px-8 py-3.5 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-[#0f172a]/70 backdrop-blur-md">
-        {/* Left: Search & Category Filter Pills */}
+        {/* Left: Back Button, Search & Category Filter Pills */}
         <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
+              title="Go back to previous page"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
+
           {/* Quick Search */}
           <div className="relative w-48 sm:w-60 shrink-0">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

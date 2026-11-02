@@ -14,19 +14,22 @@ import {
   Phone,
   Sparkles,
   AlertCircle,
-  X
+  X,
+  ArrowLeft
 } from 'lucide-react';
 
 interface CalendarViewProps {
   tenant: Tenant | null;
   activeCustomer: Customer | null;
   onRefreshWallet?: () => void;
+  onBack?: () => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   tenant,
   activeCustomer,
   onRefreshWallet,
+  onBack,
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
@@ -131,8 +134,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto select-none min-h-0">
       {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 py-3.5 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-20">
-        {/* Clinician / Resource Selector Pill */}
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit max-w-full">
+        <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-none max-w-full">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
+              title="Go back to previous page"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
+
+          {/* Clinician / Resource Selector Pill */}
+          <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
           {resources.map((res) => {
             const isActive = selectedResource === res.id;
             return (
@@ -149,6 +165,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </button>
             );
           })}
+          </div>
         </div>
 
         {/* Date Controls & Status Capsules */}

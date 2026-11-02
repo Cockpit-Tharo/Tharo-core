@@ -347,6 +347,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 29. Universal Back Navigation System & In-App History Stack
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 15:15 IST
+* **What was added**:
+  * **In-App Navigation History Stack (`web/src/app/page.tsx`)**:
+    * Implemented an internal navigation state stack (`navHistory`) tracking transitions across active tabs (`TabType`), dental clinical sub-tabs (`dentalSubTab`), and active customer selections (`activeCustomer`).
+    * Added `handleGoBack()` that pops the history stack to accurately restore the exact previous tab and sub-view without losing context, falling back to the Dental default dashboard or browser history when the stack is empty.
+    * Wrapped tab navigation (`handleNavigateTab`) and dental sub-tab navigation (`handleNavigateDentalSubTab`) to seamlessly push previous views onto the stack.
+  * **Uniform "Back" Navigation Buttons Across All Sections**:
+    * Added tactile, uniform back buttons featuring Lucide's `ArrowLeft` icon with consistent responsive styling:
+      * Global Top Navigation Header (`Header.tsx`) for both desktop and mobile headers.
+      * Dental Practice Hub (`DentalHubView.tsx`) within the unified action bar.
+      * Dental Appointments Split View (`AppointmentsSplitView.tsx`) next to the Appointments title.
+      * Live Customer Chats & WhatsApp Inbox (`ChatsView.tsx`) in the conversation search header.
+      * Meta Ads, CAPI, Webhook & Clinical Connectors (`ConnectorsView.tsx`) next to the module filter pills.
+      * Visual Workflow Automation Builder (`AutomationView.tsx`) in both mobile and desktop toolbars.
+      * WhatsApp Broadcasts (`BroadcastView.tsx`) in the action toolbar.
+      * WhatsApp Message Templates (`TemplatesView.tsx`) in the template filter command strip.
+      * Audience & Lead Segments (`SegmentsView.tsx`) in the segmented filter bar.
+      * Clinical & Marketing Calendar (`CalendarView.tsx`) in the date control strip.
+      * Inbound Simulator & Webhook Engine (`SimulatorView.tsx`) in the simulator control strip.
+      * AI Suggestions & Smart Actions (`SuggestionsView.tsx`) in the suggestions header.
+* **Why it was added**:
+  * Clinical staff and operators moving between deep views (such as reviewing an appointment, jumping into a patient's WhatsApp chat, checking automation status, or configuring templates) lacked an intuitive single-click way to return to their previous screen without manually searching tabs and resetting their workflow context.
+* **Decision Rationale**:
+  * Maintaining an in-memory history stack in `page.tsx` enables immediate, fluid back-navigation across complex sub-views and nested states without requiring bulky router parameters or state loss.
+  * Embedding the back button in both the global header and module-specific action bars ensures instant visibility and effortless thumb/mouse reachability across all screen sizes.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

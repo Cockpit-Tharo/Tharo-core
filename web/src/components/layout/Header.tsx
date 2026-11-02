@@ -19,6 +19,7 @@ import {
   Search,
   Bell,
   Home,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -36,6 +37,7 @@ interface HeaderProps {
   unreadNotificationCount?: number;
   onOpenProfile?: () => void;
   onHomeClick?: () => void;
+  onBack?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -53,6 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
   unreadNotificationCount = 0,
   onOpenProfile,
   onHomeClick,
+  onBack,
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
@@ -95,8 +98,21 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="h-[64px] px-3 sm:px-4 md:px-5 flex items-center justify-between gap-2 lg:gap-3 select-none shrink-0 z-20 w-full border-b border-slate-200/60 dark:border-slate-800/80 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-sm">
-        {/* Left Section: Mobile Drawer Trigger + Navigation Tabs */}
+        {/* Left Section: Back Button + Mobile Drawer Trigger + Navigation Tabs */}
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden h-full">
+          {/* Small Back Button (Desktop & Mobile) */}
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
+              title="Go back to previous page"
+            >
+              <ArrowLeft className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
+
           {/* Mobile Drawer Trigger */}
           <button
             onClick={() => setIsWorkspaceOpen(true)}

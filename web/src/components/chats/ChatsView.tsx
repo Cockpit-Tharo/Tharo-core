@@ -43,6 +43,7 @@ interface ChatsViewProps {
   onOpenTemplates: () => void;
   onOpenCalendar?: () => void;
   isDarkMode?: boolean;
+  onBack?: () => void;
 }
 
 export const ChatsView: React.FC<ChatsViewProps> = ({
@@ -53,6 +54,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onOpenTemplates,
   onOpenCalendar,
   isDarkMode,
+  onBack,
 }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -431,6 +433,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         <div className="p-2.5 bg-white dark:bg-[#111b21] border-b border-[#e9edef] dark:border-[#202c33] space-y-2">
           {/* Search Box & Export Trigger */}
           <div className="flex items-center gap-1.5">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
+                title="Go back to previous page"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
+            )}
             <div className="relative flex-1">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
                 <Search className="w-3.5 h-3.5" />
