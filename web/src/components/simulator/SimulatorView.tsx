@@ -228,7 +228,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                 <form onSubmit={handleSimulateInboundText} className="space-y-3.5 relative z-10 pt-1">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                         Customer Phone
                       </label>
                       <input
@@ -240,7 +240,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                         Customer Name
                       </label>
                       <input
@@ -253,7 +253,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Message Body
                     </label>
                     <textarea
@@ -298,7 +298,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
 
                 <form onSubmit={handleSimulateButtonClick} className="space-y-3.5 relative z-10 pt-1">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Button Title Tapped
                     </label>
                     <input
@@ -311,7 +311,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Button Payload ID
                     </label>
                     <input

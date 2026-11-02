@@ -15,6 +15,7 @@ import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
+import { DentalHubView } from '@/components/dental/DentalHubView';
 import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
@@ -23,7 +24,8 @@ import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<TabType>('chats');
+  const [activeTab, setActiveTab] = useState<TabType>('dental');
+  const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
@@ -198,6 +200,13 @@ export default function Home() {
           cta: 'Explore Playbooks',
           action: () => setActiveTab('suggestions')
         };
+      case 'dental':
+        return {
+          title: 'Dental Practice ERP Active',
+          hint: '15 appointments scheduled today, 2 checked into lobby. Real-time chair queue active.',
+          cta: 'View Live Queue',
+          action: () => setActiveTab('dental')
+        };
       default:
         return null;
     }
@@ -215,7 +224,7 @@ export default function Home() {
       <div className="pointer-events-none absolute -top-32 left-1/4 w-[500px] h-[250px] rounded-full bg-emerald-500/4 dark:bg-emerald-500/8 blur-[100px]" />
       <div className="pointer-events-none absolute -bottom-32 right-1/4 w-[500px] h-[250px] rounded-full bg-indigo-500/4 dark:bg-indigo-500/8 blur-[100px]" />
 
-      {/* ── Left Floating Expandable Workspace Hub Sidebar (Expands on Hover on Desktop & Click on Phone) ── */}
+      {/* ── Left Floating Expandable Workspace Hub Sidebar (Dental Clinic Operations & Base Platform) ── */}
       <FloatingNavRail
         isDarkMode={isDarkMode}
         onToggleDarkMode={handleToggleTheme}
@@ -225,6 +234,8 @@ export default function Home() {
           setActiveTab(tab);
           if (tab !== 'broadcast') setInitialSegmentRules(null);
         }}
+        dentalSubTab={dentalSubTab}
+        onDentalSubTabChange={setDentalSubTab}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
@@ -253,57 +264,20 @@ export default function Home() {
           onOpenNotifications={() => setIsNotificationOpen(true)}
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
+          onHomeClick={() => {
+            setActiveTab('dental');
+            setDentalSubTab('dashboard');
+            setActiveCustomer(null);
+          }}
         />
 
-        {/* Contextual "What's Next?" Guidance Strip */}
-        {activeTab !== 'suggestions' && !isNextStepDismissed && currentStep && (
-          <div className="mx-2 sm:mx-3 my-1 px-3 sm:px-3.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2.5 text-xs shrink-0 animate-in fade-in duration-150">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="flex items-center justify-center w-5 h-5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0 font-bold text-[10px]">
-                <Sparkles className="w-3 h-3" />
-              </span>
-              <div className="flex items-center gap-1.5 truncate">
-                <span className="font-semibold text-slate-800 dark:text-slate-200 shrink-0">
-                  Next Step:
-                </span>
-                <span className="text-slate-500 dark:text-slate-400 truncate">
-                  {currentStep.hint}
-                </span>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                onClick={currentStep.action}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 dark:bg-slate-100 hover:bg-slate-900 dark:hover:bg-white text-white dark:text-slate-900 font-semibold text-[11px] shadow-2xs transition cursor-pointer flex items-center gap-1"
-              >
-                <span>{currentStep.cta}</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-
-              <button
-                onClick={() => setActiveTab('suggestions')}
-                className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer hidden md:inline"
-              >
-                All Playbooks
-              </button>
-
-              <button
-                onClick={() => setIsNextStepDismissed(true)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold p-0.5 ml-0.5 cursor-pointer"
-                title="Dismiss hint"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-        )}
 
       {/* Floating System Toast Notice */}
       {seedNotice && (
         <div className="fixed top-16 right-4 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
           <span>{seedNotice}</span>
-          <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">✕</button>
+          <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">x</button>
         </div>
       )}
 
@@ -381,6 +355,17 @@ export default function Home() {
               onTabChange={setActiveTab}
               activeCustomer={activeCustomer}
               onSelectCustomer={setActiveCustomer}
+            />
+          )}
+
+          {activeTab === 'dental' && (
+            <DentalHubView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              controlledSubTab={dentalSubTab}
+              onSubTabChange={setDentalSubTab}
+              onSelectCustomer={setActiveCustomer}
+              onNavigateToChats={() => setActiveTab('chats')}
             />
           )}
         </main>
@@ -501,6 +486,7 @@ export default function Home() {
         <PipoFloatingMic
           tenantId={tenant?.id}
           onActionComplete={fetchTenantData}
+          isMobileChat={activeTab === 'chats' && activeCustomer !== null}
         />
       </div>
     </div>

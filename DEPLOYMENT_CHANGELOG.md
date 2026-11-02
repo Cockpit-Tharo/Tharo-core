@@ -227,6 +227,58 @@ Every entry in this changelog adheres to the **Who / What / Why / Decision** sta
 
 ---
 
+### 23. Complete Dentobees Dental Practice ERP & Express API Engine
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Implemented full enterprise vertical backend (`kernel-os/src/core/dental/dentalRouter.ts`) mounted at `/api/dental/` with dedicated Mongoose models (`DentalAppointment`, `DentalInvoice`, `DentalLabOrder`, `DentalPrescription`, `DentalToothRecord`).
+  * Real-time practice cockpit (`/api/dental/dashboard`) tracking today's appointments, live operatory chair queues sorted by clinical status priority (`in_process` > `checked_in` > `pending`), doctor rosters (`Dr. Manoj`, `Dr. Priya`, `Dr. Suresh`), and financial transaction totals.
+  * Multi-day appointment scheduling (`/api/dental/appointments`) with chair and doctor conflict detection, duration intelligence, and automated WhatsApp reminder logging.
+  * Endodontic treatment-to-billing linkage (`/api/dental/invoices`, `/pos`, `/free-invoice`) linking FDI tooth charts directly to unbilled procedure trays, GST calculation, payments, and instant UPI QR code generation.
+  * Integrated prosthodontic lab tracking (`/api/dental/lab-orders`), digital e-prescriptions (`/api/dental/prescriptions`), and insurance claim submission trackers (`/api/dental/insurance-claims`).
+* **Why it was added**: Healthcare verticals require clinical domain models rather than generic CRM fields. Dental clinics need chair schedules, tooth condition charts, and itemized billing without switching between fragmented software tools.
+* **Decision Rationale**: Coupling the clinical ERP directly into the WhatsApp communication engine enables zero-revenue leakage: clinical findings charted during an exam automatically populate the checkout tray and sync to the patient's WhatsApp chat.
+
+---
+
+### 24. Patients EMR Directory & Full Clinical CRUD Management
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Added complete CRUD capabilities for dental patients: `PUT /api/dental/patients/:id` and `DELETE /api/dental/patients/:id` in `dentalRouter.ts`, integrated into `PatientDirectoryView.tsx`.
+  * Comprehensive Edit Patient Modal supporting name, E.164 phone, age, gender, medical alerts, tags, and custom notes with validation.
+  * Eliminated text truncation in medical allergy flags (`Penicillin Allergy` normalized to `Penicillin`, `Diabetic Type 2` to `Diabetic`) with `whitespace-nowrap` pill badges.
+  * Replaced empty pathology placeholders (`No charted pathology`) with clean, minimal em-dashes (`—`).
+  * Enforced rigid desktop table viewport sizing (`table-fixed w-full` with fixed `<colgroup>` summing to 100%) and responsive mobile stacked cards (`md:hidden`), eliminating horizontal overflow.
+* **Why it was added**: Clinics need complete lifecycle control over patient demographics, allergy flags, and medical history. Truncated badges and overflowing tables caused usability degradation on laptops and mobile devices.
+* **Decision Rationale**: Pre-filtering and normalizing alert tags ensures critical clinical risks (e.g. Penicillin anaphylaxis) remain immediately visible without awkward line breaks, while responsive card layouts provide native mobile ergonomics.
+
+---
+
+### 25. Native WhatsApp Mobile Chat Ergonomics & Viewport Keyboard Auto-Scroll
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Added native WhatsApp-style bottom bezel chin (`<div className="h-5 sm:h-6 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />`) in `web/src/components/chats/ChatsView.tsx`.
+  * Added automatic scroll-to-bottom on textarea focus and window resize, keeping message streams visible above the mobile virtual keyboard.
+  * Relocated "+ Add Appointment" into individual section cards on mobile, removing cluttered secondary action bars from header viewports.
+* **Why it was added**: On mobile devices (iOS Safari and Android Chrome), fixed bottom compose bars collided with the system home indicator bar, and opening the on-screen keyboard obscured recent messages.
+* **Decision Rationale**: Emulating native WhatsApp bottom chin spacing and reacting to visual viewport resize events guarantees chat usability on mobile viewports without third-party keyboard plugins.
+
+---
+
+### 26. FDI 2-Digit Odontogram Mobile Revamp with 4-in-a-Row & Zoom Surface Inspector
+* **Contributor**: Antigravity AI & Himank Lalani (Tharo Core Team)
+* **What was added**:
+  * Completely revamped mobile odontogram view (`web/src/components/dental/odontogram/FdiOdontogramInteractive.tsx`):
+    * Replaced cramped 8-in-a-row scrolling boxes with spacious 4-in-a-row cards (`grid-cols-4 gap-2`) with ~85px width.
+    * Segregated Upper Arch (Maxilla) vs Lower Arch (Mandible) with clean segmented control and incisor midline visual separators.
+    * Added anatomical tooth short names (`1st Molar`, `Canine`, `Central Inc`) and clinical surface summary badges (`MOD`, `MO`, `DO`).
+    * Integrated **High-Definition Zoom Surface Inspector** (~200px interactive SVG) directly below the arch, offering 50px touch targets for each anatomical surface (`Buccal`, `Occlusal`, `Mesial`, `Distal`, `Lingual`).
+    * Added dedicated full-screen Zoom Modal (`Zoom In` button) with 215px giant interactive tooth and surface status matrix.
+    * One-tap clinical conditions (`Sound`, `Caries`, `RCT Active`, `RCT Done`, `Crown`, `Implant`, `Missing`) and procedure-to-billing tray linkage (`+ RCT ₹3,500`, `+ Zirconia Crown ₹8,500`, `+ Composite Filling ₹1,500`).
+* **Why it was added**: On phone screens (~360–390px), tapping microscopic 4-pixel surface polygons on an 8-tooth thumbnail was frustrating and prone to misclicks.
+* **Decision Rationale**: Splitting quadrants into 4-in-a-row cards doubles touch target sizes to ~85px, while the large zoom inspector provides dedicated 50px touch zones, matching Apple and Android touch target standards.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

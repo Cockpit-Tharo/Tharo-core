@@ -436,7 +436,7 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
                       </td>
                       <td className="py-3 px-5 font-mono text-slate-500 dark:text-slate-400">{cust.phone}</td>
                       <td className="py-3 px-5">
-                        <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 capitalize">
                           {cust.leadStage || 'new'}
                         </span>
                       </td>

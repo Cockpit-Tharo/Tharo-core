@@ -1,4 +1,4 @@
-export type TabType = 'chats' | 'segments' | 'templates' | 'simulator' | 'calendar' | 'broadcast' | 'connectors' | 'automation' | 'suggestions';
+export type TabType = 'chats' | 'segments' | 'templates' | 'simulator' | 'calendar' | 'broadcast' | 'connectors' | 'automation' | 'suggestions' | 'dental';
 
 export interface Channel {
   channelId: string;

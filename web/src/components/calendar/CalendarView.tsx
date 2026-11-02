@@ -202,7 +202,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* ── 2. DURATION SELECTOR SUB-BAR ── */}
       <div className="px-5 md:px-8 py-3 shrink-0 flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 dark:border-slate-800/60">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             Duration:
           </span>
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
@@ -422,7 +422,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Customer / Patient Name
                 </label>
                 <input
@@ -436,7 +436,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Customer WhatsApp Phone
                 </label>
                 <input
@@ -450,7 +450,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Service / Purpose of Visit
                 </label>
                 <input

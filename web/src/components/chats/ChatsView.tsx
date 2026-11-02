@@ -276,12 +276,43 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior
+      });
+    }
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior, block: 'end' });
+    }
+  };
+
   useEffect(() => {
     // Scroll only the message container, never the window
-    if (messagesContainerRef.current) {
-      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-    }
+    scrollToBottom('auto');
   }, [messages]);
+
+  // Keep chat pinned to bottom when mobile keyboard opens or visualViewport changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleViewportChange = () => {
+      scrollToBottom('auto');
+      setTimeout(() => scrollToBottom('smooth'), 120);
+      setTimeout(() => scrollToBottom('smooth'), 300);
+    };
+
+    window.visualViewport?.addEventListener('resize', handleViewportChange);
+    window.visualViewport?.addEventListener('scroll', handleViewportChange);
+    window.addEventListener('resize', handleViewportChange);
+
+    return () => {
+      window.visualViewport?.removeEventListener('resize', handleViewportChange);
+      window.visualViewport?.removeEventListener('scroll', handleViewportChange);
+      window.removeEventListener('resize', handleViewportChange);
+    };
+  }, []);
 
   // Compute 24-hour window status
   const get24HourStatus = () => {
@@ -685,11 +716,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 );
               })
             )}
-            <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} className="h-6 md:h-3 shrink-0" />
           </div>
 
           {/* Composer Footer */}
-          <div className="p-2.5 md:p-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#d1d7db] dark:border-[#202c33] shrink-0">
+          <div className="px-3 pt-2.5 pb-2 md:p-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#d1d7db] dark:border-[#202c33] shrink-0">
             {/* Inline send error */}
             {sendError && (
               <div className="mb-2 px-3 py-1.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-lg text-[11px] text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
@@ -771,104 +802,149 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            {/* Mode Switch: Internal Note vs Customer Message */}
-            <div className="flex items-center justify-between mb-1.5 px-0.5">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsInternalNote(!isInternalNote)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition border cursor-pointer ${
-                    isInternalNote
-                      ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
-                      : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] border-[#d1d7db] dark:border-[#374248] hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                  title={isInternalNote ? 'Switch back to WhatsApp reply' : 'Add private internal team note'}
-                >
-                  <Lock className="w-3 h-3" />
-                  <span>{isInternalNote ? 'Private Team Note' : 'Internal Note'}</span>
-                </button>
-
-                {isInternalNote && (
-                  <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium hidden sm:inline">
-                    (Visible to clinic staff only)
-                  </span>
-                )}
-              </div>
-
-              {!windowStatus.isOpen && !isInternalNote && (
-                <div className="text-[10px] text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800/60">
-                  <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                  <span className="hidden sm:inline">24h closed: dispatch template to reply</span>
-                  <span className="sm:hidden">Template required</span>
+            {/* ── Case 1: 24h Customer Window Closed (Native WhatsApp Business Re-engagement UX) ── */}
+            {!windowStatus.isOpen && !isInternalNote ? (
+              <div className="bg-white/90 dark:bg-[#111b21]/90 backdrop-blur-xs p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center space-y-2.5 shadow-2xs animate-in fade-in duration-200">
+                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>24-Hour Customer Care Window is Closed</span>
                 </div>
-              )}
-            </div>
-
-            {/* Input Box & Action */}
-            <form onSubmit={handleSendMessage} className="flex items-end gap-2">
-              {/* Expandable Quick Action Toggle (+) for BOTH Desktop & Mobile */}
-              <button
-                type="button"
-                onClick={() => setShowQuickActions(!showQuickActions)}
-                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
-                  showQuickActions
-                    ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
-                    : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
-                }`}
-                aria-label="Toggle Quick Actions"
-                title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions (Snippets, Buttons, PDF, Templates)'}
-              >
-                <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
-              </button>
-
-              <div className="relative flex-1">
-                <textarea
-                  rows={2}
-                  value={inputText}
-                  onChange={(e) => handleInputChange(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={
-                    isInternalNote
-                      ? 'Write a private note for team members...'
-                      : windowStatus.isOpen
-                      ? 'Type a WhatsApp message (Enter to send, Shift+Enter for newline)...'
-                      : 'Customer window closed. Click Template button above to re-engage...'
-                  }
-                  disabled={!windowStatus.isOpen && !isInternalNote}
-                  maxLength={1024}
-                  className={`w-full px-3 py-2 text-base md:text-xs border rounded-lg focus:outline-none resize-none disabled:bg-[#f0f2f5] dark:disabled:bg-[#111b21] disabled:cursor-not-allowed leading-snug transition ${
-                    inputText.length > 800 ? 'pb-5' : ''
-                  } ${
-                    isInternalNote
-                      ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60'
-                      : 'bg-white dark:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0]'
-                  }`}
-                />
-                {/* Character count */}
-                {inputText.length > 800 && (
-                  <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${
-                    inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
-                  }`}>
-                    {inputText.length}/1024
-                  </span>
-                )}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
+                  Meta WhatsApp policy requires an approved template message to resume messaging this customer.
+                </p>
+                <div className="flex items-center justify-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsTemplateModalOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#00725c] active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Dispatch Template</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsInternalNote(true)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2a3942] dark:hover:bg-[#32424b] text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                    <span>Private Note</span>
+                  </button>
+                </div>
               </div>
+            ) : isInternalNote ? (
+              /* ── Case 2: Private Internal Team Note Composer ── */
+              <div className="space-y-2 animate-in fade-in duration-200">
+                <div className="flex items-center justify-between px-1 text-xs">
+                  <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Private Staff Note (Visible to clinic staff only)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsInternalNote(false)}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+                  <div className="relative flex-1">
+                    <textarea
+                      rows={2}
+                      value={inputText}
+                      onChange={(e) => handleInputChange(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      onFocus={() => {
+                        scrollToBottom('auto');
+                        setTimeout(() => scrollToBottom('smooth'), 120);
+                        setTimeout(() => scrollToBottom('smooth'), 300);
+                        setTimeout(() => scrollToBottom('smooth'), 500);
+                      }}
+                      placeholder="Write a private note for team members..."
+                      maxLength={1024}
+                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!inputText.trim() || isSending}
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-amber-600 hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                    title="Save internal note"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            ) : (
+              /* ── Case 3: Active WhatsApp Customer Conversation (Authentic WhatsApp Input Bar) ── */
+              <div className="space-y-2">
+                <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+                  {/* Expandable Quick Action Toggle (+) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickActions(!showQuickActions)}
+                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
+                      showQuickActions
+                        ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
+                        : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
+                    }`}
+                    aria-label="Toggle Quick Actions"
+                    title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
+                  >
+                    <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
+                  </button>
 
-              <button
-                type="submit"
-                disabled={
-                  (!windowStatus.isOpen && !isInternalNote) ||
-                  !inputText.trim() ||
-                  isSending
-                }
-                className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
-                  isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
-                }`}
-                title={isInternalNote ? 'Save internal note' : 'Send WhatsApp message'}
-              >
-                {isInternalNote ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-              </button>
-            </form>
+                  {/* Internal Note Trigger Icon */}
+                  <button
+                    type="button"
+                    onClick={() => setIsInternalNote(true)}
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-amber-600 dark:hover:text-amber-400 border border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
+                    title="Add private internal team note"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+
+                  {/* WhatsApp Pill Input */}
+                  <div className="relative flex-1">
+                    <textarea
+                      rows={1}
+                      value={inputText}
+                      onChange={(e) => handleInputChange(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      onFocus={() => {
+                        scrollToBottom('auto');
+                        setTimeout(() => scrollToBottom('smooth'), 120);
+                        setTimeout(() => scrollToBottom('smooth'), 300);
+                        setTimeout(() => scrollToBottom('smooth'), 500);
+                      }}
+                      placeholder="Type a message..."
+                      maxLength={1024}
+                      className="w-full px-4 py-2.5 text-sm rounded-2xl border border-transparent bg-white dark:bg-[#2a3942] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none resize-none leading-snug shadow-2xs transition"
+                    />
+                    {inputText.length > 800 && (
+                      <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${
+                        inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
+                      }`}>
+                        {inputText.length}/1024
+                      </span>
+                    )}
+                  </div>
+
+                  {/* WhatsApp Primary Send Button */}
+                  <button
+                    type="submit"
+                    disabled={!inputText.trim() || isSending}
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    title="Send WhatsApp message"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Native WhatsApp Mobile Bottom Bezel Chin */}
+            <div className="h-5 sm:h-6 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />
           </div>
         </div>
       ) : (

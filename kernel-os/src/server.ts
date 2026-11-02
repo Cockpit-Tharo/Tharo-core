@@ -37,6 +37,7 @@ import devRouter from './core/dev/devRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
 import workflowRouter from './core/automation/workflowRouter';
 import pipoRouter from './core/pipo/pipoRouter';
+import dentalRouter from './core/dental/dentalRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -176,6 +177,9 @@ app.use('/api/workflows', tenantApiLimiter, workflowRouter);
 
 // ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT ──────────────────────────────
 app.use('/api/pipo', tenantApiLimiter, pipoRouter);
+
+// ── 17C. DENTAL CLINIC OPERATING ENGINE & PRACTICE ERP ────────────────────────
+app.use('/api/dental', tenantApiLimiter, dentalRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {

@@ -8,11 +8,13 @@ import { PipoActionToast, PipoToastData } from './PipoActionToast';
 interface PipoFloatingMicProps {
   tenantId?: string;
   onActionComplete?: () => void;
+  isMobileChat?: boolean;
 }
 
 export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
   tenantId,
   onActionComplete,
+  isMobileChat = false,
 }) => {
   const [activeToast, setActiveToast] = useState<PipoToastData | null>(null);
   const [showTextInput, setShowTextInput] = useState(false);
@@ -103,7 +105,9 @@ export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
   return (
     <>
       {/* ── 1. FLOATING PIPO VOICE COPILOT DOCK ─────────────────────────────── */}
-      <div className="fixed bottom-20 right-4 sm:bottom-22 sm:right-6 xl:bottom-6 xl:right-6 z-40 flex items-center gap-2 select-none">
+      <div className={`fixed bottom-20 right-4 sm:bottom-22 sm:right-6 xl:bottom-6 xl:right-6 z-40 items-center gap-2 select-none ${
+        isMobileChat ? 'hidden xl:flex' : 'flex'
+      }`}>
         {/* Optional Fast Typing Box for quiet environments */}
         {showTextInput && (
           <form
@@ -170,7 +174,7 @@ export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
             {/* Micro Badge for Voice AI */}
             {!isRecording && !isProcessing && (
               <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-amber-950 font-bold text-[8px] flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-2xs">
-                ✨
+                <Sparkles className="w-2.5 h-2.5 text-amber-950" />
               </span>
             )}
 

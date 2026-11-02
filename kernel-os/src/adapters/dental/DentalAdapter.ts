@@ -1,11 +1,20 @@
-import { IVerticalAdapter, ICustomFieldDefinition, IPipelineStageDefinition, IIntentParseResult } from '../IVerticalAdapter';
+import { 
+  IVerticalAdapter, 
+  ICustomFieldDefinition, 
+  IPipelineStageDefinition, 
+  IIntentParseResult 
+} from '../IVerticalAdapter';
 import ScheduledMessage from '../../core/queue/ScheduledMessage';
 import Customer from '../../core/messaging/Customer';
+import DentalToothRecord from '../../models/dental/DentalToothRecord';
 
 export class DentalAdapter implements IVerticalAdapter {
   readonly verticalId = 'dental' as const;
-  readonly displayName = 'Dental Clinic Operating Engine';
+  readonly displayName = 'Dental Clinic Operating Engine & Practice ERP';
 
+  /**
+   * 1. Returns custom fields rendered in the 360° CRM Drawer for Dental clinics
+   */
   getCustomFieldDefinitions(): ICustomFieldDefinition[] {
     return [
       {
@@ -13,33 +22,71 @@ export class DentalAdapter implements IVerticalAdapter {
         label: 'Planned Treatment',
         type: 'select',
         options: [
-          'Routine Consultation',
+          'Routine Consultation & Scaling',
           'Root Canal Treatment (RCT)',
+          'Zirconia / Ceramic Crown',
           'Dental Implants',
-          'Teeth Whitening',
           'Invisible Aligners (Invisalign)',
-          'Tooth Extraction',
-          'Crown & Bridge',
-          'Deep Cleaning'
+          'Surgical Tooth Extraction',
+          'Composite Restoration (Filling)',
+          'Pediatric Pulpectomy',
+          'Periodontal Deep Curettage'
         ]
       },
-      { key: 'toothNumber', label: 'Tooth Number / Quadrant', type: 'text', placeholder: 'e.g. Upper Right #14' },
-      { key: 'treatingDoctor', label: 'Doctor In-Charge', type: 'text', placeholder: 'e.g. Dr. Saachi' },
-      { key: 'medicalHistory', label: 'Medical History / Alerts', type: 'text', placeholder: 'e.g. Diabetic, Penicillin Allergy' },
-      { key: 'lastVisitDate', label: 'Last Visit Date', type: 'date' }
+      { 
+        key: 'toothNumber', 
+        label: 'Tooth Number (FDI Notation)', 
+        type: 'text', 
+        placeholder: 'e.g. FDI #16, #21, #36, #46' 
+      },
+      { 
+        key: 'treatingDoctor', 
+        label: 'Doctor In-Charge', 
+        type: 'text', 
+        placeholder: 'e.g. Dr. Manoj, Dr. Saachi, Dr. Priya' 
+      },
+      { 
+        key: 'chairId', 
+        label: 'Operatory Chair', 
+        type: 'select', 
+        options: ['Operatory 1 (Surgical / RCT)', 'Operatory 2 (Hygiene / General)', 'Operatory 3 (Pediatric / Ortho)'] 
+      },
+      { 
+        key: 'medicalHistory', 
+        label: 'Medical Alerts & Allergies', 
+        type: 'text', 
+        placeholder: 'e.g. Diabetic, Penicillin Allergy, Hypertension, Cardiac Stent' 
+      },
+      { 
+        key: 'tpaInsurance', 
+        label: 'TPA / Corporate Plan', 
+        type: 'select', 
+        options: ['None / Cash', 'Star Health', 'Bajaj Allianz', 'MediBuddy', 'Corporate Tie-up'] 
+      },
+      { 
+        key: 'lastVisitDate', 
+        label: 'Last Visit Date', 
+        type: 'date' 
+      }
     ];
   }
 
+  /**
+   * 2. Returns Kanban pipeline stages for Dental patient journey
+   */
   getPipelineStages(): IPipelineStageDefinition[] {
     return [
       { id: 'new_inquiry', label: 'New Inquiry', color: 'bg-blue-500/20 text-blue-400', order: 1 },
       { id: 'consultation_booked', label: 'Appt Confirmed', color: 'bg-emerald-500/20 text-emerald-400', autoTriggerTemplate: 'booking_confirmation', order: 2 },
-      { id: 'treatment_started', label: 'Treatment Active', color: 'bg-amber-500/20 text-amber-400', order: 3 },
-      { id: 'treatment_completed', label: 'Completed (Review)', color: 'bg-purple-500/20 text-purple-400', autoTriggerTemplate: 'review_request', order: 4 },
+      { id: 'in_treatment', label: 'Treatment Active', color: 'bg-amber-500/20 text-amber-400', order: 3 },
+      { id: 'treatment_completed', label: 'Completed (Post-Op)', color: 'bg-purple-500/20 text-purple-400', autoTriggerTemplate: 'review_request', order: 4 },
       { id: 'recall_due', label: '6-Month Recall Due', color: 'bg-rose-500/20 text-rose-400', autoTriggerTemplate: 'six_month_recall', order: 5 }
     ];
   }
 
+  /**
+   * 3. Domain Hook: Triggered when an appointment or clinical treatment is marked as completed
+   */
   async onServiceCompleted(tenantId: string, customerId: string, serviceData: any): Promise<void> {
     const customer = await Customer.findById(customerId);
     if (!customer) return;
@@ -55,7 +102,7 @@ export class DentalAdapter implements IVerticalAdapter {
       payload: {
         templateName: 'review_follow_up',
         templateLanguage: 'en',
-        components: [customer.name, serviceData.treatmentName || 'dental consultation']
+        components: [customer.name, serviceData?.treatmentName || 'dental consultation']
       }
     });
 
@@ -74,26 +121,257 @@ export class DentalAdapter implements IVerticalAdapter {
       }
     });
 
+    // 3. If FDI tooth number was specified, record or update tooth status to 'rct_done' or 'healthy'
+    if (serviceData?.toothNumber) {
+      try {
+        await DentalToothRecord.findOneAndUpdate(
+          { tenantId, customerId, toothNumber: serviceData.toothNumber },
+          {
+            $set: {
+              condition: serviceData.condition || 'healthy',
+              notes: serviceData.treatmentName || 'Procedure completed'
+            }
+          },
+          { upsert: true, new: true }
+        );
+      } catch (err) {
+        console.warn(`[DentalAdapter] Could not upsert tooth record for customer ${customerId}:`, err);
+      }
+    }
+
     console.log(`[DentalAdapter] Scheduled 24h Review and 6-Month Recall for patient ${customer.phone}`);
   }
 
+  /**
+   * 4. Natural Language Parser: Extracts dental intents and clinical entities
+   */
   async parseInboundIntent(text: string): Promise<IIntentParseResult> {
     const lower = text.toLowerCase();
     const entities: Record<string, any> = {};
 
-    if (lower.includes('tooth pain') || lower.includes('dard') || lower.includes('bleeding')) {
-      return { intent: 'emergency_pain', confidence: 0.95, extractedEntities: { urgency: 'high' } };
-    }
-    if (lower.includes('aligner') || lower.includes('braces') || lower.includes('invisalign')) {
-      return { intent: 'aligners_inquiry', confidence: 0.9, extractedEntities: { procedure: 'aligners' } };
-    }
-    if (lower.includes('implant') || lower.includes('teeth fixing')) {
-      return { intent: 'implant_inquiry', confidence: 0.9, extractedEntities: { procedure: 'implants' } };
-    }
-    if (lower.includes('book') || lower.includes('appointment') || lower.includes('milna hai')) {
-      return { intent: 'book_appointment', confidence: 0.85, extractedEntities: entities, targetStage: 'consultation_booked' };
+    // Extract FDI tooth number mentions (e.g. "tooth 36", "tooth #14", "teeth 21", "#36")
+    const toothMatch = text.match(/(?:(?:tooth|teeth)\s*#?|#)\s*([1-4][1-8]|[5-8][1-5])\b/i);
+    if (toothMatch) {
+      entities.toothNumber = parseInt(toothMatch[1], 10);
     }
 
-    return { intent: 'general_query', confidence: 0.5, extractedEntities: {} };
+    // Acute dental pain / emergency
+    if (
+      lower.includes('tooth pain') || 
+      lower.includes('dard') || 
+      lower.includes('bleeding') || 
+      lower.includes('swelling') ||
+      lower.includes('severe pain') ||
+      lower.includes('emergency')
+    ) {
+      return { 
+        intent: 'emergency_pain', 
+        confidence: 0.95, 
+        extractedEntities: { ...entities, urgency: 'high' },
+        suggestedReply: 'I understand you are experiencing severe dental discomfort. Our clinic has emergency slots on priority. May I book you for immediate checkup?'
+      };
+    }
+
+    // Clear aligners / Invisalign / Braces
+    if (lower.includes('aligner') || lower.includes('braces') || lower.includes('invisalign') || lower.includes('crooked teeth')) {
+      return { 
+        intent: 'aligners_inquiry', 
+        confidence: 0.9, 
+        extractedEntities: { ...entities, procedure: 'aligners' },
+        suggestedReply: 'We offer US-FDA approved clear invisible aligners with 3D digital smile simulation. Would you like a free digital scan consultation?'
+      };
+    }
+
+    // Dental Implants / Missing Teeth
+    if (lower.includes('implant') || lower.includes('teeth fixing') || lower.includes('missing tooth') || lower.includes('daant lagwana')) {
+      return { 
+        intent: 'implant_inquiry', 
+        confidence: 0.9, 
+        extractedEntities: { ...entities, procedure: 'implants' },
+        suggestedReply: 'We specialize in painless single-day titanium dental implants. Would you like to schedule an implant assessment with Dr. Manoj?'
+      };
+    }
+
+    // Invoicing / Bill / UPI Payment questions
+    if (lower.includes('bill') || lower.includes('invoice') || lower.includes('payment') || lower.includes('upi') || lower.includes('receipt')) {
+      return {
+        intent: 'invoice_inquiry',
+        confidence: 0.88,
+        extractedEntities: entities,
+        suggestedReply: 'You can view and settle your dental invoice instantly via UPI QR code. Sending you your clinic billing receipt.'
+      };
+    }
+
+    // Booking appointment
+    if (lower.includes('book') || lower.includes('appointment') || lower.includes('milna hai') || lower.includes('slot') || lower.includes('consult')) {
+      return { 
+        intent: 'book_appointment', 
+        confidence: 0.85, 
+        extractedEntities: entities, 
+        targetStage: 'consultation_booked',
+        suggestedReply: 'I would be happy to book your dental consultation. Please let me know if morning (10 AM - 1 PM) or evening (5 PM - 8 PM) works best.'
+      };
+    }
+
+    return { intent: 'general_query', confidence: 0.5, extractedEntities: entities };
+  }
+
+  /**
+   * 5. Interactive Hook: Triggered when customer clicks a WhatsApp quick reply button or list menu item
+   */
+  async onInteractiveReply(params: {
+    tenantId: string;
+    customerId: string;
+    actionId: string;
+    title: string;
+    payload?: any;
+    session?: any;
+  }): Promise<void | IIntentParseResult> {
+    const { actionId, title, customerId } = params;
+
+    if (actionId.startsWith('book_slot_') || actionId === 'confirm_booking') {
+      return {
+        intent: 'slot_confirmed',
+        confidence: 0.98,
+        extractedEntities: { slot: title },
+        targetStage: 'consultation_booked',
+        suggestedReply: `Thank you! Your dental consultation has been reserved for ${title}. We look forward to seeing you at the clinic.`
+      };
+    }
+
+    if (actionId === 'pay_upi' || actionId === 'request_invoice') {
+      return {
+        intent: 'pay_invoice',
+        confidence: 0.98,
+        extractedEntities: { customerId },
+        suggestedReply: 'Generating your secure UPI payment QR code. You can pay via GPay, PhonePe, or Paytm.'
+      };
+    }
+
+    if (actionId === 'reschedule') {
+      return {
+        intent: 'reschedule_appointment',
+        confidence: 0.95,
+        extractedEntities: {},
+        suggestedReply: 'Please select a new preferred date and chair slot from our calendar.'
+      };
+    }
+
+    return undefined;
+  }
+
+  /**
+   * 6. Conversational Flow Step Hook: Advances clinical triage state machine
+   */
+  async onSessionStep(params: {
+    session: any;
+    input: { text?: string; actionId?: string; payload?: any };
+    customer: any;
+    tenant: any;
+  }): Promise<{ nextStep?: string; complete?: boolean; reply?: any }> {
+    const currentStep = params.session?.step || 'triage_start';
+    const text = params.input.text?.toLowerCase() || '';
+
+    if (currentStep === 'triage_start') {
+      if (text.includes('pain') || text.includes('emergency')) {
+        return {
+          nextStep: 'triage_pain_duration',
+          reply: {
+            text: 'We are prioritizing your dental emergency. How long have you had this tooth pain (e.g. today, 2-3 days, or chronic)?'
+          }
+        };
+      }
+      return {
+        nextStep: 'triage_routine_preference',
+        reply: {
+          text: 'Welcome to our dental clinic. Would you prefer a morning or evening consultation?'
+        }
+      };
+    }
+
+    if (currentStep === 'triage_pain_duration') {
+      return {
+        nextStep: 'triage_confirm_slot',
+        complete: false,
+        reply: {
+          text: 'Thank you for the details. Operatory 1 is available today at 11:30 AM with Dr. Manoj. Would you like us to confirm this chair?'
+        }
+      };
+    }
+
+    if (currentStep === 'triage_confirm_slot' || currentStep === 'triage_routine_preference') {
+      return {
+        complete: true,
+        reply: {
+          text: 'Your chair reservation is confirmed! You will receive a WhatsApp reminder 2 hours prior to your visit.'
+        }
+      };
+    }
+
+    return { complete: true };
+  }
+
+  /**
+   * 7. Stage Lifecycle Hook: Triggered when customer transitions between pipeline stages
+   */
+  async onStageChanged(params: {
+    tenantId: string;
+    customerId: string;
+    fromStage: string;
+    toStage: string;
+  }): Promise<void> {
+    const { tenantId, customerId, toStage } = params;
+    const customer = await Customer.findById(customerId);
+    if (!customer) return;
+
+    if (toStage === 'treatment_completed') {
+      // Send post-operative care instructions
+      const postOpDate = new Date(Date.now() + 15 * 60 * 1000); // 15 mins post-visit
+      await ScheduledMessage.create({
+        tenantId,
+        customerId,
+        recipientPhone: customer.phone,
+        jobType: 'custom',
+        scheduledAt: postOpDate,
+        payload: {
+          customText: `Dear ${customer.name}, here are your post-treatment care tips: avoid very hot/cold beverages for 24h, take prescribed medicines after meals, and contact us immediately if you have any questions.`
+        }
+      });
+      console.log(`[DentalAdapter] Queued post-operative instructions for ${customer.phone}`);
+    }
+  }
+
+  /**
+   * 8. Media Intake Hook: Triggered when patient sends X-ray (IOPA, OPG, CBCT) or photo
+   */
+  async onMediaReceived(params: {
+    tenantId: string;
+    customerId: string;
+    mediaType: string;
+    mediaUrl: string;
+    mimeType?: string;
+    caption?: string;
+  }): Promise<void> {
+    const { tenantId, customerId, mediaType, mediaUrl, caption } = params;
+    const customer = await Customer.findById(customerId);
+    if (!customer) return;
+
+    // Add radiology tags
+    const existingTags = customer.tags || [];
+    const newTags = Array.from(new Set([...existingTags, 'xray_received', 'radiology_pending_review']));
+
+    customer.tags = newTags;
+    if (caption) {
+      if (!customer.customFields) {
+        customer.customFields = new Map<string, any>();
+      }
+      customer.customFields.set('lastRadiologyCaption', caption);
+      customer.customFields.set('lastRadiologyUrl', mediaUrl);
+    }
+    await customer.save();
+
+    console.log(`[DentalAdapter] Logged incoming ${mediaType} radiology media for patient ${customer.phone}: ${mediaUrl}`);
   }
 }
+
+export default DentalAdapter;
