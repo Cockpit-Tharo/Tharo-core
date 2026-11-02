@@ -66,7 +66,7 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
 
   const currentAlert = alerts[0];
   const resolution = currentAlert.clientResolution;
-  if (!resolution) return null;
+  if (!resolution || !resolution.friendlyTitle) return null;
 
   const handleCtaClick = () => {
     if (resolution.actionCta?.url) {
@@ -123,3 +123,4 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
     </div>
   );
 };
+

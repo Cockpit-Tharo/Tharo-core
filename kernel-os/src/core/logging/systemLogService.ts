@@ -119,8 +119,8 @@ class SystemLogService {
         actor: actorData,
         target,
         details: redactSensitiveData(details),
-        errorDetails: errorDiagnostics?.technical,
-        clientResolution: errorDiagnostics?.clientResolution,
+        errorDetails: errorDiagnostics?.technical || null,
+        clientResolution: errorDiagnostics?.clientResolution || null,
         source,
         durationMs
       };
@@ -182,3 +182,4 @@ class SystemLogService {
 
 export const systemLogService = new SystemLogService();
 export default systemLogService;
+

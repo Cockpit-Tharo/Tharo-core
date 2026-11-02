@@ -90,26 +90,32 @@ const SystemEventLogSchema = new Schema<ISystemEventLog>({
   details: { type: Schema.Types.Mixed, default: {} },
   
   errorDetails: {
-    message: { type: String },
-    code: { type: Schema.Types.Mixed },
-    stack: { type: String },
-    upstreamProvider: { type: String },
-    rawResponse: { type: Schema.Types.Mixed },
-    httpStatus: { type: Number }
+    type: new Schema({
+      message: { type: String },
+      code: { type: Schema.Types.Mixed },
+      stack: { type: String },
+      upstreamProvider: { type: String },
+      rawResponse: { type: Schema.Types.Mixed },
+      httpStatus: { type: Number }
+    }, { _id: false }),
+    default: null
   },
 
   clientResolution: {
-    friendlyTitle: { type: String },
-    plainExplanation: { type: String },
-    operationalImpact: { type: String },
-    incidentReferenceCode: { type: String },
-    actionSteps: [{ type: String }],
-    actionCta: {
-      label: { type: String },
-      url: { type: String },
-      actionType: { type: String },
-      route: { type: String }
-    }
+    type: new Schema({
+      friendlyTitle: { type: String },
+      plainExplanation: { type: String },
+      operationalImpact: { type: String },
+      incidentReferenceCode: { type: String },
+      actionSteps: [{ type: String }],
+      actionCta: {
+        label: { type: String },
+        url: { type: String },
+        actionType: { type: String },
+        route: { type: String }
+      }
+    }, { _id: false }),
+    default: null
   },
 
   source: { type: String, default: 'kernel-os' },
@@ -132,3 +138,4 @@ const RETENTION_DAYS = parseInt(process.env.LOG_RETENTION_DAYS || '90', 10);
 SystemEventLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 60 * 60 });
 
 export default mongoose.model<ISystemEventLog>('SystemEventLog', SystemEventLogSchema);
+

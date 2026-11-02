@@ -347,15 +347,15 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
                     {/* Summary / Friendly Title */}
                     <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 line-clamp-2">
-                      {item.clientResolution ? item.clientResolution.friendlyTitle : item.summary}
+                      {item.clientResolution?.friendlyTitle || item.summary || item.action}
                     </div>
 
                     {/* Secondary Detail Line */}
                     <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="truncate max-w-[260px]">
-                        {item.clientResolution ? item.clientResolution.plainExplanation : item.action}
+                        {item.clientResolution?.plainExplanation || (item.target?.name ? `${item.action} • ${item.target.name}` : item.action)}
                       </span>
-                      {item.clientResolution && (
+                      {item.clientResolution?.incidentReferenceCode && (
                         <span className="font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
                           {item.clientResolution.incidentReferenceCode}
                         </span>
@@ -423,7 +423,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                   {inspectorView === 'client' ? (
                     // ── CLIENT RESOLUTION VIEW ──
                     <div className="space-y-4">
-                      {selectedLog.clientResolution ? (
+                      {selectedLog.clientResolution?.friendlyTitle ? (
                         <>
                           {/* Incident Reference Card */}
                           <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2">
@@ -498,15 +498,94 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                           )}
                         </>
                       ) : (
-                        <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2">
-                          <div className="font-bold text-sm text-slate-900 dark:text-white">
-                            Standard Milestone Event
+                        /* Rich Milestone Event Detail Card for Clean & Standard Events */
+                        <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-4">
+                          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700/60">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                              <span className="font-bold text-xs uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                Milestone Completed Cleanly
+                              </span>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                              {selectedLog.action}
+                            </span>
                           </div>
-                          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {selectedLog.summary}
-                          </p>
-                          <div className="pt-2 text-[11px] text-slate-400">
-                            This operation completed cleanly with zero client issues.
+
+                          <div>
+                            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                              Event Summary
+                            </div>
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
+                              {selectedLog.summary}
+                            </h3>
+                          </div>
+
+                          {/* Structured Operation Details Grid */}
+                          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 space-y-2">
+                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                              Operation Metadata
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <span className="text-slate-400 text-[11px]">Category:</span>
+                                <div className="font-semibold text-slate-700 dark:text-slate-300">{selectedLog.category}</div>
+                              </div>
+                              <div>
+                                <span className="text-slate-400 text-[11px]">Target:</span>
+                                <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                  {selectedLog.target?.name || selectedLog.target?.type || 'Platform'}
+                                </div>
+                              </div>
+                              {selectedLog.actor && (
+                                <div>
+                                  <span className="text-slate-400 text-[11px]">Initiated By:</span>
+                                  <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                    {selectedLog.actor.name || selectedLog.actor.email || 'System Automated'}
+                                  </div>
+                                </div>
+                              )}
+                              <div>
+                                <span className="text-slate-400 text-[11px]">Recorded At:</span>
+                                <div className="font-semibold text-slate-700 dark:text-slate-300">
+                                  {new Date(selectedLog.timestamp).toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit'
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Specific Clinical or Milestone Parameters */}
+                          {selectedLog.details && Object.keys(selectedLog.details).length > 0 && (
+                            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 space-y-2">
+                              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                Operational Parameters
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 text-xs">
+                                {Object.entries(selectedLog.details).map(([key, val]) => {
+                                  if (val === undefined || val === null || typeof val === 'object') return null;
+                                  return (
+                                    <div key={key}>
+                                      <span className="text-slate-400 text-[11px] capitalize">
+                                        {key.replace(/([A-Z])/g, ' $1').toLowerCase()}:
+                                      </span>
+                                      <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                        {String(val)}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-emerald-50/60 dark:bg-emerald-950/20 p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/40">
+                            This clinical or administrative milestone executed with zero system or patient errors. No operational intervention required.
                           </div>
                         </div>
                       )}
@@ -614,3 +693,4 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
     </div>
   );
 };
+
