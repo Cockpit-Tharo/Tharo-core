@@ -320,6 +320,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 28. Complete Week Appointments Seeder & One-Click UI Reload Engine
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 14:00 IST
+* **What was added**:
+  * **Complete Week Appointments Generator (`POST /api/dental/seed-mock`)**:
+    * Dynamically computes the current week's Monday with a timezone-immune midday anchor (`monday.setHours(12, 0, 0, 0)`), preventing date boundary shifts across UTC and IST timezones.
+    * Generates 40 realistic clinical appointments distributed across all 7 days of the active week (Monday through Sunday) across all 3 operatory chairs:
+      * Operatory 1 (`chair_1`): Dr. Manoj (Endodontics, RCT, Abscess drainage, Restorations)
+      * Operatory 2 (`chair_2`): Dr. Priya (Prosthodontics, Zirconia Crowns, Veneers, Bridges, Implants)
+      * Operatory 3 (`chair_3`): Dr. Suresh (Orthodontics, Clear Aligners 3D scans, Retainers, Whitening)
+    * Ensures zero chair schedule conflicts with realistic procedure durations (30 to 60 minutes) and operating hours (09:00 to 18:00).
+    * Dynamically assigns lifecycle statuses based on relative time to `Date.now()`: past appointments marked `completed` (with realistic `checkInTime`, `chairStartTime`, `chairEndTime`), active slot marked `in_process`, upcoming hour marked `checked_in`, and future slots marked `pending`, `cancelled`, or `no_show`.
+    * Registers 25 realistic patients in `Customer` collection with tags, demographics, and Indian phone numbers (`+919876543101` to `+919876543125`).
+    * Seeds 8 itemized clinical invoices across the week with procedure codes, discounts, lab fees, UPI/cash/card payments, and TPA insurance claims.
+    * Seeds FDI 2-digit tooth records, dental lab orders (DentCare Zirconia Crown, Illusion Aligners Set), and dental prescriptions (Augmentin, Zerodol-P).
+  * **One-Click "Reload Week Data" UI Integration (`AppointmentsSplitView.tsx`)**:
+    * Added dedicated "Reload Week Data" / "Seed Week" action buttons in the top header, Table View filter bar, and Calendar desktop/mobile subheaders.
+    * Clicking triggers `POST /api/dental/seed-mock?reset=true` via `apiClient`, auto-refreshes the appointment store, and surfaces a temporary confirmation banner displaying total seeded appointments.
+  * **Resilient Tenant Resolution**:
+    * Hardened `resolveTenantId` in `dentalRouter.ts` to return HTTP 404 with structured error response when no tenant exists, eliminating hanging Express requests during fresh boots.
+* **Why it was added**: The initial seed endpoint only populated 7 appointments for a single day, leaving 6 out of 7 days blank in the calendar Week View and making multi-day operatory scheduling, doctor load balancing, and practice capacity planning impossible to demonstrate or evaluate.
+* **Decision Rationale**:
+  * Anchoring appointments relative to the current week's Monday guarantees that regardless of which calendar day or timezone the platform is opened in, the entire Monday through Sunday time-grid is immediately vibrant and fully populated.
+  * Adding the reload button directly in the Appointments UI empowers teammates and clinic managers to refresh or reset test data with a single click without terminal or database access.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

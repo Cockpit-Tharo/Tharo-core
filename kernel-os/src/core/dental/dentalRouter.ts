@@ -37,7 +37,11 @@ async function resolveTenantId(req: Request, res: Response): Promise<string | nu
   if (req.user?.tenantId) return req.user.tenantId;
 
   const defaultTenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
-  return defaultTenant ? defaultTenant._id.toString() : null;
+  if (!defaultTenant) {
+    res.status(404).json({ error: 'No tenant found in system. Please initialize or seed demo environment.', code: 'NO_TENANT_FOUND' });
+    return null;
+  }
+  return defaultTenant._id.toString();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1786,7 +1790,7 @@ router.get('/branches', async (req: Request, res: Response) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 13. POST /api/dental/seed-mock
-// Seeds realistic Dentobees-matching sample data
+// Seeds realistic complete week (Monday to Sunday) Dentobees-matching dataset
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/seed-mock', async (req: Request, res: Response) => {
   try {
@@ -1802,21 +1806,80 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       await DentalPrescription.deleteMany({ tenantId });
       await DentalToothRecord.deleteMany({ tenantId });
     } else {
-      // Check if appointments already exist
+      // Check if appointments already exist with full week coverage
       const count = await DentalAppointment.countDocuments({ tenantId });
-      if (count > 0) {
-        return res.status(200).json({ message: 'Dental data already exists', seeded: false });
+      if (count >= 20) {
+        return res.status(200).json({ message: 'Dental week data already exists', seeded: false, count });
       }
+      // If legacy seed had fewer than 20 appointments, clear and re-populate full week
+      await DentalAppointment.deleteMany({ tenantId });
+      await DentalInvoice.deleteMany({ tenantId });
+      await DentalLabOrder.deleteMany({ tenantId });
+      await DentalPrescription.deleteMany({ tenantId });
+      await DentalToothRecord.deleteMany({ tenantId });
     }
 
-    const today = new Date();
-    const createTime = (hours: number, minutes: number) => {
-      const d = new Date(today);
-      d.setHours(hours, minutes, 0, 0);
-      return d;
+    const now = new Date();
+    const dayOfWeek = now.getDay(); // 0 is Sun, 1 is Mon...
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() + diffToMonday);
+    monday.setHours(12, 0, 0, 0); // Midday anchor prevents DST and timezone shifts
+
+    // Helper: generate slot with realistic dynamic status
+    const createSlot = (
+      dayOffset: number,
+      hours: number,
+      minutes: number,
+      durationMinutes: number,
+      forcedStatus?: 'pending' | 'checked_in' | 'in_process' | 'completed' | 'cancelled' | 'no_show'
+    ) => {
+      const scheduledTime = new Date(monday);
+      scheduledTime.setDate(monday.getDate() + dayOffset);
+      scheduledTime.setHours(hours, minutes, 0, 0);
+
+      let status = forcedStatus;
+      const diffMs = scheduledTime.getTime() - now.getTime();
+      const diffMinutes = Math.round(diffMs / (60 * 1000));
+
+      if (!status) {
+        if (diffMinutes < -45) {
+          status = 'completed';
+        } else if (diffMinutes >= -45 && diffMinutes <= 20) {
+          status = 'in_process';
+        } else if (diffMinutes > 20 && diffMinutes <= 75) {
+          status = 'checked_in';
+        } else {
+          status = 'pending';
+        }
+      }
+
+      let checkInTime: Date | undefined;
+      let chairStartTime: Date | undefined;
+      let chairEndTime: Date | undefined;
+
+      if (status === 'completed') {
+        checkInTime = new Date(scheduledTime.getTime() - 12 * 60 * 1000);
+        chairStartTime = scheduledTime;
+        chairEndTime = new Date(scheduledTime.getTime() + durationMinutes * 60 * 1000);
+      } else if (status === 'in_process') {
+        checkInTime = new Date(scheduledTime.getTime() - 10 * 60 * 1000);
+        chairStartTime = scheduledTime;
+      } else if (status === 'checked_in') {
+        checkInTime = new Date(scheduledTime.getTime() - 6 * 60 * 1000);
+      }
+
+      return {
+        scheduledTime,
+        durationMinutes,
+        status,
+        checkInTime,
+        chairStartTime,
+        chairEndTime
+      };
     };
 
-    // 1. Create Sample Customers
+    // 1. Create 25 Sample Dental Patients
     const samplePatients = [
       { name: 'Ajith Kumar P', phone: '+919876543101', age: 35, gender: 'male' },
       { name: 'Rahul Menon', phone: '+919876543102', age: 24, gender: 'male' },
@@ -1824,7 +1887,25 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       { name: 'Aathira N', phone: '+919876543104', age: 16, gender: 'female' },
       { name: 'Dr. Anita Roy', phone: '+919876543105', age: 42, gender: 'female' },
       { name: 'Kavita Sundaram', phone: '+919876543106', age: 31, gender: 'female' },
-      { name: 'Sanjay Varma', phone: '+919876543107', age: 50, gender: 'male' }
+      { name: 'Sanjay Varma', phone: '+919876543107', age: 50, gender: 'male' },
+      { name: 'Ananya Nair', phone: '+919876543108', age: 27, gender: 'female' },
+      { name: 'Gokul Das', phone: '+919876543109', age: 38, gender: 'male' },
+      { name: 'Fatima Zahra', phone: '+919876543110', age: 29, gender: 'female' },
+      { name: 'Vigneshwaran R', phone: '+919876543111', age: 33, gender: 'male' },
+      { name: 'Deepa Krishnan', phone: '+919876543112', age: 45, gender: 'female' },
+      { name: 'Karthik S', phone: '+919876543113', age: 22, gender: 'male' },
+      { name: 'Sneha Pillai', phone: '+919876543114', age: 30, gender: 'female' },
+      { name: 'Rajesh Nambiar', phone: '+919876543115', age: 52, gender: 'male' },
+      { name: 'Neha Sharma', phone: '+919876543116', age: 26, gender: 'female' },
+      { name: 'Arun Prasad', phone: '+919876543117', age: 34, gender: 'male' },
+      { name: 'Meera Balan', phone: '+919876543118', age: 8, gender: 'female' },
+      { name: 'Harish V', phone: '+919876543119', age: 48, gender: 'male' },
+      { name: 'Lakshmi Ramaswamy', phone: '+919876543120', age: 61, gender: 'female' },
+      { name: 'Vishnu Vardhan', phone: '+919876543121', age: 39, gender: 'male' },
+      { name: 'Divya Mohan', phone: '+919876543122', age: 23, gender: 'female' },
+      { name: 'Sandeep Kurup', phone: '+919876543123', age: 27, gender: 'male' },
+      { name: 'Pooja Hegde', phone: '+919876543124', age: 32, gender: 'female' },
+      { name: 'Vinod K', phone: '+919876543125', age: 44, gender: 'male' }
     ];
 
     const customerMap: Record<string, string> = {};
@@ -1847,8 +1928,9 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       customerMap[p.name] = cust._id.toString();
     }
 
-    // 2. Sample Appointments mirroring Dentobees exact dashboard
+    // 2. Comprehensive 40-Appointment Roster Across Complete Week (Monday - Sunday)
     const mockAppointments = [
+      // ── MONDAY (Day 0) ────────────────────────────────────────────────────────
       {
         tenantId,
         branchId: 'branch_calicut',
@@ -1856,15 +1938,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Ajith Kumar P',
         patientPhone: '+919876543101',
         patientAge: 35,
-        patientGender: 'male',
+        patientGender: 'male' as const,
         doctorId: 'doc_manoj',
         doctorName: 'Dr. Manoj',
         chairId: 'chair_1',
-        scheduledTime: createTime(9, 15),
-        durationMinutes: 30,
+        ...createSlot(0, 9, 15, 30),
         reasonForVisit: 'Severe Toothache (Tooth 36)',
-        toothNumbers: [36],
-        status: 'pending'
+        toothNumbers: [36]
       },
       {
         tenantId,
@@ -1873,16 +1953,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Rahul Menon',
         patientPhone: '+919876543102',
         patientAge: 24,
-        patientGender: 'male',
+        patientGender: 'male' as const,
         doctorId: 'doc_priya',
         doctorName: 'Dr. Priya',
         chairId: 'chair_2',
-        scheduledTime: createTime(9, 20),
-        durationMinutes: 45,
+        ...createSlot(0, 9, 20, 45),
         reasonForVisit: 'Root Canal Stage 2 / Shaping',
-        toothNumbers: [16],
-        status: 'checked_in',
-        checkInTime: createTime(9, 18)
+        toothNumbers: [16]
       },
       {
         tenantId,
@@ -1891,17 +1968,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Mohammed Irfan',
         patientPhone: '+919876543103',
         patientAge: 28,
-        patientGender: 'male',
+        patientGender: 'male' as const,
         doctorId: 'doc_suresh',
         doctorName: 'Dr. Suresh',
         chairId: 'chair_3',
-        scheduledTime: createTime(9, 25),
-        durationMinutes: 60,
+        ...createSlot(0, 9, 25, 60),
         reasonForVisit: 'Clear Aligners 3D Scan',
-        toothNumbers: [11, 21],
-        status: 'in_process',
-        checkInTime: createTime(9, 15),
-        chairStartTime: createTime(9, 25)
+        toothNumbers: [11, 21]
       },
       {
         tenantId,
@@ -1910,17 +1983,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Aathira N',
         patientPhone: '+919876543104',
         patientAge: 16,
-        patientGender: 'female',
+        patientGender: 'female' as const,
         doctorId: 'doc_manoj',
         doctorName: 'Dr. Manoj',
         chairId: 'chair_1',
-        scheduledTime: createTime(10, 15),
-        durationMinutes: 30,
+        ...createSlot(0, 10, 15, 30),
         reasonForVisit: 'Routine Scaling & Polish',
-        status: 'completed',
-        checkInTime: createTime(10, 10),
-        chairStartTime: createTime(10, 15),
-        chairEndTime: createTime(10, 45)
+        toothNumbers: []
       },
       {
         tenantId,
@@ -1929,15 +1998,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Dr. Anita Roy',
         patientPhone: '+919876543105',
         patientAge: 42,
-        patientGender: 'female',
+        patientGender: 'female' as const,
         doctorId: 'doc_priya',
         doctorName: 'Dr. Priya',
         chairId: 'chair_2',
-        scheduledTime: createTime(11, 0),
-        durationMinutes: 45,
+        ...createSlot(0, 11, 0, 45),
         reasonForVisit: 'Zirconia Crown Cementation',
-        toothNumbers: [46],
-        status: 'pending'
+        toothNumbers: [46]
       },
       {
         tenantId,
@@ -1946,15 +2013,13 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Kavita Sundaram',
         patientPhone: '+919876543106',
         patientAge: 31,
-        patientGender: 'female',
+        patientGender: 'female' as const,
         doctorId: 'doc_manoj',
         doctorName: 'Dr. Manoj',
         chairId: 'chair_1',
-        scheduledTime: createTime(11, 45),
-        durationMinutes: 30,
+        ...createSlot(0, 11, 45, 30),
         reasonForVisit: 'Composite Aesthetic Restoration',
-        toothNumbers: [21, 22],
-        status: 'pending'
+        toothNumbers: [21, 22]
       },
       {
         tenantId,
@@ -1963,84 +2028,527 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientName: 'Sanjay Varma',
         patientPhone: '+919876543107',
         patientAge: 50,
-        patientGender: 'male',
+        patientGender: 'male' as const,
         doctorId: 'doc_priya',
         doctorName: 'Dr. Priya',
         chairId: 'chair_2',
-        scheduledTime: createTime(12, 30),
-        durationMinutes: 30,
+        ...createSlot(0, 12, 30, 30, 'cancelled'),
         reasonForVisit: 'Implant Osseointegration Follow-up',
-        toothNumbers: [47],
-        status: 'cancelled'
+        toothNumbers: [47]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Ananya Nair'],
+        patientName: 'Ananya Nair',
+        patientPhone: '+919876543108',
+        patientAge: 27,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(0, 15, 0, 45),
+        reasonForVisit: 'Ceramic Braces Archwire Adjustment',
+        toothNumbers: [13, 23]
+      },
+
+      // ── TUESDAY (Day 1) ───────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Gokul Das'],
+        patientName: 'Gokul Das',
+        patientPhone: '+919876543109',
+        patientAge: 38,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(1, 9, 30, 45),
+        reasonForVisit: 'Pulpectomy Stage 1 & Canal Exploration',
+        toothNumbers: [26]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Fatima Zahra'],
+        patientName: 'Fatima Zahra',
+        patientPhone: '+919876543110',
+        patientAge: 29,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(1, 10, 30, 45),
+        reasonForVisit: 'Porcelain Veneer Preparation',
+        toothNumbers: [11, 21]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Vigneshwaran R'],
+        patientName: 'Vigneshwaran R',
+        patientPhone: '+919876543111',
+        patientAge: 33,
+        patientGender: 'male' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(1, 11, 30, 30),
+        reasonForVisit: 'Retainer Review & Post-Ortho Check',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Deepa Krishnan'],
+        patientName: 'Deepa Krishnan',
+        patientPhone: '+919876543112',
+        patientAge: 45,
+        patientGender: 'female' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(1, 14, 0, 30),
+        reasonForVisit: 'Deep Cavity Glass Ionomer Restoration',
+        toothNumbers: [45]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Karthik S'],
+        patientName: 'Karthik S',
+        patientPhone: '+919876543113',
+        patientAge: 22,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(1, 15, 30, 60),
+        reasonForVisit: 'Full Arch CBCT & Implant Planning',
+        toothNumbers: [36]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Sneha Pillai'],
+        patientName: 'Sneha Pillai',
+        patientPhone: '+919876543114',
+        patientAge: 30,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(1, 17, 0, 30),
+        reasonForVisit: 'Night Guard Delivery for Bruxism',
+        toothNumbers: []
+      },
+
+      // ── WEDNESDAY (Day 2) ─────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Rajesh Nambiar'],
+        patientName: 'Rajesh Nambiar',
+        patientPhone: '+919876543115',
+        patientAge: 52,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(2, 9, 0, 45),
+        reasonForVisit: 'Periapical Abscess Drainage & Debridement',
+        toothNumbers: [37]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Neha Sharma'],
+        patientName: 'Neha Sharma',
+        patientPhone: '+919876543116',
+        patientAge: 26,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(2, 10, 0, 45),
+        reasonForVisit: 'Post & Core Foundation Build-up',
+        toothNumbers: [14]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Arun Prasad'],
+        patientName: 'Arun Prasad',
+        patientPhone: '+919876543117',
+        patientAge: 34,
+        patientGender: 'male' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(2, 11, 15, 45),
+        reasonForVisit: 'Aligner Tray 14 Delivery & Attachments',
+        toothNumbers: [12, 22]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Meera Balan'],
+        patientName: 'Meera Balan',
+        patientPhone: '+919876543118',
+        patientAge: 8,
+        patientGender: 'female' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(2, 14, 30, 30),
+        reasonForVisit: 'Pediatric Fluoride Varnish & Sealants',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Harish V'],
+        patientName: 'Harish V',
+        patientPhone: '+919876543119',
+        patientAge: 48,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(2, 16, 0, 60),
+        reasonForVisit: '3-Unit PFM Bridge Cementation',
+        toothNumbers: [24, 25, 26]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Divya Mohan'],
+        patientName: 'Divya Mohan',
+        patientPhone: '+919876543122',
+        patientAge: 23,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(2, 17, 15, 30),
+        reasonForVisit: 'Orthodontic Elastic Bands Check',
+        toothNumbers: []
+      },
+
+      // ── THURSDAY (Day 3) ──────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Lakshmi Ramaswamy'],
+        patientName: 'Lakshmi Ramaswamy',
+        patientPhone: '+919876543120',
+        patientAge: 61,
+        patientGender: 'female' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(3, 9, 30, 45),
+        reasonForVisit: 'Re-Root Canal Therapy & GP Removal',
+        toothNumbers: [16]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Vishnu Vardhan'],
+        patientName: 'Vishnu Vardhan',
+        patientPhone: '+919876543121',
+        patientAge: 39,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(3, 10, 45, 45),
+        reasonForVisit: 'Sinus Lift & Bone Graft Consultation',
+        toothNumbers: [26]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Pooja Hegde'],
+        patientName: 'Pooja Hegde',
+        patientPhone: '+919876543124',
+        patientAge: 32,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(3, 11, 45, 30),
+        reasonForVisit: 'Teeth Whitening Shade Evaluation',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Sandeep Kurup'],
+        patientName: 'Sandeep Kurup',
+        patientPhone: '+919876543123',
+        patientAge: 27,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(3, 15, 0, 60),
+        reasonForVisit: 'Wisdom Tooth Surgical Disimpaction',
+        toothNumbers: [48]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Vinod K'],
+        patientName: 'Vinod K',
+        patientPhone: '+919876543125',
+        patientAge: 44,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(3, 16, 30, 45),
+        reasonForVisit: 'Crown Marginal Margin Polishing',
+        toothNumbers: [35]
+      },
+
+      // ── FRIDAY (Day 4) ────────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Ajith Kumar P'],
+        patientName: 'Ajith Kumar P',
+        patientPhone: '+919876543101',
+        patientAge: 35,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(4, 9, 15, 45),
+        reasonForVisit: 'RCT Obturation & Core Build-Up',
+        toothNumbers: [36]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Rahul Menon'],
+        patientName: 'Rahul Menon',
+        patientPhone: '+919876543102',
+        patientAge: 24,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(4, 10, 15, 60),
+        reasonForVisit: 'Final Crown Preparation & Digital Scanner',
+        toothNumbers: [16]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Mohammed Irfan'],
+        patientName: 'Mohammed Irfan',
+        patientPhone: '+919876543103',
+        patientAge: 28,
+        patientGender: 'male' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(4, 11, 30, 45),
+        reasonForVisit: 'Interproximal Reduction (IPR) & Aligner Set 2',
+        toothNumbers: [11, 21]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Aathira N'],
+        patientName: 'Aathira N',
+        patientPhone: '+919876543104',
+        patientAge: 16,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(4, 14, 0, 30),
+        reasonForVisit: 'Space Maintainer Delivery & Check',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Dr. Anita Roy'],
+        patientName: 'Dr. Anita Roy',
+        patientPhone: '+919876543105',
+        patientAge: 42,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(4, 15, 30, 45),
+        reasonForVisit: 'Occlusal Equilibrium & TMJ Assessment',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Gokul Das'],
+        patientName: 'Gokul Das',
+        patientPhone: '+919876543109',
+        patientAge: 38,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(4, 17, 0, 45),
+        reasonForVisit: 'Endodontic Canal Medication Change',
+        toothNumbers: [26]
+      },
+
+      // ── SATURDAY (Day 5) ──────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Fatima Zahra'],
+        patientName: 'Fatima Zahra',
+        patientPhone: '+919876543110',
+        patientAge: 29,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(5, 9, 30, 45),
+        reasonForVisit: 'Veneer Try-In & Aesthetic Approval',
+        toothNumbers: [11, 21]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Kavita Sundaram'],
+        patientName: 'Kavita Sundaram',
+        patientPhone: '+919876543106',
+        patientAge: 31,
+        patientGender: 'female' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(5, 10, 30, 45),
+        reasonForVisit: 'Direct Composite Inlay Polishing',
+        toothNumbers: [21, 22]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Sanjay Varma'],
+        patientName: 'Sanjay Varma',
+        patientPhone: '+919876543107',
+        patientAge: 50,
+        patientGender: 'male' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(5, 11, 45, 45),
+        reasonForVisit: 'Implant Healing Cap Tightening',
+        toothNumbers: [47]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Ananya Nair'],
+        patientName: 'Ananya Nair',
+        patientPhone: '+919876543108',
+        patientAge: 27,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(5, 14, 0, 45),
+        reasonForVisit: 'Clear Aligner Progress Tracking Scan',
+        toothNumbers: [13, 23]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Vigneshwaran R'],
+        patientName: 'Vigneshwaran R',
+        patientPhone: '+919876543111',
+        patientAge: 33,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(5, 15, 30, 30),
+        reasonForVisit: 'Periodontal Maintenance Scaling',
+        toothNumbers: []
+      },
+
+      // ── SUNDAY (Day 6) ────────────────────────────────────────────────────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Karthik S'],
+        patientName: 'Karthik S',
+        patientPhone: '+919876543113',
+        patientAge: 22,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(6, 10, 0, 30),
+        reasonForVisit: 'Emergency Dental Consultation',
+        toothNumbers: [36]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Deepa Krishnan'],
+        patientName: 'Deepa Krishnan',
+        patientPhone: '+919876543112',
+        patientAge: 45,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        ...createSlot(6, 11, 0, 45),
+        reasonForVisit: 'Aligners Delivery & Patient Guidance',
+        toothNumbers: []
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Neha Sharma'],
+        patientName: 'Neha Sharma',
+        patientPhone: '+919876543116',
+        patientAge: 26,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        ...createSlot(6, 12, 0, 30),
+        reasonForVisit: 'Occlusal Contact Check & Polish',
+        toothNumbers: [14]
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Arun Prasad'],
+        patientName: 'Arun Prasad',
+        patientPhone: '+919876543117',
+        patientAge: 34,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        ...createSlot(6, 15, 0, 30),
+        reasonForVisit: 'Desensitizing Treatment & Fluoride Application',
+        toothNumbers: [12, 22]
       }
     ];
 
     await DentalAppointment.insertMany(mockAppointments);
 
-    // 3. Sample Dental Invoices
+    // 3. Sample Dental Invoices Across Week
     const mockInvoices = [
-      {
-        tenantId,
-        branchId: 'branch_calicut',
-        invoiceNumber: 'INV-2026-1042',
-        customerId: customerMap['Ajith Kumar P'],
-        patientName: 'Ajith Kumar P',
-        patientPhone: '+919876543101',
-        doctorId: 'doc_manoj',
-        doctorName: 'Dr. Manoj',
-        date: new Date(),
-        lineItems: [
-          {
-            procedureCode: 'RCT-36',
-            description: 'Molar Root Canal Treatment (Stage 1)',
-            toothNumbers: [36],
-            unitPrice: 3500,
-            discount: 0,
-            labCost: 0,
-            netAmount: 3500
-          }
-        ],
-        totalAmount: 3500,
-        discountTotal: 0,
-        grandTotal: 3500,
-        payments: [
-          { amount: 1500, mode: 'upi', transactionRef: 'UPI-98421034', paidAt: new Date() }
-        ],
-        paidAmount: 1500,
-        pendingDue: 2000,
-        status: 'partial'
-      },
-      {
-        tenantId,
-        branchId: 'branch_calicut',
-        invoiceNumber: 'INV-2026-1041',
-        customerId: customerMap['Aathira N'],
-        patientName: 'Aathira N',
-        patientPhone: '+919876543104',
-        doctorId: 'doc_manoj',
-        doctorName: 'Dr. Manoj',
-        date: new Date(),
-        lineItems: [
-          {
-            procedureCode: 'SCALING',
-            description: 'Full Mouth Ultrasonic Scaling & Polish',
-            toothNumbers: [],
-            unitPrice: 1500,
-            discount: 200,
-            labCost: 0,
-            netAmount: 1300
-          }
-        ],
-        totalAmount: 1300,
-        discountTotal: 0,
-        grandTotal: 1300,
-        payments: [
-          { amount: 1300, mode: 'cash', paidAt: new Date() }
-        ],
-        paidAmount: 1300,
-        pendingDue: 0,
-        status: 'paid'
-      },
       {
         tenantId,
         branchId: 'branch_calicut',
@@ -2050,7 +2558,7 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         patientPhone: '+919876543102',
         doctorId: 'doc_priya',
         doctorName: 'Dr. Priya',
-        date: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        date: new Date(monday.getTime() + 1 * 24 * 60 * 60 * 1000),
         lineItems: [
           {
             procedureCode: 'ZIRCONIA-CRN',
@@ -2079,12 +2587,229 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
           status: 'submitted',
           claimReferenceNumber: 'CLM-SH-9921'
         }
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1041',
+        customerId: customerMap['Aathira N'],
+        patientName: 'Aathira N',
+        patientPhone: '+919876543104',
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        date: new Date(monday.getTime()),
+        lineItems: [
+          {
+            procedureCode: 'SCALING',
+            description: 'Full Mouth Ultrasonic Scaling & Polish',
+            toothNumbers: [],
+            unitPrice: 1500,
+            discount: 200,
+            labCost: 0,
+            netAmount: 1300
+          }
+        ],
+        totalAmount: 1300,
+        discountTotal: 0,
+        grandTotal: 1300,
+        payments: [
+          { amount: 1300, mode: 'cash', paidAt: new Date() }
+        ],
+        paidAmount: 1300,
+        pendingDue: 0,
+        status: 'paid'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1042',
+        customerId: customerMap['Ajith Kumar P'],
+        patientName: 'Ajith Kumar P',
+        patientPhone: '+919876543101',
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        date: new Date(monday.getTime()),
+        lineItems: [
+          {
+            procedureCode: 'RCT-36',
+            description: 'Molar Root Canal Treatment (Stage 1)',
+            toothNumbers: [36],
+            unitPrice: 3500,
+            discount: 0,
+            labCost: 0,
+            netAmount: 3500
+          }
+        ],
+        totalAmount: 3500,
+        discountTotal: 0,
+        grandTotal: 3500,
+        payments: [
+          { amount: 1500, mode: 'upi', transactionRef: 'UPI-98421034', paidAt: new Date() }
+        ],
+        paidAmount: 1500,
+        pendingDue: 2000,
+        status: 'partial'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1043',
+        customerId: customerMap['Fatima Zahra'],
+        patientName: 'Fatima Zahra',
+        patientPhone: '+919876543110',
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        date: new Date(monday.getTime() + 1 * 24 * 60 * 60 * 1000),
+        lineItems: [
+          {
+            procedureCode: 'VENEER-MOCK',
+            description: 'Porcelain Veneer Smile Design Mockup',
+            toothNumbers: [11, 21],
+            unitPrice: 4500,
+            discount: 0,
+            labCost: 1000,
+            netAmount: 4500
+          }
+        ],
+        totalAmount: 4500,
+        discountTotal: 0,
+        grandTotal: 4500,
+        payments: [
+          { amount: 4500, mode: 'upi', transactionRef: 'UPI-FZ-1092', paidAt: new Date() }
+        ],
+        paidAmount: 4500,
+        pendingDue: 0,
+        status: 'paid'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1044',
+        customerId: customerMap['Mohammed Irfan'],
+        patientName: 'Mohammed Irfan',
+        patientPhone: '+919876543103',
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        date: new Date(monday.getTime()),
+        lineItems: [
+          {
+            procedureCode: 'ALIGNER-STG1',
+            description: 'Clear Aligners Stage 1 Treatment Kit',
+            toothNumbers: [11, 21],
+            unitPrice: 45000,
+            discount: 5000,
+            labCost: 18000,
+            netAmount: 40000
+          }
+        ],
+        totalAmount: 40000,
+        discountTotal: 0,
+        grandTotal: 40000,
+        payments: [
+          { amount: 15000, mode: 'card', transactionRef: 'CARD-POS-8891', paidAt: new Date() }
+        ],
+        paidAmount: 15000,
+        pendingDue: 25000,
+        status: 'partial'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1045',
+        customerId: customerMap['Gokul Das'],
+        patientName: 'Gokul Das',
+        patientPhone: '+919876543109',
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        date: new Date(monday.getTime() + 1 * 24 * 60 * 60 * 1000),
+        lineItems: [
+          {
+            procedureCode: 'PULP-26',
+            description: 'Emergency Pulpectomy & Canal Debridement',
+            toothNumbers: [26],
+            unitPrice: 2200,
+            discount: 0,
+            labCost: 0,
+            netAmount: 2200
+          }
+        ],
+        totalAmount: 2200,
+        discountTotal: 0,
+        grandTotal: 2200,
+        payments: [
+          { amount: 2200, mode: 'cash', paidAt: new Date() }
+        ],
+        paidAmount: 2200,
+        pendingDue: 0,
+        status: 'paid'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1046',
+        customerId: customerMap['Dr. Anita Roy'],
+        patientName: 'Dr. Anita Roy',
+        patientPhone: '+919876543105',
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        date: new Date(monday.getTime()),
+        lineItems: [
+          {
+            procedureCode: 'ZIRCONIA-CRN',
+            description: 'Zirconia Crown Final Cementation',
+            toothNumbers: [46],
+            unitPrice: 8500,
+            discount: 0,
+            labCost: 2000,
+            netAmount: 8500
+          }
+        ],
+        totalAmount: 8500,
+        discountTotal: 0,
+        grandTotal: 8500,
+        payments: [
+          { amount: 8500, mode: 'card', transactionRef: 'CARD-AR-9932', paidAt: new Date() }
+        ],
+        paidAmount: 8500,
+        pendingDue: 0,
+        status: 'paid'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        invoiceNumber: 'INV-2026-1047',
+        customerId: customerMap['Sandeep Kurup'],
+        patientName: 'Sandeep Kurup',
+        patientPhone: '+919876543123',
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        date: new Date(monday.getTime() + 3 * 24 * 60 * 60 * 1000),
+        lineItems: [
+          {
+            procedureCode: 'DISIMPACT-48',
+            description: 'Surgical Disimpaction of Mandibular 3rd Molar',
+            toothNumbers: [48],
+            unitPrice: 5500,
+            discount: 500,
+            labCost: 0,
+            netAmount: 5000
+          }
+        ],
+        totalAmount: 5000,
+        discountTotal: 0,
+        grandTotal: 5000,
+        payments: [
+          { amount: 5000, mode: 'upi', transactionRef: 'UPI-SK-7741', paidAt: new Date() }
+        ],
+        paidAmount: 5000,
+        pendingDue: 0,
+        status: 'paid'
       }
     ];
 
     await DentalInvoice.insertMany(mockInvoices);
 
-    // 4. Sample FDI Odontogram Records for Ajith Kumar P
+    // 4. Sample FDI Odontogram Records
     const mockTeeth = [
       {
         tenantId,
@@ -2109,12 +2834,118 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         surfaces: { mesial: 'sound', distal: 'sound', occlusal: 'sound', buccal: 'sound', lingual: 'sound' },
         condition: 'missing',
         notes: 'Extracted 5 years ago, implant advised'
+      },
+      {
+        tenantId,
+        customerId: customerMap['Rahul Menon'],
+        toothNumber: 16,
+        surfaces: { mesial: 'caries', distal: 'sound', occlusal: 'caries', buccal: 'sound', lingual: 'sound' },
+        condition: 'rct_active',
+        notes: 'Root canal stage 2 shaping in progress'
+      },
+      {
+        tenantId,
+        customerId: customerMap['Fatima Zahra'],
+        toothNumber: 11,
+        surfaces: { mesial: 'sound', distal: 'sound', occlusal: 'sound', buccal: 'caries', lingual: 'sound' },
+        condition: 'healthy',
+        notes: 'Enamel hypoplasia on labial surface, veneer indicated'
+      },
+      {
+        tenantId,
+        customerId: customerMap['Gokul Das'],
+        toothNumber: 26,
+        surfaces: { mesial: 'sound', distal: 'sound', occlusal: 'caries', buccal: 'sound', lingual: 'sound' },
+        condition: 'rct_active',
+        notes: 'Deep dentinal caries with irreversible pulpitis'
       }
     ];
 
     await DentalToothRecord.insertMany(mockTeeth);
 
-    return res.status(201).json({ message: 'Seeded Dentobees mock dental dataset successfully', seeded: true });
+    // 5. Sample Dental Lab Orders
+    const mockLabOrders = [
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Rahul Menon'],
+        patientName: 'Rahul Menon',
+        patientPhone: '+919876543102',
+        toothNumbers: [16],
+        itemType: 'Zirconia Crown',
+        shade: 'A2',
+        labName: 'DentCare Dental Lab',
+        cost: 2200,
+        sentDate: new Date(monday.getTime() - 2 * 24 * 60 * 60 * 1000),
+        expectedDate: new Date(monday.getTime() + 3 * 24 * 60 * 60 * 1000),
+        status: 'in_fabrication',
+        notes: 'Translucent multilayer zirconia, verify occlusal clearance'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Mohammed Irfan'],
+        patientName: 'Mohammed Irfan',
+        patientPhone: '+919876543103',
+        toothNumbers: [11, 21],
+        itemType: 'Clear Aligner Set',
+        shade: 'Bleach',
+        labName: 'Illusion Aligners',
+        cost: 18000,
+        sentDate: new Date(monday.getTime()),
+        expectedDate: new Date(monday.getTime() + 7 * 24 * 60 * 60 * 1000),
+        status: 'sent_to_lab',
+        notes: 'Upper & lower 18-step aligner series'
+      }
+    ];
+
+    await DentalLabOrder.insertMany(mockLabOrders);
+
+    // 6. Sample Dental Prescriptions
+    const mockPrescriptions = [
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Ajith Kumar P'],
+        patientName: 'Ajith Kumar P',
+        patientPhone: '+919876543101',
+        patientAge: 35,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        doctorRegNo: 'KDC-14892',
+        diagnosis: 'Acute Periapical Abscess (Tooth 36)',
+        clinicalFindings: 'Localized swelling, tenderness on percussion, cold test negative',
+        allergiesNoted: ['Penicillin (mild rash reported)'],
+        date: new Date(monday.getTime()),
+        items: [
+          {
+            medicineName: 'Amoxicillin + Clavulanic Acid (Augmentin 625)',
+            genericComposition: 'Amoxicillin 500mg + Clavulanic Acid 125mg',
+            dosage: '1-0-1 (After Meals)',
+            duration: '5 Days',
+            instructions: 'Take after meals with plenty of water. Complete full course.'
+          },
+          {
+            medicineName: 'Aceclofenac + Paracetamol (Zerodol-P)',
+            genericComposition: 'Aceclofenac 100mg + Paracetamol 325mg',
+            dosage: '1-0-1 (SOS for Pain)',
+            duration: '3 Days',
+            instructions: 'Take after food if toothache persists.'
+          }
+        ]
+      }
+    ];
+
+    await DentalPrescription.insertMany(mockPrescriptions);
+
+    return res.status(201).json({
+      message: 'Seeded complete week Dentobees mock dental dataset successfully',
+      seeded: true,
+      appointmentsCount: mockAppointments.length,
+      invoicesCount: mockInvoices.length,
+      patientsCount: samplePatients.length
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

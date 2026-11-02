@@ -126,6 +126,27 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   // Selected Appointment Flyout / Modal
   const [selectedAppointment, setSelectedAppointment] = useState<DentalAppointment | null>(null);
 
+  // Reload / Reseed Complete Week Appointments State
+  const [isReloadingWeek, setIsReloadingWeek] = useState(false);
+  const [reloadBanner, setReloadBanner] = useState<string | null>(null);
+
+  const handleReloadWeekData = async () => {
+    if (isReloadingWeek) return;
+    setIsReloadingWeek(true);
+    setReloadBanner(null);
+    try {
+      const res = await apiClient('/api/dental/seed-mock?reset=true', { method: 'POST' });
+      onRefresh();
+      const count = res?.appointmentsCount || 40;
+      setReloadBanner(`Complete week schedule reloaded successfully (${count} appointments across Mon-Sun).`);
+      setTimeout(() => setReloadBanner(null), 6000);
+    } catch (err: any) {
+      alert(`Could not reload week appointments: ${err.message || 'Unknown error'}`);
+    } finally {
+      setIsReloadingWeek(false);
+    }
+  };
+
   // New Booking Modal State
   const [isNewBookingOpen, setIsNewBookingOpen] = useState(false);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
@@ -890,6 +911,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
+            {/* Reload Complete Week Data Button */}
+            <button
+              type="button"
+              onClick={handleReloadWeekData}
+              disabled={isReloadingWeek}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+              title="Reload complete week appointments (Monday to Sunday) across all operatories"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isReloadingWeek ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">{isReloadingWeek ? 'Reloading...' : 'Reload Week'}</span>
+              <span className="md:hidden">Week</span>
+            </button>
+
             {/* + NEW BOOKING Button */}
             <button
               type="button"
@@ -922,6 +956,20 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Reload Week Confirmation Banner */}
+        {reloadBanner && (
+          <div className="flex items-center justify-between px-3 py-2 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 rounded-xl text-xs text-teal-800 dark:text-teal-200">
+            <span className="font-semibold">{reloadBanner}</span>
+            <button
+              type="button"
+              onClick={() => setReloadBanner(null)}
+              className="text-teal-600 dark:text-teal-400 hover:text-teal-900 text-xs font-bold ml-2 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Row 2: Mode-Specific Filters & Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
@@ -972,6 +1020,18 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <option value="in_process">In Chair</option>
                 <option value="checked_in">Checked In</option>
               </select>
+
+              {/* Reload Week Data Button (Compact) */}
+              <button
+                type="button"
+                onClick={handleReloadWeekData}
+                disabled={isReloadingWeek}
+                className="flex items-center gap-1 px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg text-xs font-medium text-teal-700 dark:text-teal-400 transition cursor-pointer shrink-0 disabled:opacity-50"
+                title="Reload Complete Week (Mon - Sun)"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isReloadingWeek ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Reload Week</span>
+              </button>
 
               {/* Refresh Button */}
               <button
@@ -1070,6 +1130,17 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <option value="doc_priya">Dr. Priya</option>
                     <option value="doc_suresh">Dr. Suresh</option>
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={handleReloadWeekData}
+                    disabled={isReloadingWeek}
+                    className="flex items-center gap-1 px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg text-xs font-medium text-teal-700 dark:text-teal-400 transition cursor-pointer shrink-0 disabled:opacity-50"
+                    title="Reload Complete Week (Mon - Sun)"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isReloadingWeek ? 'animate-spin' : ''}`} />
+                    <span className="hidden lg:inline">Reload Week</span>
+                  </button>
 
                   <button
                     type="button"
