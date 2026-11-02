@@ -18,7 +18,7 @@ export function initRedis(): Redis | null {
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
       lazyConnect: true,
-      retryStrategy: (times) => {
+      retryStrategy: (times: number) => {
         // Backoff retry: 500ms, 1s, 2s up to 10s maximum
         if (times > 5) {
           // Cease aggressive reconnect attempts after 5 tries, retry every 30s
@@ -49,7 +49,7 @@ export function initRedis(): Redis | null {
     });
 
     // Attempt initial connect asynchronously without blocking server boot
-    client.connect().catch((err) => {
+    client.connect().catch((err: any) => {
       isRedisReady = false;
       console.log(`ℹ️ [Redis Info] Local/Remote Redis not reachable (${err.message}). Defaulting to in-memory cache & pacer.`);
     });

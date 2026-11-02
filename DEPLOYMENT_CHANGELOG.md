@@ -308,6 +308,18 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 27. Redis Client Callback Strict Type Hardening
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 02 November 2026 13:20 IST
+* **What was added**:
+  * Added explicit type annotations in `kernel-os/src/core/resilience/redisClient.ts`:
+    * Typed `retryStrategy: (times: number) =>` explicitly to resolve `TS7006: Parameter 'times' implicitly has an 'any' type`.
+    * Typed `client.connect().catch((err: any) =>` explicitly to resolve `TS7006: Parameter 'err' implicitly has an 'any' type`.
+* **Why it was added**: When compiling under strict TypeScript mode (`"strict": true` / `"noImplicitAny": true`), callback parameters without explicit annotations trigger compiler errors during dev server boot and CI/CD pipelines.
+* **Decision Rationale**: Hardening callback parameter types ensures cross-environment compilation consistency across all developer machines and remote build targets without runtime overhead.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
