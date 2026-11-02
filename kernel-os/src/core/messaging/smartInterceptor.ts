@@ -15,6 +15,7 @@ import {
   trackTierCapacity
 } from '../resilience/circuitBreaker';
 import { leakyBucketPacer } from '../resilience/rateLimiter';
+import { systemLogService } from '../logging';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 
@@ -340,6 +341,28 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     } catch (apiErr: any) {
       const errData = apiErr.response?.data?.error;
       const errorCode = errData?.code;
+
+      // Log structured error with client-facing resolution playbook
+      systemLogService.logError(
+        'CHANNELS',
+        'META_API_SEND_FAILED',
+        `Meta message delivery failure to +${cleanPhone}: ${errData?.message || apiErr.message}`,
+        apiErr,
+        {
+          tenantId: tenant._id,
+          tenantSlug: tenant.slug,
+          details: {
+            phone: cleanPhone,
+            errorCode,
+            channelId: channel.channelId,
+            phoneNumberId: channel.phoneNumberId
+          },
+          target: {
+            type: 'message_recipient',
+            id: cleanPhone
+          }
+        }
+      );
 
       // Meta error code 131042 / 131031: WABA payment issue or account maintenance -> Trip Circuit Breaker
       if (errorCode === 131042 || errorCode === 131031) {

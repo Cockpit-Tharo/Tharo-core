@@ -10,6 +10,7 @@ import WalletTransaction from '../wallet/WalletTransaction';
 import { creditTenantWallet } from '../wallet/walletService';
 import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
 import { replayDeadLetter } from '../webhook/webhookRouter';
+import { systemLogService, SystemEventLog } from '../logging';
 
 const router = Router();
 
@@ -111,6 +112,27 @@ router.post('/tenants', async (req: Request, res: Response) => {
       });
     }
 
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'TENANT',
+      action: 'TENANT_CREATED',
+      summary: `New practice tenant "${tenant.name}" (${slug}, ${vertical}, ${planTier}) provisioned.`,
+      tenantId: tenant._id,
+      tenantSlug: slug,
+      req,
+      details: {
+        vertical,
+        planTier,
+        adminEmail,
+        initialWalletCredit
+      },
+      target: {
+        type: 'tenant',
+        id: tenant._id.toString(),
+        name: tenant.name
+      }
+    });
+
     console.log(`[Admin] New tenant created: ${slug} (${vertical}) by ${req.user!.email}`);
 
     return res.status(201).json({
@@ -190,6 +212,26 @@ router.post('/tenants/:tenantId/channels', async (req: Request, res: Response) =
     });
 
     await tenant.save();
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CHANNELS',
+      action: 'CHANNEL_CONNECTED',
+      summary: `WhatsApp number ${parse.data.displayPhoneNumber} added to tenant "${tenant.slug}".`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: {
+        wabaId: parse.data.wabaId,
+        phoneNumberId: parse.data.phoneNumberId,
+        label: parse.data.label
+      },
+      target: {
+        type: 'channel',
+        id: parse.data.phoneNumberId,
+        name: parse.data.displayPhoneNumber
+      }
+    });
 
     // Trigger immediate template sync for this tenant's new WABA
     syncTenantTemplates(tenant._id.toString()).catch(err => {
@@ -292,6 +334,26 @@ router.post('/tenants/:tenantId/channels/embedded-signup', async (req: Request, 
 
     await tenant.save();
 
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CHANNELS',
+      action: 'CHANNEL_EMBEDDED_SIGNUP',
+      summary: `Meta Embedded Signup finished: ${primaryPhone.display_phone_number} connected to "${tenant.slug}".`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: {
+        wabaId: targetWabaId,
+        phoneNumberId: primaryPhone.id,
+        tier: primaryPhone.throughput?.level || 'TIER_250'
+      },
+      target: {
+        type: 'channel',
+        id: primaryPhone.id,
+        name: primaryPhone.display_phone_number
+      }
+    });
+
     // Trigger immediate template sync
     syncTenantTemplates(tenant._id.toString()).catch(console.error);
 
@@ -329,6 +391,27 @@ router.post('/tenants/:tenantId/wallet/recharge', async (req: Request, res: Resp
       reference: parse.data.reference,
       category: 'manual_recharge',
       performedBy: req.user!.userId
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'BILLING',
+      action: 'WALLET_RECHARGE',
+      summary: `Practice wallet credited with ₹${parse.data.amount} for tenant "${tenant.slug}". New balance: ₹${result.balanceAfter}.`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: {
+        amount: parse.data.amount,
+        balanceBefore: result.balanceBefore,
+        balanceAfter: result.balanceAfter,
+        reference: parse.data.reference
+      },
+      target: {
+        type: 'wallet',
+        id: tenant._id.toString(),
+        name: tenant.name
+      }
     });
 
     console.log(`[Admin] Wallet recharged ₹${parse.data.amount} for tenant ${tenant.slug} by ${req.user!.email}`);
@@ -381,6 +464,25 @@ router.post('/tenants/:tenantId/invite', async (req: Request, res: Response) => 
       isActive: true
     });
 
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'TENANT',
+      action: 'TENANT_USER_INVITED',
+      summary: `User "${user.name}" (${user.email}) invited as ${user.role} to practice "${tenant.slug}".`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: {
+        role: user.role,
+        assignedQueues: user.assignedQueues
+      },
+      target: {
+        type: 'user',
+        id: user._id.toString(),
+        name: user.name
+      }
+    });
+
     return res.status(201).json({
       message: 'User invited successfully.',
       user: { id: user._id, name: user.name, email: user.email, role: user.role }
@@ -402,6 +504,21 @@ router.delete('/tenants/:tenantId', async (req: Request, res: Response) => {
 
     // Deactivate all users of this tenant
     await User.updateMany({ tenantId: req.params.tenantId }, { isActive: false });
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'TENANT',
+      action: 'TENANT_DEACTIVATED',
+      summary: `Practice tenant "${tenant.slug}" deactivated and all associated user accounts suspended.`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      target: {
+        type: 'tenant',
+        id: tenant._id.toString(),
+        name: tenant.slug
+      }
+    });
 
     console.log(`[Admin] Tenant ${tenant.slug} deactivated by ${req.user!.email}`);
     return res.status(200).json({ message: `Tenant "${tenant.slug}" has been deactivated.` });
@@ -439,7 +556,158 @@ router.get('/deadletter', async (req: Request, res: Response) => {
 router.post('/deadletter/:id/replay', async (req: Request, res: Response) => {
   try {
     const result = await replayDeadLetter(req.params.id);
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'WEBHOOK',
+      action: 'DEADLETTER_REPLAYED',
+      summary: `Dead letter webhook record "${req.params.id}" manually replayed by ${req.user!.email}.`,
+      req,
+      details: {
+        deadLetterId: req.params.id,
+        result
+      },
+      target: {
+        type: 'webhook_deadletter',
+        id: req.params.id
+      }
+    });
+
     return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/admin/logs :  List & Search System Audit Logs (SUPER_ADMIN) ───
+router.get('/logs', async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 25), 100);
+    const skip = (page - 1) * limit;
+
+    const query: any = {};
+
+    if (req.query.level && req.query.level !== 'ALL') {
+      query.level = req.query.level;
+    }
+    if (req.query.category && req.query.category !== 'ALL') {
+      query.category = req.query.category;
+    }
+    if (req.query.tenantId) {
+      query.tenantId = req.query.tenantId;
+    }
+    if (req.query.action) {
+      query.action = req.query.action;
+    }
+    if (req.query.startDate || req.query.endDate) {
+      query.timestamp = {};
+      if (req.query.startDate) query.timestamp.$gte = new Date(req.query.startDate as string);
+      if (req.query.endDate) query.timestamp.$lte = new Date(req.query.endDate as string);
+    }
+    if (req.query.search) {
+      const searchRegex = new RegExp(String(req.query.search).trim(), 'i');
+      query.$or = [
+        { summary: searchRegex },
+        { action: searchRegex },
+        { tenantSlug: searchRegex },
+        { 'actor.email': searchRegex },
+        { 'actor.name': searchRegex },
+        { 'clientResolution.incidentReferenceCode': searchRegex },
+        { 'clientResolution.friendlyTitle': searchRegex }
+      ];
+    }
+
+    const [logs, total] = await Promise.all([
+      SystemEventLog.find(query)
+        .sort({ timestamp: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      SystemEventLog.countDocuments(query)
+    ]);
+
+    return res.status(200).json({
+      logs,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit)
+    });
+  } catch (err: any) {
+    console.error('[Admin] Query logs error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/admin/logs/stats :  24h Diagnostic KPI Summary ────────────────
+router.get('/logs/stats', async (_req: Request, res: Response) => {
+  try {
+    const past24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [totalEvents, errorCount, securityAlerts, categoryBreakdown, topTenants] = await Promise.all([
+      SystemEventLog.countDocuments({ timestamp: { $gte: past24h } }),
+      SystemEventLog.countDocuments({ timestamp: { $gte: past24h }, level: 'ERROR' }),
+      SystemEventLog.countDocuments({ timestamp: { $gte: past24h }, level: 'SECURITY' }),
+      SystemEventLog.aggregate([
+        { $match: { timestamp: { $gte: past24h } } },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+        { $sort: { count: -1 } }
+      ]),
+      SystemEventLog.aggregate([
+        { $match: { timestamp: { $gte: past24h }, tenantSlug: { $ne: null } } },
+        { $group: { _id: '$tenantSlug', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 }
+      ])
+    ]);
+
+    return res.status(200).json({
+      window: '24h',
+      totalEvents,
+      errorCount,
+      securityAlerts,
+      categoryBreakdown: categoryBreakdown.reduce((acc: any, curr: any) => {
+        acc[curr._id] = curr.count;
+        return acc;
+      }, {}),
+      topTenants: topTenants.map((t: any) => ({ tenantSlug: t._id, eventCount: t.count }))
+    });
+  } catch (err: any) {
+    console.error('[Admin] Log stats error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/admin/logs/:id :  Single Event Detailed Inspection ─────────────
+router.get('/logs/:id', async (req: Request, res: Response) => {
+  try {
+    const log = await SystemEventLog.findById(req.params.id).lean();
+    if (!log) {
+      return res.status(404).json({ error: 'System log event not found.' });
+    }
+    return res.status(200).json({ log });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/admin/tenant-alerts/:tenantId : Active Client-Facing Issues ────
+router.get('/tenant-alerts/:tenantId', async (req: Request, res: Response) => {
+  try {
+    const past7Days = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const alerts = await SystemEventLog.find({
+      tenantId: req.params.tenantId,
+      level: { $in: ['ERROR', 'WARN'] },
+      timestamp: { $gte: past7Days },
+      clientResolution: { $exists: true }
+    })
+      .select('timestamp level category action summary clientResolution')
+      .sort({ timestamp: -1 })
+      .limit(10)
+      .lean();
+
+    return res.status(200).json({ alerts });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

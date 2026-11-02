@@ -17,7 +17,6 @@ import {
   Clock,
   Activity,
   Layers,
-  ArrowUpRight,
   Lock,
   Radio,
   Cpu,
@@ -352,7 +351,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {walletNotice && (
                 <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 text-xs font-semibold flex items-center justify-between">
                   <span>{walletNotice}</span>
-                  <button onClick={() => setWalletNotice(null)} className="font-bold ml-2">✕</button>
+                  <button onClick={() => setWalletNotice(null)} className="font-bold ml-2 text-slate-500 hover:text-slate-800 transition">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 

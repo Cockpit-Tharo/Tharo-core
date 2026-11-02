@@ -10,6 +10,7 @@ import {
   hashRefreshToken
 } from './authService';
 import { requireAuth } from './authMiddleware';
+import { systemLogService } from '../logging';
 
 const router = Router();
 
@@ -73,6 +74,18 @@ router.post('/login', async (req: Request, res: Response) => {
       sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
     });
+
+    if (user.role === 'SUPER_ADMIN') {
+      systemLogService.logSecurity('AUTH', 'SUPERADMIN_LOGIN', `Super Admin "${user.name}" (${user.email}) authenticated into platform.`, {
+        actor: {
+          userId: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role
+        },
+        req
+      });
+    }
 
     return res.status(200).json({
       accessToken,

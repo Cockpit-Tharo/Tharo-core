@@ -355,25 +355,91 @@ All team members contributing to Tharo Core must append their entries adhering t
     * Implemented an internal navigation state stack (`navHistory`) tracking transitions across active tabs (`TabType`), dental clinical sub-tabs (`dentalSubTab`), and active customer selections (`activeCustomer`).
     * Added `handleGoBack()` that pops the history stack to accurately restore the exact previous tab and sub-view without losing context, falling back to the Dental default dashboard or browser history when the stack is empty.
     * Wrapped tab navigation (`handleNavigateTab`) and dental sub-tab navigation (`handleNavigateDentalSubTab`) to seamlessly push previous views onto the stack.
-  * **Uniform "Back" Navigation Buttons Across All Sections**:
-    * Added tactile, uniform back buttons featuring Lucide's `ArrowLeft` icon with consistent responsive styling:
-      * Global Top Navigation Header (`Header.tsx`) for both desktop and mobile headers.
-      * Dental Practice Hub (`DentalHubView.tsx`) within the unified action bar.
-      * Dental Appointments Split View (`AppointmentsSplitView.tsx`) next to the Appointments title.
-      * Live Customer Chats & WhatsApp Inbox (`ChatsView.tsx`) in the conversation search header.
-      * Meta Ads, CAPI, Webhook & Clinical Connectors (`ConnectorsView.tsx`) next to the module filter pills.
-      * Visual Workflow Automation Builder (`AutomationView.tsx`) in both mobile and desktop toolbars.
-      * WhatsApp Broadcasts (`BroadcastView.tsx`) in the action toolbar.
-      * WhatsApp Message Templates (`TemplatesView.tsx`) in the template filter command strip.
-      * Audience & Lead Segments (`SegmentsView.tsx`) in the segmented filter bar.
-      * Clinical & Marketing Calendar (`CalendarView.tsx`) in the date control strip.
-      * Inbound Simulator & Webhook Engine (`SimulatorView.tsx`) in the simulator control strip.
-      * AI Suggestions & Smart Actions (`SuggestionsView.tsx`) in the suggestions header.
+  * **Single Primary "Back" Button in Global Header (`Header.tsx`)**:
+    * Retained a single tactile, uniform back button featuring Lucide's `ArrowLeft` icon located exclusively in the top navigation header (`Header.tsx`) for both desktop and mobile views.
+    * Removed duplicate inner back buttons from individual page/sub-view headers (`DentalHubView`, `AppointmentsSplitView`, `ChatsView`, `ConnectorsView`, `AutomationView`, `BroadcastView`, `TemplatesView`, `SegmentsView`, `CalendarView`, `SimulatorView`, `SuggestionsView`), ensuring a clean layout without vertical button stacking.
 * **Why it was added**:
-  * Clinical staff and operators moving between deep views (such as reviewing an appointment, jumping into a patient's WhatsApp chat, checking automation status, or configuring templates) lacked an intuitive single-click way to return to their previous screen without manually searching tabs and resetting their workflow context.
+  * Having two back buttons stacked vertically (one in the top global header and another immediately below in the page action bar) created visual redundancy and confusion. Consolidating into a single button at the top header provides a clean, predictable navigation anchor across all screens.
 * **Decision Rationale**:
-  * Maintaining an in-memory history stack in `page.tsx` enables immediate, fluid back-navigation across complex sub-views and nested states without requiring bulky router parameters or state loss.
-  * Embedding the back button in both the global header and module-specific action bars ensures instant visibility and effortless thumb/mouse reachability across all screen sizes.
+  * Maintaining an in-memory history stack in `page.tsx` powers instant back-navigation without page reload or state loss.
+  * Placing a single back button in the persistent top header anchors navigation in an industry-standard location without encroaching on page-specific sub-header filters or module identities.
+
+---
+
+### 30. Enterprise Cluster Event, Audit & Error Resolution Management System
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 17:45 IST
+* **What was added**:
+  * **Dual-Perspective Architecture & Storage Management (`SystemEventLog.ts`)**:
+    * Implemented Mongoose model with compound shard routing key `{ shardTag: 1, _id: 1 }`, distributing tenant-specific logs (`tenantId`) and platform-wide events (`GLOBAL_CLUSTER`) uniformly across cluster shards.
+    * Added automated 90-Day Time-To-Live index (`expireAfterSeconds: 7,776,000`), permanently capping log collection size to under 4.5 MB (<1% of MongoDB Atlas M0 free tier).
+    * Dual-perspective document schema: preserves raw stack traces, HTTP codes, and upstream JSON for Super Admins, while embedding non-technical `clientResolution` playbooks for clinic receptionists.
+  * **Source-Level PII & Secret Redaction Engine (`sanitizer.ts`)**:
+    * Automatically intercepts and sanitizes passwords, OAuth tokens, and authorization headers (`Bearer ***`).
+    * Automatically masks Indian mobile numbers (`+91 9876 ***10`) and patient names (`R**** K****`).
+    * Redaction occurs at the root logger pipeline before strings are output to `stdout` (Render logs) or saved to database, guaranteeing that developer log inspection never leaks patient PII or secrets.
+  * **Universal Non-Technical Error Resolution Engine (`errorTaxonomy.ts`)**:
+    * Translates technical exceptions across 7 universal categories (Meta Cloud API, payment gateways, MongoDB duplicate keys, auth timeouts, media limits, rate limits, and unhandled 500s).
+    * Zero-jargon guarantee: technical error codes (e.g. `131031`, `E11000`) are translated into reassuring plain-English titles and explanations with operational impact statements.
+    * Generates human-friendly 6-character incident reference codes (e.g., `Ref: TH-8291`) for receptionists to quote to support.
+    * Provides ordered step-by-step resolution checklists and direct in-app Action CTAs (`[Open Meta Billing]`, `[Recharge Practice Wallet]`, `[Choose Approved Template]`).
+  * **Non-Blocking Telemetry Service (`systemLogService.ts`)**:
+    * Centralized singleton with asynchronous fire-and-forget execution.
+    * Backed by a 250-item in-memory ring buffer that queues events during database reconnects and flushes on connection recovery.
+    * Instrumented across `adminRouter.ts`, `authRouter.ts`, `smartInterceptor.ts`, `circuitBreaker.ts`, `redisClient.ts`, and `dentalRouter.ts`.
+  * **Super Admin & Client REST APIs (`adminRouter.ts`)**:
+    * `GET /api/admin/logs`: Paginated, filterable by level, category, tenant, action, date range, and text search.
+    * `GET /api/admin/logs/stats`: 24-hour summary of total events, critical errors, security alerts, and top active tenants.
+    * `GET /api/admin/logs/:id`: Complete single-event inspection.
+    * `GET /api/admin/tenant-alerts/:tenantId`: Client-safe active alerts for clinic dashboards.
+  * **Web UI Components**:
+    * `SystemLogsModal.tsx`: Dedicated Super Admin modal with KPI cards, severity pills, category filters, and dual-perspective tabs ("Client Resolution" vs "Technical Stack Trace").
+    * `ClientResolutionAlertBanner.tsx`: Non-intrusive dashboard alert banner displaying friendly titles and 1-click resolution buttons for clinic staff.
+    * `UserProfileModal.tsx`: Added "System Audit & Error Logs" action button accessible exclusively to `SUPER_ADMIN`.
+* **Why it was added**:
+  * Free-tier cluster storage (512 MB) requires strict, bounded logging of major milestones only, without micro-request bloat.
+  * Raw developer errors panic non-technical clinic staff and increase support overhead.
+  * In production, external developers viewing Render logs must never see unredacted patient phone numbers or API secrets, while platform owners require full root-cause visibility.
+* **Decision Rationale**:
+  * Redacting at the root pipeline protects all output streams (Render, console, database) uniformly without manual formatting per call.
+  * Storing both technical and non-technical representations in the same document allows Super Admins to view the exact experience the clinic saw alongside the underlying code trace.
+  * The 90-day TTL index guarantees zero maintenance and zero database cost ($0.00) under the free tier.
+
+---
+
+### 31. Clinical Lifecycle Telemetry, Milestone Rendering & Sidebar Navigation Relocation
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 19:00 IST
+* **What was added**:
+  * **Clinical Booking & Financial Lifecycle Instrumentation (`dentalRouter.ts`)**:
+    * Instrumented `POST /api/dental/appointments` with `APPOINTMENT_BOOKED` telemetry, recording patient details, doctor, dental chair, scheduled datetime, clinical reason for visit, and automated WhatsApp confirmation dispatch status.
+    * Added error capture logging with `APPOINTMENT_BOOKING_FAILED` translated through the universal error taxonomy engine.
+    * Instrumented appointment lifecycle transitions (`APPOINTMENT_STATUS_UPDATED` in `PATCH /appointments/:id/status`), schedule modifications (`APPOINTMENT_RESCHEDULED` in `PUT /appointments/:id`), and cancellations (`APPOINTMENT_DELETED` in `DELETE /appointments/:id`).
+    * Instrumented billing operations including invoice creation (`INVOICE_GENERATED`), payment receipts (`PAYMENT_RECORDED`), and direct WhatsApp receipt dispatches (`INVOICE_DISPATCHED_WHATSAPP`).
+  * **Mongoose Subdocument Nullability Hardening (`SystemEventLog.ts`, `systemLogService.ts`)**:
+    * Fixed subdocument schema defaults for `clientResolution` and `errorDetails` by using explicit sub-schemas configured with `default: null`. This eliminates unwanted `{ actionSteps: [] }` initialization on non-error logs.
+    * Configured `systemLogService` to explicitly pass `null` for resolution and error payloads when logging clean milestone events.
+  * **Milestone Event Detail Card & Resilient Card Rendering (`SystemLogsModal.tsx`)**:
+    * Hardened card title resolution: falls back gracefully to `item.summary` or `item.action` when `friendlyTitle` is not present, resolving blank title labels on info logs.
+    * Guarded the client resolution drawer with `selectedLog.clientResolution?.friendlyTitle`. For non-error milestone logs, it renders a dedicated **Milestone Event Detail Card** with:
+      * "Milestone Completed Cleanly" status badge with check indicator.
+      * Formatted operation metadata (Category, Target, Initiated By, Timestamp).
+      * Clinical parameters grid (Doctor, Chair, Patient, Duration, Confirmation Status).
+      * Reassurance notice confirming zero operational disruption.
+    * Added safety check in `ClientResolutionAlertBanner.tsx` to ensure empty resolution objects never trigger false banners.
+  * **Relocation of System Audit & Logs to Primary Navigation Sidebar (`FloatingNavRail.tsx`, `UserProfileModal.tsx`, `page.tsx`)**:
+    * Completely removed the "System Audit & Error Logs" action button and role guard wrapper from `UserProfileModal.tsx`.
+    * Added a dedicated **System Governance** section with an **Audit & System Logs** button in `FloatingNavRail.tsx`:
+      * **Expanded Sidebar**: Renders full navigation card with title, sublabel ("Milestones & Diagnostics"), and "Live" status badge.
+      * **Collapsed Sidebar**: Renders terminal icon with instant hover tooltip.
+      * **Mobile Drawer**: Added matching entry in the slide-out navigation drawer.
+    * Hooked `onOpenSystemLogs` directly into `FloatingNavRail` from `page.tsx`.
+* **Why it was added**:
+  * Practice staff booking appointments and issuing invoices need confirmation that their operations and automated WhatsApp dispatches are recorded in real-time.
+  * Accessing audit logs from within the user profile modal created unnecessary navigation friction. Moving it directly into the primary sidebar gives operators and administrators instant 1-click access.
+* **Decision Rationale**:
+  * Promoting system audit logs to the persistent sidebar establishes first-class governance alongside clinical modules.
+  * Schema-level null defaults prevent frontend misinterpretation of info logs as unresolved incidents.
 
 ---
 

@@ -36,7 +36,6 @@ interface BroadcastViewProps {
   tenant: Tenant | null;
   onRefreshWallet: () => void;
   initialSegmentRules?: any;
-  onBack?: () => void;
 }
 
 // Sample enterprise broadcast playbooks for realistic data & immediate 1-click execution
@@ -89,7 +88,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   tenant,
   onRefreshWallet,
   initialSegmentRules,
-  onBack
 }) => {
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [templates, setTemplates] = useState<MetaTemplate[]>([]);
@@ -259,26 +257,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     <div className="flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
       {/* ── 1. HEADER ── */}
       <div className="px-5 md:px-8 py-4 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/40 dark:bg-slate-900/40 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
-              title="Go back to previous page"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-              Broadcasts
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Schedule and manage WhatsApp message broadcasts.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+            Broadcasts
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Schedule and manage WhatsApp message broadcasts.
+          </p>
         </div>
 
         {/* Top Action Group */}

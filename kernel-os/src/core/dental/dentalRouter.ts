@@ -13,6 +13,7 @@ import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
+import { systemLogService } from '../logging';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
@@ -350,20 +351,21 @@ router.post('/appointments', async (req: Request, res: Response) => {
       notes: data.notes
     });
 
+    const apptDateFormatted = new Date(scheduledTime).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric'
+    });
+    const apptTimeFormatted = new Date(scheduledTime).toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const chairLabel = (data.chairId || 'chair_1').replace('_', ' ').toUpperCase();
+
     // 1. Instant Automated WhatsApp Confirmation Message
     try {
       const tenantDoc = await Tenant.findById(tenantId);
       const clinicName = tenantDoc?.name || 'Max Dental Studio';
-      const apptDateFormatted = new Date(scheduledTime).toLocaleDateString('en-IN', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric'
-      });
-      const apptTimeFormatted = new Date(scheduledTime).toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-      const chairLabel = (data.chairId || 'chair_1').replace('_', ' ').toUpperCase();
 
       const confirmationContent = `Hello ${data.patientName}, your dental appointment with ${data.doctorName} (${chairLabel}) for ${data.reasonForVisit} is confirmed for ${apptDateFormatted} at ${apptTimeFormatted} at ${clinicName}. Please arrive 5 minutes early. Reply to this chat if you have any questions!`;
 
@@ -405,8 +407,48 @@ router.post('/appointments', async (req: Request, res: Response) => {
       console.warn('[DentalRouter] Warning auto-dispatching booking message/reminder:', msgErr);
     }
 
+    // 3. System Event Audit Log (Milestone Tracking)
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CLINICAL',
+      action: 'APPOINTMENT_BOOKED',
+      summary: `Appointment booked for ${data.patientName} with ${data.doctorName} (${chairLabel}) on ${apptDateFormatted} at ${apptTimeFormatted} for ${data.reasonForVisit}. Confirmation WhatsApp message dispatched.`,
+      tenantId,
+      req,
+      details: {
+        appointmentId: appointment._id,
+        patientName: data.patientName,
+        patientPhone: data.patientPhone,
+        doctorName: data.doctorName,
+        chairId: data.chairId,
+        scheduledTime,
+        durationMinutes,
+        reasonForVisit: data.reasonForVisit,
+        confirmationMessageDispatched: true
+      },
+      target: {
+        type: 'appointment',
+        id: appointment._id.toString(),
+        name: data.patientName
+      }
+    });
+
     return res.status(201).json({ appointment });
   } catch (err: any) {
+    systemLogService.logError(
+      'CLINICAL',
+      'APPOINTMENT_BOOKING_FAILED',
+      `Failed to book dental appointment: ${err.message}`,
+      {
+        tenantId: (req as any).tenantId,
+        req,
+        error: err,
+        target: {
+          type: 'appointment',
+          name: (req.body as any)?.patientName
+        }
+      }
+    );
     return res.status(500).json({ error: err.message });
   }
 });
@@ -491,6 +533,28 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
         console.warn('[DentalRouter] Hook onServiceCompleted warning:', hookErr);
       }
     }
+
+    systemLogService.logMajorEvent({
+      level: status === 'cancelled' ? 'WARN' : 'INFO',
+      category: 'CLINICAL',
+      action: 'APPOINTMENT_STATUS_UPDATED',
+      summary: `Appointment status for ${appointment.patientName} updated from ${prevStatus} to ${status}.`,
+      tenantId,
+      req,
+      details: {
+        appointmentId: appointment._id,
+        patientName: appointment.patientName,
+        doctorName: appointment.doctorName,
+        chairId: appointment.chairId,
+        previousStatus: prevStatus,
+        newStatus: status
+      },
+      target: {
+        type: 'appointment',
+        id: appointment._id.toString(),
+        name: appointment.patientName
+      }
+    });
 
     return res.status(200).json({ appointment });
   } catch (err: any) {
@@ -630,6 +694,30 @@ router.put('/appointments/:id', async (req: Request, res: Response) => {
       }
     }
 
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CLINICAL',
+      action: 'APPOINTMENT_RESCHEDULED',
+      summary: `Appointment for ${appointment.patientName} updated with ${appointment.doctorName}.`,
+      tenantId,
+      req,
+      details: {
+        appointmentId: appointment._id,
+        patientName: appointment.patientName,
+        doctorName: appointment.doctorName,
+        chairId: appointment.chairId,
+        scheduledTime: appointment.scheduledTime,
+        durationMinutes: appointment.durationMinutes,
+        reasonForVisit: appointment.reasonForVisit,
+        status: appointment.status
+      },
+      target: {
+        type: 'appointment',
+        id: appointment._id.toString(),
+        name: appointment.patientName
+      }
+    });
+
     return res.status(200).json({ appointment });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -663,6 +751,25 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
     }
 
     await DentalAppointment.deleteOne({ _id: req.params.id, tenantId });
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'CLINICAL',
+      action: 'APPOINTMENT_DELETED',
+      summary: `Appointment for ${appointment.patientName} was permanently removed.`,
+      tenantId,
+      req,
+      details: {
+        appointmentId: appointment._id,
+        patientName: appointment.patientName,
+        doctorName: appointment.doctorName
+      },
+      target: {
+        type: 'appointment',
+        id: appointment._id.toString(),
+        name: appointment.patientName
+      }
+    });
 
     return res.status(200).json({ success: true, message: 'Appointment deleted successfully' });
   } catch (err: any) {
@@ -848,6 +955,29 @@ router.post('/invoices', async (req: Request, res: Response) => {
       notes
     });
 
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'BILLING',
+      action: 'INVOICE_GENERATED',
+      summary: `Invoice ${invoiceNumber} created for ${patientName} (${doctorName || 'Dr. Manoj'}). Grand Total: ₹${grandTotal.toLocaleString('en-IN')}, Status: ${status}.`,
+      tenantId,
+      req,
+      details: {
+        invoiceId: invoice._id,
+        invoiceNumber,
+        patientName,
+        grandTotal,
+        paidAmount,
+        pendingDue,
+        status
+      },
+      target: {
+        type: 'invoice',
+        id: invoice._id.toString(),
+        name: invoiceNumber
+      }
+    });
+
     return res.status(201).json({ invoice });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -900,6 +1030,28 @@ router.post('/invoices/:id/payment', async (req: Request, res: Response) => {
     }
 
     await invoice.save();
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'BILLING',
+      action: 'PAYMENT_RECORDED',
+      summary: `Payment of ₹${Number(amount).toLocaleString('en-IN')} (${String(mode).toUpperCase()}) recorded for invoice ${invoice.invoiceNumber} (${invoice.patientName}).`,
+      tenantId,
+      req,
+      details: {
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+        amount: Number(amount),
+        mode,
+        transactionRef,
+        newStatus: invoice.status
+      },
+      target: {
+        type: 'invoice',
+        id: invoice._id.toString(),
+        name: invoice.invoiceNumber
+      }
+    });
 
     return res.status(200).json({ invoice });
   } catch (err: any) {
@@ -984,6 +1136,27 @@ ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${cl
     customer.lastInteraction = new Date();
     customer.chatStatus = 'open';
     await customer.save();
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CLINICAL',
+      action: 'INVOICE_DISPATCHED_WHATSAPP',
+      summary: `Official invoice ${invoice.invoiceNumber} dispatched via WhatsApp to ${invoice.patientName} (${invoice.patientPhone}).`,
+      tenantId,
+      req,
+      details: {
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+        patientName: invoice.patientName,
+        patientPhone: invoice.patientPhone,
+        grandTotal: invoice.grandTotal
+      },
+      target: {
+        type: 'invoice',
+        id: invoice._id.toString(),
+        name: invoice.invoiceNumber
+      }
+    });
 
     return res.status(200).json({
       success: true,
@@ -2938,6 +3111,26 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
     ];
 
     await DentalPrescription.insertMany(mockPrescriptions);
+
+    systemLogService.logInfo(
+      'CLINICAL',
+      'CLINICAL_MOCK_SEEDED',
+      `Full-week mock dental dataset seeded (${mockAppointments.length} appointments, ${mockInvoices.length} invoices, ${samplePatients.length} patients).`,
+      {
+        tenantId,
+        req,
+        details: {
+          appointmentsCount: mockAppointments.length,
+          invoicesCount: mockInvoices.length,
+          patientsCount: samplePatients.length,
+          isReset
+        },
+        target: {
+          type: 'clinical_dataset',
+          id: tenantId.toString()
+        }
+      }
+    );
 
     return res.status(201).json({
       message: 'Seeded complete week Dentobees mock dental dataset successfully',

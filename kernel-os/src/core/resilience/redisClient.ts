@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { systemLogService } from '../logging';
 
 let redisInstance: Redis | null = null;
 let isRedisReady = false;
@@ -39,7 +40,16 @@ export function initRedis(): Redis | null {
 
     client.on('error', (err: any) => {
       if (isRedisReady) {
-        console.warn(`⚠️ [Redis Warning] Redis connection disrupted: ${err.message}. Engaging in-memory fallback.`);
+        systemLogService.logWarn(
+          'RESILIENCE',
+          'REDIS_DISRUPTED',
+          `Redis connection disrupted: ${err.message}. Engaging in-memory fallback cache.`,
+          {
+            error: err,
+            details: { redisUrl: REDIS_URL.replace(/:\/\/[^@]*@/, '://***@') }
+          }
+        );
+        console.warn(`[Redis Warning] Redis connection disrupted: ${err.message}. Engaging in-memory fallback.`);
       }
       isRedisReady = false;
     });
