@@ -110,3 +110,66 @@ export interface SalonClient {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface SalonStaff {
+  _id: string;
+  tenantId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  role: string;
+  chairNumber: string;
+  specialties: string[];
+  commissionRate: number;
+  salaryBase: number;
+  status: 'available' | 'in_chair' | 'break' | 'off_duty';
+  isActive: boolean;
+  rating?: number;
+  avatarColor?: string;
+  shiftHours?: {
+    start: string;
+    end: string;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonAttendance {
+  _id: string;
+  tenantId: string;
+  staffId: string;
+  staffName: string;
+  staffRole?: string;
+  date: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  status: 'Present' | 'Absent' | 'Late' | 'Half_Day' | 'On_Leave';
+  notes?: string;
+  workingHours?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonCommissionItem {
+  staffId: string;
+  staffName: string;
+  role: string;
+  chairNumber: string;
+  commissionRate: number;
+  salaryBase: number;
+  totalServices: number;
+  totalRevenue: number;
+  commissionEarned: number;
+  totalPayout: number;
+  status: 'calculated' | 'paid' | 'pending';
+}
+
+export interface SalonCommissionReport {
+  month: string;
+  totalGrossRevenue: number;
+  totalCommissionsPayable: number;
+  totalSalariesBase: number;
+  totalPayoutPool: number;
+  items: SalonCommissionItem[];
+}
+
