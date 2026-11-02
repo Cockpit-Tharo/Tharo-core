@@ -355,25 +355,14 @@ All team members contributing to Tharo Core must append their entries adhering t
     * Implemented an internal navigation state stack (`navHistory`) tracking transitions across active tabs (`TabType`), dental clinical sub-tabs (`dentalSubTab`), and active customer selections (`activeCustomer`).
     * Added `handleGoBack()` that pops the history stack to accurately restore the exact previous tab and sub-view without losing context, falling back to the Dental default dashboard or browser history when the stack is empty.
     * Wrapped tab navigation (`handleNavigateTab`) and dental sub-tab navigation (`handleNavigateDentalSubTab`) to seamlessly push previous views onto the stack.
-  * **Uniform "Back" Navigation Buttons Across All Sections**:
-    * Added tactile, uniform back buttons featuring Lucide's `ArrowLeft` icon with consistent responsive styling:
-      * Global Top Navigation Header (`Header.tsx`) for both desktop and mobile headers.
-      * Dental Practice Hub (`DentalHubView.tsx`) within the unified action bar.
-      * Dental Appointments Split View (`AppointmentsSplitView.tsx`) next to the Appointments title.
-      * Live Customer Chats & WhatsApp Inbox (`ChatsView.tsx`) in the conversation search header.
-      * Meta Ads, CAPI, Webhook & Clinical Connectors (`ConnectorsView.tsx`) next to the module filter pills.
-      * Visual Workflow Automation Builder (`AutomationView.tsx`) in both mobile and desktop toolbars.
-      * WhatsApp Broadcasts (`BroadcastView.tsx`) in the action toolbar.
-      * WhatsApp Message Templates (`TemplatesView.tsx`) in the template filter command strip.
-      * Audience & Lead Segments (`SegmentsView.tsx`) in the segmented filter bar.
-      * Clinical & Marketing Calendar (`CalendarView.tsx`) in the date control strip.
-      * Inbound Simulator & Webhook Engine (`SimulatorView.tsx`) in the simulator control strip.
-      * AI Suggestions & Smart Actions (`SuggestionsView.tsx`) in the suggestions header.
+  * **Single Primary "Back" Button in Global Header (`Header.tsx`)**:
+    * Retained a single tactile, uniform back button featuring Lucide's `ArrowLeft` icon located exclusively in the top navigation header (`Header.tsx`) for both desktop and mobile views.
+    * Removed duplicate inner back buttons from individual page/sub-view headers (`DentalHubView`, `AppointmentsSplitView`, `ChatsView`, `ConnectorsView`, `AutomationView`, `BroadcastView`, `TemplatesView`, `SegmentsView`, `CalendarView`, `SimulatorView`, `SuggestionsView`), ensuring a clean layout without vertical button stacking.
 * **Why it was added**:
-  * Clinical staff and operators moving between deep views (such as reviewing an appointment, jumping into a patient's WhatsApp chat, checking automation status, or configuring templates) lacked an intuitive single-click way to return to their previous screen without manually searching tabs and resetting their workflow context.
+  * Having two back buttons stacked vertically (one in the top global header and another immediately below in the page action bar) created visual redundancy and confusion. Consolidating into a single button at the top header provides a clean, predictable navigation anchor across all screens.
 * **Decision Rationale**:
-  * Maintaining an in-memory history stack in `page.tsx` enables immediate, fluid back-navigation across complex sub-views and nested states without requiring bulky router parameters or state loss.
-  * Embedding the back button in both the global header and module-specific action bars ensures instant visibility and effortless thumb/mouse reachability across all screen sizes.
+  * Maintaining an in-memory history stack in `page.tsx` powers instant back-navigation without page reload or state loss.
+  * Placing a single back button in the persistent top header anchors navigation in an industry-standard location without encroaching on page-specific sub-header filters or module identities.
 
 ---
 

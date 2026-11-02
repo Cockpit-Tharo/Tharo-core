@@ -350,7 +350,6 @@ export default function Home() {
               onRefreshWallet={fetchTenantData}
               onOpenTemplates={() => handleNavigateTab('templates')}
               onOpenCalendar={() => handleNavigateTab('calendar')}
-              onBack={handleGoBack}
               isDarkMode={isDarkMode}
             />
           )}
@@ -359,7 +358,6 @@ export default function Home() {
             <SegmentsView
               tenant={tenant}
               onLaunchCampaign={handleLaunchCampaignFromSegment}
-              onBack={handleGoBack}
             />
           )}
 
@@ -371,7 +369,6 @@ export default function Home() {
               onSelectForBroadcast={(_tplName) => {
                 handleNavigateTab('broadcast');
               }}
-              onBack={handleGoBack}
             />
           )}
 
@@ -379,7 +376,6 @@ export default function Home() {
             <SimulatorView
               tenant={tenant}
               onRefreshData={fetchTenantData}
-              onBack={handleGoBack}
             />
           )}
 
@@ -388,7 +384,6 @@ export default function Home() {
               tenant={tenant}
               activeCustomer={activeCustomer}
               onRefreshWallet={fetchTenantData}
-              onBack={handleGoBack}
             />
           )}
 
@@ -397,16 +392,15 @@ export default function Home() {
               tenant={tenant}
               onRefreshWallet={fetchTenantData}
               initialSegmentRules={initialSegmentRules}
-              onBack={handleGoBack}
             />
           )}
 
           {activeTab === 'connectors' && (
-            <ConnectorsView tenant={tenant} onBack={handleGoBack} />
+            <ConnectorsView tenant={tenant} />
           )}
 
           {activeTab === 'automation' && (
-            <AutomationView tenant={tenant} isDarkMode={isDarkMode} onBack={handleGoBack} />
+            <AutomationView tenant={tenant} isDarkMode={isDarkMode} />
           )}
 
           {activeTab === 'suggestions' && (
@@ -415,7 +409,6 @@ export default function Home() {
               onTabChange={handleNavigateTab}
               activeCustomer={activeCustomer}
               onSelectCustomer={setActiveCustomer}
-              onBack={handleGoBack}
             />
           )}
 
@@ -427,7 +420,6 @@ export default function Home() {
               onSubTabChange={handleNavigateDentalSubTab}
               onSelectCustomer={setActiveCustomer}
               onNavigateToChats={() => handleNavigateTab('chats')}
-              onBack={handleGoBack}
             />
           )}
         </main>

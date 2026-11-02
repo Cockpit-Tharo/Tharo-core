@@ -23,13 +23,11 @@ import { RoleGuard } from '../auth/RoleGuard';
 interface SegmentsViewProps {
   tenant: Tenant | null;
   onLaunchCampaign: (segmentRules: any) => void;
-  onBack?: () => void;
 }
 
 export const SegmentsView: React.FC<SegmentsViewProps> = ({
   tenant,
   onLaunchCampaign,
-  onBack
 }) => {
   const [availableTags, setAvailableTags] = useState<{ name: string; count?: number }[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -154,21 +152,8 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
     <div className="flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
       {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80">
-        <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-none">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
-              title="Go back to previous page"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-
-          {/* Category Filters in Matte-Black Pill Segmented Controller */}
-          <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
+        {/* Category Filters in Matte-Black Pill Segmented Controller */}
+        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
           {[
             { id: 'all', label: 'All Leads & Cohorts' },
             { id: 'active', label: '24h Active Window' },
@@ -199,7 +184,6 @@ export const SegmentsView: React.FC<SegmentsViewProps> = ({
               </button>
             );
           })}
-        </div>
         </div>
 
         {/* Tactile System Status & Actions */}

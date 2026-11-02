@@ -39,7 +39,6 @@ interface AppointmentsViewProps {
   selectedBranch?: string;
   branches?: Array<{ id: string; name: string; address?: string }>;
   onBranchChange?: (branchId: string) => void;
-  onBack?: () => void;
 }
 
 const COMMON_SERVICES = [
@@ -72,8 +71,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   loading = false,
   selectedBranch = 'branch_calicut',
   branches = [],
-  onBranchChange,
-  onBack
+  onBranchChange
 }) => {
   // Main View Mode Toggle: 'table' (default) vs 'calendar', retained across browser refreshes
   const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table');
@@ -878,22 +876,9 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       <div className="px-3 sm:px-6 py-3 bg-white dark:bg-[#0f172a] border-b border-slate-200/80 dark:border-slate-800 flex flex-col gap-2.5 shrink-0">
         {/* Row 1: Title + View Switcher + New Booking Button */}
         <div className="flex items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-2 min-w-0">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="p-1.5 sm:px-2 sm:py-1 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition flex items-center gap-1 text-xs font-semibold shrink-0 cursor-pointer shadow-2xs group"
-                title="Go back to previous page"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
-                <span className="hidden sm:inline">Back</span>
-              </button>
-            )}
-            <div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Appointments</h1>
-              <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">Schedule and manage clinic visits.</p>
-            </div>
+          <div>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Appointments</h1>
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">Schedule and manage clinic visits.</p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
