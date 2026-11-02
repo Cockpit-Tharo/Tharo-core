@@ -300,6 +300,7 @@ export default function Home() {
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
         onCloseMobile={() => setIsWorkspaceOpen(false)}
+        onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
       />
 
       {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
@@ -543,7 +544,6 @@ export default function Home() {
           onClose={() => setIsProfileOpen(false)}
           tenant={tenant}
           isDarkMode={isDarkMode}
-          onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         />
 
         {/* Super Admin System Audit & Resolution Logs Modal */}

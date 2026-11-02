@@ -17,31 +17,26 @@ import {
   Clock,
   Activity,
   Layers,
-  ArrowUpRight,
   Lock,
   Radio,
   Cpu,
   RefreshCw,
   LogOut,
-  Sliders,
-  Terminal
+  Sliders
 } from 'lucide-react';
-import { RoleGuard } from '../auth/RoleGuard';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   tenant: Tenant | null;
   isDarkMode?: boolean;
-  onOpenSystemLogs?: () => void;
 }
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   isOpen,
   onClose,
   tenant,
-  isDarkMode,
-  onOpenSystemLogs
+  isDarkMode
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'waba' | 'wallet' | 'security'>('profile');
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -470,33 +465,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   Protects outbound queues against Meta rate limits (130429) and account suspension (131031).
                 </p>
               </div>
-
-              {/* Super Admin System Audit & Resolution Logs */}
-              <RoleGuard allowed={['SUPER_ADMIN']}>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenSystemLogs?.();
-                    }}
-                    className="w-full p-3.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100/80 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition cursor-pointer shadow-2xs group"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-indigo-200/60 dark:bg-indigo-900/60 flex items-center justify-center shrink-0">
-                        <Terminal className="w-4 h-4 text-indigo-700 dark:text-indigo-300" />
-                      </div>
-                      <div className="text-left">
-                        <div className="font-bold text-xs text-indigo-900 dark:text-indigo-200">System Audit & Error Logs</div>
-                        <div className="text-[10px] font-normal text-indigo-600 dark:text-indigo-400">
-                          Inspect major platform events, security audits & client playbooks
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowUpRight className="w-4 h-4 text-indigo-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
-                  </button>
-                </div>
-              </RoleGuard>
             </div>
           )}
         </div>

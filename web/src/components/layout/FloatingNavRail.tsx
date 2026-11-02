@@ -17,7 +17,8 @@ import {
   X,
   PanelLeftOpen,
   PanelLeftClose,
-  Stethoscope
+  Stethoscope,
+  Terminal
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -32,6 +33,7 @@ interface FloatingNavRailProps {
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  onOpenSystemLogs?: () => void;
 }
 
 export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
@@ -45,7 +47,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
-  onCloseMobile
+  onCloseMobile,
+  onOpenSystemLogs
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
 
@@ -254,7 +257,50 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             })}
           </div>
 
+          {/* Section 2: System Governance & Logs */}
+          <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            {isExpanded && (
+              <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                System Governance
+              </div>
+            )}
 
+            <button
+              type="button"
+              onClick={onOpenSystemLogs}
+              className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300`}
+            >
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition">
+                <Terminal className="w-4 h-4" />
+              </div>
+
+              {/* Tooltip in Collapsed State */}
+              {!isExpanded && (
+                <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-1.5 px-3 rounded-xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 text-xs">
+                  <span className="font-bold">System Audit Logs</span>
+                  <span className="text-[10px] text-slate-300">Milestones & Resolutions</span>
+                </div>
+              )}
+
+              {/* Expanded Label */}
+              {isExpanded && (
+                <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold truncate text-indigo-950 dark:text-indigo-200">
+                      Audit & System Logs
+                    </div>
+                    <div className="text-[10px] truncate text-indigo-600/80 dark:text-indigo-400">
+                      Milestones & Diagnostics
+                    </div>
+                  </div>
+
+                  <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
+                    Live
+                  </span>
+                </div>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Bottom Theme Appearance Switcher */}
@@ -362,6 +408,32 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 )}
               </button>
             ))}
+
+            {/* Mobile Section: System Governance */}
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              System Governance
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSystemLogs?.();
+                onCloseMobile();
+              }}
+              className="w-full flex items-center justify-between p-2.5 rounded-xl transition text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400">
+                  <Terminal className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold">Audit & System Logs</div>
+                  <div className="text-[10px] text-indigo-500/80">Milestones & Diagnostics</div>
+                </div>
+              </div>
+              <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60">
+                Live
+              </span>
+            </button>
           </div>
         </aside>
       )}
