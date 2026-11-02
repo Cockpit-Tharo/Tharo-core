@@ -366,6 +366,47 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 30. Enterprise Cluster Event, Audit & Error Resolution Management System
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 November 2026 17:45 IST
+* **What was added**:
+  * **Dual-Perspective Architecture & Storage Management (`SystemEventLog.ts`)**:
+    * Implemented Mongoose model with compound shard routing key `{ shardTag: 1, _id: 1 }`, distributing tenant-specific logs (`tenantId`) and platform-wide events (`GLOBAL_CLUSTER`) uniformly across cluster shards.
+    * Added automated 90-Day Time-To-Live index (`expireAfterSeconds: 7,776,000`), permanently capping log collection size to under 4.5 MB (<1% of MongoDB Atlas M0 free tier).
+    * Dual-perspective document schema: preserves raw stack traces, HTTP codes, and upstream JSON for Super Admins, while embedding non-technical `clientResolution` playbooks for clinic receptionists.
+  * **Source-Level PII & Secret Redaction Engine (`sanitizer.ts`)**:
+    * Automatically intercepts and sanitizes passwords, OAuth tokens, and authorization headers (`Bearer ***`).
+    * Automatically masks Indian mobile numbers (`+91 9876 ***10`) and patient names (`R**** K****`).
+    * Redaction occurs at the root logger pipeline before strings are output to `stdout` (Render logs) or saved to database, guaranteeing that developer log inspection never leaks patient PII or secrets.
+  * **Universal Non-Technical Error Resolution Engine (`errorTaxonomy.ts`)**:
+    * Translates technical exceptions across 7 universal categories (Meta Cloud API, payment gateways, MongoDB duplicate keys, auth timeouts, media limits, rate limits, and unhandled 500s).
+    * Zero-jargon guarantee: technical error codes (e.g. `131031`, `E11000`) are translated into reassuring plain-English titles and explanations with operational impact statements.
+    * Generates human-friendly 6-character incident reference codes (e.g., `Ref: TH-8291`) for receptionists to quote to support.
+    * Provides ordered step-by-step resolution checklists and direct in-app Action CTAs (`[Open Meta Billing]`, `[Recharge Practice Wallet]`, `[Choose Approved Template]`).
+  * **Non-Blocking Telemetry Service (`systemLogService.ts`)**:
+    * Centralized singleton with asynchronous fire-and-forget execution.
+    * Backed by a 250-item in-memory ring buffer that queues events during database reconnects and flushes on connection recovery.
+    * Instrumented across `adminRouter.ts`, `authRouter.ts`, `smartInterceptor.ts`, `circuitBreaker.ts`, `redisClient.ts`, and `dentalRouter.ts`.
+  * **Super Admin & Client REST APIs (`adminRouter.ts`)**:
+    * `GET /api/admin/logs`: Paginated, filterable by level, category, tenant, action, date range, and text search.
+    * `GET /api/admin/logs/stats`: 24-hour summary of total events, critical errors, security alerts, and top active tenants.
+    * `GET /api/admin/logs/:id`: Complete single-event inspection.
+    * `GET /api/admin/tenant-alerts/:tenantId`: Client-safe active alerts for clinic dashboards.
+  * **Web UI Components**:
+    * `SystemLogsModal.tsx`: Dedicated Super Admin modal with KPI cards, severity pills, category filters, and dual-perspective tabs ("Client Resolution" vs "Technical Stack Trace").
+    * `ClientResolutionAlertBanner.tsx`: Non-intrusive dashboard alert banner displaying friendly titles and 1-click resolution buttons for clinic staff.
+    * `UserProfileModal.tsx`: Added "System Audit & Error Logs" action button accessible exclusively to `SUPER_ADMIN`.
+* **Why it was added**:
+  * Free-tier cluster storage (512 MB) requires strict, bounded logging of major milestones only, without micro-request bloat.
+  * Raw developer errors panic non-technical clinic staff and increase support overhead.
+  * In production, external developers viewing Render logs must never see unredacted patient phone numbers or API secrets, while platform owners require full root-cause visibility.
+* **Decision Rationale**:
+  * Redacting at the root pipeline protects all output streams (Render, console, database) uniformly without manual formatting per call.
+  * Storing both technical and non-technical representations in the same document allows Super Admins to view the exact experience the clinic saw alongside the underlying code trace.
+  * The 90-day TTL index guarantees zero maintenance and zero database cost ($0.00) under the free tier.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

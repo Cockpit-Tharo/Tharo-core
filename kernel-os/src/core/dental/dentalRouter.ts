@@ -13,6 +13,7 @@ import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
+import { systemLogService } from '../logging';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
@@ -2938,6 +2939,26 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
     ];
 
     await DentalPrescription.insertMany(mockPrescriptions);
+
+    systemLogService.logInfo(
+      'CLINICAL',
+      'CLINICAL_MOCK_SEEDED',
+      `Full-week mock dental dataset seeded (${mockAppointments.length} appointments, ${mockInvoices.length} invoices, ${samplePatients.length} patients).`,
+      {
+        tenantId,
+        req,
+        details: {
+          appointmentsCount: mockAppointments.length,
+          invoicesCount: mockInvoices.length,
+          patientsCount: samplePatients.length,
+          isReset
+        },
+        target: {
+          type: 'clinical_dataset',
+          id: tenantId.toString()
+        }
+      }
+    );
 
     return res.status(201).json({
       message: 'Seeded complete week Dentobees mock dental dataset successfully',

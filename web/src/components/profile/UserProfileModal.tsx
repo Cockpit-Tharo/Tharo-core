@@ -23,21 +23,25 @@ import {
   Cpu,
   RefreshCw,
   LogOut,
-  Sliders
+  Sliders,
+  Terminal
 } from 'lucide-react';
+import { RoleGuard } from '../auth/RoleGuard';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   tenant: Tenant | null;
   isDarkMode?: boolean;
+  onOpenSystemLogs?: () => void;
 }
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   isOpen,
   onClose,
   tenant,
-  isDarkMode
+  isDarkMode,
+  onOpenSystemLogs
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'waba' | 'wallet' | 'security'>('profile');
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -352,7 +356,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {walletNotice && (
                 <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 text-xs font-semibold flex items-center justify-between">
                   <span>{walletNotice}</span>
-                  <button onClick={() => setWalletNotice(null)} className="font-bold ml-2">✕</button>
+                  <button onClick={() => setWalletNotice(null)} className="font-bold ml-2 text-slate-500 hover:text-slate-800 transition">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -464,6 +470,33 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   Protects outbound queues against Meta rate limits (130429) and account suspension (131031).
                 </p>
               </div>
+
+              {/* Super Admin System Audit & Resolution Logs */}
+              <RoleGuard allowed={['SUPER_ADMIN']}>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSystemLogs?.();
+                    }}
+                    className="w-full p-3.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100/80 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition cursor-pointer shadow-2xs group"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-200/60 dark:bg-indigo-900/60 flex items-center justify-center shrink-0">
+                        <Terminal className="w-4 h-4 text-indigo-700 dark:text-indigo-300" />
+                      </div>
+                      <div className="text-left">
+                        <div className="font-bold text-xs text-indigo-900 dark:text-indigo-200">System Audit & Error Logs</div>
+                        <div className="text-[10px] font-normal text-indigo-600 dark:text-indigo-400">
+                          Inspect major platform events, security audits & client playbooks
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowUpRight className="w-4 h-4 text-indigo-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
+                  </button>
+                </div>
+              </RoleGuard>
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 import Tenant, { IWhatsAppChannel } from '../tenant/Tenant';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { systemLogService } from '../logging';
 
 export interface ICircuitBreakerCheckResult {
   canProceed: boolean;
@@ -70,6 +71,28 @@ export async function tripCircuitBreaker(
 
   await tenant.save();
 
+  systemLogService.logError(
+    'RESILIENCE',
+    'CIRCUIT_BREAKER_TRIPPED',
+    `WhatsApp channel ${channel.displayPhoneNumber} tripped: ${reason}`,
+    new Error(reason),
+    {
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      details: {
+        phoneNumberId,
+        displayPhoneNumber: channel.displayPhoneNumber,
+        status,
+        reason
+      },
+      target: {
+        type: 'channel',
+        id: phoneNumberId,
+        name: channel.displayPhoneNumber
+      }
+    }
+  );
+
   console.warn(`[Circuit Breaker TRIPPED] Channel ${channel.displayPhoneNumber} tripped: ${reason}`);
 
   await broadcastRealtimeEvent(tenantId, 'channel:circuit_breaker_tripped', {
@@ -97,6 +120,25 @@ export async function resetCircuitBreaker(tenantId: string, phoneNumberId: strin
   channel.status = 'CONNECTED';
 
   await tenant.save();
+
+  systemLogService.logInfo(
+    'RESILIENCE',
+    'CIRCUIT_BREAKER_RESET',
+    `WhatsApp channel ${channel.displayPhoneNumber} circuit breaker reset to healthy CONNECTED state.`,
+    {
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      details: {
+        phoneNumberId,
+        displayPhoneNumber: channel.displayPhoneNumber
+      },
+      target: {
+        type: 'channel',
+        id: phoneNumberId,
+        name: channel.displayPhoneNumber
+      }
+    }
+  );
 
   console.log(`[Circuit Breaker RESET] Channel ${channel.displayPhoneNumber} restored to healthy CLOSED state.`);
 

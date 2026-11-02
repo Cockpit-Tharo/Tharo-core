@@ -20,6 +20,8 @@ import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { UserProfileModal } from '@/components/profile/UserProfileModal';
+import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
+import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
@@ -35,6 +37,7 @@ export default function Home() {
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
 
   // In-App Navigation History Stack (for small back buttons across all views)
@@ -325,6 +328,12 @@ export default function Home() {
           }}
         />
 
+        {/* Client-Facing Actionable Resolution Banner */}
+        <ClientResolutionAlertBanner
+          tenantId={tenant?.id || (tenant as any)?._id}
+          onNavigateToTab={(tab) => handleNavigateTab(tab as TabType)}
+        />
+
 
 
       {/* Floating System Toast Notice */}
@@ -533,6 +542,14 @@ export default function Home() {
           isOpen={isProfileOpen}
           onClose={() => setIsProfileOpen(false)}
           tenant={tenant}
+          isDarkMode={isDarkMode}
+          onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
+        />
+
+        {/* Super Admin System Audit & Resolution Logs Modal */}
+        <SystemLogsModal
+          isOpen={isSystemLogsOpen}
+          onClose={() => setIsSystemLogsOpen(false)}
           isDarkMode={isDarkMode}
         />
 
