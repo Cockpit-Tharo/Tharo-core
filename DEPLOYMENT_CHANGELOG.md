@@ -443,6 +443,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 32. Super Admin Control Centre V2 & Multi-Branch Management Architecture
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 02 November 2026 20:10 IST
+* **What was added**:
+  * **Super Admin Control Centre V2 Redesign (`UserProfileModal.tsx`)**:
+    * Replaced horizontal tabs with a clean 6-card navigation grid (Personal Profile, Roles & Permissions, Clinic & Organisation, Integrations & Communication, Billing & Subscription, Security & Privacy).
+    * Fully responsive layout: 3 columns on desktop, 2 columns on tablet, 1 column vertically stacked on mobile with smooth transition and back-to-menu action.
+    * Integrated Operator Presence status selector (`Online`, `In Clinic`, `Away`, `Offline`) with live synchronization to the top application header avatar.
+    * Super Admin verification badge, role indicator, branch affiliation, and removed outdated footer elements (`Kernel OS v2.0.0`, `Tharo Technologies LLP`).
+  * **Multi-Branch Clinical Management Architecture (`DentalBranch.ts`, `BranchContext.tsx`, `dentalRouter.ts`, `Header.tsx`, `DentalHubView.tsx`)**:
+    * Created dedicated `DentalBranch` Mongoose model and REST endpoints (`GET /api/dental/branches`, `POST /api/dental/branches`, `PATCH /api/dental/branches/:id/status`).
+    * Created global `BranchContext` with automatic branch persistence in local storage and fallback to primary clinic location.
+    * Added interactive Branch Switcher dropdown in the top header (`Header.tsx`) showing active branch name and quick selection.
+    * Filtered clinical schedule and calendar appointments in `DentalHubView.tsx` reactively based on active branch.
+  * **Plan Entitlements & Upgrade Workflow (`UpgradePlanModal.tsx`)**:
+    * Added comprehensive `UpgradePlanModal` comparing Solo Practice, Growth Clinic, and Multi-Branch Enterprise tiers with feature breakdowns.
+  * **Navigation Parity & Connectors Access (`FloatingNavRail.tsx`, `Header.tsx`)**:
+    * Fixed Connectors Hub visibility across both desktop sidebar and mobile navigation drawer, co-located cleanly with System Governance.
+* **Why it was added**:
+  * Large dental practices operate multiple physical branches and require branch-aware scheduling, distinct doctors/chairs, and localized analytics.
+  * Super Admins need a unified control centre without horizontal scroll friction on mobile/tablet devices, alongside real-time operator availability indicators.
+* **Decision Rationale**:
+  * Global `BranchContext` guarantees uniform branch synchronization across clinical views without coupling sub-components to parent prop drilling.
+  * Card-based navigation provides clear visual hierarchy and superior touch targets on tablet and mobile screens.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

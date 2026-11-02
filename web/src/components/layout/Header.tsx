@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
+import { useBranch } from '@/context/BranchContext';
 import { CommandSearchModal } from './CommandSearchModal';
 import {
   MessageSquare,
@@ -20,6 +21,9 @@ import {
   Bell,
   Home,
   ArrowLeft,
+  Building2,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -61,6 +65,24 @@ export const Header: React.FC<HeaderProps> = ({
   const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen !== undefined ? customSetIsWorkspaceOpen : setInternalWorkspaceOpen;
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState(false);
+  const branchDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Global branch context
+  const { branches, currentBranch, selectedBranchId, switchBranch, presenceStatus } = useBranch();
+
+  // Close branch dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (branchDropdownRef.current && !branchDropdownRef.current.contains(e.target as Node)) {
+        setIsBranchDropdownOpen(false);
+      }
+    };
+    if (isBranchDropdownOpen) {
+      window.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => window.removeEventListener('mousedown', handleClickOutside);
+  }, [isBranchDropdownOpen]);
 
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
@@ -80,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
   const primaryTabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'automation', label: 'Automate', icon: <Workflow className="w-4 h-4" /> },
+    { id: 'connectors', label: 'Connectors', icon: <Plug className="w-4 h-4" /> },
     { id: 'segments', label: 'Segments', icon: <Users className="w-4 h-4" /> },
     { id: 'templates', label: 'Templates', icon: <FileText className="w-4 h-4" /> },
     { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-4 h-4" /> },
@@ -89,11 +112,19 @@ export const Header: React.FC<HeaderProps> = ({
   // Secondary extension tabs (accessible if active via ⌘K Command Search)
   const secondaryTabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-4 h-4 text-sky-500" /> },
-    { id: 'connectors', label: 'Connectors Hub', icon: <Plug className="w-4 h-4 text-emerald-500" /> },
     { id: 'simulator', label: 'Flow Simulator', icon: <Play className="w-4 h-4 text-amber-500" /> },
   ];
 
   const activeSecondaryItem = secondaryTabs.find((t) => t.id === activeTab);
+
+  // Presence status styling
+  const presenceConfig: Record<string, { color: string; label: string }> = {
+    online: { color: 'bg-emerald-500', label: 'Online' },
+    inclinic: { color: 'bg-amber-500', label: 'In Clinic' },
+    away: { color: 'bg-slate-400', label: 'Away' },
+    offline: { color: 'bg-rose-500', label: 'Offline' }
+  };
+  const activePresence = presenceConfig[presenceStatus] || presenceConfig.online;
 
   return (
     <>
@@ -179,6 +210,102 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Section: Compact Floating Utility Group (Strictly Anchored to the right) */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 ml-auto">
+          {/* Global Branch Switcher Capsule */}
+          <div className="relative" ref={branchDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setIsBranchDropdownOpen((prev) => !prev)}
+              className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs"
+              title={`Active Clinic Branch: ${currentBranch?.name || 'ABC Clinic Calicut'} • Click to switch`}
+            >
+              <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+              <span className="truncate max-w-[100px] sm:max-w-[130px] md:max-w-[150px] text-[11px] sm:text-xs">
+                {currentBranch?.name || 'ABC Clinic Calicut'}
+              </span>
+              <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-200 shrink-0 ${isBranchDropdownOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {/* Branch Switcher Dropdown Menu */}
+            {isBranchDropdownOpen && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute right-0 mt-2 w-72 sm:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150"
+              >
+                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Switch Clinic Branch
+                  </div>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                    {branches.length} Location{branches.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+
+                <div className="py-1 max-h-60 overflow-y-auto space-y-1">
+                  {branches.map((b) => {
+                    const isSelected = (b.id || b.branchId) === selectedBranchId;
+                    return (
+                      <button
+                        key={b.id || b.branchId}
+                        type="button"
+                        onClick={async () => {
+                          const targetId = b.id || b.branchId || '';
+                          const ok = await switchBranch(targetId);
+                          if (ok) setIsBranchDropdownOpen(false);
+                        }}
+                        className={`w-full text-left p-2.5 rounded-xl flex items-start justify-between gap-2 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-300/80 dark:border-emerald-700/80'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-xs font-bold truncate ${isSelected ? 'text-[#008069] dark:text-emerald-300' : 'text-slate-800 dark:text-slate-200'}`}>
+                              {b.name}
+                            </span>
+                            {b.isPrimary && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                HQ
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {b.address}
+                          </p>
+                          <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2">
+                            <span>{b.chairsCount} Chairs</span>
+                            <span>•</span>
+                            <span>{b.type || 'Satellite'}</span>
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <div className="w-5 h-5 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                            <Check className="w-3 h-3" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs px-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBranchDropdownOpen(false);
+                      onOpenProfile?.();
+                    }}
+                    className="w-full py-1.5 text-center font-bold text-xs text-[#008069] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Manage & Add Branches</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Quick Search Capsule */}
           <button
             onClick={() => setIsSearchOpen(true)}
@@ -230,15 +357,21 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="hidden 2xl:inline">{isLoadingDemo ? 'Seeding...' : 'Load Demo'}</span>
           </button>
 
-          {/* Profile Avatar Capsule */}
-          <button
-            type="button"
-            onClick={onOpenProfile || (() => setIsWorkspaceOpen(true))}
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
-            title="Line profile & operator settings"
-          >
-            {tenant?.name?.charAt(0) || 'T'}
-          </button>
+          {/* Profile Avatar Capsule with Presence Indicator Dot */}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={onOpenProfile || (() => setIsWorkspaceOpen(true))}
+              className="w-8 h-8 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
+              title={`Super Admin: Dr. Aryan Mehta • Availability: ${activePresence.label}`}
+            >
+              {tenant?.name?.charAt(0) || 'T'}
+            </button>
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${activePresence.color} shadow-xs`}
+              title={`Status: ${activePresence.label}`}
+            />
+          </div>
         </div>
       </header>
 

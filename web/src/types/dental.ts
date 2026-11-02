@@ -138,10 +138,19 @@ export interface DoctorActivity {
 
 export interface DentalBranch {
   id: string;
+  branchId?: string;
   name: string;
+  code?: string;
+  type?: 'Flagship' | 'Satellite' | 'Specialist' | 'Express';
   address: string;
+  city?: string;
+  state?: string;
+  phone?: string;
+  branchManager?: string;
   chairsCount: number;
+  workingHours?: string;
   isPrimary: boolean;
+  isActive?: boolean;
 }
 
 export interface DentalLabOrder {

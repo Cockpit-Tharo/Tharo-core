@@ -8,6 +8,7 @@ import DentalToothRecord from '../../models/dental/DentalToothRecord';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import DentalPrescription from '../../models/dental/DentalPrescription';
 import DentalLabOrder from '../../models/dental/DentalLabOrder';
+import DentalBranch from '../../models/dental/DentalBranch';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -1935,7 +1936,7 @@ router.get('/vendors', async (req: Request, res: Response) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 16. GET /api/dental/branches
-// Returns multi-branch topology or solo clinic configuration
+// Returns multi-branch topology, subscription limits & active clinic branches
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/branches', async (req: Request, res: Response) => {
   try {
@@ -1943,19 +1944,287 @@ router.get('/branches', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const tenant = await Tenant.findById(tenantId);
-    const isEnterprise = tenant?.planTier === 'enterprise' || tenant?.entitlements?.hasMultiBranchRouting;
+    const planTier = tenant?.planTier || 'standard_pro';
+    const isEnterprise = planTier === 'enterprise';
+    const isPro = Boolean(tenant?.entitlements?.hasMultiBranchRouting || isEnterprise);
+    const isMultiBranch = isPro || isEnterprise;
+    const branchLimit = isEnterprise ? 15 : isPro ? 3 : 1;
 
-    const branches = [
-      { id: 'branch_calicut', name: 'ABC Clinic Calicut', address: 'Mavoor Road, Calicut, Kerala', chairsCount: 3, isPrimary: true },
-      { id: 'branch_kochi', name: 'ABC Clinic Kochi', address: 'Panampilly Nagar, Kochi, Kerala', chairsCount: 4, isPrimary: false },
-      { id: 'branch_bangalore', name: 'ABC Clinic Bangalore', address: 'Indiranagar 100ft Rd, Bangalore', chairsCount: 3, isPrimary: false }
-    ];
+    // Check existing branches in database
+    let dbBranches = await DentalBranch.find({ tenantId, isActive: true }).sort({ isPrimary: -1, createdAt: 1 }).lean();
+
+    // Auto-seed default branches if none exist
+    if (!dbBranches || dbBranches.length === 0) {
+      const defaultSeeds = [
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          name: 'ABC Clinic Calicut',
+          code: 'CAL-01',
+          type: 'Flagship',
+          address: 'Mavoor Road, Calicut, Kerala',
+          city: 'Calicut',
+          state: 'Kerala',
+          phone: '+91 98765 43210',
+          branchManager: 'Dr. Aryan Mehta',
+          chairsCount: 3,
+          isPrimary: true,
+          isActive: true
+        },
+        {
+          tenantId,
+          branchId: 'branch_kochi',
+          name: 'ABC Clinic Kochi',
+          code: 'KOC-02',
+          type: 'Satellite',
+          address: 'Panampilly Nagar, Kochi, Kerala',
+          city: 'Kochi',
+          state: 'Kerala',
+          phone: '+91 98765 43211',
+          branchManager: 'Dr. Priya Sharma',
+          chairsCount: 4,
+          isPrimary: false,
+          isActive: true
+        },
+        {
+          tenantId,
+          branchId: 'branch_bangalore',
+          name: 'ABC Clinic Bangalore',
+          code: 'BLR-03',
+          type: 'Specialist',
+          address: 'Indiranagar 100ft Rd, Bangalore, Karnataka',
+          city: 'Bangalore',
+          state: 'Karnataka',
+          phone: '+91 98765 43212',
+          branchManager: 'Dr. Anil Verma',
+          chairsCount: 3,
+          isPrimary: false,
+          isActive: true
+        }
+      ];
+
+      await DentalBranch.insertMany(defaultSeeds);
+      dbBranches = await DentalBranch.find({ tenantId, isActive: true }).sort({ isPrimary: -1, createdAt: 1 }).lean();
+    }
+
+    // Format for frontend
+    const formatted = dbBranches.map((b: any) => ({
+      id: b.branchId,
+      branchId: b.branchId,
+      name: b.name,
+      code: b.code || '',
+      type: b.type || 'Satellite',
+      address: b.address,
+      city: b.city || '',
+      state: b.state || '',
+      phone: b.phone || '',
+      branchManager: b.branchManager || '',
+      chairsCount: b.chairsCount || 3,
+      workingHours: b.workingHours || 'Mon-Sat: 09:00 AM - 08:00 PM',
+      isPrimary: Boolean(b.isPrimary),
+      isActive: Boolean(b.isActive)
+    }));
+
+    const visibleBranches = isMultiBranch ? formatted : [formatted[0]];
+    const canAddBranch = isMultiBranch && formatted.length < branchLimit;
 
     return res.status(200).json({
-      isMultiBranch: Boolean(isEnterprise),
-      currentBranch: branches[0],
-      branches: isEnterprise ? branches : [branches[0]]
+      isMultiBranch,
+      planTier: isEnterprise ? 'ENTERPRISE' : isPro ? 'PRO' : 'STARTER',
+      branchLimit,
+      canAddBranch,
+      branchesCount: formatted.length,
+      currentBranch: formatted.find((b: any) => b.isPrimary) || formatted[0],
+      branches: visibleBranches
     });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16B. POST /api/dental/branches
+// Creates a new clinic branch subject to subscription entitlements
+// ─────────────────────────────────────────────────────────────────────────────
+const BranchCreateSchema = z.object({
+  name: z.string().min(2, 'Branch name must be at least 2 characters'),
+  code: z.string().optional(),
+  type: z.enum(['Flagship', 'Satellite', 'Specialist', 'Express']).default('Satellite'),
+  address: z.string().min(5, 'Address must be at least 5 characters'),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  pincode: z.string().optional(),
+  country: z.string().default('India'),
+  phone: z.string().optional(),
+  alternatePhone: z.string().optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  branchManager: z.string().optional(),
+  chairsCount: z.number().min(1).default(3),
+  workingHours: z.string().default('Mon-Sat: 09:00 AM - 08:00 PM'),
+  weeklyHolidays: z.string().default('Sunday'),
+  emergencyContact: z.string().optional(),
+  isPrimary: z.boolean().default(false)
+});
+
+router.post('/branches', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const tenant = await Tenant.findById(tenantId);
+    const planTier = tenant?.planTier || 'standard_pro';
+    const isEnterprise = planTier === 'enterprise';
+    const isPro = Boolean(tenant?.entitlements?.hasMultiBranchRouting || isEnterprise);
+    const isMultiBranch = isPro || isEnterprise;
+    const branchLimit = isEnterprise ? 15 : isPro ? 3 : 1;
+
+    // 1. Subscription check: Basic cannot create additional branches
+    if (!isMultiBranch) {
+      return res.status(403).json({
+        error: 'Multi-branch management requires an eligible subscription (Pro or Enterprise).',
+        code: 'PLAN_UPGRADE_REQUIRED',
+        currentPlan: 'STARTER',
+        requiredPlan: 'PRO',
+        branchLimit: 1,
+        upgradeRequired: true
+      });
+    }
+
+    // 2. Limit check: verify count doesn't exceed plan limit
+    const existingCount = await DentalBranch.countDocuments({ tenantId, isActive: true });
+    if (existingCount >= branchLimit) {
+      return res.status(403).json({
+        error: `Your subscription allows up to ${branchLimit} branches. You are currently using ${existingCount}/${branchLimit}. Please upgrade to Enterprise for additional branches.`,
+        code: 'BRANCH_LIMIT_REACHED',
+        currentPlan: isEnterprise ? 'ENTERPRISE' : 'PRO',
+        branchLimit,
+        existingCount,
+        upgradeRequired: true
+      });
+    }
+
+    const parse = BranchCreateSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+
+    // Generate unique branchId
+    const slugName = data.name.toLowerCase().replace(/[^a-z0-9]/g, '_').substring(0, 20);
+    const branchId = `branch_${slugName}_${Date.now().toString(36)}`;
+
+    // Check duplicate name
+    const existing = await DentalBranch.findOne({ tenantId, name: { $regex: new RegExp(`^${data.name}$`, 'i') }, isActive: true });
+    if (existing) {
+      return res.status(409).json({ error: 'A branch with this name already exists in your organisation.' });
+    }
+
+    // If marked primary, unset other primaries
+    if (data.isPrimary) {
+      await DentalBranch.updateMany({ tenantId }, { isPrimary: false });
+    }
+
+    const newBranch = await DentalBranch.create({
+      tenantId,
+      branchId,
+      ...data
+    });
+
+    return res.status(201).json({
+      message: 'Branch created successfully.',
+      branch: {
+        id: newBranch.branchId,
+        branchId: newBranch.branchId,
+        name: newBranch.name,
+        code: newBranch.code || '',
+        type: newBranch.type,
+        address: newBranch.address,
+        city: newBranch.city || '',
+        state: newBranch.state || '',
+        phone: newBranch.phone || '',
+        branchManager: newBranch.branchManager || '',
+        chairsCount: newBranch.chairsCount,
+        isPrimary: newBranch.isPrimary,
+        isActive: newBranch.isActive
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16C. PUT /api/dental/branches/:id
+// Updates an existing clinic branch
+// ─────────────────────────────────────────────────────────────────────────────
+router.put('/branches/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branch = await DentalBranch.findOne({ tenantId, branchId: req.params.id, isActive: true });
+    if (!branch) {
+      return res.status(404).json({ error: 'Branch not found.' });
+    }
+
+    const parse = BranchCreateSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    if (parse.data.isPrimary) {
+      await DentalBranch.updateMany({ tenantId }, { isPrimary: false });
+    }
+
+    Object.assign(branch, parse.data);
+    await branch.save();
+
+    return res.status(200).json({
+      message: 'Branch updated successfully.',
+      branch: {
+        id: branch.branchId,
+        branchId: branch.branchId,
+        name: branch.name,
+        code: branch.code || '',
+        type: branch.type,
+        address: branch.address,
+        city: branch.city || '',
+        state: branch.state || '',
+        phone: branch.phone || '',
+        branchManager: branch.branchManager || '',
+        chairsCount: branch.chairsCount,
+        isPrimary: branch.isPrimary,
+        isActive: branch.isActive
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 16D. DELETE /api/dental/branches/:id
+// Archives/deactivates a branch (retaining historical data integrity)
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/branches/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branch = await DentalBranch.findOne({ tenantId, branchId: req.params.id, isActive: true });
+    if (!branch) {
+      return res.status(404).json({ error: 'Branch not found.' });
+    }
+
+    if (branch.isPrimary) {
+      return res.status(400).json({ error: 'Cannot deactivate the primary flagship branch. Please assign another branch as primary first.' });
+    }
+
+    branch.isActive = false;
+    await branch.save();
+
+    return res.status(200).json({ message: 'Branch deactivated successfully.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

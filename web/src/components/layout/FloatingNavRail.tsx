@@ -18,7 +18,8 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   Stethoscope,
-  Terminal
+  Terminal,
+  Plug
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -257,7 +258,65 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             })}
           </div>
 
-          {/* Section 2: System Governance & Logs */}
+          {/* Section 2: Integrations & Connectors Hub */}
+          <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            {isExpanded && (
+              <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Integrations
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => onTabChange('connectors')}
+              className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left ${
+                activeTab === 'connectors'
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
+                  : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {activeTab === 'connectors' && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
+              )}
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition ${
+                  activeTab === 'connectors'
+                    ? 'text-teal-600 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
+                }`}
+              >
+                <Plug className="w-4 h-4 text-emerald-500" />
+              </div>
+              {!isExpanded && (
+                <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-1.5 px-3 rounded-xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 text-xs">
+                  <span className="font-bold">Connectors Hub</span>
+                  <span className="text-[10px] text-slate-300">Payment & Calendar Sync</span>
+                </div>
+              )}
+              {isExpanded && (
+                <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div
+                      className={`text-xs font-semibold truncate ${
+                        activeTab === 'connectors'
+                          ? 'text-slate-900 dark:text-white font-bold'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      Connectors Hub
+                    </div>
+                    <div className="text-[10px] truncate text-slate-400">
+                      Payment, Ads & Sync
+                    </div>
+                  </div>
+                  <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
+                    Active
+                  </span>
+                </div>
+              )}
+            </button>
+          </div>
+
+          {/* Section 3: System Governance & Logs */}
           <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
             {isExpanded && (
               <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -408,6 +467,35 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 )}
               </button>
             ))}
+
+            {/* Mobile Drawer Connectors Button */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  onTabChange('connectors');
+                  onCloseMobile();
+                }}
+                className={`w-full flex items-center justify-between p-2.5 rounded-xl transition text-left relative ${
+                  activeTab === 'connectors'
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {activeTab === 'connectors' && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
+                )}
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-emerald-600">
+                    <Plug className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold">Connectors Hub</span>
+                </div>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60">
+                  Active
+                </span>
+              </button>
+            </div>
 
             {/* Mobile Section: System Governance */}
             <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-2 pt-2 border-t border-slate-100 dark:border-slate-800">

@@ -23,9 +23,16 @@ import { UserProfileModal } from '@/components/profile/UserProfileModal';
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
 import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
+import { BranchProvider, useBranch } from '@/context/BranchContext';
+import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
-export default function Home() {
+function GlobalUpgradePlanModal() {
+  const { isUpgradeModalOpen, closeUpgradeModal } = useBranch();
+  return <UpgradePlanModal isOpen={isUpgradeModalOpen} onClose={closeUpgradeModal} />;
+}
+
+function HomeContent() {
   const [activeTab, setActiveTab] = useState<TabType>('dental');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [tenant, setTenant] = useState<Tenant | null>(null);
@@ -559,7 +566,18 @@ export default function Home() {
           onActionComplete={fetchTenantData}
           isMobileChat={activeTab === 'chats' && activeCustomer !== null}
         />
+
+        {/* Global Multi-Branch Upgrade Plan Modal */}
+        <GlobalUpgradePlanModal />
       </div>
     </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <BranchProvider>
+      <HomeContent />
+    </BranchProvider>
   );
 }

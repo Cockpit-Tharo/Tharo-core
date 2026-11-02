@@ -18,6 +18,13 @@ export interface IUser extends Document {
   // Status
   isActive: boolean;
   isOnline: boolean;
+  presenceStatus?: 'online' | 'inclinic' | 'away' | 'offline';
+  displayName?: string;
+  primaryMobile?: string;
+  alternateEmail?: string;
+  alternateMobile?: string;
+  avatarUrl?: string;
+  avatarEmoji?: string;
   lastLogin?: Date;
   
   // Refresh token rotation (single-device invalidation)
@@ -54,6 +61,17 @@ const UserSchema = new Schema<IUser>({
   
   isActive: { type: Boolean, default: true },
   isOnline: { type: Boolean, default: false },
+  presenceStatus: {
+    type: String,
+    enum: ['online', 'inclinic', 'away', 'offline'],
+    default: 'online'
+  },
+  displayName: { type: String, trim: true },
+  primaryMobile: { type: String, trim: true },
+  alternateEmail: { type: String, trim: true },
+  alternateMobile: { type: String, trim: true },
+  avatarUrl: { type: String },
+  avatarEmoji: { type: String },
   lastLogin: { type: Date },
   
   refreshTokenHash: { type: String, select: false } // Never returned by default
