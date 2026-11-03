@@ -36,9 +36,10 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-// ── 2. PUT /api/agents/status :  Toggle Self Online Status ────────────────────
+// ── 2. PUT /api/agents/status :  Toggle Self Online / Presence Status ─────────
 const StatusSchema = z.object({
-  isOnline: z.boolean()
+  isOnline: z.boolean().optional(),
+  presenceStatus: z.enum(['online', 'inclinic', 'away', 'offline']).optional()
 });
 
 router.put('/status', async (req: Request, res: Response) => {
@@ -48,11 +49,21 @@ router.put('/status', async (req: Request, res: Response) => {
   }
 
   try {
+    const updatePayload: Record<string, any> = {};
+    if (parse.data.isOnline !== undefined) {
+      updatePayload.isOnline = parse.data.isOnline;
+    }
+    if (parse.data.presenceStatus) {
+      updatePayload.presenceStatus = parse.data.presenceStatus;
+      // Also sync isOnline boolean
+      updatePayload.isOnline = parse.data.presenceStatus !== 'offline';
+    }
+
     const user = await User.findByIdAndUpdate(
       req.user!.userId,
-      { isOnline: parse.data.isOnline },
+      updatePayload,
       { new: true }
-    ).select('name email role isOnline');
+    ).select('name email role isOnline presenceStatus displayName avatarUrl avatarEmoji');
 
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
@@ -60,11 +71,57 @@ router.put('/status', async (req: Request, res: Response) => {
       await broadcastRealtimeEvent(req.user!.tenantId, 'agent:status_changed', {
         agentId: user._id,
         name: user.name,
-        isOnline: user.isOnline
+        isOnline: user.isOnline,
+        presenceStatus: user.presenceStatus
       });
     }
 
-    return res.status(200).json({ message: 'Online status updated.', user });
+    return res.status(200).json({ message: 'Presence status updated.', user });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 2B. GET /api/agents/me : Current Authenticated Operator Profile ─────────
+router.get('/me', async (req: Request, res: Response) => {
+  try {
+    const user = await User.findById(req.user!.userId)
+      .select('name email role isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin createdAt')
+      .lean();
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    return res.status(200).json({ user });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 2C. PUT /api/agents/me : Update Profile Identity & Preferences ──────────
+const ProfileUpdateSchema = z.object({
+  displayName: z.string().optional(),
+  name: z.string().optional(),
+  primaryMobile: z.string().optional(),
+  alternateEmail: z.string().email().optional().or(z.literal('')),
+  alternateMobile: z.string().optional(),
+  avatarUrl: z.string().optional(),
+  avatarEmoji: z.string().optional(),
+  presenceStatus: z.enum(['online', 'inclinic', 'away', 'offline']).optional()
+});
+
+router.put('/me', async (req: Request, res: Response) => {
+  const parse = ProfileUpdateSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user!.userId,
+      { $set: parse.data },
+      { new: true }
+    ).select('name email role isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin updatedAt');
+
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    return res.status(200).json({ message: 'Profile updated successfully.', user });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

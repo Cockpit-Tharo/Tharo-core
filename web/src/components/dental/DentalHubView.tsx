@@ -17,6 +17,7 @@ import {
   DentalVendor
 } from '@/types/dental';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
 import { generateUpiUri, generateQrMatrix } from '@/lib/qrCode';
 import { FdiOdontogramInteractive } from './odontogram/FdiOdontogramInteractive';
 import { FreeInvoiceGenerator } from './invoice/FreeInvoiceGenerator';
@@ -95,6 +96,13 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<DentalSubTab>((controlledSubTab as DentalSubTab) || 'dashboard');
   const [apptViewMode, setApptViewMode] = useState<'chairs' | 'calendar'>('chairs');
   const [selectedBranch, setSelectedBranch] = useState<string>('branch_calicut');
+  const { selectedBranchId, branches: contextBranches, switchBranch } = useBranch();
+
+  useEffect(() => {
+    if (selectedBranchId && selectedBranchId !== selectedBranch) {
+      setSelectedBranch(selectedBranchId);
+    }
+  }, [selectedBranchId, selectedBranch]);
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState(false);
   const [isAddApptModalOpen, setIsAddApptModalOpen] = useState(false);
