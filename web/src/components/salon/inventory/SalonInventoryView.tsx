@@ -458,69 +458,109 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0a0f1d] text-slate-900 dark:text-slate-100 font-sans">
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          1. TOP ACTION & NAVIGATION HEADER
-         ───────────────────────────────────────────────────────────────────────────── */}
-      <header className="shrink-0 px-6 py-4 bg-white dark:bg-[#0f172a] border-b border-slate-200/80 dark:border-slate-800 shadow-2xs">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer shadow-2xs"
-              title="Return to Salon Dashboard"
+    <div className="space-y-5 animate-in fade-in duration-200">
+      {/* Toast Notification */}
+      {statusMessage && (
+        <div
+          className={`fixed top-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 text-white ${
+            statusMessage.type === 'success' ? 'bg-teal-600' : 'bg-rose-600'
+          }`}
+        >
+          {statusMessage.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-white" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-white" />
+          )}
+          <span>{statusMessage.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusMessage(null)}
+            className="p-0.5 hover:opacity-75 transition cursor-pointer ml-1"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* ── TOP ACTION BAR & CONTROLS (Unified Standard) ── */}
+      <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          {/* Left: Search & Brand Selector */}
+          <div className="flex items-center gap-2 w-full sm:w-auto flex-1 max-w-md">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search products by Name, SKU code, Brand..."
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 font-sans"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Brand Dropdown */}
+            <select
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs bg-slate-50/50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer shrink-0 font-medium"
             >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-center text-teal-600 dark:text-teal-400 shadow-2xs">
-              <Package className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                  Inventory & Product Stock
-                </h1>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60">
-                  Module 7 • Retail & Backbar
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Track retail resale merchandise, backbar consumable supplies, low-stock reorder thresholds & cost valuations.
-              </p>
-            </div>
+              <option value="all">All Brands ({uniqueBrands.length})</option>
+              {uniqueBrands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Right: Actions Toolbar */}
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0 flex-wrap">
+            {/* View Mode Toggle */}
+            <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-2xs font-bold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="Table View"
+              >
+                <TableIcon className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-2xs font-bold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="Grid Cards View"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Refresh */}
             <button
               type="button"
               onClick={fetchInventory}
               disabled={isLoading}
-              className="px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              className="p-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition cursor-pointer shadow-2xs"
               title="Refresh inventory"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-teal-500' : ''}`} />
-              <span>Refresh</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              disabled={products.length === 0}
-              className="px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              title="Export Stock Report to CSV"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenAdjustModal()}
-              className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Stock Adjust</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-teal-600' : ''}`} />
             </button>
 
             {/* Stock Alerts Button with iOS / WhatsApp Style Badge & Dropdown Popover */}
@@ -528,12 +568,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAlertsOpen(!isAlertsOpen)}
-                className={`relative px-3 py-2 rounded-xl text-xs font-semibold border transition shadow-2xs cursor-pointer flex items-center gap-1.5 ${
+                className={`relative px-3 py-1.5 rounded-xl text-xs font-semibold border transition shadow-2xs cursor-pointer flex items-center gap-1.5 ${
                   criticalItems.length > 0
                     ? isAlertsOpen
                       ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-rose-50/50 dark:hover:bg-slate-700/60'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                      : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:bg-rose-50/50'
+                    : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:bg-slate-100'
                 }`}
                 title="Stock Alerts & Low-Stock Notifications"
                 aria-expanded={isAlertsOpen}
@@ -542,7 +582,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 <Bell className={`w-3.5 h-3.5 ${criticalItems.length > 0 ? 'text-rose-500' : 'text-slate-500'}`} />
                 <span>Stock Alerts</span>
 
-                {/* WhatsApp / iOS Style Notification Badge */}
                 {criticalItems.length > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow-xs ring-2 ring-white dark:ring-[#0f172a] animate-pulse">
                     {criticalItems.length > 99 ? '99+' : criticalItems.length}
@@ -553,7 +592,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               {/* Popover Dropdown Panel */}
               {isAlertsOpen && (
                 <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800 shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-                  {/* Popover Header */}
                   <div className="px-4 py-3 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 flex items-center justify-center">
@@ -566,9 +604,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             {criticalItems.length}
                           </span>
                         </h4>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                          Items at or below reorder threshold
-                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Items at or below reorder threshold</p>
                       </div>
                     </div>
                     <button
@@ -580,17 +616,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Short-Form List of Low-Stock Products */}
                   <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 p-1">
                     {criticalItems.length === 0 ? (
                       <div className="py-8 text-center px-4">
                         <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
-                        <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                          All stocks healthy!
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          No items are below minimum reorder thresholds.
-                        </p>
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-200">All stocks healthy!</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">No items are below minimum reorder thresholds.</p>
                       </div>
                     ) : (
                       criticalItems.map((item) => {
@@ -634,7 +665,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </div>
                             </div>
 
-                            {/* Quick Restock Action Button */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -651,7 +681,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     )}
                   </div>
 
-                  {/* Popover Footer */}
                   {criticalItems.length > 0 && (
                     <div className="p-2.5 bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
                       <button
@@ -680,342 +709,222 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               )}
             </div>
 
+            {/* Stock Adjust Modal Button */}
+            <button
+              type="button"
+              onClick={() => handleOpenAdjustModal()}
+              className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span>Stock Adjust</span>
+            </button>
+
+            {/* Export CSV Button */}
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={products.length === 0}
+              className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              <span>Export CSV</span>
+            </button>
+
+            {/* Open POS Link Button */}
             {onNavigateToPOS && (
               <button
                 type="button"
                 onClick={onNavigateToPOS}
-                className="px-3 py-2 rounded-xl text-xs font-semibold bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl border border-violet-200/80 dark:border-violet-800 bg-violet-50/50 dark:bg-violet-950/40 hover:bg-violet-100 text-violet-700 dark:text-violet-300 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
               >
                 <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Open POS</span>
+                <span>POS</span>
               </button>
             )}
 
+            {/* Primary Action Button */}
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>Add Product</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Add Product</span>
             </button>
           </div>
         </div>
-      </header>
 
-      {/* Status Toast / Alert */}
-      {statusMessage && (
-        <div
-          className={`shrink-0 px-6 py-2.5 text-xs font-medium flex items-center justify-between transition-all ${
-            statusMessage.type === 'success'
-              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-b border-emerald-500/20'
-              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-b border-rose-500/20'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {statusMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{statusMessage.text}</span>
-          </div>
+        {/* Filter Pills (Channel & Stock Status) */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Channel:</span>
           <button
             type="button"
-            onClick={() => setStatusMessage(null)}
-            className="p-1 hover:opacity-75 transition cursor-pointer"
+            onClick={() => setSelectedCategory('all')}
+            className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+              selectedCategory === 'all'
+                ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-bold'
+                : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+            }`}
           >
-            <X className="w-3.5 h-3.5" />
+            All Inventory ({products.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('Retail')}
+            className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 ${
+              selectedCategory === 'Retail'
+                ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 font-bold'
+                : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+            }`}
+          >
+            <ShoppingBag className="w-3 h-3" />
+            <span>Retail ({stats?.retailCount ?? 10})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('Professional_Supply')}
+            className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 ${
+              selectedCategory === 'Professional_Supply'
+                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold'
+                : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+            }`}
+          >
+            <FlaskConical className="w-3 h-3" />
+            <span>Backbar ({stats?.supplyCount ?? 6})</span>
+          </button>
+
+          <span className="text-slate-300 dark:text-slate-700 mx-1">|</span>
+
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Stock:</span>
+          <button
+            type="button"
+            onClick={() => setSelectedStockFilter('all')}
+            className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
+              selectedStockFilter === 'all'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold'
+                : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+            }`}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedStockFilter('low_stock')}
+            className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer flex items-center gap-1 ${
+              selectedStockFilter === 'low_stock'
+                ? 'bg-amber-500 text-white font-bold'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+            }`}
+          >
+            <AlertTriangle className="w-3 h-3" />
+            <span>Low ({stats?.lowStockCount ?? 3})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedStockFilter('out_of_stock')}
+            className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer flex items-center gap-1 ${
+              selectedStockFilter === 'out_of_stock'
+                ? 'bg-rose-500 text-white font-bold'
+                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <span>Out ({stats?.outOfStockCount ?? 1})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedStockFilter('in_stock')}
+            className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
+              selectedStockFilter === 'in_stock'
+                ? 'bg-emerald-600 text-white font-bold'
+                : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+            }`}
+          >
+            Healthy
           </button>
         </div>
-      )}
+      </div>
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          2. SCROLLABLE MAIN CONTENT AREA
-         ───────────────────────────────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-        {/* ── KPI PULSE CARDS ──────────────────────────────────────────────── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Total SKUs */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Total Active Inventory
-                </span>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">
-                  {stats ? stats.totalProducts : products.length}{' '}
-                  <span className="text-xs font-normal text-slate-500">SKUs</span>
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-center text-teal-600 dark:text-teal-400">
-                <Boxes className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                <ShoppingBag className="w-3 h-3 text-violet-500" />
-                {stats ? stats.retailCount : 10} Retail
-              </span>
-              <span>•</span>
-              <span className="flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                <FlaskConical className="w-3 h-3 text-amber-500" />
-                {stats ? stats.supplyCount : 6} Backbar
-              </span>
+      {/* ── TOP KPI PULSE CARDS (Symmetrical 4 cards matching Invoices & Dental Hub) ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Total SKUs */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Active SKUs</span>
+            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <Boxes className="w-4 h-4" />
             </div>
           </div>
-
-          {/* Card 2: Retail Stock Value */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Retail Value (M.R.P.)
-                </span>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">
-                  ₹{stats ? stats.totalRetailValue.toLocaleString('en-IN') : '2,68,400'}
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200/80 dark:border-violet-800/80 flex items-center justify-center text-violet-600 dark:text-violet-400">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-              <span>Potential Margin:</span>
-              <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                ₹{stats ? stats.potentialMargin.toLocaleString('en-IN') : '8,370'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: Total Cost Valuation */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Total Purchase Cost
-                </span>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">
-                  ₹{stats ? stats.totalCostValue.toLocaleString('en-IN') : '2,60,030'}
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80 flex items-center justify-center text-sky-600 dark:text-sky-400">
-                <Archive className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-              <span>Capital Tied in Stock</span>
-              <span className="text-sky-600 dark:text-sky-400 font-semibold">Asset Value</span>
-            </div>
-          </div>
-
-          {/* Card 4: Low Stock & Critical Alerts */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Stock Health Alerts
-                </span>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1 flex items-center gap-2">
-                  <span className="text-amber-600 dark:text-amber-400">
-                    {stats ? stats.lowStockCount : 3} Low
-                  </span>
-                  {(stats?.outOfStockCount || 0) > 0 && (
-                    <span className="text-xs px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 font-bold border border-rose-200 dark:border-rose-800">
-                      {stats ? stats.outOfStockCount : 1} Out
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                  (stats?.lowStockCount || 0) > 0
-                    ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 animate-pulse'
-                    : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/80 text-emerald-600 dark:text-emerald-400'
-                }`}
-              >
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px]">
-              <span className="text-slate-500 dark:text-slate-400">Action Required:</span>
-              <button
-                type="button"
-                onClick={() => setIsAlertsOpen(true)}
-                className="font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-              >
-                Review Items →
-              </button>
-            </div>
-          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            {stats ? stats.totalProducts : products.length} <span className="text-xs font-normal text-slate-500">Items</span>
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+            <span className="text-violet-600 dark:text-violet-400 font-semibold">{stats ? stats.retailCount : 10} Retail</span>
+            <span>•</span>
+            <span className="text-amber-600 dark:text-amber-400 font-semibold">{stats ? stats.supplyCount : 6} Backbar</span>
+          </p>
         </div>
 
-
-
-        {/* ── FILTER & SEARCH TOOLBAR ───────────────────────────────────────── */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products by Name, SKU code, Brand, or Volume..."
-                className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Brand Dropdown */}
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
-                Brand:
-              </span>
-              <select
-                value={selectedBrand}
-                onChange={(e) => setSelectedBrand(e.target.value)}
-                className="px-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 cursor-pointer"
-              >
-                <option value="all">All Brands ({uniqueBrands.length})</option>
-                {uniqueBrands.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-
-              {/* View Mode Toggle */}
-              <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700 ml-1">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('table')}
-                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    viewMode === 'table'
-                      ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-2xs font-bold'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-                  }`}
-                  title="Table View"
-                >
-                  <TableIcon className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    viewMode === 'grid'
-                      ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-2xs font-bold'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-                  }`}
-                  title="Grid Cards View"
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-              </div>
+        {/* Card 2: Retail Stock Value */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Retail Value (M.R.P.)</span>
+            <div className="w-7 h-7 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+              <TrendingUp className="w-4 h-4" />
             </div>
           </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{stats ? stats.totalRetailValue.toLocaleString('en-IN') : '2,68,400'}
+          </p>
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+            Margin: ₹{stats ? stats.potentialMargin.toLocaleString('en-IN') : '8,370'}
+          </p>
+        </div>
 
-          {/* Category & Status Filter Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            {/* Category Tabs */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                  selectedCategory === 'all'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                All Inventory ({products.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('Retail')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  selectedCategory === 'Retail'
-                    ? 'bg-violet-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Retail Resale ({stats?.retailCount ?? 10})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('Professional_Supply')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  selectedCategory === 'Professional_Supply'
-                    ? 'bg-amber-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>Backbar Supplies ({stats?.supplyCount ?? 6})</span>
-              </button>
+        {/* Card 3: Purchase Cost */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Purchase Capital</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <Archive className="w-4 h-4" />
             </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{stats ? stats.totalCostValue.toLocaleString('en-IN') : '2,60,030'}
+          </p>
+          <p className="text-[11px] text-slate-400">Tied in stock inventory</p>
+        </div>
 
-            {/* Stock Level Filter Pills */}
-            <div className="flex items-center gap-1 text-[11px]">
-              <span className="text-slate-400 mr-1">Status:</span>
-              <button
-                type="button"
-                onClick={() => setSelectedStockFilter('all')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                  selectedStockFilter === 'all'
-                    ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 font-bold'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedStockFilter('low_stock')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 ${
-                  selectedStockFilter === 'low_stock'
-                    ? 'bg-amber-500 text-white font-bold'
-                    : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                }`}
-              >
-                <AlertTriangle className="w-3 h-3" />
-                <span>Low ({stats?.lowStockCount ?? 3})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedStockFilter('out_of_stock')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 ${
-                  selectedStockFilter === 'out_of_stock'
-                    ? 'bg-rose-500 text-white font-bold'
-                    : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                }`}
-              >
-                <span>Out ({stats?.outOfStockCount ?? 1})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedStockFilter('in_stock')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                  selectedStockFilter === 'in_stock'
-                    ? 'bg-emerald-600 text-white font-bold'
-                    : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                }`}
-              >
-                Healthy
-              </button>
+        {/* Card 4: Stock Health Alerts */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Stock Health</span>
+            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+              (stats?.lowStockCount || 0) > 0
+                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+            }`}>
+              <ShieldAlert className="w-4 h-4" />
             </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono flex items-center gap-2">
+            <span className="text-amber-600 dark:text-amber-400">{stats ? stats.lowStockCount : 3} Low</span>
+            {(stats?.outOfStockCount || 0) > 0 && (
+              <span className="text-[11px] px-1.5 py-0.2 rounded bg-rose-100 text-rose-600 font-bold dark:bg-rose-950 dark:text-rose-400">
+                {stats ? stats.outOfStockCount : 1} Out
+              </span>
+            )}
+          </p>
+          <div className="flex items-center justify-between text-[11px]">
+            <button
+              type="button"
+              onClick={() => setIsAlertsOpen(true)}
+              className="font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+            >
+              Open Alerts Panel →
+            </button>
           </div>
         </div>
+      </div>
 
         {/* ── PRODUCTS LIST / GRID DISPLAY ─────────────────────────────────── */}
         {isLoading ? (
@@ -1405,7 +1314,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             })}
           </div>
         )}
-      </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           3. ADD / EDIT PRODUCT MODAL
