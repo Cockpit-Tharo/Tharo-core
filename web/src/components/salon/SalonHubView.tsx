@@ -35,6 +35,7 @@ import { SalonScheduleView } from './schedule/SalonScheduleView';
 import { SalonStaffView } from './staff/SalonStaffView';
 import { SalonPOSView } from './pos/SalonPOSView';
 import { SalonInvoicesView } from './invoices/SalonInvoicesView';
+import { SalonInventoryView } from './inventory/SalonInventoryView';
 
 interface SalonHubViewProps {
   tenant: Tenant | null;
@@ -374,14 +375,25 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           />
         )}
 
-        {/* Other Subtabs Placeholder (Modules 7 - 14) */}
+        {/* Subtab: Inventory & Product Stock (Module 7) */}
+        {currentSubTab === 'inventory' && (
+          <SalonInventoryView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            onNavigateToPOS={() => onSubTabChange?.('pos')}
+            onBack={() => onSubTabChange?.('dashboard')}
+          />
+        )}
+
+        {/* Other Subtabs Placeholder (Modules 8 - 14) */}
         {currentSubTab !== 'dashboard' &&
           currentSubTab !== 'services' &&
           currentSubTab !== 'clients' &&
           currentSubTab !== 'schedule' &&
           currentSubTab !== 'staff' &&
           currentSubTab !== 'pos' &&
-          currentSubTab !== 'invoices' && (
+          currentSubTab !== 'invoices' &&
+          currentSubTab !== 'inventory' && (
           <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
             <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs">
               <Scissors className="w-7 h-7" />

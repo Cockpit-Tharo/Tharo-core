@@ -963,6 +963,127 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       commissionRate: 10,
       description: 'Juvexin-enriched deep conditioning mask that locks in keratin and eliminates frizz.',
       isActive: true
+    },
+    {
+      tenantId,
+      name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)',
+      sku: 'OLA-NO4-250',
+      category: 'Retail',
+      brand: 'Olaplex',
+      volume: '250ml',
+      stockLevel: 2,
+      lowStockThreshold: 5,
+      price: 2950,
+      costPrice: 1850,
+      commissionRate: 10,
+      description: 'Repairs and protects hair from everyday stresses, split ends and frizz.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Dyson Supersonic Wide-Tooth Comb Attachment',
+      sku: 'DYS-ATT-001',
+      category: 'Retail',
+      brand: 'Dyson',
+      volume: '1 Pc',
+      stockLevel: 0,
+      lowStockThreshold: 2,
+      price: 3490,
+      costPrice: 2200,
+      commissionRate: 5,
+      description: 'Engineered for curly and coily hair to lengthen hair or create volume.',
+      isActive: true
+    },
+    // ── Professional / Backbar In-Salon Supplies ────────────────
+    {
+      tenantId,
+      name: "L'Oréal Majirel 20 Volume Oxydant Developer (1000ml)",
+      sku: 'OXY-DEV-020',
+      category: 'Professional_Supply',
+      brand: "L'Oréal Professional",
+      volume: '1000ml',
+      stockLevel: 3,
+      lowStockThreshold: 5,
+      price: 650,
+      costPrice: 420,
+      commissionRate: 0,
+      description: 'Professional cream developer for permanent Majirel coloring and grey coverage.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Wella Blondor Multi-Blonde Dust-Free Lightening Powder (800g)',
+      sku: 'WEL-BLN-800',
+      category: 'Professional_Supply',
+      brand: 'Wella Professionals',
+      volume: '800g',
+      stockLevel: 2,
+      lowStockThreshold: 4,
+      price: 2100,
+      costPrice: 1400,
+      commissionRate: 0,
+      description: 'High performance bleach with anti-yellow molecules for up to 7 levels of lift.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Brazilian Blowout Acai Professional Smoothing Solution (1000ml)',
+      sku: 'BB-SMT-1000',
+      category: 'Professional_Supply',
+      brand: 'Brazilian Blowout',
+      volume: '1000ml',
+      stockLevel: 4,
+      lowStockThreshold: 2,
+      price: 18500,
+      costPrice: 12500,
+      commissionRate: 0,
+      description: 'Salon-exclusive liquid keratin solution creating a protective protein layer around hair shaft.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Rica Brazilian Wax Cartridges - White Chocolate (Pack of 12)',
+      sku: 'RIC-WAX-012',
+      category: 'Professional_Supply',
+      brand: 'Rica Italy',
+      volume: '12 Cartridges',
+      stockLevel: 6,
+      lowStockThreshold: 3,
+      price: 3200,
+      costPrice: 2100,
+      commissionRate: 0,
+      description: 'Colophony-free stripless liposoluble wax formulated for sensitive bikini and underarms.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Tharo Hospital-Grade Barbicide Disinfectant Jar & Liquid (1000ml)',
+      sku: 'BRB-DIS-1000',
+      category: 'Professional_Supply',
+      brand: 'Barbicide',
+      volume: '1000ml',
+      stockLevel: 8,
+      lowStockThreshold: 3,
+      price: 1450,
+      costPrice: 850,
+      commissionRate: 0,
+      description: 'EPA-registered hospital disinfectant for metal grooming shears, clippers and combs.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'O3+ Professional Seaweed Facial Backbar Treatment Tub (500g)',
+      sku: 'O3-SWD-500',
+      category: 'Professional_Supply',
+      brand: 'O3+ Professional',
+      volume: '500g',
+      stockLevel: 9,
+      lowStockThreshold: 4,
+      price: 3800,
+      costPrice: 2300,
+      commissionRate: 0,
+      description: 'Marine algae soothing mask and booster essence for acne-prone and hyperpigmented skin.',
+      isActive: true
     }
   ];
 
@@ -1862,23 +1983,100 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
 
 /**
  * GET /api/salon/products
- * Return list of all retail and supply products in inventory.
+ * Return list of all retail and supply products in inventory with search and stock filtering.
  */
 router.get('/products', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     await seedProductsIfEmpty(tenantId);
 
-    const { category } = req.query;
-    const filter: any = { tenantId, isActive: true };
+    const { category, search, stockStatus } = req.query;
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] }, isActive: true };
+
     if (category && category !== 'all') {
       filter.category = category;
     }
 
-    const products = await SalonProduct.find(filter).sort({ name: 1 });
+    if (search) {
+      const q = String(search).trim();
+      filter.$or = [
+        { name: { $regex: q, $options: 'i' } },
+        { sku: { $regex: q, $options: 'i' } },
+        { brand: { $regex: q, $options: 'i' } }
+      ];
+    }
+
+    let products = await SalonProduct.find(filter).sort({ name: 1 });
+
+    if (stockStatus === 'low_stock') {
+      products = products.filter((p: any) => p.stockLevel <= p.lowStockThreshold && p.stockLevel > 0);
+    } else if (stockStatus === 'out_of_stock') {
+      products = products.filter((p: any) => p.stockLevel === 0);
+    } else if (stockStatus === 'in_stock') {
+      products = products.filter((p: any) => p.stockLevel > p.lowStockThreshold);
+    }
+
     return res.status(200).json({ success: true, products });
   } catch (err: any) {
     console.error('[SalonRouter] GET /products error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/inventory/stats
+ * Real-time inventory valuations, active SKUs, and low-stock alerts.
+ */
+router.get('/inventory/stats', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedProductsIfEmpty(tenantId);
+
+    const products = await SalonProduct.find({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      isActive: true
+    });
+
+    let totalProducts = products.length;
+    let retailCount = 0;
+    let supplyCount = 0;
+    let lowStockCount = 0;
+    let outOfStockCount = 0;
+    let totalRetailValue = 0;
+    let totalCostValue = 0;
+
+    for (const p of products) {
+      if (p.category === 'Retail') {
+        retailCount++;
+        totalRetailValue += (p.stockLevel || 0) * (p.price || 0);
+      } else {
+        supplyCount++;
+      }
+
+      totalCostValue += (p.stockLevel || 0) * (p.costPrice || 0);
+
+      if (p.stockLevel === 0) {
+        outOfStockCount++;
+      } else if (p.stockLevel <= p.lowStockThreshold) {
+        lowStockCount++;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalProducts,
+        retailCount,
+        supplyCount,
+        lowStockCount,
+        outOfStockCount,
+        totalRetailValue,
+        totalCostValue,
+        potentialMargin: Math.max(0, totalRetailValue - totalCostValue)
+      }
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /inventory/stats error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -1890,9 +2088,21 @@ router.get('/products', async (req: Request, res: Response) => {
 router.post('/products', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const { name, sku, category, brand, volume, stockLevel, lowStockThreshold, price, costPrice, description } = req.body;
+    const {
+      name,
+      sku,
+      category,
+      brand,
+      volume,
+      stockLevel,
+      lowStockThreshold,
+      price,
+      costPrice,
+      commissionRate,
+      description
+    } = req.body;
 
-    if (!name || !price) {
+    if (!name || price === undefined) {
       return res.status(400).json({ success: false, error: 'Product name and price are required.' });
     }
 
@@ -1907,6 +2117,7 @@ router.post('/products', async (req: Request, res: Response) => {
       lowStockThreshold: lowStockThreshold !== undefined ? Number(lowStockThreshold) : 5,
       price: Number(price),
       costPrice: costPrice !== undefined ? Number(costPrice) : 0,
+      commissionRate: commissionRate !== undefined ? Number(commissionRate) : 10,
       description,
       isActive: true
     });
@@ -1914,6 +2125,102 @@ router.post('/products', async (req: Request, res: Response) => {
     return res.status(201).json({ success: true, product: newProd });
   } catch (err: any) {
     console.error('[SalonRouter] POST /products error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/products/:id
+ * Update product details.
+ */
+router.put('/products/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { id } = req.params;
+    const updateData = req.body;
+
+    // Filter out tenantId for safety
+    delete updateData.tenantId;
+
+    const updated = await SalonProduct.findOneAndUpdate(
+      { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: updateData },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+
+    return res.status(200).json({ success: true, product: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /products/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PATCH /api/salon/products/:id/stock
+ * Adjust product stock level (increment, decrement, or set exact value).
+ */
+router.patch('/products/:id/stock', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { id } = req.params;
+    const { delta, newStockLevel, reason, notes } = req.body;
+
+    const product = await SalonProduct.findOne({
+      _id: id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!product) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+
+    let calculatedStock = product.stockLevel;
+    if (newStockLevel !== undefined) {
+      calculatedStock = Math.max(0, Number(newStockLevel));
+    } else if (delta !== undefined) {
+      calculatedStock = Math.max(0, product.stockLevel + Number(delta));
+    }
+
+    product.stockLevel = calculatedStock;
+    await product.save();
+
+    return res.status(200).json({
+      success: true,
+      product,
+      message: `Stock updated to ${calculatedStock} (${reason || 'Adjustment'})`
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] PATCH /products/:id/stock error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/products/:id
+ * Soft delete / deactivate product.
+ */
+router.delete('/products/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { id } = req.params;
+
+    const deactivated = await SalonProduct.findOneAndUpdate(
+      { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: { isActive: false } },
+      { new: true }
+    );
+
+    if (!deactivated) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Product deactivated successfully.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /products/:id error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
