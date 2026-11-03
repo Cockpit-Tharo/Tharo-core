@@ -24,6 +24,14 @@ export interface IDentalBranch extends Document {
   workingHours?: string;
   weeklyHolidays?: string;
   emergencyContact?: string;
+  // Legal & Tax Details
+  legalEntityName?: string;
+  gstin?: string;
+  pan?: string;
+  clinicRegNumber?: string;
+  stateLicenceNumber?: string;
+  taxState?: string;
+  documents?: Array<{ name: string; url: string; type: string; uploadedAt?: Date }>;
   logo?: string;
   icon?: string;
   emoji?: string;
@@ -56,6 +64,20 @@ const DentalBranchSchema = new Schema<IDentalBranch>(
     workingHours: { type: String, default: 'Mon-Sat: 09:00 AM - 08:00 PM' },
     weeklyHolidays: { type: String, default: 'Sunday' },
     emergencyContact: { type: String, trim: true },
+    legalEntityName: { type: String, trim: true },
+    gstin: { type: String, trim: true },
+    pan: { type: String, trim: true },
+    clinicRegNumber: { type: String, trim: true },
+    stateLicenceNumber: { type: String, trim: true },
+    taxState: { type: String, trim: true },
+    documents: [
+      {
+        name: { type: String },
+        url: { type: String },
+        type: { type: String },
+        uploadedAt: { type: Date, default: Date.now }
+      }
+    ],
     logo: { type: String },
     icon: { type: String, default: 'Building2' },
     emoji: { type: String, default: '🏥' },

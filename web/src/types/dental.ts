@@ -143,14 +143,73 @@ export interface DentalBranch {
   code?: string;
   type?: 'Flagship' | 'Satellite' | 'Specialist' | 'Express';
   address: string;
+  addressLine2?: string;
   city?: string;
+  district?: string;
   state?: string;
+  pincode?: string;
+  country?: string;
   phone?: string;
+  alternatePhone?: string;
+  email?: string;
   branchManager?: string;
   chairsCount: number;
   workingHours?: string;
+  weeklyHolidays?: string;
+  emergencyContact?: string;
+  // Legal & Tax Details
+  legalEntityName?: string;
+  gstin?: string;
+  pan?: string;
+  clinicRegNumber?: string;
+  stateLicenceNumber?: string;
+  taxState?: string;
+  documents?: Array<{ name: string; url: string; type: string; uploadedAt?: string }>;
+  assignedDoctors?: string[];
+  assignedEmployees?: string[];
+  logo?: string;
+  icon?: string;
+  emoji?: string;
   isPrimary: boolean;
   isActive?: boolean;
+}
+
+export type StaffStatus = 'Active' | 'Pending Invitation' | 'Suspended' | 'Deactivated';
+
+export interface DentalStaff {
+  id: string;
+  staffId: string;
+  name: string;
+  email: string;
+  mobile?: string;
+  employeeId?: string;
+  roleId: string;
+  roleName: string;
+  branchId: string;
+  branchName: string;
+  designation?: string;
+  accountStatus: StaffStatus;
+  invitationStatus?: 'Pending' | 'Accepted' | 'Expired';
+  inviteToken?: string;
+  avatarUrl?: string;
+  accountAccess: boolean;
+  permissions?: Record<string, Record<string, boolean>>;
+  additionalPrivileges?: string[];
+  lastActive?: string;
+}
+
+export interface DentalRole {
+  id: string;
+  roleId: string;
+  name: string;
+  description: string;
+  roleScope: 'Organisation' | 'Branch' | 'Custom';
+  branchScope: string;
+  assignedCount: number;
+  permissions: Record<string, Record<string, boolean>>;
+  additionalPrivileges: string[];
+  isSystemDefault: boolean;
+  isActive: boolean;
 }
 
 export interface DentalLabOrder {

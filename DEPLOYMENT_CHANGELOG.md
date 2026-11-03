@@ -470,6 +470,40 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 33. Super Admin Control Centre V3, Mobile Floating Drawer, Rectangular Toolbar & Developer Plan Simulation
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 03 November 2026 15:30 IST
+* **What was added**:
+  * **Profile Avatar Menu Centralization (`Header.tsx`)**:
+    * Removed standalone "Load Demo" button from the upper floating toolbar and centralized all navigation controls exclusively inside the Profile Avatar Dropdown in strict 3-item order: (1) Go to Profile, (2) Demo Plan, and (3) Switch Branch.
+    * Integrated developer-only entitlement simulator supporting Basic (1 branch quota with Upgrade modal enforcement), Pro (3 branches), and Ultra (15 enterprise branches) simulation with 7-day appointment re-seeder.
+    * Centralized Switch Branch into the avatar menu with plan quota validation, chair counts, and location metadata.
+  * **Direct Wallet Billing & Subscription Routing (`Header.tsx`, `UserProfileModal.tsx`, `page.tsx`)**:
+    * Transformed the upper floating toolbar wallet balance into a fully clickable interactive control.
+    * Click routes directly into `UserProfileModal` at `activeSection = 'billing'` without intermediate screens; smooth zero-flicker section transition if profile is already open.
+  * **Rectangular Floating Toolbar (`Header.tsx`)**:
+    * Unified top toolbar styling to a crisp rectangular floating dock with minimal curved outer corners (`rounded-xl sm:rounded-2xl`) across mobile, tablet, and desktop viewports (not pill-shaped or excessively rounded).
+    * Removed dedicated Back button from mobile screens (`hidden md:flex`) and adapted control sizing and spacing for 360px–430px screens with zero horizontal overflow.
+    * Integrated safe-area insets (`env(safe-area-inset-top)`) and backdrop blur.
+  * **Smooth Floating Slide Drawer & Gesture Dismissal (`FloatingNavRail.tsx`, `page.tsx`)**:
+    * Re-engineered the mobile navigation drawer into a rectangular floating card sheet with small curved corners (`rounded-xl sm:rounded-2xl`) and inset floating margins.
+    * Added smooth bi-directional slide/opacity transitions (`translate-x` and `opacity`) on opening and closing without DOM unmount flicker.
+    * Integrated touch swipe-to-close gesture (`onTouchStart`, `onTouchMove`, `onTouchEnd`), dimmed blur backdrop, background body scroll lock (`document.body.style.overflow = 'hidden'`), and popstate listener for native Android back gestures.
+    * Added mobile footer dark mode toggle and `prefers-reduced-motion` compliance.
+  * **Full Multi-Branch Legal Details & Staff/Role Management (`DentalBranch.ts`, `DentalStaff.ts`, `DentalRole.ts`, `dentalRouter.ts`, `UserProfileModal.tsx`, `BranchContext.tsx`)**:
+    * Extended branch schema with GSTIN, PAN, clinical registration, and operational hours.
+    * Built 7-step branch creation wizard with real-time validation and persistence.
+    * Created staff directory with 16-module granular permissions, role assignment, and staff invite workflow.
+  * **Cross-Origin Dev Origins (`next.config.ts`)**:
+    * Configured `allowedDevOrigins` for local network mobile device testing (`192.168.0.42`).
+* **Why it was added**:
+  * Eliminates duplicate navigation controls, centralizes branch and plan operations inside the avatar, provides direct 1-click access to billing from the wallet capsule, and delivers a native-feeling mobile experience with gesture navigation.
+* **Decision Rationale**:
+  * Persistent CSS transition keeps mobile drawer animations fluid in both directions without React unmount flicker.
+  * Server-side and environment developer authorization prevents production exposure of plan simulation controls.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
