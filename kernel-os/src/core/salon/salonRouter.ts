@@ -979,7 +979,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
  * Seed initial invoices if empty
  */
 const seedInvoicesIfEmpty = async (tenantId: string) => {
-  const count = await SalonInvoice.countDocuments({ tenantId });
+  const count = await SalonInvoice.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
   if (count === 0) {
     const initialInvoices = [
       {
@@ -1047,24 +1047,191 @@ const seedInvoicesIfEmpty = async (tenantId: string) => {
             itemId: 'srv_beard',
             itemType: 'service',
             name: 'Beard Sculpt & Charcoal Steam',
-            category: "Men's Grooming & Beard",
+            category: 'Bridal & Grooming',
             quantity: 1,
-            unitPrice: 650,
-            totalPrice: 650,
+            unitPrice: 550,
+            totalPrice: 550,
             staffName: 'Rahul M.',
+            commissionRate: 25
+          }
+        ],
+        subtotal: 1500,
+        discountAmount: 0,
+        taxPercentage: 18,
+        cgstAmount: 135,
+        sgstAmount: 135,
+        totalAmount: 1770,
+        paymentMethod: 'card',
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 5),
+        whatsappReceiptSent: true
+      },
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1003',
+        clientName: 'Ananya Sharma',
+        clientPhone: '+91 98334 55667',
+        clientEmail: 'ananya.sharma@design.co',
+        lineItems: [
+          {
+            itemId: 'srv_facial',
+            itemType: 'service',
+            name: 'Hydra-Oxygen Glow Facial',
+            category: 'Skin & Facials',
+            quantity: 1,
+            unitPrice: 2800,
+            totalPrice: 2800,
+            staffName: 'Priya N.',
+            commissionRate: 20
+          },
+          {
+            itemId: 'srv_peel',
+            itemType: 'service',
+            name: 'O3+ Vitamin-C Radiance Brightening Peel',
+            category: 'Skin & Facials',
+            quantity: 1,
+            unitPrice: 2200,
+            totalPrice: 2200,
+            staffName: 'Priya N.',
+            commissionRate: 18
+          }
+        ],
+        subtotal: 5000,
+        discountType: 'percentage',
+        discountValue: 10,
+        discountAmount: 500,
+        taxPercentage: 18,
+        cgstAmount: 405,
+        sgstAmount: 405,
+        totalAmount: 5310,
+        paymentMethod: 'upi',
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 8),
+        whatsappReceiptSent: false
+      },
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1004',
+        clientName: 'Meera Patel',
+        clientPhone: '+91 98765 88990',
+        clientEmail: 'meera.p@gmail.com',
+        lineItems: [
+          {
+            itemId: 'srv_keratin',
+            itemType: 'service',
+            name: 'Hydra-Gloss Keratin Spa & Smoothing',
+            category: 'Keratin & Hair Spa',
+            quantity: 1,
+            unitPrice: 3800,
+            totalPrice: 3800,
+            staffName: 'Meera T.',
+            commissionRate: 20
+          },
+          {
+            itemId: 'prod_kerastase',
+            itemType: 'product',
+            name: 'Kérastase Bain Satin Hydrating Shampoo (250ml)',
+            category: 'Retail',
+            quantity: 1,
+            unitPrice: 2350,
+            totalPrice: 2350,
+            staffName: 'Meera T.',
+            commissionRate: 10
+          }
+        ],
+        subtotal: 6150,
+        discountAmount: 0,
+        taxPercentage: 18,
+        cgstAmount: 553.5,
+        sgstAmount: 553.5,
+        totalAmount: 7257,
+        paymentMethod: 'split',
+        splitDetails: { cash: 3000, upi: 4257 },
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 12),
+        whatsappReceiptSent: true
+      },
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1005',
+        clientName: 'Dr. Sneha Nair',
+        clientPhone: '+91 98450 77889',
+        clientEmail: 'sneha.nair@apollo.org',
+        lineItems: [
+          {
+            itemId: 'srv_mani',
+            itemType: 'service',
+            name: 'Gel Polish & Russian Manicure',
+            category: 'Nails & Manicure',
+            quantity: 1,
+            unitPrice: 1200,
+            totalPrice: 1200,
+            staffName: 'Ananya S.',
+            commissionRate: 15
+          },
+          {
+            itemId: 'srv_pedi',
+            itemType: 'service',
+            name: 'Aroma Spa Pedicure & Reflexology',
+            category: 'Nails & Manicure',
+            quantity: 1,
+            unitPrice: 1100,
+            totalPrice: 1100,
+            staffName: 'Ananya S.',
             commissionRate: 15
           }
         ],
-        subtotal: 1600,
+        subtotal: 2300,
         discountAmount: 0,
         taxPercentage: 18,
-        cgstAmount: 144,
-        sgstAmount: 144,
-        totalAmount: 1888,
-        paymentMethod: 'card',
+        cgstAmount: 207,
+        sgstAmount: 207,
+        totalAmount: 2714,
+        paymentMethod: 'wallet',
         status: 'paid',
-        paidAt: new Date(Date.now() - 3600000 * 4),
+        paidAt: new Date(Date.now() - 3600000 * 18),
         whatsappReceiptSent: true
+      },
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1006',
+        clientName: 'Vikram Malhotra',
+        clientPhone: '+91 98920 44556',
+        clientEmail: 'vikram.malhotra@corp.in',
+        lineItems: [
+          {
+            itemId: 'srv_classic',
+            itemType: 'service',
+            name: 'Classic Scissor Cut & Texture Beard Trim',
+            category: 'Haircuts & Styling',
+            quantity: 1,
+            unitPrice: 750,
+            totalPrice: 750,
+            staffName: 'Arjun P.',
+            commissionRate: 20
+          },
+          {
+            itemId: 'srv_beard',
+            itemType: 'service',
+            name: 'Beard Sculpt & Charcoal Steam',
+            category: 'Bridal & Grooming',
+            quantity: 1,
+            unitPrice: 550,
+            totalPrice: 550,
+            staffName: 'Arjun P.',
+            commissionRate: 25
+          }
+        ],
+        subtotal: 1300,
+        discountAmount: 0,
+        taxPercentage: 18,
+        cgstAmount: 117,
+        sgstAmount: 117,
+        totalAmount: 1534,
+        paymentMethod: 'cash',
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 24),
+        whatsappReceiptSent: false
       }
     ];
     await SalonInvoice.insertMany(initialInvoices);
@@ -1761,7 +1928,7 @@ router.get('/invoices', async (req: Request, res: Response) => {
     await seedInvoicesIfEmpty(tenantId);
 
     const { status, search } = req.query;
-    const filter: any = { tenantId };
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
 
     if (status && status !== 'all') {
       filter.status = status;
@@ -1935,6 +2102,31 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /invoices/:id/send-whatsapp error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PATCH /api/salon/invoices/:id/status
+ * Update status of an invoice (e.g. mark paid, refunded, cancelled).
+ */
+router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { status, notes } = req.body;
+
+    const invoice = await SalonInvoice.findOneAndUpdate(
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: { status, ...(notes ? { notes } : {}) } },
+      { new: true }
+    );
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, error: 'Invoice not found.' });
+    }
+
+    return res.status(200).json({ success: true, invoice });
+  } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });

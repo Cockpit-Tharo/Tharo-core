@@ -1,0 +1,842 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  FileText,
+  Search,
+  Filter,
+  Download,
+  Plus,
+  RefreshCw,
+  Printer,
+  Share2,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  QrCode,
+  DollarSign,
+  Send,
+  AlertCircle,
+  X,
+  Eye,
+  Scissors,
+  Package,
+  ArrowUpDown,
+  Tag,
+  Building,
+  Sparkles,
+  ArrowLeft,
+  ChevronRight,
+  ShieldCheck,
+  Check
+} from 'lucide-react';
+import { Tenant } from '@/types';
+import { SalonInvoice } from '@/types/salon';
+import { apiClient } from '@/lib/api';
+
+interface SalonInvoicesViewProps {
+  tenant: Tenant | null;
+  isDarkMode: boolean;
+  onNavigateToPOS?: () => void;
+  onNavigateToChats?: () => void;
+  onBack: () => void;
+}
+
+export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
+  tenant,
+  isDarkMode,
+  onNavigateToPOS,
+  onNavigateToChats,
+  onBack
+}) => {
+  // State
+  const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
+  const [selectedDateRange, setSelectedDateRange] = useState<'today' | 'week' | 'month' | 'all'>('all');
+
+  // Modal State
+  const [activeInvoice, setActiveInvoice] = useState<SalonInvoice | null>(null);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
+  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Fetch Invoices
+  const fetchInvoices = async () => {
+    setIsLoading(true);
+    try {
+      const res = await apiClient<{ success: boolean; invoices: SalonInvoice[] }>('/api/salon/invoices');
+      if (res && res.invoices) {
+        setInvoices(res.invoices);
+      }
+    } catch (err) {
+      console.error('Error fetching salon invoices:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchInvoices();
+  }, []);
+
+  // Filtered Invoices
+  const filteredInvoices = useMemo(() => {
+    return invoices.filter(inv => {
+      // Search
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        inv.invoiceId.toLowerCase().includes(q) ||
+        inv.clientName.toLowerCase().includes(q) ||
+        inv.clientPhone.includes(q) ||
+        inv.lineItems?.some(li => li.name.toLowerCase().includes(q));
+
+      // Status
+      const matchesStatus = selectedStatus === 'all' || inv.status === selectedStatus;
+
+      // Payment Method
+      const matchesPayment =
+        selectedPaymentMethod === 'all' || inv.paymentMethod === selectedPaymentMethod;
+
+      // Date Range
+      let matchesDate = true;
+      if (selectedDateRange !== 'all') {
+        const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+        const now = new Date();
+        if (selectedDateRange === 'today') {
+          matchesDate = invDate.toDateString() === now.toDateString();
+        } else if (selectedDateRange === 'week') {
+          const diffDays = (now.getTime() - invDate.getTime()) / (1000 * 3600 * 24);
+          matchesDate = diffDays <= 7;
+        } else if (selectedDateRange === 'month') {
+          matchesDate =
+            invDate.getMonth() === now.getMonth() && invDate.getFullYear() === now.getFullYear();
+        }
+      }
+
+      return matchesSearch && matchesStatus && matchesPayment && matchesDate;
+    });
+  }, [invoices, searchQuery, selectedStatus, selectedPaymentMethod, selectedDateRange]);
+
+  // Aggregate Metrics
+  const metrics = useMemo(() => {
+    const totalBilled = filteredInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+    const totalTax = filteredInvoices.reduce(
+      (sum, inv) => sum + ((inv.cgstAmount || 0) + (inv.sgstAmount || 0)),
+      0
+    );
+    const paidInvoices = filteredInvoices.filter(i => i.status === 'paid');
+    const totalPaid = paidInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+    const digitalCount = filteredInvoices.filter(i => ['upi', 'card', 'split'].includes(i.paymentMethod)).length;
+    const digitalShare = filteredInvoices.length > 0 ? Math.round((digitalCount / filteredInvoices.length) * 100) : 0;
+    const avgBill = filteredInvoices.length > 0 ? Math.round(totalBilled / filteredInvoices.length) : 0;
+
+    return {
+      totalBilled,
+      totalTax,
+      totalPaid,
+      digitalShare,
+      avgBill,
+      count: filteredInvoices.length
+    };
+  }, [filteredInvoices]);
+
+  // WhatsApp Dispatch Handler
+  const handleSendWhatsApp = async (invoice: SalonInvoice) => {
+    setIsSendingWhatsApp(true);
+    try {
+      const res = await apiClient<{ success: boolean; message: string }>(
+        `/api/salon/invoices/${invoice._id}/send-whatsapp`,
+        { method: 'POST' }
+      );
+      if (res && res.success) {
+        showToast(`WhatsApp tax receipt dispatched to ${invoice.clientPhone}!`);
+        setInvoices(prev =>
+          prev.map(i => (i._id === invoice._id ? { ...i, whatsappReceiptSent: true } : i))
+        );
+        if (activeInvoice && activeInvoice._id === invoice._id) {
+          setActiveInvoice(prev => (prev ? { ...prev, whatsappReceiptSent: true } : null));
+        }
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to dispatch WhatsApp receipt.');
+    } finally {
+      setIsSendingWhatsApp(false);
+    }
+  };
+
+  // Status Update (Refund / Void)
+  const handleUpdateStatus = async (invoiceId: string, newStatus: string) => {
+    try {
+      const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>(
+        `/api/salon/invoices/${invoiceId}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: newStatus, notes: `Status manually updated to ${newStatus}` })
+        }
+      );
+      if (res && res.success) {
+        showToast(`Invoice #${res.invoice.invoiceId} marked as ${newStatus}!`);
+        setInvoices(prev => prev.map(i => (i._id === invoiceId ? res.invoice : i)));
+        if (activeInvoice && activeInvoice._id === invoiceId) {
+          setActiveInvoice(res.invoice);
+        }
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update invoice status.');
+    }
+  };
+
+  // CSV Export
+  const handleExportCSV = () => {
+    if (filteredInvoices.length === 0) {
+      showToast('No invoices to export.');
+      return;
+    }
+
+    const headers = [
+      'Invoice ID',
+      'Date',
+      'Client Name',
+      'Client Phone',
+      'Subtotal',
+      'Discount',
+      'CGST (9%)',
+      'SGST (9%)',
+      'Total Amount',
+      'Payment Mode',
+      'Status',
+      'WhatsApp Sent'
+    ];
+
+    const rows = filteredInvoices.map(i => [
+      i.invoiceId,
+      new Date(i.paidAt || i.createdAt || Date.now()).toLocaleDateString('en-IN'),
+      `"${i.clientName}"`,
+      i.clientPhone,
+      i.subtotal,
+      i.discountAmount,
+      i.cgstAmount,
+      i.sgstAmount,
+      i.totalAmount,
+      i.paymentMethod.toUpperCase(),
+      i.status.toUpperCase(),
+      i.whatsappReceiptSent ? 'YES' : 'NO'
+    ]);
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `salon_invoices_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast('Exported CSV tax report successfully!');
+  };
+
+  return (
+    <div className="space-y-5 animate-in fade-in duration-200">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-5 right-5 z-50 bg-teal-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-white" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* ── TOP ACTION BAR & CONTROLS ── */}
+      <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          {/* Left: Search & Filter Summary */}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-72">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search invoice #, client, item..."
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 font-sans"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Date Range Selector */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
+              {(['all', 'today', 'week', 'month'] as const).map(range => (
+                <button
+                  key={range}
+                  type="button"
+                  onClick={() => setSelectedDateRange(range)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold capitalize transition cursor-pointer ${
+                    selectedDateRange === range
+                      ? 'bg-white dark:bg-[#0f172a] text-teal-600 dark:text-teal-400 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {range === 'all' ? 'All Time' : range}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Actions */}
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={fetchInvoices}
+              disabled={isLoading}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs transition cursor-pointer"
+              title="Refresh Invoices"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-teal-600' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              <span>Export CSV</span>
+            </button>
+
+            {onNavigateToPOS && (
+              <button
+                type="button"
+                onClick={onNavigateToPOS}
+                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ New POS Bill</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Filter Pills (Status & Payment Mode) */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Payment:</span>
+          {['all', 'upi', 'card', 'cash', 'wallet', 'split'].map(mode => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setSelectedPaymentMethod(mode)}
+              className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
+                selectedPaymentMethod === mode
+                  ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
+                  : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+
+          <span className="text-slate-300 dark:text-slate-700 mx-1">|</span>
+
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Status:</span>
+          {['all', 'paid', 'refunded', 'cancelled'].map(st => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setSelectedStatus(st)}
+              className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
+                selectedStatus === st
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── TOP KPI PULSE CARDS ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Gross Sales */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gross Invoiced</span>
+            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <DollarSign className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.totalBilled.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
+            <Check className="w-3 h-3" />
+            <span>Across {metrics.count} bills</span>
+          </p>
+        </div>
+
+        {/* Card 2: GST Collected */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.totalTax.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-slate-400 font-mono">
+            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} • SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
+          </p>
+        </div>
+
+        {/* Card 3: Digital Payments Share */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <QrCode className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            {metrics.digitalShare}%
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">UPI, Card & Split settlement</p>
+        </div>
+
+        {/* Card 4: Average Bill Value */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.avgBill.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">Per salon transaction</p>
+        </div>
+      </div>
+
+      {/* ── INVOICES TABLE & LIST VIEW ── */}
+      <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <h2 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              Tax Invoices & Settlement Journal ({filteredInvoices.length})
+            </h2>
+          </div>
+          <span className="text-[11px] text-slate-400 font-mono">
+            Showing filtered settlement entries
+          </span>
+        </div>
+
+        {isLoading ? (
+          <div className="py-16 text-center space-y-3">
+            <RefreshCw className="w-6 h-6 animate-spin text-teal-600 mx-auto" />
+            <p className="text-xs text-slate-500 font-medium">Loading salon tax invoices...</p>
+          </div>
+        ) : filteredInvoices.length === 0 ? (
+          <div className="py-16 text-center space-y-3">
+            <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300">No invoices found matching criteria</p>
+            <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+              Try adjusting your search query, status filters, or check out a client in the POS module.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                  <th className="py-3 px-4">Invoice #</th>
+                  <th className="py-3 px-4">Client</th>
+                  <th className="py-3 px-4">Items Summary</th>
+                  <th className="py-3 px-4">Payment</th>
+                  <th className="py-3 px-4 text-right">Net Amount</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-center">WhatsApp</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {filteredInvoices.map(inv => {
+                  const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+                  const firstItem = inv.lineItems?.[0];
+                  const additionalCount = (inv.lineItems?.length || 0) - 1;
+
+                  return (
+                    <tr
+                      key={inv._id || inv.invoiceId}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"
+                    >
+                      {/* Invoice ID & Date */}
+                      <td className="py-3 px-4">
+                        <div className="font-mono font-bold text-teal-600 dark:text-teal-400">
+                          {inv.invoiceId}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {invDate.toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short'
+                          })} • {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </td>
+
+                      {/* Client Info */}
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {inv.clientName}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
+                          <span>{inv.clientPhone}</span>
+                          {onNavigateToChats && (
+                            <button
+                              type="button"
+                              onClick={onNavigateToChats}
+                              className="text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                              title="Chat on WhatsApp"
+                            >
+                              • Chat
+                            </button>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Items Preview */}
+                      <td className="py-3 px-4">
+                        {firstItem ? (
+                          <div className="flex items-center gap-1.5">
+                            {firstItem.itemType === 'service' ? (
+                              <Scissors className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                            ) : (
+                              <Package className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            )}
+                            <span className="truncate max-w-[140px] font-medium text-slate-800 dark:text-slate-200">
+                              {firstItem.name}
+                            </span>
+                            {additionalCount > 0 && (
+                              <span className="px-1.5 py-0.2 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-500 font-mono">
+                                +{additionalCount}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                        {firstItem?.staffName && (
+                          <span className="text-[10px] text-slate-400 block mt-0.5">
+                            Stylist: {firstItem.staffName}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Payment Method */}
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
+                            inv.paymentMethod === 'upi'
+                              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                              : inv.paymentMethod === 'card'
+                              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                              : inv.paymentMethod === 'cash'
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                              : inv.paymentMethod === 'wallet'
+                              ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                              : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}
+                        >
+                          {inv.paymentMethod === 'upi' && <QrCode className="w-3 h-3" />}
+                          {inv.paymentMethod === 'card' && <CreditCard className="w-3 h-3" />}
+                          {inv.paymentMethod === 'cash' && <DollarSign className="w-3 h-3" />}
+                          {inv.paymentMethod}
+                        </span>
+                      </td>
+
+                      {/* Net Amount */}
+                      <td className="py-3 px-4 text-right">
+                        <div className="font-mono font-bold text-slate-900 dark:text-white">
+                          ₹{inv.totalAmount.toLocaleString('en-IN')}
+                        </div>
+                        {inv.discountAmount > 0 && (
+                          <div className="text-[10px] text-rose-500 font-mono">
+                            -₹{inv.discountAmount.toLocaleString('en-IN')} off
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                            inv.status === 'paid'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : inv.status === 'refunded'
+                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3" />}
+                          {inv.status}
+                        </span>
+                      </td>
+
+                      {/* WhatsApp Receipt Status */}
+                      <td className="py-3 px-4 text-center">
+                        {inv.whatsappReceiptSent ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                            title="WhatsApp receipt delivered"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Delivered</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSendWhatsApp(inv)}
+                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer mx-auto"
+                            title="Send WhatsApp Receipt"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>Send</span>
+                          </button>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveInvoice(inv);
+                              setIsDetailModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                            title="View Full Bill"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          FULL TAX INVOICE & GST THERMAL RECEIPT MODAL
+          ───────────────────────────────────────────────────────────────────────────── */}
+      {isDetailModalOpen && activeInvoice && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-lg p-5 space-y-4 animate-in fade-in zoom-in-95 max-h-[90vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                    GST Tax Invoice • {activeInvoice.invoiceId}
+                  </h3>
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    Official Settlement Receipt & Audit Voucher
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsDetailModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+              {/* Salon Clinic Header */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-center space-y-1">
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  {tenant?.name || 'Tharo Salon & Spa Flagship'}
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  GSTIN: <span className="font-mono font-semibold">32AABCT9981K1Z2</span> • SAC: 999721
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  Mavoor Road, Kozhikode, Kerala • Helpline: +91 98765 43210
+                </p>
+              </div>
+
+              {/* Client & Billing Meta Info */}
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 text-[11px]">
+                <div>
+                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Billed To</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                    {activeInvoice.clientName}
+                  </span>
+                  <span className="text-slate-500 font-mono">{activeInvoice.clientPhone}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Settlement</span>
+                  <span className="font-bold text-teal-600 dark:text-teal-400 block uppercase">
+                    {activeInvoice.paymentMethod}
+                  </span>
+                  <span className="text-slate-400 font-mono text-[10px]">
+                    {new Date(activeInvoice.paidAt || activeInvoice.createdAt || Date.now()).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Itemized Line Items Table */}
+              <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 border-b border-slate-200/80 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3">Item / Treatment</th>
+                      <th className="py-2 px-2 text-center">Qty</th>
+                      <th className="py-2 px-3 text-right">Rate</th>
+                      <th className="py-2 px-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {activeInvoice.lineItems?.map((item, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2 px-3">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                            {item.name}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {item.itemType === 'service' ? 'Service' : 'Retail'} • Stylist: {item.staffName || 'Floor Staff'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-center font-mono">{item.quantity || 1}</td>
+                        <td className="py-2 px-3 text-right font-mono">₹{item.unitPrice.toLocaleString('en-IN')}</td>
+                        <td className="py-2 px-3 text-right font-mono font-bold">₹{item.totalPrice.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Tax & Discount Summary */}
+              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-xs">
+                <div className="flex justify-between text-slate-500">
+                  <span>Subtotal:</span>
+                  <span className="font-mono">₹{activeInvoice.subtotal.toLocaleString('en-IN')}</span>
+                </div>
+                {activeInvoice.discountAmount > 0 && (
+                  <div className="flex justify-between text-rose-500 font-semibold">
+                    <span>Discount ({activeInvoice.couponCode || 'Promo'}):</span>
+                    <span className="font-mono">-₹{activeInvoice.discountAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-slate-500 text-[11px]">
+                  <span>CGST (9%):</span>
+                  <span className="font-mono">₹{activeInvoice.cgstAmount.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between text-slate-500 text-[11px]">
+                  <span>SGST (9%):</span>
+                  <span className="font-mono">₹{activeInvoice.sgstAmount.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between font-extrabold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-2">
+                  <span>Grand Total (Settled):</span>
+                  <span className="font-mono text-teal-600 dark:text-teal-400">
+                    ₹{activeInvoice.totalAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Status & Refund Control */}
+              <div className="flex items-center justify-between text-[11px] pt-1">
+                <span className="text-slate-400">
+                  Status: <strong className="text-emerald-600 uppercase">{activeInvoice.status}</strong>
+                </span>
+
+                {activeInvoice.status === 'paid' && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(activeInvoice._id, 'refunded')}
+                    className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    Void / Mark as Refunded
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Action Buttons */}
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => handleSendWhatsApp(activeInvoice)}
+                disabled={isSendingWhatsApp}
+                className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>
+                  {isSendingWhatsApp
+                    ? 'Dispatching via Meta API...'
+                    : activeInvoice.whatsappReceiptSent
+                    ? 'Re-Send WhatsApp Tax Receipt'
+                    : 'Send WhatsApp Bill to Client'}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    showToast('Opening thermal print dialog...');
+                    window.print();
+                  }}
+                  className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Receipt</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsDetailModalOpen(false)}
+                  className="py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SalonInvoicesView;
