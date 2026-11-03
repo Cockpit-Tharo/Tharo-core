@@ -57,6 +57,39 @@ function HomeContent() {
     activeCustomer?: Customer | null;
   }>>([]);
 
+  const syncUrlAndStorage = (
+    vert: 'dental' | 'salon',
+    tab: TabType,
+    subTab?: string
+  ) => {
+    try {
+      if (typeof window === 'undefined') return;
+      localStorage.setItem('tharo_active_vertical', vert);
+      localStorage.setItem('tharo_active_tab', tab);
+      if (vert === 'salon' && subTab) {
+        localStorage.setItem('tharo_salon_subtab', subTab);
+      } else if (vert === 'dental' && subTab) {
+        localStorage.setItem('tharo_dental_subtab', subTab);
+      }
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('vertical', vert);
+      if (tab !== vert) {
+        url.searchParams.set('tab', tab);
+      } else {
+        url.searchParams.delete('tab');
+      }
+      if (subTab && subTab !== 'dashboard') {
+        url.searchParams.set('subtab', subTab);
+      } else {
+        url.searchParams.delete('subtab');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Safe fallback
+    }
+  };
+
   const pushNavState = (currentTab: TabType, currentSubTab?: string, currentCustomer?: Customer | null) => {
     setNavHistory((prev) => {
       const last = prev[prev.length - 1];
@@ -74,17 +107,35 @@ function HomeContent() {
 
   const handleNavigateTab = (newTab: TabType) => {
     if (newTab === activeTab) return;
-    pushNavState(activeTab, dentalSubTab, activeCustomer);
+    const currentSub = activeVertical === 'salon' ? salonSubTab : dentalSubTab;
+    pushNavState(activeTab, currentSub, activeCustomer);
     setActiveTab(newTab);
+    const vert: 'dental' | 'salon' = newTab === 'salon' ? 'salon' : (newTab === 'dental' ? 'dental' : activeVertical);
+    if (newTab === 'salon' || newTab === 'dental') {
+      setActiveVertical(vert);
+    }
+    syncUrlAndStorage(vert, newTab, vert === 'salon' ? salonSubTab : dentalSubTab);
     if (newTab !== 'broadcast') {
       setInitialSegmentRules(null);
     }
   };
 
   const handleNavigateDentalSubTab = (newSubTab: string) => {
-    if (newSubTab === dentalSubTab) return;
+    if (newSubTab === dentalSubTab && activeTab === 'dental') return;
     pushNavState(activeTab, dentalSubTab, activeCustomer);
     setDentalSubTab(newSubTab);
+    setActiveTab('dental');
+    setActiveVertical('dental');
+    syncUrlAndStorage('dental', 'dental', newSubTab);
+  };
+
+  const handleNavigateSalonSubTab = (newSubTab: string) => {
+    if (newSubTab === salonSubTab && activeTab === 'salon') return;
+    pushNavState(activeTab, salonSubTab, activeCustomer);
+    setSalonSubTab(newSubTab);
+    setActiveTab('salon');
+    setActiveVertical('salon');
+    syncUrlAndStorage('salon', 'salon', newSubTab);
   };
 
   const handleGoBack = () => {
@@ -92,12 +143,19 @@ function HomeContent() {
       const previous = navHistory[navHistory.length - 1];
       setNavHistory((prev) => prev.slice(0, -1));
       setActiveTab(previous.tab);
+      const vert: 'dental' | 'salon' = previous.tab === 'salon' ? 'salon' : (previous.tab === 'dental' ? 'dental' : activeVertical);
+      setActiveVertical(vert);
       if (previous.dentalSubTab) {
-        setDentalSubTab(previous.dentalSubTab);
+        if (vert === 'salon') {
+          setSalonSubTab(previous.dentalSubTab);
+        } else {
+          setDentalSubTab(previous.dentalSubTab);
+        }
       }
       if (previous.activeCustomer !== undefined) {
         setActiveCustomer(previous.activeCustomer);
       }
+      syncUrlAndStorage(vert, previous.tab, previous.dentalSubTab);
     } else {
       // If history is empty, return to the active vertical dashboard
       if (activeVertical === 'salon') {
@@ -105,6 +163,7 @@ function HomeContent() {
           setActiveTab('salon');
           setSalonSubTab('dashboard');
           setActiveCustomer(null);
+          syncUrlAndStorage('salon', 'salon', 'dashboard');
         } else if (typeof window !== 'undefined' && window.history.length > 1) {
           window.history.back();
         }
@@ -113,6 +172,7 @@ function HomeContent() {
           setActiveTab('dental');
           setDentalSubTab('dashboard');
           setActiveCustomer(null);
+          syncUrlAndStorage('dental', 'dental', 'dashboard');
         } else if (typeof window !== 'undefined' && window.history.length > 1) {
           window.history.back();
         }
@@ -123,7 +183,7 @@ function HomeContent() {
   const notificationManager = useNotificationManager();
   useMobileKeyboardViewport();
 
-  // Hydrate theme and vertical param on mount
+  // Hydrate theme and active vertical, tab, and subtabs on mount
   useEffect(() => {
     try {
       const saved = localStorage.getItem('tharo_theme');
@@ -135,17 +195,66 @@ function HomeContent() {
         document.documentElement.classList.remove('dark');
       }
 
-      // Check URL search params for ?vertical=salon or dental
+      // Check URL search params or localStorage for vertical, tab, subtab
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        const vert = params.get('vertical');
-        if (vert === 'salon') {
-          setActiveVertical('salon');
-          setActiveTab('salon');
-        } else if (vert === 'dental') {
-          setActiveVertical('dental');
-          setActiveTab('dental');
+        const urlVertical = params.get('vertical') as 'dental' | 'salon' | null;
+        const urlTab = params.get('tab') as TabType | null;
+        const urlSubTab = params.get('subtab');
+
+        const storedVertical = localStorage.getItem('tharo_active_vertical') as 'dental' | 'salon' | null;
+        const storedTab = localStorage.getItem('tharo_active_tab') as TabType | null;
+        const storedSalonSubTab = localStorage.getItem('tharo_salon_subtab');
+        const storedDentalSubTab = localStorage.getItem('tharo_dental_subtab');
+
+        // Determine effective vertical: URL param > localStorage > default ('dental')
+        let effectiveVertical: 'dental' | 'salon' = 'dental';
+        if (urlVertical === 'salon' || (!urlVertical && storedVertical === 'salon') || (!urlVertical && !storedVertical && storedTab === 'salon')) {
+          effectiveVertical = 'salon';
+        } else if (urlVertical === 'dental' || (!urlVertical && storedVertical === 'dental')) {
+          effectiveVertical = 'dental';
         }
+
+        setActiveVertical(effectiveVertical);
+
+        // Determine effective active tab: URL tab > stored tab > effectiveVertical
+        let effectiveTab: TabType = effectiveVertical;
+        if (urlTab) {
+          effectiveTab = urlTab;
+        } else if (storedTab) {
+          if (storedTab === 'salon' || storedTab === 'dental') {
+            effectiveTab = effectiveVertical;
+          } else {
+            effectiveTab = storedTab;
+          }
+        } else {
+          effectiveTab = effectiveVertical;
+        }
+
+        setActiveTab(effectiveTab);
+
+        // Restore active subtabs
+        let effectiveSubTab = 'dashboard';
+        if (effectiveVertical === 'salon' || effectiveTab === 'salon') {
+          if (urlSubTab) {
+            effectiveSubTab = urlSubTab;
+            setSalonSubTab(urlSubTab);
+          } else if (storedSalonSubTab) {
+            effectiveSubTab = storedSalonSubTab;
+            setSalonSubTab(storedSalonSubTab);
+          }
+        } else {
+          if (urlSubTab) {
+            effectiveSubTab = urlSubTab;
+            setDentalSubTab(urlSubTab);
+          } else if (storedDentalSubTab) {
+            effectiveSubTab = storedDentalSubTab;
+            setDentalSubTab(storedDentalSubTab);
+          }
+        }
+
+        // Keep URL and localStorage in sync
+        syncUrlAndStorage(effectiveVertical, effectiveTab, effectiveSubTab);
       }
     } catch {
       // Safe fallback
@@ -358,14 +467,13 @@ function HomeContent() {
         onVerticalChange={(vert) => {
           setActiveVertical(vert);
           setActiveTab(vert);
+          const currentSub = vert === 'salon' ? salonSubTab : dentalSubTab;
+          syncUrlAndStorage(vert, vert, currentSub);
         }}
         dentalSubTab={dentalSubTab}
         onDentalSubTabChange={handleNavigateDentalSubTab}
         salonSubTab={salonSubTab}
-        onSalonSubTabChange={(sub) => {
-          setSalonSubTab(sub);
-          setActiveTab('salon');
-        }}
+        onSalonSubTabChange={handleNavigateSalonSubTab}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
@@ -392,9 +500,17 @@ function HomeContent() {
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
           onHomeClick={() => {
-            pushNavState(activeTab, dentalSubTab, activeCustomer);
-            setActiveTab('dental');
-            setDentalSubTab('dashboard');
+            const currentSub = activeVertical === 'salon' ? salonSubTab : dentalSubTab;
+            pushNavState(activeTab, currentSub, activeCustomer);
+            if (activeVertical === 'salon') {
+              setActiveTab('salon');
+              setSalonSubTab('dashboard');
+              syncUrlAndStorage('salon', 'salon', 'dashboard');
+            } else {
+              setActiveTab('dental');
+              setDentalSubTab('dashboard');
+              syncUrlAndStorage('dental', 'dental', 'dashboard');
+            }
             setActiveCustomer(null);
           }}
         />
@@ -508,10 +624,7 @@ function HomeContent() {
               tenant={tenant}
               isDarkMode={isDarkMode}
               controlledSubTab={salonSubTab}
-              onSubTabChange={(sub) => {
-                setSalonSubTab(sub);
-                setActiveTab('salon');
-              }}
+              onSubTabChange={handleNavigateSalonSubTab}
               onSelectCustomer={setActiveCustomer}
               onNavigateToChats={() => handleNavigateTab('chats')}
               onBack={handleGoBack}
