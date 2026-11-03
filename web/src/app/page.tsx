@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
@@ -20,7 +20,7 @@ import { SalonHubView } from '@/components/salon/SalonHubView';
 import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
-import { UserProfileModal } from '@/components/profile/UserProfileModal';
+import { UserProfileModal, SectionId } from '@/components/profile/UserProfileModal';
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
 import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
@@ -47,8 +47,40 @@ function HomeContent() {
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [profileInitialSection, setProfileInitialSection] = useState<SectionId | null>(null);
   const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
+  const modalHistoryPushedRef = useRef(false);
+
+  // Native back navigation handling (Android back gesture & browser back button)
+  useEffect(() => {
+    const isAnyModalOpen = isProfileOpen || isWorkspaceOpen || isNotificationOpen || isSystemLogsOpen;
+    if (isAnyModalOpen && !modalHistoryPushedRef.current) {
+      modalHistoryPushedRef.current = true;
+      try {
+        window.history.pushState({ modalOpen: true }, '');
+      } catch {}
+    } else if (!isAnyModalOpen) {
+      modalHistoryPushedRef.current = false;
+    }
+
+    const handlePopState = () => {
+      if (isProfileOpen) {
+        setIsProfileOpen(false);
+        setProfileInitialSection(null);
+      } else if (isWorkspaceOpen) {
+        setIsWorkspaceOpen(false);
+      } else if (isNotificationOpen) {
+        setIsNotificationOpen(false);
+      } else if (isSystemLogsOpen) {
+        setIsSystemLogsOpen(false);
+      }
+      modalHistoryPushedRef.current = false;
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isProfileOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen]);
 
   // In-App Navigation History Stack (for small back buttons across all views)
   const [navHistory, setNavHistory] = useState<Array<{
@@ -498,7 +530,14 @@ function HomeContent() {
           isDarkMode={isDarkMode}
           onOpenNotifications={() => setIsNotificationOpen(true)}
           unreadNotificationCount={notificationManager.unreadCount}
-          onOpenProfile={() => setIsProfileOpen(true)}
+          onOpenProfile={(section) => {
+            setProfileInitialSection(section || null);
+            setIsProfileOpen(true);
+          }}
+          onOpenBilling={() => {
+            setProfileInitialSection('billing');
+            setIsProfileOpen(true);
+          }}
           onHomeClick={() => {
             const currentSub = activeVertical === 'salon' ? salonSubTab : dentalSubTab;
             pushNavState(activeTab, currentSub, activeCustomer);
@@ -632,9 +671,9 @@ function HomeContent() {
           )}
         </main>
 
-        {/* Mobile Floating Pill Navigation Dock (matching iOS capsule dock) */}
+        {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav className="xl:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
+          <nav className="lg:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
               onClick={() => handleNavigateTab('chats')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
@@ -739,9 +778,13 @@ function HomeContent() {
         {/* Valid & Filled Operator/Business Profile Modal */}
         <UserProfileModal
           isOpen={isProfileOpen}
-          onClose={() => setIsProfileOpen(false)}
+          onClose={() => {
+            setIsProfileOpen(false);
+            setProfileInitialSection(null);
+          }}
           tenant={tenant}
           isDarkMode={isDarkMode}
+          initialSection={profileInitialSection}
         />
 
         {/* Super Admin System Audit & Resolution Logs Modal */}

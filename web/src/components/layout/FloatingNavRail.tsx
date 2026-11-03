@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TabType, Tenant } from '@/types';
 import {
   LayoutDashboard,
@@ -69,6 +69,41 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onOpenSystemLogs
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
+
+  // Lock body scroll when mobile drawer is open
+  useEffect(() => {
+    if (isMobileOpen) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [isMobileOpen]);
+
+  // Swipe-to-close touch gesture handling for mobile drawer
+  const touchStartX = useRef<number | null>(null);
+  const touchCurrentX = useRef<number | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    touchCurrentX.current = e.touches[0].clientX;
+  };
+
+  const handleTouchEnd = () => {
+    if (touchStartX.current !== null && touchCurrentX.current !== null) {
+      const deltaX = touchCurrentX.current - touchStartX.current;
+      // If user swiped left by 45px or more, trigger smooth close
+      if (deltaX < -45) {
+        onCloseMobile();
+      }
+    }
+    touchStartX.current = null;
+    touchCurrentX.current = null;
+  };
 
   // Dental Clinic ERP navigation items (Dentobees-inspired hierarchy, 100% clean, preserved)
   const dentalPages = [
@@ -259,65 +294,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             })}
           </div>
 
-          {/* Section 2: Integrations & Connectors Hub */}
-          <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            {isExpanded && (
-              <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Integrations
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => onTabChange('connectors')}
-              className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left ${
-                activeTab === 'connectors'
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                  : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {activeTab === 'connectors' && (
-                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
-              )}
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition ${
-                  activeTab === 'connectors'
-                    ? 'text-teal-600 dark:text-teal-400'
-                    : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
-                }`}
-              >
-                <Plug className="w-4 h-4 text-emerald-500" />
-              </div>
-              {!isExpanded && (
-                <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-1.5 px-3 rounded-xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 text-xs">
-                  <span className="font-bold">Connectors Hub</span>
-                  <span className="text-[10px] text-slate-300">Payment & Calendar Sync</span>
-                </div>
-              )}
-              {isExpanded && (
-                <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
-                  <div className="min-w-0">
-                    <div
-                      className={`text-xs font-semibold truncate ${
-                        activeTab === 'connectors'
-                          ? 'text-slate-900 dark:text-white font-bold'
-                          : 'text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      Connectors Hub
-                    </div>
-                    <div className="text-[10px] truncate text-slate-400">
-                      Payment, Ads & Sync
-                    </div>
-                  </div>
-                  <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
-                    Active
-                  </span>
-                </div>
-              )}
-            </button>
-          </div>
-
-          {/* Section 3: System Governance & Logs */}
+          {/* Section 2: System Governance & Logs */}
           <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
             {isExpanded && (
               <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -434,144 +411,167 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Slide-in Drawer */}
-      {isMobileOpen && (
-        <aside className="lg:hidden fixed inset-y-0 left-0 w-[280px] max-w-[85vw] bg-white dark:bg-[#0f172a] text-[#111b21] dark:text-slate-100 flex flex-col shadow-2xl z-50 animate-in slide-in-from-left duration-250">
-          <div className="h-16 px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
-                {isSalon ? <Scissors className="w-4 h-4" /> : <Stethoscope className="w-4 h-4" />}
+      {/* ── MOBILE SMOOTH FLOATING SLIDE DRAWER (DUAL-WAY ANIMATION & SWIPE-TO-CLOSE) ── */}
+      {/* Dimmed backdrop overlay with subtle blur & smooth opacity fade */}
+      <div
+        onClick={onCloseMobile}
+        className={`lg:hidden fixed inset-0 bg-black/40 backdrop-blur-xs z-50 transition-opacity duration-300 ease-out ${
+          isMobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        } motion-reduce:transition-none`}
+        aria-hidden="true"
+      />
+
+      {/* Floating Drawer Sheet: Rectangular with small curved corners & fluid translateX */}
+      <aside
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className={`lg:hidden fixed inset-y-2 left-2 sm:inset-y-3 sm:left-3 w-[min(320px,calc(100vw-1.25rem))] bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-xl rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800/80 text-[#111b21] dark:text-slate-100 flex flex-col shadow-2xl z-50 overflow-hidden transition-all duration-300 ease-out transform ${
+          isMobileOpen
+            ? 'translate-x-0 opacity-100 pointer-events-auto'
+            : '-translate-x-[110%] opacity-0 pointer-events-none'
+        } motion-reduce:transition-none motion-reduce:transform-none`}
+        role="dialog"
+        aria-modal="true"
+      >
+        {/* Header */}
+        <div className="h-14 sm:h-16 px-3.5 sm:px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8.5 h-8.5 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
+              {isSalon ? <Scissors className="w-4 h-4" /> : <Stethoscope className="w-4 h-4" />}
+            </div>
+            <div>
+              <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white">
+                {isSalon ? 'Salon & Spa OS' : 'Dental Clinic ERP'}
               </div>
-              <div>
-                <div className="font-extrabold text-sm text-slate-950 dark:text-white">
-                  {isSalon ? 'Salon & Spa OS' : 'Dental Clinic ERP'}
-                </div>
-                <div className="text-[10px] text-teal-600 font-semibold">{tenant?.name || (isSalon ? 'Aura Salon' : 'Max Dental')}</div>
+              <div className="text-[10px] text-teal-600 font-semibold">
+                {tenant?.name || (isSalon ? 'Aura Salon' : 'Max Dental Studio')}
               </div>
             </div>
-
-            <button
-              onClick={onCloseMobile}
-              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-            <div className="flex items-center justify-between px-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                {isSalon ? 'Salon Operations' : 'Clinic Operations'}
-              </span>
-              <button
-                type="button"
-                onClick={handleToggleVertical}
-                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-lg"
-              >
-                <Shuffle className="w-3 h-3" />
-                <span>Switch to {isSalon ? 'Dental' : 'Salon'}</span>
-              </button>
-            </div>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer active:scale-95"
+            title="Close navigation"
+            aria-label="Close navigation"
+          >
+            <X className="w-4.5 h-4.5" />
+          </button>
+        </div>
 
-            {currentPages.map(page => (
-              <button
-                key={page.id}
-                type="button"
-                onClick={() => {
-                  if (isSalon) {
-                    handleSalonClick(page.id);
-                  } else {
-                    handleDentalClick(page.id);
-                  }
-                  onCloseMobile();
-                }}
-                className={`w-full flex items-center justify-between p-2.5 rounded-xl transition text-left relative ${
-                  (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
-                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {((isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
-                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)) && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
-                )}
-                <div className="flex items-center gap-2.5">
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
-                    (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
-                      ? 'text-teal-600 dark:text-teal-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}>
-                    {page.icon}
-                  </div>
-                  <span className="text-xs">{page.label}</span>
-                </div>
-                {page.badge && (
-                  <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60">
-                    {page.badge}
-                  </span>
-                )}
-              </button>
-            ))}
-
-            {/* Mobile Drawer Connectors Button */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => {
-                  onTabChange('connectors');
-                  onCloseMobile();
-                }}
-                className={`w-full flex items-center justify-between p-2.5 rounded-xl transition text-left relative ${
-                  activeTab === 'connectors'
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {activeTab === 'connectors' && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
-                )}
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-emerald-600">
-                    <Plug className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold">Connectors Hub</span>
-                </div>
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60">
-                  Active
-                </span>
-              </button>
-            </div>
-
-            {/* Mobile Section: System Governance */}
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              System Governance
-            </div>
+        {/* Scrollable Navigation Body */}
+        <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2 sm:space-y-3 text-xs overscroll-contain">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {isSalon ? 'Salon Operations' : 'Clinic Operations'}
+            </span>
             <button
               type="button"
-              onClick={() => {
-                onOpenSystemLogs?.();
-                onCloseMobile();
-              }}
-              className="w-full flex items-center justify-between p-2.5 rounded-xl transition text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+              onClick={handleToggleVertical}
+              className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-lg"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400">
-                  <Terminal className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold">Audit & System Logs</div>
-                  <div className="text-[10px] text-indigo-500/80">Milestones & Diagnostics</div>
-                </div>
-              </div>
-              <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60">
-                Live
-              </span>
+              <Shuffle className="w-3 h-3" />
+              <span>Switch to {isSalon ? 'Dental' : 'Salon'}</span>
             </button>
           </div>
-        </aside>
-      )}
+
+          {currentPages.map((page) => (
+            <button
+              key={page.id}
+              type="button"
+              onClick={() => {
+                if (isSalon) {
+                  handleSalonClick(page.id);
+                } else {
+                  handleDentalClick(page.id);
+                }
+                onCloseMobile();
+              }}
+              className={`w-full flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl transition text-left relative ${
+                (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {((isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)) && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
+              )}
+              <div className="flex items-center gap-2.5">
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                  (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
+                    ? 'text-teal-600 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}>
+                  {page.icon}
+                </div>
+                <span className="text-xs">{page.label}</span>
+              </div>
+              {page.badge && (
+                <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md ${
+                  (isSalon && activeTab === 'salon' && salonSubTab === page.id) ||
+                  (!isSalon && activeTab === 'dental' && dentalSubTab === page.id)
+                    ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                }`}>
+                  {page.badge}
+                </span>
+              )}
+            </button>
+          ))}
+
+          {/* Mobile Section: System Governance */}
+          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            System Governance
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSystemLogs?.();
+              onCloseMobile();
+            }}
+            className="w-full flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl transition text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400">
+                <Terminal className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold">Audit & System Logs</div>
+                <div className="text-[10px] text-indigo-500/80">Milestones & Diagnostics</div>
+              </div>
+            </div>
+            <span className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60">
+              Live
+            </span>
+          </button>
+        </div>
+
+        {/* Mobile Footer: Dark Mode Toggle */}
+        <div className="p-2.5 sm:p-3 border-t border-slate-100 dark:border-slate-800/80 shrink-0 bg-slate-50/50 dark:bg-slate-900/50">
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            className="w-full flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 transition cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300"
+          >
+            <div className="flex items-center gap-2">
+              {isDarkMode ? (
+                <Sun className="w-4 h-4 text-amber-500" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-600" />
+              )}
+              <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+            </div>
+            <div className={`w-7 h-4 rounded-full p-0.5 transition-colors ${isDarkMode ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'} flex items-center`}>
+              <div className={`w-3 h-3 rounded-full bg-white shadow-xs transition-transform duration-200 ${isDarkMode ? 'translate-x-3' : 'translate-x-0'}`} />
+            </div>
+          </button>
+        </div>
+      </aside>
     </>
   );
 };

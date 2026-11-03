@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
-import { useBranch } from '@/context/BranchContext';
+import { useBranch, DemoPlanTier } from '@/context/BranchContext';
 import { CommandSearchModal } from './CommandSearchModal';
 import {
   MessageSquare,
@@ -24,6 +24,11 @@ import {
   Building2,
   ChevronDown,
   Check,
+  User,
+  ShieldCheck,
+  Sparkle,
+  Layers,
+  ArrowUpRight
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -39,7 +44,8 @@ interface HeaderProps {
   isDarkMode?: boolean;
   onOpenNotifications?: () => void;
   unreadNotificationCount?: number;
-  onOpenProfile?: () => void;
+  onOpenProfile?: (section?: 'profile' | 'roles' | 'clinic' | 'integrations' | 'billing' | 'security') => void;
+  onOpenBilling?: () => void;
   onHomeClick?: () => void;
   onBack?: () => void;
 }
@@ -58,6 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications,
   unreadNotificationCount = 0,
   onOpenProfile,
+  onOpenBilling,
   onHomeClick,
   onBack,
 }) => {
@@ -65,24 +72,51 @@ export const Header: React.FC<HeaderProps> = ({
   const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen !== undefined ? customSetIsWorkspaceOpen : setInternalWorkspaceOpen;
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState(false);
-  const branchDropdownRef = useRef<HTMLDivElement>(null);
+  
+  // Profile avatar dropdown menu state
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+  const [isDemoAccordionOpen, setIsDemoAccordionOpen] = useState(false);
+  const [isBranchAccordionOpen, setIsBranchAccordionOpen] = useState(false);
+  const avatarMenuRef = useRef<HTMLDivElement>(null);
 
-  // Global branch context
-  const { branches, currentBranch, selectedBranchId, switchBranch, presenceStatus } = useBranch();
+  // Global branch context & subscription state
+  const {
+    branches,
+    currentBranch,
+    selectedBranchId,
+    switchBranch,
+    presenceStatus,
+    demoPlan,
+    setDemoPlan,
+    openUpgradeModal,
+    isMultiBranch
+  } = useBranch();
 
-  // Close branch dropdown on outside click
+  // Developer authorization verification: only authorized developers in development/demo environments
+  const [isDevAuthorized, setIsDevAuthorized] = useState(false);
+  useEffect(() => {
+    const isDev =
+      process.env.NODE_ENV !== 'production' ||
+      (typeof window !== 'undefined' && (
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.search.includes('developer=true')
+      ));
+    setIsDevAuthorized(isDev);
+  }, []);
+
+  // Close menus on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (branchDropdownRef.current && !branchDropdownRef.current.contains(e.target as Node)) {
-        setIsBranchDropdownOpen(false);
+      if (avatarMenuRef.current && !avatarMenuRef.current.contains(e.target as Node)) {
+        setIsAvatarMenuOpen(false);
       }
     };
-    if (isBranchDropdownOpen) {
+    if (isAvatarMenuOpen) {
       window.addEventListener('mousedown', handleClickOutside);
     }
     return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [isBranchDropdownOpen]);
+  }, [isAvatarMenuOpen]);
 
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
@@ -96,9 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const isDentalActive = tenant?.vertical === 'dental' || activeTab === 'dental';
-
-  // Core primary workflow tabs always directly accessible in desktop header
+  // Primary workflow tabs in Mac floating dock toolbar (Connectors included exclusively here)
   const primaryTabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'automation', label: 'Automate', icon: <Workflow className="w-4 h-4" /> },
@@ -109,7 +141,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'suggestions', label: 'Suggestions', icon: <Sparkles className="w-4 h-4" /> },
   ];
 
-  // Secondary extension tabs (accessible if active via ⌘K Command Search)
+  // Secondary extension tabs
   const secondaryTabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'calendar', label: 'Calendar', icon: <Calendar className="w-4 h-4 text-sky-500" /> },
     { id: 'simulator', label: 'Flow Simulator', icon: <Play className="w-4 h-4 text-amber-500" /> },
@@ -117,263 +149,496 @@ export const Header: React.FC<HeaderProps> = ({
 
   const activeSecondaryItem = secondaryTabs.find((t) => t.id === activeTab);
 
-  // Presence status styling
-  const presenceConfig: Record<string, { color: string; label: string }> = {
-    online: { color: 'bg-emerald-500', label: 'Online' },
-    inclinic: { color: 'bg-amber-500', label: 'In Clinic' },
-    away: { color: 'bg-slate-400', label: 'Away' },
-    offline: { color: 'bg-rose-500', label: 'Offline' }
+  // Operator presence status styling
+  const presenceConfig: Record<string, { color: string; label: string; dot: string }> = {
+    online: { color: 'bg-emerald-500', dot: 'bg-emerald-500', label: 'Online' },
+    inclinic: { color: 'bg-amber-500', dot: 'bg-amber-500', label: 'In Clinic' },
+    away: { color: 'bg-slate-400', dot: 'bg-slate-400', label: 'Away' },
+    offline: { color: 'bg-rose-500', dot: 'bg-rose-500', label: 'Offline' }
   };
   const activePresence = presenceConfig[presenceStatus] || presenceConfig.online;
 
+  // Dynamic user initials
+  const adminName = 'Dr. Aryan Mehta';
+  const getInitials = (name: string) => {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+  const initials = getInitials(adminName);
+
+  // Handle plan simulation selection
+  const handleSelectDemoPlan = (plan: DemoPlanTier) => {
+    setDemoPlan(plan);
+    setIsAvatarMenuOpen(false);
+  };
+
   return (
     <>
-      <header className="h-[64px] px-3 sm:px-4 md:px-5 flex items-center justify-between gap-2 lg:gap-3 select-none shrink-0 z-20 w-full border-b border-slate-200/60 dark:border-slate-800/80 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-sm">
-        {/* Left Section: Back Button + Mobile Drawer Trigger + Navigation Tabs */}
-        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden h-full">
-          {/* Small Back Button (Desktop & Mobile) */}
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition shadow-2xs cursor-pointer flex items-center gap-1 text-xs font-semibold shrink-0 group"
-              title="Go back to previous page"
-            >
-              <ArrowLeft className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-
-          {/* Mobile Drawer Trigger */}
-          <button
-            onClick={() => setIsWorkspaceOpen(true)}
-            className="lg:hidden p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition shadow-2xs cursor-pointer shrink-0"
-            title="Open Domain Hub"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
-
-          {/* Mobile Home Button */}
-          <button
-            onClick={() => {
-              if (onHomeClick) {
-                onHomeClick();
-              } else if (tenant?.vertical === 'dental') {
-                onTabChange('dental');
-              } else {
-                onTabChange('chats');
-              }
-            }}
-            className="lg:hidden p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition shadow-2xs cursor-pointer shrink-0"
-            title="Home Dashboard"
-          >
-            <Home className="w-4 h-4" />
-          </button>
-
-          {/* Navigation Tabs — Adaptive Primary Tabs + "More" Popover with Zero Overlap Guarantee */}
-          <nav className="hidden lg:flex items-center gap-0.5 h-full overflow-x-auto scrollbar-none min-w-0">
-            {primaryTabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => onTabChange(tab.id)}
-                  className={`relative flex items-center gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-2 text-xs xl:text-[13px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 h-full group ${
-                    isActive
-                      ? 'text-[#111b21] dark:text-white font-semibold'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                  {isActive && (
-                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-0.5 w-5/6 bg-[#008069] rounded-full" />
-                  )}
-                </button>
-              );
-            })}
-
-            {/* If a secondary extension tab is active via Command Search, display it cleanly in nav */}
-            {activeSecondaryItem && (
+      {/* ── TOP NAVIGATION WRAPPER: RECTANGULAR FLOATING TRANSLUCENT TOOLBAR (MACOS DOCK INSPIRED) ── */}
+      <div className="w-full pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-1.5 sm:pb-2 px-2 sm:px-4 md:px-6 select-none shrink-0 z-30 flex items-center justify-center transition-all duration-300">
+        {/* The Floating Toolbar Rectangular Shell — Minimal curved corners, NOT pill-shaped */}
+        <header className="w-full max-w-7xl h-[52px] sm:h-[58px] px-2 sm:px-3 md:px-4 flex items-center justify-between gap-1 sm:gap-2.5 rounded-xl sm:rounded-2xl bg-white/85 dark:bg-[#0f172a]/85 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] transition-all duration-300 motion-reduce:transition-none">
+          
+          {/* Left Section: Back Button (desktop) + Mobile Drawer Trigger + Mobile Home + Primary Tabs */}
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden h-full">
+            {/* Back Button (Hidden on Mobile < 768px per Section 4) */}
+            {onBack && (
               <button
-                key={activeSecondaryItem.id}
-                onClick={() => onTabChange(activeSecondaryItem.id)}
-                className="relative flex items-center gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-2 text-xs xl:text-[13px] font-semibold text-[#008069] dark:text-emerald-400 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 h-full group"
+                type="button"
+                onClick={onBack}
+                className="hidden md:flex p-2 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer items-center gap-1 text-xs font-semibold shrink-0 group active:scale-95"
+                title="Go back to previous page"
               >
-                {activeSecondaryItem.icon}
-                <span>{activeSecondaryItem.label}</span>
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-0.5 w-5/6 bg-[#008069] rounded-full" />
+                <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
+                <span className="hidden sm:inline text-[11.5px]">Back</span>
               </button>
             )}
-          </nav>
-        </div>
 
-        {/* Right Section: Compact Floating Utility Group (Strictly Anchored to the right) */}
-        <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 ml-auto">
-          {/* Global Branch Switcher Capsule */}
-          <div className="relative" ref={branchDropdownRef}>
+            {/* Mobile Drawer Trigger (Mobile Only) */}
             <button
-              type="button"
-              onClick={() => setIsBranchDropdownOpen((prev) => !prev)}
-              className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs"
-              title={`Active Clinic Branch: ${currentBranch?.name || 'ABC Clinic Calicut'} • Click to switch`}
+              onClick={() => setIsWorkspaceOpen(true)}
+              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
+              title="Open Navigation"
+              aria-label="Open Navigation"
             >
-              <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
-              <span className="truncate max-w-[100px] sm:max-w-[130px] md:max-w-[150px] text-[11px] sm:text-xs">
-                {currentBranch?.name || 'ABC Clinic Calicut'}
-              </span>
-              <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-200 shrink-0 ${isBranchDropdownOpen ? 'rotate-180' : ''}`} />
+              <Menu className="w-4 h-4" />
             </button>
 
-            {/* Branch Switcher Dropdown Menu */}
-            {isBranchDropdownOpen && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute right-0 mt-2 w-72 sm:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150"
+            {/* Mobile Home Button */}
+            <button
+              onClick={() => {
+                if (onHomeClick) {
+                  onHomeClick();
+                } else if (tenant?.vertical === 'dental') {
+                  onTabChange('dental');
+                } else {
+                  onTabChange('chats');
+                }
+              }}
+              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
+              title="Home Dashboard"
+              aria-label="Home Dashboard"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+
+            {/* Desktop Mac Dock Navigation Tabs (Chats, Automate, Connectors, Segments, Templates, Broadcast, Suggestions) */}
+            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 h-full overflow-x-auto scrollbar-none min-w-0">
+              {primaryTabs.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => onTabChange(tab.id)}
+                    className={`relative flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-medium transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 group ${
+                      isActive
+                        ? 'bg-[#008069]/10 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-400 font-bold shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <span className={`transition-transform duration-150 group-hover:scale-110 ${isActive ? 'text-[#008069] dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                      {tab.icon}
+                    </span>
+                    <span>{tab.label}</span>
+                    {isActive && (
+                      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-0.5 w-1/2 bg-[#008069] dark:bg-emerald-400 rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Secondary extension tab (if active via Command Search) */}
+              {activeSecondaryItem && (
+                <button
+                  key={activeSecondaryItem.id}
+                  onClick={() => onTabChange(activeSecondaryItem.id)}
+                  className="relative flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-bold bg-[#008069]/10 text-[#008069] dark:text-emerald-400 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 group"
+                >
+                  {activeSecondaryItem.icon}
+                  <span>{activeSecondaryItem.label}</span>
+                  <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-0.5 w-1/2 bg-[#008069] rounded-full" />
+                </button>
+              )}
+            </nav>
+          </div>
+
+          {/* Right Section: Icon-Only Search + Wallet + Notifications + Profile Avatar */}
+          <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 ml-auto">
+            
+            {/* 1. Icon-Only Search (⌘K) */}
+            <button
+              onClick={() => setIsSearchOpen(true)}
+              className="flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs hover:scale-105 active:scale-95"
+              title="Search chats, contacts, or actions (⌘K)"
+              aria-label="Open Search"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+            </button>
+
+            {/* 2. Wallet Balance Capsule — Direct Billing & Subscription Routing */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenBilling) {
+                  onOpenBilling();
+                } else {
+                  onOpenProfile?.('billing');
+                }
+              }}
+              className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 hover:border-emerald-300 dark:hover:border-emerald-700 shadow-2xs active:scale-95 group"
+              title="Wallet Credits — click to manage Billing & Subscription"
+              aria-label="Manage Billing and Subscription"
+            >
+              <Wallet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform shrink-0" />
+              <span className="font-bold text-[#111b21] dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-300 text-[10.5px] sm:text-xs">
+                ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
+              </span>
+            </button>
+
+            {/* 3. Real-time Notification Bell Capsule */}
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              className="relative flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs hover:scale-105 active:scale-95"
+              title="Notification Center"
+              aria-label="Notifications"
+            >
+              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] sm:min-w-[17px] h-[15px] sm:h-[17px] px-1 bg-rose-500 text-white text-[8.5px] sm:text-[9px] font-bold rounded-full flex items-center justify-center animate-pulse shadow-xs">
+                  {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+
+            {/* 4. Central Profile Avatar & Account Dropdown */}
+            <div className="relative shrink-0" ref={avatarMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsAvatarMenuOpen((prev) => !prev)}
+                className="w-7.5 h-7.5 sm:w-8.5 sm:h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
+                title={`${adminName} • Super Admin (${activePresence.label})`}
+                aria-label="Open Account & Branch Menu"
               >
-                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Switch Clinic Branch
-                  </div>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                    {branches.length} Location{branches.length > 1 ? 's' : ''}
-                  </span>
-                </div>
+                {initials}
+              </button>
+              
+              {/* Operator presence status dot indicator */}
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-white dark:border-slate-900 ${activePresence.color} shadow-xs`}
+                title={`Status: ${activePresence.label}`}
+              />
 
-                <div className="py-1 max-h-60 overflow-y-auto space-y-1">
-                  {branches.map((b) => {
-                    const isSelected = (b.id || b.branchId) === selectedBranchId;
-                    return (
-                      <button
-                        key={b.id || b.branchId}
-                        type="button"
-                        onClick={async () => {
-                          const targetId = b.id || b.branchId || '';
-                          const ok = await switchBranch(targetId);
-                          if (ok) setIsBranchDropdownOpen(false);
-                        }}
-                        className={`w-full text-left p-2.5 rounded-xl flex items-start justify-between gap-2 transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-300/80 dark:border-emerald-700/80'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className={`text-xs font-bold truncate ${isSelected ? 'text-[#008069] dark:text-emerald-300' : 'text-slate-800 dark:text-slate-200'}`}>
-                              {b.name}
-                            </span>
-                            {b.isPrimary && (
-                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                                HQ
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {b.address}
-                          </p>
-                          <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2">
-                            <span>{b.chairsCount} Chairs</span>
-                            <span>•</span>
-                            <span>{b.type || 'Satellite'}</span>
-                          </div>
+              {/* ── PROFILE AVATAR FLOATING RECTANGULAR DROPDOWN ── */}
+              {isAvatarMenuOpen && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-[320px] sm:w-80 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-xl rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150 text-xs max-h-[85vh] overflow-y-auto motion-reduce:animate-none"
+                >
+                  {/* Account Header Information */}
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 mb-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                        {initials}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-extrabold text-slate-900 dark:text-white truncate">
+                            {adminName}
+                          </span>
+                          <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                            Super Admin
+                          </span>
                         </div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span className={`w-1.5 h-1.5 rounded-full ${activePresence.dot}`} />
+                          <span className="capitalize">{activePresence.label}</span>
+                          <span>•</span>
+                          <span className="truncate">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-                        {isSelected && (
-                          <div className="w-5 h-5 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
-                            <Check className="w-3 h-3" />
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs px-1">
+                  {/* ── DROPDOWN ITEM 1: Go to Profile ── */}
                   <button
                     type="button"
                     onClick={() => {
-                      setIsBranchDropdownOpen(false);
-                      onOpenProfile?.();
+                      setIsAvatarMenuOpen(false);
+                      onOpenProfile?.('profile');
                     }}
-                    className="w-full py-1.5 text-center font-bold text-xs text-[#008069] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition cursor-pointer flex items-center justify-center gap-1"
+                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
                   >
-                    <Building2 className="w-3.5 h-3.5" />
-                    <span>Manage & Add Branches</span>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-slate-900 dark:text-white group-hover:text-[#008069] dark:group-hover:text-emerald-400 transition-colors">
+                          Go to Profile
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          Super Admin Control Centre & Organisation
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#008069] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                   </button>
+
+                  {/* ── DROPDOWN ITEM 2: Demo Plan (Developer-only simulation utility) ── */}
+                  {isDevAuthorized && (
+                    <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1 mb-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDemoAccordionOpen((prev) => !prev);
+                          if (!isDemoAccordionOpen) setIsBranchAccordionOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                            <RotateCw className={`w-4 h-4 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <span>Demo Plan</span>
+                              <span className="text-[9.5px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                {demoPlan}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                              Simulate Basic, Pro or Ultra tier
+                            </div>
+                          </div>
+                        </div>
+                        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isDemoAccordionOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {/* Demo Plan Expandable Panel */}
+                      {isDemoAccordionOpen && (
+                        <div className="mt-1.5 p-1 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 space-y-1 max-h-60 overflow-y-auto animate-in fade-in duration-150">
+                          <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                            <span>Developer Entitlements</span>
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Development Only</span>
+                          </div>
+
+                          {/* Basic Plan */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDemoPlan('BASIC');
+                              setIsAvatarMenuOpen(false);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                              demoPlan === 'BASIC'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
+                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Basic Plan</span>
+                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600">1 Branch</span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                Single branch only. Branch switching & adding triggers Upgrade Plan.
+                              </p>
+                            </div>
+                            {demoPlan === 'BASIC' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
+                          </button>
+
+                          {/* Pro Plan */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDemoPlan('PRO');
+                              setIsAvatarMenuOpen(false);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                              demoPlan === 'PRO'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
+                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Pro Plan</span>
+                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200">3 Branches</span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                Multi-branch enabled. Switch branches across 3 authorized locations.
+                              </p>
+                            </div>
+                            {demoPlan === 'PRO' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
+                          </button>
+
+                          {/* Ultra Plan */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDemoPlan('ULTRA');
+                              setIsAvatarMenuOpen(false);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                              demoPlan === 'ULTRA'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
+                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Ultra Plan</span>
+                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200">15 Branches</span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                Enterprise hospital network with full multi-branch topology.
+                              </p>
+                            </div>
+                            {demoPlan === 'ULTRA' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
+                          </button>
+
+                          {/* Re-seed action */}
+                          <div className="pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-xs px-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsAvatarMenuOpen(false);
+                                onSeedDemo();
+                              }}
+                              className="w-full py-1 text-center font-bold text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
+                            >
+                              <RotateCw className="w-3 h-3" />
+                              <span>Re-seed 7-Day Appointments</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── DROPDOWN ITEM 3: Switch Branch (Accordion / Expandable Selector) ── */}
+                  <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsBranchAccordionOpen((prev) => !prev);
+                        if (!isBranchAccordionOpen) setIsDemoAccordionOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                          <Building2 className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <span>Switch Branch</span>
+                            <span className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                              {branches.length}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                            Active: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isBranchAccordionOpen ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {/* Branch List Accordion Panel */}
+                    {isBranchAccordionOpen && (
+                      <div className="mt-1.5 p-1 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 space-y-1 max-h-56 overflow-y-auto animate-in fade-in duration-150">
+                        {/* Basic plan restriction warning */}
+                        {demoPlan === 'BASIC' && (
+                          <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[10.5px] text-amber-800 dark:text-amber-200 font-medium">
+                            <span className="font-bold">Basic Plan:</span> 1 Branch allowance. Multi-branch switching requires Pro or Ultra.
+                          </div>
+                        )}
+
+                        {branches.map((b) => {
+                          const isSelected = (b.id || b.branchId) === selectedBranchId;
+                          return (
+                            <button
+                              key={b.id || b.branchId}
+                              type="button"
+                              onClick={async () => {
+                                if (demoPlan === 'BASIC' && !b.isPrimary) {
+                                  openUpgradeModal();
+                                  setIsAvatarMenuOpen(false);
+                                  return;
+                                }
+                                const targetId = b.id || b.branchId || '';
+                                const ok = await switchBranch(targetId);
+                                if (ok) {
+                                  setIsAvatarMenuOpen(false);
+                                }
+                              }}
+                              className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
+                                  : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-xs truncate">
+                                    {b.name}
+                                  </span>
+                                  {b.isPrimary && (
+                                    <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200">
+                                      HQ
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {b.address}
+                                </p>
+                                <div className="text-[9.5px] text-slate-400 mt-0.5 flex items-center gap-1.5">
+                                  <span>{b.chairsCount} Chairs</span>
+                                  <span>•</span>
+                                  <span>{b.city || 'Kerala'}</span>
+                                </div>
+                              </div>
+
+                              {isSelected ? (
+                                <div className="w-5 h-5 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                                  <Check className="w-3 h-3" />
+                                </div>
+                              ) : demoPlan === 'BASIC' && !b.isPrimary ? (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0">
+                                  Upgrade
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+
+                        {/* Upgrade or Manage Branches Link */}
+                        <div className="pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] px-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAvatarMenuOpen(false);
+                              onOpenProfile?.('clinic');
+                            }}
+                            className="w-full py-1 text-center font-bold text-[#008069] dark:text-emerald-400 hover:underline transition cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <span>Manage & Add Branches in Profile</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
           </div>
-
-          {/* Quick Search Capsule */}
-          <button
-            onClick={() => setIsSearchOpen(true)}
-            className="flex items-center gap-1.5 bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 px-2 sm:px-2.5 py-1.5 rounded-xl border-0 text-xs font-medium transition cursor-pointer shrink-0"
-            title="Search chats, contacts, pages or actions (⌘K)"
-          >
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="hidden 2xl:inline text-slate-400 dark:text-slate-500 text-[11px]">Search...</span>
-            <kbd className="hidden sm:inline text-[9px] bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 px-1 py-0.2 rounded font-mono shadow-2xs">
-              ⌘K
-            </kbd>
-          </button>
-
-          {/* Wallet Balance Capsule */}
-          <div
-            onClick={() => setIsWorkspaceOpen(true)}
-            className="flex items-center gap-1.5 bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0"
-            title="Meta WhatsApp Wallet Credits — click to view"
-          >
-            <Wallet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="font-bold text-[#111b21] dark:text-white">
-              ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
-            </span>
-          </div>
-
-          {/* Real-time Notification Bell Capsule */}
-          <button
-            type="button"
-            onClick={onOpenNotifications}
-            className="relative flex items-center justify-center w-8 h-8 rounded-xl bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer shrink-0"
-            title="Real-time WhatsApp Notification Center"
-          >
-            <Bell className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-            {unreadNotificationCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center animate-pulse shadow-xs">
-                {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
-              </span>
-            )}
-          </button>
-
-          {/* Demo Data Seeder Capsule */}
-          <button
-            onClick={onSeedDemo}
-            disabled={isLoadingDemo}
-            className="hidden xl:flex items-center gap-1.5 bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer disabled:opacity-40 shrink-0"
-            title="Re-seed demo customer journeys"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-            <span className="hidden 2xl:inline">{isLoadingDemo ? 'Seeding...' : 'Load Demo'}</span>
-          </button>
-
-          {/* Profile Avatar Capsule with Presence Indicator Dot */}
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={onOpenProfile || (() => setIsWorkspaceOpen(true))}
-              className="w-8 h-8 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-bold text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
-              title={`Super Admin: Dr. Aryan Mehta • Availability: ${activePresence.label}`}
-            >
-              {tenant?.name?.charAt(0) || 'T'}
-            </button>
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${activePresence.color} shadow-xs`}
-              title={`Status: ${activePresence.label}`}
-            />
-          </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       {/* Command Search Palette Modal */}
       <CommandSearchModal

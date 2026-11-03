@@ -9,6 +9,8 @@ import DentalInvoice from '../../models/dental/DentalInvoice';
 import DentalPrescription from '../../models/dental/DentalPrescription';
 import DentalLabOrder from '../../models/dental/DentalLabOrder';
 import DentalBranch from '../../models/dental/DentalBranch';
+import DentalStaff from '../../models/dental/DentalStaff';
+import DentalRole from '../../models/dental/DentalRole';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -2063,6 +2065,18 @@ const BranchCreateSchema = z.object({
   workingHours: z.string().default('Mon-Sat: 09:00 AM - 08:00 PM'),
   weeklyHolidays: z.string().default('Sunday'),
   emergencyContact: z.string().optional(),
+  legalEntityName: z.string().optional(),
+  gstin: z.string().optional(),
+  pan: z.string().optional(),
+  clinicRegNumber: z.string().optional(),
+  stateLicenceNumber: z.string().optional(),
+  taxState: z.string().optional(),
+  documents: z.array(z.object({
+    name: z.string(),
+    url: z.string(),
+    type: z.string(),
+    uploadedAt: z.string().optional().or(z.date().optional())
+  })).optional(),
   isPrimary: z.boolean().default(false)
 });
 
@@ -2225,6 +2239,451 @@ router.delete('/branches/:id', async (req: Request, res: Response) => {
     await branch.save();
 
     return res.status(200).json({ message: 'Branch deactivated successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17A. GET /api/dental/staff : Complete Staff Directory
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/staff', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    let staffMembers = await DentalStaff.find({ tenantId }).sort({ createdAt: 1 }).lean();
+
+    // Auto-seed standard clinic staff if none exist
+    if (!staffMembers || staffMembers.length === 0) {
+      const defaultStaff = [
+        {
+          tenantId,
+          staffId: 'STF-001',
+          name: 'Dr. Aryan Mehta',
+          email: 'aryan@tharo.tech',
+          mobile: '+91 98765 43210',
+          employeeId: 'EMP-ADM-01',
+          roleId: 'role_super_admin',
+          roleName: 'Super Admin',
+          branchId: 'all',
+          branchName: 'All Branches',
+          designation: 'Chief Medical & Operations Lead',
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true,
+          additionalPrivileges: ['View All Branches', 'Create Branches', 'Invite Administrators']
+        },
+        {
+          tenantId,
+          staffId: 'STF-002',
+          name: 'Dr. Priya Sharma',
+          email: 'priya.sharma@dentobees.com',
+          mobile: '+91 98765 43211',
+          employeeId: 'EMP-DOC-02',
+          roleId: 'role_clinic_admin',
+          roleName: 'Clinic Admin',
+          branchId: 'branch_calicut',
+          branchName: 'ABC Clinic Calicut',
+          designation: 'Senior Orthodontist & Branch Lead',
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true,
+          additionalPrivileges: ['Manage Branch Access', 'Delegate Permissions']
+        },
+        {
+          tenantId,
+          staffId: 'STF-003',
+          name: 'Riya Mehta',
+          email: 'riya.reception@dentobees.com',
+          mobile: '+91 98765 43214',
+          employeeId: 'EMP-REC-03',
+          roleId: 'role_receptionist',
+          roleName: 'Receptionist',
+          branchId: 'branch_calicut',
+          branchName: 'ABC Clinic Calicut',
+          designation: 'Head Front-Desk Executive',
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true
+        },
+        {
+          tenantId,
+          staffId: 'STF-004',
+          name: 'Karan Patel',
+          email: 'karan.patel@dentobees.com',
+          mobile: '+91 98765 43215',
+          employeeId: 'EMP-ACC-04',
+          roleId: 'role_accountant',
+          roleName: 'Accountant',
+          branchId: 'all',
+          branchName: 'All Branches',
+          designation: 'Finance & Ledger Controller',
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true,
+          additionalPrivileges: ['Approve Refunds', 'Access Financial Reports']
+        },
+        {
+          tenantId,
+          staffId: 'STF-005',
+          name: 'Dr. Anil Verma',
+          email: 'anil.verma@dentobees.com',
+          mobile: '+91 98765 43212',
+          employeeId: 'EMP-DOC-05',
+          roleId: 'role_branch_admin',
+          roleName: 'Branch Admin',
+          branchId: 'branch_bangalore',
+          branchName: 'ABC Clinic Bangalore',
+          designation: 'Prosthodontist & Clinic Manager',
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true,
+          additionalPrivileges: ['Manage Branch Access']
+        }
+      ];
+
+      await DentalStaff.insertMany(defaultStaff);
+      staffMembers = await DentalStaff.find({ tenantId }).sort({ createdAt: 1 }).lean();
+    }
+
+    return res.status(200).json({ staff: staffMembers });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17B. POST /api/dental/staff : Create Staff Member
+// ─────────────────────────────────────────────────────────────────────────────
+const StaffCreateSchema = z.object({
+  name: z.string().min(2, 'Name is required'),
+  email: z.string().email('Valid email is required'),
+  mobile: z.string().optional(),
+  employeeId: z.string().optional(),
+  roleId: z.string().default('role_custom'),
+  roleName: z.string().default('Staff'),
+  branchId: z.string().default('all'),
+  branchName: z.string().default('All Branches'),
+  designation: z.string().optional(),
+  accountStatus: z.enum(['Active', 'Pending Invitation', 'Suspended', 'Deactivated']).default('Active'),
+  accountAccess: z.boolean().default(true),
+  permissions: z.record(z.record(z.boolean())).optional(),
+  additionalPrivileges: z.array(z.string()).optional()
+});
+
+router.post('/staff', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = StaffCreateSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    const existing = await DentalStaff.findOne({ tenantId, email: data.email.toLowerCase() });
+    if (existing) {
+      return res.status(409).json({ error: 'A staff member with this email already exists in your organisation.' });
+    }
+
+    const staffCount = await DentalStaff.countDocuments({ tenantId });
+    const staffId = `STF-${String(staffCount + 1).padStart(3, '0')}`;
+
+    const newStaff = await DentalStaff.create({
+      tenantId,
+      staffId,
+      ...data
+    });
+
+    return res.status(201).json({ message: 'Staff member added successfully.', staff: newStaff });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17C. PUT /api/dental/staff/:id : Update Staff Member
+// ─────────────────────────────────────────────────────────────────────────────
+router.put('/staff/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const staff = await DentalStaff.findOne({
+      tenantId,
+      $or: [{ staffId: req.params.id }, { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : undefined }]
+    });
+
+    if (!staff) {
+      return res.status(404).json({ error: 'Staff member not found.' });
+    }
+
+    const parse = StaffCreateSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    Object.assign(staff, parse.data);
+    await staff.save();
+
+    return res.status(200).json({ message: 'Staff member updated successfully.', staff });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17D. DELETE /api/dental/staff/:id : Remove / Deactivate Staff
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/staff/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const staff = await DentalStaff.findOne({
+      tenantId,
+      $or: [{ staffId: req.params.id }, { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : undefined }]
+    });
+
+    if (!staff) {
+      return res.status(404).json({ error: 'Staff member not found.' });
+    }
+
+    staff.accountStatus = 'Deactivated';
+    staff.accountAccess = false;
+    await staff.save();
+
+    return res.status(200).json({ message: 'Staff access removed successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17E. POST /api/dental/staff/invite : Invite Administrator / Staff Member
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/staff/invite', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { name, email, mobile, roleName, roleId, branchId, branchName, additionalPrivileges } = req.body;
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Name and email are required for sending an invitation.' });
+    }
+
+    const inviteToken = `inv_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 9)}`;
+    const staffCount = await DentalStaff.countDocuments({ tenantId });
+    const staffId = `STF-${String(staffCount + 1).padStart(3, '0')}`;
+
+    const newStaff = await DentalStaff.create({
+      tenantId,
+      staffId,
+      name,
+      email: email.toLowerCase(),
+      mobile: mobile || '',
+      roleId: roleId || 'role_super_admin',
+      roleName: roleName || 'Super Admin',
+      branchId: branchId || 'all',
+      branchName: branchName || 'All Branches',
+      accountStatus: 'Pending Invitation',
+      invitationStatus: 'Pending',
+      inviteToken,
+      accountAccess: true,
+      additionalPrivileges: additionalPrivileges || []
+    });
+
+    return res.status(201).json({
+      message: `Invitation generated successfully for ${name}. Verification link generated.`,
+      inviteToken,
+      inviteUrl: `https://tharo.tech/auth/invite?token=${inviteToken}`,
+      staff: newStaff
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 18A. GET /api/dental/roles : Custom & System Roles
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/roles', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    let roles = await DentalRole.find({ tenantId, isActive: true }).sort({ createdAt: 1 }).lean();
+
+    // Auto-seed default clinical roles if none exist
+    if (!roles || roles.length === 0) {
+      const defaultRoles = [
+        {
+          tenantId,
+          roleId: 'role_super_admin',
+          name: 'Super Admin',
+          description: 'Unrestricted clinic-wide authority across all 16 modules, financials, and multi-branch infrastructure.',
+          roleScope: 'Organisation',
+          branchScope: 'All Branches',
+          assignedCount: 1,
+          isSystemDefault: true,
+          additionalPrivileges: [
+            'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
+            'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
+            'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports', 'Manage Clinic Settings'
+          ]
+        },
+        {
+          tenantId,
+          roleId: 'role_clinic_admin',
+          name: 'Clinic Admin',
+          description: 'Day-to-day operations lead managing appointments, staff schedules, billing, and front-desk workflows.',
+          roleScope: 'Branch',
+          branchScope: 'All Branches',
+          assignedCount: 1,
+          isSystemDefault: true,
+          additionalPrivileges: ['Manage Branch Access', 'Delegate Permissions', 'Approve Discounts']
+        },
+        {
+          tenantId,
+          roleId: 'role_dentist',
+          name: 'Dentist / Doctor',
+          description: 'Clinical EMR charts, odontograms, prescription generation, diagnosis, and patient care management.',
+          roleScope: 'Branch',
+          branchScope: 'All Branches',
+          assignedCount: 1,
+          isSystemDefault: true,
+          additionalPrivileges: ['Export Patient Data']
+        },
+        {
+          tenantId,
+          roleId: 'role_receptionist',
+          name: 'Receptionist',
+          description: 'Front-desk operations, patient check-in, queue status, WhatsApp appointment booking, and customer triage.',
+          roleScope: 'Branch',
+          branchScope: 'Assigned Branch',
+          assignedCount: 1,
+          isSystemDefault: true
+        },
+        {
+          tenantId,
+          roleId: 'role_accountant',
+          name: 'Accountant',
+          description: 'Financial ledgers, GST invoices, payment reconciliation, doctor payouts, and expense management.',
+          roleScope: 'Organisation',
+          branchScope: 'All Branches',
+          assignedCount: 1,
+          isSystemDefault: true,
+          additionalPrivileges: ['Approve Refunds', 'Access Financial Reports']
+        }
+      ];
+
+      await DentalRole.insertMany(defaultRoles);
+      roles = await DentalRole.find({ tenantId, isActive: true }).sort({ createdAt: 1 }).lean();
+    }
+
+    return res.status(200).json({ roles });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 18B. POST /api/dental/roles : Create Custom Role
+// ─────────────────────────────────────────────────────────────────────────────
+const RoleCreateSchema = z.object({
+  name: z.string().min(2, 'Role name must be at least 2 characters'),
+  description: z.string().optional(),
+  roleScope: z.enum(['Organisation', 'Branch', 'Custom']).default('Organisation'),
+  branchScope: z.string().default('All Branches'),
+  permissions: z.record(z.record(z.boolean())).optional(),
+  additionalPrivileges: z.array(z.string()).optional()
+});
+
+router.post('/roles', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = RoleCreateSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    const roleId = `role_${data.name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString(36)}`;
+
+    const newRole = await DentalRole.create({
+      tenantId,
+      roleId,
+      ...data,
+      isSystemDefault: false,
+      isActive: true
+    });
+
+    return res.status(201).json({ message: 'Role created successfully.', role: newRole });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 18C. PUT /api/dental/roles/:id : Update Role
+// ─────────────────────────────────────────────────────────────────────────────
+router.put('/roles/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const role = await DentalRole.findOne({
+      tenantId,
+      $or: [{ roleId: req.params.id }, { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : undefined }]
+    });
+
+    if (!role) {
+      return res.status(404).json({ error: 'Role not found.' });
+    }
+
+    const parse = RoleCreateSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    Object.assign(role, parse.data);
+    await role.save();
+
+    return res.status(200).json({ message: 'Role updated successfully.', role });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 18D. DELETE /api/dental/roles/:id : Delete Role Safely
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/roles/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const role = await DentalRole.findOne({
+      tenantId,
+      $or: [{ roleId: req.params.id }, { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : undefined }]
+    });
+
+    if (!role) {
+      return res.status(404).json({ error: 'Role not found.' });
+    }
+
+    if (role.isSystemDefault) {
+      return res.status(400).json({ error: 'System default roles cannot be deleted. You can edit their permissions instead.' });
+    }
+
+    role.isActive = false;
+    await role.save();
+
+    return res.status(200).json({ message: 'Role deleted successfully.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
