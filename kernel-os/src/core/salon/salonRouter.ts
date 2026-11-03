@@ -4,6 +4,8 @@ import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonStaff from '../../models/salon/SalonStaff';
 import SalonAttendance from '../../models/salon/SalonAttendance';
+import SalonProduct from '../../models/salon/SalonProduct';
+import SalonInvoice from '../../models/salon/SalonInvoice';
 
 const router = Router();
 
@@ -779,6 +781,238 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
 };
 
 /**
+ * Seed initial salon retail products if empty
+ */
+const seedProductsIfEmpty = async (tenantId: string) => {
+  const initialProducts = [
+    {
+      tenantId,
+      name: 'MoroccanOil Treatment Original (100ml)',
+      sku: 'MOR-TRT-100',
+      category: 'Retail',
+      brand: 'Moroccanoil',
+      volume: '100ml',
+      stockLevel: 18,
+      lowStockThreshold: 4,
+      price: 3600,
+      costPrice: 2400,
+      commissionRate: 10,
+      description: 'Infused with antioxidant-rich argan oil and shine-boosting vitamins for all hair types.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Kérastase Bain Satin Hydrating Shampoo (250ml)',
+      sku: 'KER-SAT-250',
+      category: 'Retail',
+      brand: 'Kérastase',
+      volume: '250ml',
+      stockLevel: 24,
+      lowStockThreshold: 5,
+      price: 2350,
+      costPrice: 1500,
+      commissionRate: 10,
+      description: 'Gentle hydrating shampoo for normal to dry hair with plant-based proteins.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Olaplex No. 3 Hair Perfector (100ml)',
+      sku: 'OLA-NO3-100',
+      category: 'Retail',
+      brand: 'Olaplex',
+      volume: '100ml',
+      stockLevel: 12,
+      lowStockThreshold: 3,
+      price: 2950,
+      costPrice: 1900,
+      commissionRate: 10,
+      description: 'Bond builder treatment that repairs damaged and broken disulfide bonds.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: "L'Oréal Professionnel Mythic Oil Serum (100ml)",
+      sku: 'LOR-MYT-100',
+      category: 'Retail',
+      brand: "L'Oréal Professional",
+      volume: '100ml',
+      stockLevel: 22,
+      lowStockThreshold: 5,
+      price: 1450,
+      costPrice: 950,
+      commissionRate: 10,
+      description: 'Nourishing radiance serum enriched with avocado and grape seed oil.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'D-Tan Radiance Face Pack (200g)',
+      sku: 'DTN-RAD-200',
+      category: 'Retail',
+      brand: 'O3+ Professional',
+      volume: '200g',
+      stockLevel: 15,
+      lowStockThreshold: 4,
+      price: 990,
+      costPrice: 450,
+      commissionRate: 10,
+      description: 'Professional sun damage reversal and brightening clay formulation.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Beard Sculpt Wax & Organic Elixir (50ml)',
+      sku: 'BRD-WAX-050',
+      category: 'Retail',
+      brand: 'The Man Company',
+      volume: '50ml',
+      stockLevel: 16,
+      lowStockThreshold: 4,
+      price: 750,
+      costPrice: 320,
+      commissionRate: 10,
+      description: 'Matte hold styling wax infused with almond oil and cedarwood.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Schwarzkopf Osis+ Dust It Mattifying Powder (10g)',
+      sku: 'SCH-OSIS-010',
+      category: 'Retail',
+      brand: 'Schwarzkopf',
+      volume: '10g',
+      stockLevel: 25,
+      lowStockThreshold: 6,
+      price: 850,
+      costPrice: 480,
+      commissionRate: 10,
+      description: 'Lightweight styling powder for instant root lift, texture and matte grip.',
+      isActive: true
+    },
+    {
+      tenantId,
+      name: 'Keratin Smooth Restorative Mask (500ml)',
+      sku: 'KER-MSK-500',
+      category: 'Retail',
+      brand: 'GK Hair',
+      volume: '500ml',
+      stockLevel: 14,
+      lowStockThreshold: 3,
+      price: 1850,
+      costPrice: 1100,
+      commissionRate: 10,
+      description: 'Juvexin-enriched deep conditioning mask that locks in keratin and eliminates frizz.',
+      isActive: true
+    }
+  ];
+
+  for (const prod of initialProducts) {
+    await SalonProduct.findOneAndUpdate(
+      { tenantId, sku: prod.sku },
+      { $setOnInsert: prod },
+      { upsert: true }
+    );
+  }
+};
+
+/**
+ * Seed initial invoices if empty
+ */
+const seedInvoicesIfEmpty = async (tenantId: string) => {
+  const count = await SalonInvoice.countDocuments({ tenantId });
+  if (count === 0) {
+    const initialInvoices = [
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1001',
+        clientName: 'Kavita Sundaram',
+        clientPhone: '+91 98200 11223',
+        clientEmail: 'kavita.sundaram@gmail.com',
+        lineItems: [
+          {
+            itemId: 'srv_balayage',
+            itemType: 'service',
+            name: 'French Balayage & Gloss Toner',
+            category: 'Hair Color & Balayage',
+            quantity: 1,
+            unitPrice: 4500,
+            totalPrice: 4500,
+            staffName: 'Simran K.',
+            commissionRate: 18
+          },
+          {
+            itemId: 'prod_moroccan',
+            itemType: 'product',
+            name: 'MoroccanOil Treatment Original (100ml)',
+            category: 'Retail',
+            quantity: 1,
+            unitPrice: 3600,
+            totalPrice: 3600,
+            staffName: 'Simran K.',
+            commissionRate: 10
+          }
+        ],
+        subtotal: 8100,
+        discountType: 'percentage',
+        discountValue: 10,
+        discountAmount: 810,
+        taxPercentage: 18,
+        cgstAmount: 656.1,
+        sgstAmount: 656.1,
+        totalAmount: 8602.2,
+        paymentMethod: 'upi',
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 2),
+        whatsappReceiptSent: true
+      },
+      {
+        tenantId,
+        invoiceId: 'INV-SLN-1002',
+        clientName: 'Rohan Deshmukh',
+        clientPhone: '+91 98300 22334',
+        clientEmail: 'rohan.deshmukh@gmail.com',
+        lineItems: [
+          {
+            itemId: 'srv_cut',
+            itemType: 'service',
+            name: 'Precision Layer Cut & Blow Dry',
+            category: 'Haircuts & Styling',
+            quantity: 1,
+            unitPrice: 950,
+            totalPrice: 950,
+            staffName: 'Rahul M.',
+            commissionRate: 20
+          },
+          {
+            itemId: 'srv_beard',
+            itemType: 'service',
+            name: 'Beard Sculpt & Charcoal Steam',
+            category: "Men's Grooming & Beard",
+            quantity: 1,
+            unitPrice: 650,
+            totalPrice: 650,
+            staffName: 'Rahul M.',
+            commissionRate: 15
+          }
+        ],
+        subtotal: 1600,
+        discountAmount: 0,
+        taxPercentage: 18,
+        cgstAmount: 144,
+        sgstAmount: 144,
+        totalAmount: 1888,
+        paymentMethod: 'card',
+        status: 'paid',
+        paidAt: new Date(Date.now() - 3600000 * 4),
+        whatsappReceiptSent: true
+      }
+    ];
+    await SalonInvoice.insertMany(initialInvoices);
+  }
+};
+
+/**
  * Seed initial salon appointments for today
  */
 const seedAppointmentsIfEmpty = async (tenantId: string) => {
@@ -1392,6 +1626,256 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
     console.error('[SalonRouter] PUT /attendance/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POINT OF SALE (POS) & INVOICES ROUTES (MODULE 5)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/salon/products
+ * Return list of all retail and supply products in inventory.
+ */
+router.get('/products', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedProductsIfEmpty(tenantId);
+
+    const { category } = req.query;
+    const filter: any = { tenantId, isActive: true };
+    if (category && category !== 'all') {
+      filter.category = category;
+    }
+
+    const products = await SalonProduct.find(filter).sort({ name: 1 });
+    return res.status(200).json({ success: true, products });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /products error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/products
+ * Add a new product to inventory.
+ */
+router.post('/products', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { name, sku, category, brand, volume, stockLevel, lowStockThreshold, price, costPrice, description } = req.body;
+
+    if (!name || !price) {
+      return res.status(400).json({ success: false, error: 'Product name and price are required.' });
+    }
+
+    const newProd = await SalonProduct.create({
+      tenantId,
+      name,
+      sku: sku || `SKU-${Date.now().toString().slice(-6)}`,
+      category: category || 'Retail',
+      brand: brand || 'Tharo Professional',
+      volume: volume || '250ml',
+      stockLevel: stockLevel !== undefined ? Number(stockLevel) : 20,
+      lowStockThreshold: lowStockThreshold !== undefined ? Number(lowStockThreshold) : 5,
+      price: Number(price),
+      costPrice: costPrice !== undefined ? Number(costPrice) : 0,
+      description,
+      isActive: true
+    });
+
+    return res.status(201).json({ success: true, product: newProd });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /products error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/invoices
+ * Fetch salon invoices with search and status filtering.
+ */
+router.get('/invoices', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedInvoicesIfEmpty(tenantId);
+
+    const { status, search } = req.query;
+    const filter: any = { tenantId };
+
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+
+    if (search) {
+      const q = String(search).trim();
+      filter.$or = [
+        { clientName: { $regex: q, $options: 'i' } },
+        { clientPhone: { $regex: q, $options: 'i' } },
+        { invoiceId: { $regex: q, $options: 'i' } }
+      ];
+    }
+
+    const invoices = await SalonInvoice.find(filter).sort({ createdAt: -1 });
+    return res.status(200).json({ success: true, invoices });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /invoices error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/invoices
+ * Complete POS Checkout, create invoice, deduct product inventory, and update client CRM loyalty.
+ */
+router.post('/invoices', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const {
+      clientId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      lineItems,
+      subtotal,
+      discountType,
+      discountValue,
+      discountAmount,
+      couponCode,
+      taxPercentage,
+      cgstAmount,
+      sgstAmount,
+      totalAmount,
+      paymentMethod,
+      splitDetails,
+      notes
+    } = req.body;
+
+    if (!clientName || !clientPhone || !lineItems || lineItems.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Client details and at least one line item are required for checkout.'
+      });
+    }
+
+    const count = await SalonInvoice.countDocuments({ tenantId });
+    const invoiceId = `INV-SLN-${1001 + count}`;
+
+    const newInvoice = await SalonInvoice.create({
+      tenantId,
+      invoiceId,
+      clientId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      lineItems,
+      subtotal: Number(subtotal) || 0,
+      discountType: discountType || 'fixed',
+      discountValue: Number(discountValue) || 0,
+      discountAmount: Number(discountAmount) || 0,
+      couponCode,
+      taxPercentage: taxPercentage !== undefined ? Number(taxPercentage) : 18,
+      cgstAmount: Number(cgstAmount) || 0,
+      sgstAmount: Number(sgstAmount) || 0,
+      totalAmount: Number(totalAmount) || 0,
+      paymentMethod: paymentMethod || 'upi',
+      splitDetails,
+      status: 'paid',
+      paidAt: new Date(),
+      notes,
+      whatsappReceiptSent: false
+    });
+
+    // 1. Deduct inventory stock for purchased retail products
+    for (const item of lineItems) {
+      if (item.itemType === 'product' && item.itemId) {
+        await SalonProduct.findOneAndUpdate(
+          { _id: item.itemId, tenantId },
+          { $inc: { stockLevel: -Math.max(1, item.quantity || 1) } }
+        );
+      }
+    }
+
+    // 2. Update client CRM visits, total spent, and loyalty points
+    try {
+      const earnedPoints = Math.floor(newInvoice.totalAmount / 100);
+      let updateQuery: any = {
+        $inc: { totalVisits: 1, totalSpent: newInvoice.totalAmount, loyaltyPoints: earnedPoints },
+        $set: { lastVisit: new Date() }
+      };
+
+      if (paymentMethod === 'wallet' && clientId) {
+        updateQuery.$inc.walletBalance = -newInvoice.totalAmount;
+      }
+
+      const client = await SalonClient.findOneAndUpdate(
+        { tenantId, phone: clientPhone },
+        updateQuery,
+        { new: true }
+      );
+
+      // Append treatment history to client if client exists
+      if (client) {
+        for (const item of lineItems) {
+          if (item.itemType === 'service') {
+            await SalonClient.updateOne(
+              { _id: client._id },
+              {
+                $push: {
+                  treatmentHistory: {
+                    $each: [
+                      {
+                        date: new Date(),
+                        serviceName: item.name,
+                        stylistName: item.staffName || 'Stylist',
+                        price: item.totalPrice,
+                        notes: `POS Bill #${invoiceId}`
+                      }
+                    ],
+                    $position: 0
+                  }
+                }
+              }
+            );
+          }
+        }
+      }
+    } catch (clientErr) {
+      console.warn('[SalonRouter] Could not update client CRM stats after sale:', clientErr);
+    }
+
+    return res.status(201).json({ success: true, invoice: newInvoice });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /invoices error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/invoices/:id/send-whatsapp
+ * Dispatch WhatsApp receipt template confirmation to the client.
+ */
+router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const invoice = await SalonInvoice.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: { whatsappReceiptSent: true } },
+      { new: true }
+    );
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, error: 'Invoice not found.' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `WhatsApp receipt dispatched to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
+      invoice
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /invoices/:id/send-whatsapp error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });

@@ -173,3 +173,70 @@ export interface SalonCommissionReport {
   items: SalonCommissionItem[];
 }
 
+export interface SalonProduct {
+  _id: string;
+  tenantId: string;
+  name: string;
+  sku: string;
+  category: 'Retail' | 'Professional_Supply';
+  brand?: string;
+  volume?: string;
+  stockLevel: number;
+  lowStockThreshold: number;
+  price: number;
+  costPrice: number;
+  commissionRate?: number;
+  description?: string;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonCartItem {
+  id: string; // unique cart entry key
+  itemId: string;
+  itemType: 'service' | 'product';
+  name: string;
+  category: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  staffId?: string;
+  staffName?: string;
+  commissionRate?: number;
+}
+
+export interface SalonInvoice {
+  _id: string;
+  tenantId: string;
+  invoiceId: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  lineItems: SalonCartItem[];
+  subtotal: number;
+  discountType?: 'percentage' | 'fixed';
+  discountValue?: number;
+  discountAmount: number;
+  couponCode?: string;
+  taxPercentage: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  totalAmount: number;
+  paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split';
+  splitDetails?: {
+    cash?: number;
+    card?: number;
+    upi?: number;
+    wallet?: number;
+  };
+  status: 'paid' | 'pending' | 'draft' | 'refunded';
+  paidAt?: string;
+  notes?: string;
+  whatsappReceiptSent?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+
