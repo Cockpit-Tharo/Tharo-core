@@ -6,6 +6,7 @@ import SalonStaff from '../../models/salon/SalonStaff';
 import SalonAttendance from '../../models/salon/SalonAttendance';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInvoice from '../../models/salon/SalonInvoice';
+import SalonExpense from '../../models/salon/SalonExpense';
 
 const router = Router();
 
@@ -1360,6 +1361,122 @@ const seedInvoicesIfEmpty = async (tenantId: string) => {
 };
 
 /**
+ * Seed initial salon operational expenses if empty
+ */
+const seedExpensesIfEmpty = async (tenantId: string) => {
+  const count = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+  if (count === 0) {
+    const initialExpenses = [
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1001',
+        title: 'Commercial Suite Rent (Prime Mall Wing)',
+        category: 'Rent & Lease',
+        amount: 85000,
+        paymentMethod: 'bank_transfer',
+        paidTo: 'Phoenix Marketcity Mall Realty Ltd.',
+        invoiceRefNumber: 'PMC-RENT-2026-11',
+        expenseDate: new Date(Date.now() - 86400000 * 2),
+        status: 'paid',
+        notes: 'Monthly advance rental for 1800 sq ft salon unit.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1002',
+        title: 'Commercial 3-Phase Electric & HVAC Power',
+        category: 'Utilities & Electricity',
+        amount: 18450,
+        paymentMethod: 'upi',
+        paidTo: 'MSEDCL Commercial Power Corp',
+        invoiceRefNumber: 'MSE-POW-88492',
+        expenseDate: new Date(Date.now() - 86400000 * 5),
+        status: 'paid',
+        notes: 'Heavy AC and hair steamer compressor electrical consumption.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1003',
+        title: "L'Oréal & Kérastase Backbar Wholesale Order",
+        category: 'Salon Supplies & Products',
+        amount: 42500,
+        paymentMethod: 'bank_transfer',
+        paidTo: "L'Oréal Professional Distributor (West Coast)",
+        invoiceRefNumber: 'LOR-DIST-7721',
+        expenseDate: new Date(Date.now() - 86400000 * 7),
+        status: 'paid',
+        notes: 'Majirel hair color tubes, 20 Vol developers, and backbar shampoos.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1004',
+        title: 'Microfiber Towel & Apron Daily Laundry Service',
+        category: 'Laundry & Towel Service',
+        amount: 6200,
+        paymentMethod: 'upi',
+        paidTo: 'SparkleClean Commercial Washers',
+        invoiceRefNumber: 'SC-LND-1044',
+        expenseDate: new Date(Date.now() - 86400000 * 9),
+        status: 'paid',
+        notes: 'Sanitized hot-towel steam press & cape wash contract (fortnightly).'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1005',
+        title: 'Instagram & Google Maps Local Geo-Ad Campaign',
+        category: 'Marketing & Ads',
+        amount: 12000,
+        paymentMethod: 'card',
+        paidTo: 'Meta Business Ads India',
+        invoiceRefNumber: 'FB-ADS-99120',
+        expenseDate: new Date(Date.now() - 86400000 * 11),
+        status: 'paid',
+        notes: 'Targeted luxury balayage and bridal makeover promotion in 5km radius.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1006',
+        title: 'Hydraulic Chair & Geyser Pump Maintenance',
+        category: 'Maintenance & Repairs',
+        amount: 4800,
+        paymentMethod: 'cash',
+        paidTo: 'Sharma Salon Equipment Repair',
+        invoiceRefNumber: 'SER-REP-302',
+        expenseDate: new Date(Date.now() - 86400000 * 14),
+        status: 'paid',
+        notes: 'Serviced pressure seals on Styling Chair 3 and replaced hot geyser thermostat.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1007',
+        title: 'Beverage Bar & Hospitality Petty Cash',
+        category: 'Staff Advance & Petty Cash',
+        amount: 3500,
+        paymentMethod: 'petty_cash',
+        paidTo: 'Front Desk Petty Cash Drawer',
+        invoiceRefNumber: 'PETTY-SLN-088',
+        expenseDate: new Date(Date.now() - 86400000 * 3),
+        status: 'paid',
+        notes: 'Green tea bags, Nespresso coffee pods, mineral water bottles, and cookies.'
+      },
+      {
+        tenantId,
+        expenseId: 'EXP-SLN-1008',
+        title: 'O3+ Backbar Facial Kit & Peel Restock',
+        category: 'Salon Supplies & Products',
+        amount: 16800,
+        paymentMethod: 'bank_transfer',
+        paidTo: 'DermaPro India Supplies',
+        invoiceRefNumber: 'DP-INV-44021',
+        expenseDate: new Date(Date.now() - 86400000 * 1),
+        status: 'pending',
+        notes: 'Hydra facial peel serums and derma glow sheet masks (Net 15 payment terms).'
+      }
+    ];
+    await SalonExpense.insertMany(initialExpenses);
+  }
+};
+
+/**
  * Seed initial salon appointments for today
  */
 const seedAppointmentsIfEmpty = async (tenantId: string) => {
@@ -2438,4 +2555,271 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SALON OPERATIONAL EXPENSES & CASH FLOW TRACKER (MODULE 8)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/salon/expenses
+ * List all salon operational expenses with search, category, status, paymentMethod, and date filtering.
+ */
+router.get('/expenses', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedExpensesIfEmpty(tenantId);
+
+    const { category, status, paymentMethod, search, startDate, endDate } = req.query;
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+
+    if (category && category !== 'all') {
+      filter.category = category;
+    }
+
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+
+    if (paymentMethod && paymentMethod !== 'all') {
+      filter.paymentMethod = paymentMethod;
+    }
+
+    if (startDate || endDate) {
+      filter.expenseDate = {};
+      if (startDate) {
+        filter.expenseDate.$gte = new Date(startDate as string);
+      }
+      if (endDate) {
+        const end = new Date(endDate as string);
+        end.setHours(23, 59, 59, 999);
+        filter.expenseDate.$lte = end;
+      }
+    }
+
+    if (search) {
+      const q = String(search).trim();
+      filter.$or = [
+        { title: { $regex: q, $options: 'i' } },
+        { expenseId: { $regex: q, $options: 'i' } },
+        { paidTo: { $regex: q, $options: 'i' } },
+        { invoiceRefNumber: { $regex: q, $options: 'i' } }
+      ];
+    }
+
+    const expenses = await SalonExpense.find(filter).sort({ expenseDate: -1, createdAt: -1 });
+    return res.status(200).json({ success: true, count: expenses.length, expenses });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /expenses error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/expenses/stats
+ * Financial overview: total monthly expenses, top spending category, petty cash spent, pending vendor bills.
+ */
+router.get('/expenses/stats', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedExpensesIfEmpty(tenantId);
+
+    const expenses = await SalonExpense.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    let totalExpenses = 0;
+    let monthlyTotal = 0;
+    let pendingExpenses = 0;
+    let pendingCount = 0;
+    let pettyCashSpent = 0;
+    const categoryBreakdown: { [category: string]: number } = {};
+
+    for (const exp of expenses) {
+      if (exp.status === 'cancelled') continue;
+
+      const amt = Number(exp.amount) || 0;
+      totalExpenses += amt;
+
+      const expDate = new Date(exp.expenseDate);
+      if (expDate.getMonth() === currentMonth && expDate.getFullYear() === currentYear) {
+        monthlyTotal += amt;
+      }
+
+      if (exp.status === 'pending') {
+        pendingExpenses += amt;
+        pendingCount += 1;
+      }
+
+      if (exp.paymentMethod === 'petty_cash' || exp.paymentMethod === 'cash') {
+        pettyCashSpent += amt;
+      }
+
+      const cat = exp.category || 'Miscellaneous';
+      categoryBreakdown[cat] = (categoryBreakdown[cat] || 0) + amt;
+    }
+
+    let topCategory = 'None';
+    let topCategoryAmount = 0;
+    for (const [cat, amt] of Object.entries(categoryBreakdown)) {
+      if (amt > topCategoryAmount) {
+        topCategory = cat;
+        topCategoryAmount = amt;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalExpenses,
+        monthlyTotal,
+        pendingExpenses,
+        pendingCount,
+        pettyCashSpent,
+        totalCount: expenses.length,
+        topCategory,
+        topCategoryAmount,
+        categoryBreakdown
+      }
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /expenses/stats error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/expenses
+ * Create new salon operational expense.
+ */
+router.post('/expenses', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const {
+      title,
+      category,
+      amount,
+      paymentMethod,
+      paidTo,
+      invoiceRefNumber,
+      expenseDate,
+      receiptUrl,
+      status,
+      notes
+    } = req.body;
+
+    if (!title || amount === undefined) {
+      return res.status(400).json({ success: false, error: 'Title and amount are required.' });
+    }
+
+    const count = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const expenseId = `EXP-SLN-${(count + 1001).toString()}`;
+
+    const newExpense = await SalonExpense.create({
+      tenantId,
+      expenseId,
+      title: title.trim(),
+      category: category || 'Miscellaneous',
+      amount: Number(amount),
+      paymentMethod: paymentMethod || 'upi',
+      paidTo: paidTo?.trim() || '',
+      invoiceRefNumber: invoiceRefNumber?.trim() || '',
+      expenseDate: expenseDate ? new Date(expenseDate) : new Date(),
+      receiptUrl: receiptUrl || '',
+      status: status || 'paid',
+      notes: notes?.trim() || ''
+    });
+
+    return res.status(201).json({ success: true, expense: newExpense });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /expenses error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/expenses/:id
+ * Update an existing salon expense.
+ */
+router.put('/expenses/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const updateData = { ...req.body };
+    delete updateData.tenantId;
+    delete updateData.expenseId;
+
+    if (updateData.expenseDate) {
+      updateData.expenseDate = new Date(updateData.expenseDate);
+    }
+    if (updateData.amount !== undefined) {
+      updateData.amount = Number(updateData.amount);
+    }
+
+    const updated = await SalonExpense.findOneAndUpdate(
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: updateData },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+
+    return res.status(200).json({ success: true, expense: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /expenses/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PATCH /api/salon/expenses/:id/status
+ * Quick toggle or update of expense payment status.
+ */
+router.patch('/expenses/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { status, notes } = req.body;
+
+    const updated = await SalonExpense.findOneAndUpdate(
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: { status, ...(notes ? { notes } : {}) } },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+
+    return res.status(200).json({ success: true, expense: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PATCH /expenses/:id/status error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/expenses/:id
+ * Delete a salon expense record.
+ */
+router.delete('/expenses/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const deleted = await SalonExpense.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Expense deleted successfully.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /expenses/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 export default router;
+

@@ -239,4 +239,45 @@ export interface SalonInvoice {
   updatedAt?: string;
 }
 
+export type SalonExpenseCategory =
+  | 'Rent & Lease'
+  | 'Utilities & Electricity'
+  | 'Salon Supplies & Products'
+  | 'Staff Advance & Petty Cash'
+  | 'Marketing & Ads'
+  | 'Maintenance & Repairs'
+  | 'Laundry & Towel Service'
+  | 'Miscellaneous';
+
+export interface SalonExpense {
+  _id: string;
+  tenantId: string;
+  expenseId: string;
+  title: string;
+  category: SalonExpenseCategory;
+  amount: number;
+  paymentMethod: 'cash' | 'upi' | 'bank_transfer' | 'card' | 'petty_cash';
+  paidTo?: string;
+  invoiceRefNumber?: string;
+  expenseDate: string;
+  receiptUrl?: string;
+  status: 'paid' | 'pending' | 'cancelled';
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonExpenseStats {
+  totalExpenses: number;
+  monthlyTotal: number;
+  pendingExpenses: number;
+  pendingCount: number;
+  pettyCashSpent: number;
+  totalCount: number;
+  topCategory: string;
+  topCategoryAmount: number;
+  categoryBreakdown: { [category: string]: number };
+}
+
+
 

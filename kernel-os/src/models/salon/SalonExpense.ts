@@ -1,0 +1,79 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonExpense extends Document {
+  tenantId: string;
+  expenseId: string; // e.g. "EXP-SLN-1001"
+  title: string;
+  category:
+    | 'Rent & Lease'
+    | 'Utilities & Electricity'
+    | 'Salon Supplies & Products'
+    | 'Staff Advance & Petty Cash'
+    | 'Marketing & Ads'
+    | 'Maintenance & Repairs'
+    | 'Laundry & Towel Service'
+    | 'Miscellaneous';
+  amount: number;
+  paymentMethod: 'cash' | 'upi' | 'bank_transfer' | 'card' | 'petty_cash';
+  paidTo?: string; // Vendor, Landlord, or Staff
+  invoiceRefNumber?: string;
+  expenseDate: Date;
+  receiptUrl?: string;
+  status: 'paid' | 'pending' | 'cancelled';
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SalonExpenseSchema = new Schema<ISalonExpense>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    expenseId: { type: String, required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    category: {
+      type: String,
+      enum: [
+        'Rent & Lease',
+        'Utilities & Electricity',
+        'Salon Supplies & Products',
+        'Staff Advance & Petty Cash',
+        'Marketing & Ads',
+        'Maintenance & Repairs',
+        'Laundry & Towel Service',
+        'Miscellaneous'
+      ],
+      default: 'Miscellaneous',
+      index: true
+    },
+    amount: { type: Number, required: true, min: 0 },
+    paymentMethod: {
+      type: String,
+      enum: ['cash', 'upi', 'bank_transfer', 'card', 'petty_cash'],
+      default: 'upi'
+    },
+    paidTo: { type: String, trim: true },
+    invoiceRefNumber: { type: String, trim: true },
+    expenseDate: { type: Date, default: Date.now, index: true },
+    receiptUrl: { type: String },
+    status: {
+      type: String,
+      enum: ['paid', 'pending', 'cancelled'],
+      default: 'paid',
+      index: true
+    },
+    notes: { type: String, trim: true }
+  },
+  {
+    timestamps: true
+  }
+);
+
+SalonExpenseSchema.index({ tenantId: 1, expenseId: 1 });
+SalonExpenseSchema.index({ tenantId: 1, category: 1, status: 1 });
+SalonExpenseSchema.index({ tenantId: 1, expenseDate: -1 });
+
+const SalonExpense =
+  mongoose.models.SalonExpense ||
+  mongoose.model<ISalonExpense>('SalonExpense', SalonExpenseSchema);
+
+export default SalonExpense;
