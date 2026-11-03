@@ -85,10 +85,12 @@ app.use(express.urlencoded({ extended: true }));
 
 // ── 3. PRODUCTION RATE LIMITERS ──────────────────────────────────────────────
 
-// Global API limiter: 300 requests / 15 minutes per IP
+// Global API limiter: 300 requests / 15 minutes per IP (disabled in development)
+const isDev = process.env.NODE_ENV !== 'production';
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 300,
+  max: isDev ? 100000 : 300,
+  skip: () => isDev,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please slow down.' }

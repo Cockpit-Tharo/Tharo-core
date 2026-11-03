@@ -54,6 +54,18 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
   {
     _id: 'srv_2',
     tenantId: 'tharo-demo',
+    name: 'Classic Scissor Cut & Texture Beard Trim',
+    category: 'Haircuts & Styling',
+    description: 'Ergonomic shear shaping, taper fade edges, and soothing aftershave mist.',
+    durationMinutes: 40,
+    price: 750,
+    costPrice: 40,
+    commissionRate: 20,
+    isActive: true
+  },
+  {
+    _id: 'srv_3',
+    tenantId: 'tharo-demo',
     name: 'French Balayage & Gloss Toner',
     category: 'Hair Color & Balayage',
     description: 'Freehand dimensional light painting with ammonia-free conditioning gloss toner.',
@@ -64,7 +76,19 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
     isActive: true
   },
   {
-    _id: 'srv_3',
+    _id: 'srv_4',
+    tenantId: 'tharo-demo',
+    name: 'Express Root Touch-Up & Color Lock',
+    category: 'Hair Color & Balayage',
+    description: '100% grey coverage root re-growth application with color-locking shine seal.',
+    durationMinutes: 45,
+    price: 1650,
+    costPrice: 200,
+    commissionRate: 15,
+    isActive: true
+  },
+  {
+    _id: 'srv_5',
     tenantId: 'tharo-demo',
     name: 'Moroccan Oil Hydrating Hair Spa',
     category: 'Keratin & Hair Spa',
@@ -76,7 +100,19 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
     isActive: true
   },
   {
-    _id: 'srv_4',
+    _id: 'srv_6',
+    tenantId: 'tharo-demo',
+    name: 'Hydra-Gloss Keratin Spa & Smoothing',
+    category: 'Keratin & Hair Spa',
+    description: 'Formaldehyde-free nano-keratin bonding, anti-frizz heat sealing, and mirror shine.',
+    durationMinutes: 90,
+    price: 3800,
+    costPrice: 450,
+    commissionRate: 20,
+    isActive: true
+  },
+  {
+    _id: 'srv_7',
     tenantId: 'tharo-demo',
     name: 'Hydra-Oxygen Glow Facial',
     category: 'Skin & Facials',
@@ -88,7 +124,19 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
     isActive: true
   },
   {
-    _id: 'srv_5',
+    _id: 'srv_8',
+    tenantId: 'tharo-demo',
+    name: 'O3+ Vitamin-C Radiance Brightening Peel',
+    category: 'Skin & Facials',
+    description: 'Triple active AHA-BHA glow peel, derma cooling mask, and pigment lightening therapy.',
+    durationMinutes: 60,
+    price: 2200,
+    costPrice: 280,
+    commissionRate: 18,
+    isActive: true
+  },
+  {
+    _id: 'srv_9',
     tenantId: 'tharo-demo',
     name: 'Gel Polish & Russian Manicure',
     category: 'Nails & Manicure',
@@ -100,7 +148,19 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
     isActive: true
   },
   {
-    _id: 'srv_6',
+    _id: 'srv_10',
+    tenantId: 'tharo-demo',
+    name: 'Aroma Spa Pedicure & Reflexology',
+    category: 'Nails & Manicure',
+    description: 'Dead sea salt soak, exfoliating scrub, heel buffing, and acupressure foot massage.',
+    durationMinutes: 55,
+    price: 1100,
+    costPrice: 100,
+    commissionRate: 15,
+    isActive: true
+  },
+  {
+    _id: 'srv_11',
     tenantId: 'tharo-demo',
     name: 'Beard Sculpt & Charcoal Steam',
     category: 'Bridal & Grooming',
@@ -108,6 +168,18 @@ const INITIAL_DEMO_SERVICES: SalonService[] = [
     durationMinutes: 30,
     price: 550,
     costPrice: 40,
+    commissionRate: 25,
+    isActive: true
+  },
+  {
+    _id: 'srv_12',
+    tenantId: 'tharo-demo',
+    name: 'Bridal HD Airbrush Makeup & Royal Hairdo',
+    category: 'Bridal & Grooming',
+    description: 'High-definition waterproof airbrush foundation, floral bridal hairdo, and lash extensions.',
+    durationMinutes: 150,
+    price: 6500,
+    costPrice: 850,
     commissionRate: 25,
     isActive: true
   }

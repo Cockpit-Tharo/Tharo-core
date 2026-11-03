@@ -21,6 +21,16 @@ const DEFAULT_SALON_SERVICES = [
     isActive: true
   },
   {
+    name: 'Classic Scissor Cut & Texture Beard Trim',
+    category: 'Haircuts & Styling',
+    description: 'Ergonomic shear shaping, taper fade edges, and soothing aftershave mist.',
+    durationMinutes: 40,
+    price: 750,
+    costPrice: 40,
+    commissionRate: 20,
+    isActive: true
+  },
+  {
     name: 'French Balayage & Gloss Toner',
     category: 'Hair Color & Balayage',
     description: 'Freehand dimensional light painting with ammonia-free conditioning gloss toner.',
@@ -28,6 +38,16 @@ const DEFAULT_SALON_SERVICES = [
     price: 4500,
     costPrice: 600,
     commissionRate: 18,
+    isActive: true
+  },
+  {
+    name: 'Express Root Touch-Up & Color Lock',
+    category: 'Hair Color & Balayage',
+    description: '100% grey coverage root re-growth application with color-locking shine seal.',
+    durationMinutes: 45,
+    price: 1650,
+    costPrice: 200,
+    commissionRate: 15,
     isActive: true
   },
   {
@@ -41,6 +61,16 @@ const DEFAULT_SALON_SERVICES = [
     isActive: true
   },
   {
+    name: 'Hydra-Gloss Keratin Spa & Smoothing',
+    category: 'Keratin & Hair Spa',
+    description: 'Formaldehyde-free nano-keratin bonding, anti-frizz heat sealing, and mirror shine.',
+    durationMinutes: 90,
+    price: 3800,
+    costPrice: 450,
+    commissionRate: 20,
+    isActive: true
+  },
+  {
     name: 'Hydra-Oxygen Glow Facial',
     category: 'Skin & Facials',
     description: 'Micro-dermabrasion exfoliation, hyaluronic serum infusion, and cold hammer therapy.',
@@ -48,6 +78,16 @@ const DEFAULT_SALON_SERVICES = [
     price: 2800,
     costPrice: 350,
     commissionRate: 20,
+    isActive: true
+  },
+  {
+    name: 'O3+ Vitamin-C Radiance Brightening Peel',
+    category: 'Skin & Facials',
+    description: 'Triple active AHA-BHA glow peel, derma cooling mask, and pigment lightening therapy.',
+    durationMinutes: 60,
+    price: 2200,
+    costPrice: 280,
+    commissionRate: 18,
     isActive: true
   },
   {
@@ -61,12 +101,32 @@ const DEFAULT_SALON_SERVICES = [
     isActive: true
   },
   {
+    name: 'Aroma Spa Pedicure & Reflexology',
+    category: 'Nails & Manicure',
+    description: 'Dead sea salt soak, exfoliating scrub, heel buffing, and acupressure foot massage.',
+    durationMinutes: 55,
+    price: 1100,
+    costPrice: 100,
+    commissionRate: 15,
+    isActive: true
+  },
+  {
     name: 'Beard Sculpt & Charcoal Steam',
     category: 'Bridal & Grooming',
     description: 'Straight razor outline, hot towel steam therapy, and organic beard oil treatment.',
     durationMinutes: 30,
     price: 550,
     costPrice: 40,
+    commissionRate: 25,
+    isActive: true
+  },
+  {
+    name: 'Bridal HD Airbrush Makeup & Royal Hairdo',
+    category: 'Bridal & Grooming',
+    description: 'High-definition waterproof airbrush foundation, floral bridal hairdo, and lash extensions.',
+    durationMinutes: 150,
+    price: 6500,
+    costPrice: 850,
     commissionRate: 25,
     isActive: true
   }
@@ -256,7 +316,13 @@ router.get('/services', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const { category, search } = req.query;
 
-    const query: any = { tenantId, isActive: true };
+    const totalCount = await SalonService.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    if (totalCount === 0) {
+      const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId }));
+      await SalonService.insertMany(seeded);
+    }
+
+    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] }, isActive: true };
 
     if (category && category !== 'All') {
       query.category = category;
@@ -270,13 +336,7 @@ router.get('/services', async (req: Request, res: Response) => {
       ];
     }
 
-    let services = await SalonService.find(query).sort({ category: 1, name: 1 });
-
-    if (services.length === 0 && (!category || category === 'All') && !search) {
-      const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId }));
-      services = await SalonService.insertMany(seeded);
-    }
-
+    const services = await SalonService.find(query).sort({ category: 1, name: 1 });
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err: any) {
     console.error('[SalonRouter] GET /services error:', err);
@@ -370,7 +430,13 @@ router.get('/clients', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const { segment, search } = req.query;
 
-    const query: any = { tenantId };
+    const totalCount = await SalonClient.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    if (totalCount === 0) {
+      const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId }));
+      await SalonClient.insertMany(seeded);
+    }
+
+    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
 
     if (segment && segment !== 'All') {
       query.segment = segment;
@@ -384,14 +450,7 @@ router.get('/clients', async (req: Request, res: Response) => {
       ];
     }
 
-    let clients = await SalonClient.find(query).sort({ updatedAt: -1 });
-
-    // Auto-seed default clients if none exist
-    if (clients.length === 0 && (!segment || segment === 'All') && !search) {
-      const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId }));
-      clients = await SalonClient.insertMany(seeded);
-    }
-
+    const clients = await SalonClient.find(query).sort({ updatedAt: -1 });
     return res.status(200).json({ success: true, count: clients.length, clients });
   } catch (err: any) {
     console.error('[SalonRouter] GET /clients error:', err);

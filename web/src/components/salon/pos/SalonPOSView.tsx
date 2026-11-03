@@ -28,6 +28,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { Tenant } from '@/types';
+import { apiClient } from '@/lib/api';
 import {
   SalonService,
   SalonProduct,
@@ -102,24 +103,25 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
-      const [srvRes, prodRes, cliRes, stRes] = await Promise.all([
-        fetch('/api/salon/services'),
-        fetch('/api/salon/products'),
-        fetch('/api/salon/clients'),
-        fetch('/api/salon/staff')
-      ]);
-
       const [srvData, prodData, cliData, stData] = await Promise.all([
-        srvRes.json(),
-        prodRes.json(),
-        cliRes.json(),
-        stRes.json()
+        apiClient<{ success: boolean; services: SalonService[] }>('/api/salon/services').catch(() => null),
+        apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products').catch(() => null),
+        apiClient<{ success: boolean; clients: SalonClient[] }>('/api/salon/clients').catch(() => null),
+        apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null)
       ]);
 
-      if (srvData.success && srvData.services) setServices(srvData.services);
-      if (prodData.success && prodData.products) setProducts(prodData.products);
-      if (cliData.success && cliData.clients) setClients(cliData.clients);
-      if (stData.success && stData.staff) setStaffList(stData.staff);
+      if (srvData && srvData.services && srvData.services.length > 0) {
+        setServices(srvData.services);
+      }
+      if (prodData && prodData.products && prodData.products.length > 0) {
+        setProducts(prodData.products);
+      }
+      if (cliData && cliData.clients && cliData.clients.length > 0) {
+        setClients(cliData.clients);
+      }
+      if (stData && stData.staff && stData.staff.length > 0) {
+        setStaffList(stData.staff);
+      }
     } catch (err) {
       console.error('Failed to load POS data:', err);
     } finally {
@@ -299,13 +301,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         notes: `POS Checkout completed via ${paymentMethod.toUpperCase()}`
       };
 
-      const res = await fetch('/api/salon/invoices', {
+      const data = await apiClient<{ success: boolean; invoice: SalonInvoice }>('/api/salon/invoices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
 
-      const data = await res.json();
       if (data.success && data.invoice) {
         setCompletedInvoice(data.invoice);
         setIsReceiptModalOpen(true);
@@ -315,9 +315,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         setCustomDiscountValue(0);
         showNotification(`Bill #${data.invoice.invoiceId} generated successfully!`);
         // Refresh products to show updated stock
-        fetch('/api/salon/products')
-          .then(r => r.json())
-          .then(d => d.success && setProducts(d.products));
+        apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
+          .then(d => d.success && setProducts(d.products))
+          .catch(() => {});
       }
     } catch (err) {
       console.error('POS Checkout error:', err);
@@ -330,10 +330,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const handleSendWhatsAppReceipt = async () => {
     if (!completedInvoice) return;
     try {
-      const res = await fetch(`/api/salon/invoices/${completedInvoice._id}/send-whatsapp`, {
+      const data = await apiClient<{ success: boolean }>(`/api/salon/invoices/${completedInvoice._id}/send-whatsapp`, {
         method: 'POST'
       });
-      const data = await res.json();
       if (data.success) {
         setCompletedInvoice(prev => (prev ? { ...prev, whatsappReceiptSent: true } : null));
         showNotification(`WhatsApp receipt sent to ${completedInvoice.clientPhone}!`);
