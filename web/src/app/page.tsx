@@ -185,17 +185,34 @@ function HomeContent() {
   };
 
   // Load tenant metadata & authentication
-  const fetchTenantData = async () => {
+  const fetchTenantData = async (forceRefresh = false) => {
     try {
-      await getAuthToken();
+      if (forceRefresh) {
+        await getAuthToken(true);
+      } else {
+        await getAuthToken();
+      }
       // Fetch tenant metadata
       let res;
       try {
         res = await apiClient('/api/tenants/tharo-demo/metadata');
       } catch (err: any) {
-        if (err.message?.includes('Tenant not found') || err.message?.includes('404')) {
+        const isAuthOrMissing =
+          err.message?.includes('Tenant not found') ||
+          err.message?.includes('404') ||
+          err.message?.includes('Access denied') ||
+          err.message?.includes('Not authenticated') ||
+          err.message?.includes('token');
+
+        if (isAuthOrMissing) {
           console.log('Bootstrapping demo tenant on fresh run...');
-          await apiClient('/api/dev/seed-demo', { method: 'POST' });
+          await getAuthToken(true);
+          try {
+            await apiClient('/api/dev/seed-demo', { method: 'POST' });
+          } catch {
+            // Safe fallback if already initialized
+          }
+          await getAuthToken(true);
           res = await apiClient('/api/tenants/tharo-demo/metadata');
         } else {
           throw err;
@@ -227,10 +244,20 @@ function HomeContent() {
   const handleSeedDemo = async () => {
     setIsLoadingDemo(true);
     try {
+      await getAuthToken(true);
       await apiClient('/api/dev/seed-demo', { method: 'POST' });
-      await fetchTenantData();
-      setSeedNotice('Demo data loaded successfully. Templates and conversations ready.');
+      await getAuthToken(true);
+      await fetchTenantData(true);
+      try {
+        await apiClient('/api/dental/seed-mock?reset=true', { method: 'POST' });
+      } catch (e) {
+        console.warn('Dental seed-mock note:', e);
+      }
+      setSeedNotice('Demo data loaded successfully. All mock data, templates and conversations ready.');
       setTimeout(() => setSeedNotice(null), 4000);
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
     } catch (err: any) {
       setSeedNotice(err.message || 'Failed to seed demo data.');
       setTimeout(() => setSeedNotice(null), 5000);

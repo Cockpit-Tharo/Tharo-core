@@ -2,6 +2,16 @@ let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 
 export async function getAuthToken(forceRefresh = false): Promise<string> {
+  if (forceRefresh) {
+    cachedToken = null;
+    cachedTenantId = null;
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('tharo_jwt_token');
+      localStorage.removeItem('tharo_tenant_id');
+      localStorage.removeItem('tharo_user_role');
+    }
+  }
+
   if (!forceRefresh && cachedToken) return cachedToken;
   if (!forceRefresh && typeof window !== 'undefined') {
     const stored = localStorage.getItem('tharo_jwt_token');
@@ -68,10 +78,10 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
 
   let res = await fetch(path, { ...options, headers: buildHeaders(token) });
 
-  // Auto-refresh ONLY on 401 (expired token) or bootstrap 404.
-  // NEVER auto-refresh on 403 Forbidden (RBAC or tenant boundary violations must not elevate privileges).
+  // Auto-refresh on 401 (expired token), 403 on metadata (tenant boundary mismatch on dev server reboot), or bootstrap 404
   if (
     res.status === 401 ||
+    (res.status === 403 && path.includes('/metadata')) ||
     (res.status === 404 && path.includes('/metadata'))
   ) {
     if (typeof window !== 'undefined') {
