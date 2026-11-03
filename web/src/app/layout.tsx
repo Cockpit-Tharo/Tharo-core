@@ -35,9 +35,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#f0f2f5] text-[#111b21] dark:bg-[#090d16] dark:text-slate-100 transition-colors">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-[#f0f2f5] text-[#111b21] dark:bg-[#090d16] dark:text-slate-100 transition-colors"
+      >
         {children}
       </body>
     </html>
