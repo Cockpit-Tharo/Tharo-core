@@ -18,7 +18,6 @@ import Tenant from '../tenant/Tenant';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
 import { broadcastRealtimeEvent } from '../events/pusherService';
-import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
@@ -457,32 +456,34 @@ const CreateAppointmentSchema = z.object({
   notes: z.string().optional()
 });
 
-// Send direct booking link to a patient via WhatsApp from receptionist dashboard
+// POST /api/dental/appointments/send-booking-link
+// Allows receptionist to directly send the public booking link to a patient via WhatsApp
 router.post('/appointments/send-booking-link', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { patientName, patientPhone, branchId } = req.body;
-    if (!patientPhone) {
-      return res.status(400).json({ error: 'Valid patient phone number is required.' });
+    const { patientName, patientPhone, clinicSlug } = req.body;
+    if (!patientPhone || patientPhone.trim().length < 8) {
+      return res.status(400).json({ error: 'Valid phone number is required' });
     }
 
-    const name = (patientName && typeof patientName === 'string' && patientName.trim()) ? patientName.trim() : 'Patient';
-    let cleanPhone = String(patientPhone).trim();
+    let cleanPhone = patientPhone.trim();
     if (!cleanPhone.startsWith('+')) cleanPhone = '+91' + cleanPhone.replace(/^0+/, '');
 
-    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
-    const bookingUrl = `${publicAppUrl}/book/calicut-dental`;
+    const name = patientName && patientName.trim() ? patientName.trim() : 'Patient';
+    const slug = clinicSlug || 'calicut-dental';
+    const baseUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+    const bookingUrl = `${baseUrl}/book/${slug}`;
 
-    // 1. Auto-create or link Customer record in WhatsApp CRM
+    // Auto-create or link Customer record in CRM
     let customer = await Customer.findOne({ tenantId, phone: cleanPhone });
     if (!customer) {
       customer = await Customer.create({
         tenantId: new mongoose.Types.ObjectId(tenantId),
         name,
         phone: cleanPhone,
-        tags: ['dental_patient', 'link_dispatched'],
+        tags: ['dental_patient', 'link_sent'],
         chatStatus: 'open',
         leadStage: 'new_inquiry',
         lastInteraction: new Date(),
@@ -492,24 +493,30 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
       });
     }
 
-    // 2. Dispatch WhatsApp message with the booking link
-    const messageContent = `Hello ${name}, please use our direct clinic booking link below to select your preferred date, timing window (Morning, Afternoon, or Evening), and treatment at ABC Dental Clinic:\n\n${bookingUrl}\n\nOnce submitted, our reception team will review real-time operatory chair availability and WhatsApp you your confirmed doctor and timing!`;
+    const messageText = `Hello ${name}, thank you for contacting our dental clinic! Please use the link below to select your preferred date, timing slot (Morning, Afternoon, or Evening), and treatment:\n\n${bookingUrl}\n\nOur reception team will review real-time operatory chair slots and WhatsApp you your confirmed doctor and timing shortly!`;
 
+    // Dispatch WhatsApp record
     try {
-      await sendWhatsAppSmartMessage({
-        tenantId: tenantId.toString(),
-        customerId: customer._id.toString(),
-        customText: messageContent
+      await Message.create({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        customerId: customer._id,
+        senderType: 'user',
+        direction: 'outbound',
+        messageType: 'text',
+        status: 'sent',
+        content: messageText
       });
-    } catch (sendErr: any) {
-      console.warn('[DentalRouter] Warning sending WhatsApp link:', sendErr.message);
+    } catch (msgErr) {
+      console.warn('[DentalRouter] Warning saving booking link message:', msgErr);
     }
 
+    // Major Event Audit Log
     systemLogService.logMajorEvent({
       level: 'INFO',
       category: 'CLINICAL',
+      vertical: 'dental',
       action: 'BOOKING_LINK_DISPATCHED',
-      summary: `Receptionist dispatched public booking link to ${name} (${cleanPhone}) via WhatsApp.`,
+      summary: `Receptionist sent public booking link to ${name} (${cleanPhone}) via WhatsApp.`,
       tenantId,
       req,
       details: {
@@ -526,11 +533,15 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
 
     return res.status(200).json({
       success: true,
-      message: `Booking link dispatched to ${name} via WhatsApp!`,
-      bookingUrl
+      message: `Booking link dispatched to ${name} (${cleanPhone})`,
+      bookingUrl,
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        phone: customer.phone
+      }
     });
   } catch (err: any) {
-    console.error('[DentalRouter] Error sending booking link:', err);
     return res.status(500).json({ error: 'Failed to send booking link', details: err.message });
   }
 });
