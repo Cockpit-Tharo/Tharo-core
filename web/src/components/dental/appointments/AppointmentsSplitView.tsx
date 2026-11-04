@@ -1208,52 +1208,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
-            {/* Reload Complete Week Data Button */}
-            <button
-              type="button"
-              onClick={handleReloadWeekData}
-              disabled={isReloadingWeek}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
-              title="Reload complete week appointments (Monday to Sunday) across all operatories"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isReloadingWeek ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">{isReloadingWeek ? 'Reloading...' : 'Reload Week'}</span>
-              <span className="md:hidden">Week</span>
-            </button>
-
-            {/* Receptionist Quick Dispatch Bar: Name + Number + 1 Button */}
-            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs shrink-0">
-              <input
-                type="text"
-                placeholder="Patient Name"
-                value={quickPatientName}
-                onChange={(e) => setQuickPatientName(e.target.value)}
-                className="w-24 sm:w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-              <input
-                type="tel"
-                placeholder="WhatsApp Phone"
-                value={quickPatientPhone}
-                onChange={(e) => setQuickPatientPhone(e.target.value)}
-                className="w-28 sm:w-32 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-              <button
-                type="button"
-                onClick={handleSendBookingLink}
-                disabled={isSendingLink}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
-                title="Send booking link to patient via WhatsApp and copy link to clipboard"
-              >
-                {isSendingLink ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" />
-                )}
-                <span>Send Link</span>
-              </button>
-            </div>
-
-            {/* + NEW BOOKING Button */}
+            {/* + NEW BOOKING Button (Manual Booking) */}
             <button
               type="button"
               onClick={() => {
@@ -1278,7 +1233,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 });
                 setIsNewBookingOpen(true);
               }}
-              className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer tracking-wider shrink-0"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer tracking-wider shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Booking</span>
@@ -1303,7 +1258,8 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         {/* Row 2: Mode-Specific Filters & Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
           {viewMode === 'table' && (
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {/* 1. Search name or phone */}
               <div className="relative flex-1 sm:w-48 min-w-[130px]">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -1374,6 +1330,39 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
+
+            {/* Receptionist Quick Dispatch Bar: Name + Number + 1 Button */}
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs shrink-0 ml-auto">
+              <input
+                type="text"
+                placeholder="Patient Name"
+                value={quickPatientName}
+                onChange={(e) => setQuickPatientName(e.target.value)}
+                className="w-24 sm:w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              />
+              <input
+                type="tel"
+                placeholder="WhatsApp Phone"
+                value={quickPatientPhone}
+                onChange={(e) => setQuickPatientPhone(e.target.value)}
+                className="w-28 sm:w-32 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              />
+              <button
+                type="button"
+                onClick={handleSendBookingLink}
+                disabled={isSendingLink}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+                title="Send booking link to patient via WhatsApp and copy link to clipboard"
+              >
+                {isSendingLink ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>Send Link</span>
+              </button>
+            </div>
+          </>
           )}
 
           {viewMode === 'calendar' && (
@@ -1413,8 +1402,39 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Right group: Scale (Day/Week/Month) + Doctor Filter + Refresh */}
+                {/* Right group: Quick Dispatch + Scale (Day/Week/Month) + Doctor Filter + Refresh */}
                 <div className="flex items-center gap-1.5">
+                  <div className="hidden xl:flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs mr-1">
+                    <input
+                      type="text"
+                      placeholder="Patient Name"
+                      value={quickPatientName}
+                      onChange={(e) => setQuickPatientName(e.target.value)}
+                      className="w-24 sm:w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="WhatsApp Phone"
+                      value={quickPatientPhone}
+                      onChange={(e) => setQuickPatientPhone(e.target.value)}
+                      className="w-28 sm:w-32 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendBookingLink}
+                      disabled={isSendingLink}
+                      className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+                      title="Send booking link to patient via WhatsApp"
+                    >
+                      {isSendingLink ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>Send Link</span>
+                    </button>
+                  </div>
+
                   <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                     <button
                       type="button"
