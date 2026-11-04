@@ -146,13 +146,107 @@ export class DentalAdapter implements IVerticalAdapter {
    * 4. Natural Language Parser: Extracts dental intents and clinical entities
    */
   async parseInboundIntent(text: string): Promise<IIntentParseResult> {
-    const lower = text.toLowerCase();
+    const trimmed = text.trim();
+    const lower = trimmed.toLowerCase();
     const entities: Record<string, any> = {};
+
+    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+    const bookingUrl = `${publicAppUrl}/book/calicut-dental`;
 
     // Extract FDI tooth number mentions (e.g. "tooth 36", "tooth #14", "teeth 21", "#36")
     const toothMatch = text.match(/(?:(?:tooth|teeth)\s*#?|#)\s*([1-4][1-8]|[5-8][1-5])\b/i);
     if (toothMatch) {
       entities.toothNumber = parseInt(toothMatch[1], 10);
+    }
+
+    // 1. Menu Option 2: Direct Appointment Booking Request (2b Link Dispatch)
+    if (
+      trimmed === '2' ||
+      trimmed === '2.' ||
+      lower === 'option 2' ||
+      lower === 'two' ||
+      lower.includes('book appointment') ||
+      lower.includes('book an appointment') ||
+      lower.includes('book slot') ||
+      lower.includes('appointment booking') ||
+      lower.includes('appointment book') ||
+      lower.includes('appointment chahiye') ||
+      lower.includes('appointment lena hai') ||
+      lower.includes('milna hai') ||
+      lower.includes('booking link') ||
+      lower.includes('want to book') ||
+      lower.includes('schedule appointment')
+    ) {
+      return {
+        intent: 'book_appointment_link',
+        confidence: 0.99,
+        extractedEntities: entities,
+        targetStage: 'consultation_booked',
+        suggestedReply: `Please use our quick booking link below to select your preferred date, timing slot (Morning, Afternoon, or Evening), and treatment:\n\n${bookingUrl}\n\nOnce submitted, our reception team will review real-time clinic operatory slots and WhatsApp you your confirmed doctor and chair timing!`
+      };
+    }
+
+    // 2. Menu Option 1: Timings & Location Information
+    if (
+      trimmed === '1' ||
+      trimmed === '1.' ||
+      lower === 'option 1' ||
+      lower === 'one' ||
+      lower.includes('timings') ||
+      lower.includes('timing') ||
+      lower.includes('working hours') ||
+      lower.includes('opening hours') ||
+      lower.includes('address') ||
+      lower.includes('location') ||
+      lower.includes('kahan hai') ||
+      lower.includes('kahan par hai') ||
+      lower.includes('where are you')
+    ) {
+      return {
+        intent: 'clinic_info',
+        confidence: 0.98,
+        extractedEntities: entities,
+        suggestedReply: `ABC Dental Clinic & Implant Center\n\nAddress: Mavoor Road, Near Central Mall, Calicut, Kerala - 673004\n\nWorking Hours:\nMonday to Saturday: 09:00 AM - 08:00 PM\nSunday: On Call / Emergencies Only\n\nHelpline: +91 98765 43210\n\nTo book your appointment slot, reply '2' or click:\n${bookingUrl}`
+      };
+    }
+
+    // 3. Menu Option 3: Receptionist / Human Handover
+    if (
+      trimmed === '3' ||
+      trimmed === '3.' ||
+      lower === 'option 3' ||
+      lower === 'three' ||
+      lower.includes('speak') ||
+      lower.includes('talk to doctor') ||
+      lower.includes('talk to receptionist') ||
+      lower.includes('receptionist') ||
+      lower.includes('reception') ||
+      lower.includes('human') ||
+      lower.includes('agent') ||
+      lower.includes('call me') ||
+      lower.includes('connect')
+    ) {
+      return {
+        intent: 'reception_handover',
+        confidence: 0.98,
+        extractedEntities: entities,
+        suggestedReply: `You have been connected to our clinic reception desk. A team member is reviewing your chat and will assist you shortly, or call you directly at +91 98765 43210.`
+      };
+    }
+
+    // 4. Inbound Greetings / Menu Request Trigger (Option 2b Auto-Menu)
+    if (
+      /^(hi|hello|hey|namaste|menu|start|options|help|halo|salaam)[.!]?$/i.test(trimmed) ||
+      lower === 'menu' ||
+      lower === 'help' ||
+      lower === 'options'
+    ) {
+      return {
+        intent: 'clinic_menu',
+        confidence: 0.98,
+        extractedEntities: entities,
+        suggestedReply: `Welcome to ABC Dental Clinic & Implant Center!\n\nPlease reply with a number to proceed:\n1. Clinic Timings & Location\n2. Book an Appointment (Preferred Date & Slot)\n3. Speak with Receptionist / Doctor`
+      };
     }
 
     // Acute dental pain / emergency
@@ -168,7 +262,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'emergency_pain', 
         confidence: 0.95, 
         extractedEntities: { ...entities, urgency: 'high' },
-        suggestedReply: 'I understand you are experiencing severe dental discomfort. Our clinic has emergency slots on priority. May I book you for immediate checkup?'
+        suggestedReply: `I understand you are experiencing severe dental discomfort. Our clinic prioritizes emergency cases. Please call our emergency helpline at +91 98765 43210 or request an immediate emergency slot here:\n${bookingUrl}`
       };
     }
 
@@ -178,7 +272,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'aligners_inquiry', 
         confidence: 0.9, 
         extractedEntities: { ...entities, procedure: 'aligners' },
-        suggestedReply: 'We offer US-FDA approved clear invisible aligners with 3D digital smile simulation. Would you like a free digital scan consultation?'
+        suggestedReply: `We offer US-FDA approved clear invisible aligners with 3D digital smile simulation. You can request a digital scan consultation here:\n${bookingUrl}`
       };
     }
 
@@ -188,7 +282,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'implant_inquiry', 
         confidence: 0.9, 
         extractedEntities: { ...entities, procedure: 'implants' },
-        suggestedReply: 'We specialize in painless single-day titanium dental implants. Would you like to schedule an implant assessment with Dr. Manoj?'
+        suggestedReply: `We specialize in painless single-day titanium dental implants. You can book an implant assessment with Dr. Manoj here:\n${bookingUrl}`
       };
     }
 
@@ -202,14 +296,14 @@ export class DentalAdapter implements IVerticalAdapter {
       };
     }
 
-    // Booking appointment
-    if (lower.includes('book') || lower.includes('appointment') || lower.includes('milna hai') || lower.includes('slot') || lower.includes('consult')) {
+    // Generic booking appointment fallback
+    if (lower.includes('book') || lower.includes('appointment') || lower.includes('slot') || lower.includes('consult')) {
       return { 
         intent: 'book_appointment', 
         confidence: 0.85, 
         extractedEntities: entities, 
         targetStage: 'consultation_booked',
-        suggestedReply: 'I would be happy to book your dental consultation. Please let me know if morning (10 AM - 1 PM) or evening (5 PM - 8 PM) works best.'
+        suggestedReply: `I would be happy to book your dental consultation. Please use our quick booking link below to select your preferred date and slot window:\n\n${bookingUrl}`
       };
     }
 
@@ -228,6 +322,18 @@ export class DentalAdapter implements IVerticalAdapter {
     session?: any;
   }): Promise<void | IIntentParseResult> {
     const { actionId, title, customerId } = params;
+
+    if (actionId === 'book_appointment' || actionId === 'open_booking_link' || actionId === 'menu_option_2') {
+      const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+      const bookingUrl = `${publicAppUrl}/book/calicut-dental`;
+      return {
+        intent: 'book_appointment_link',
+        confidence: 0.99,
+        extractedEntities: {},
+        targetStage: 'consultation_booked',
+        suggestedReply: `Please use our quick booking link below to select your preferred date, timing slot (Morning, Afternoon, or Evening), and treatment:\n\n${bookingUrl}\n\nOnce submitted, our reception team will review real-time clinic operatory slots and WhatsApp you your confirmed doctor and chair timing!`
+      };
+    }
 
     if (actionId.startsWith('book_slot_') || actionId === 'confirm_booking') {
       return {

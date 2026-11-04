@@ -30,7 +30,10 @@ import {
   Sun,
   Sunset,
   Moon,
-  Send
+  Send,
+  Link2,
+  ExternalLink,
+  Check
 } from 'lucide-react';
 
 interface AppointmentsViewProps {
@@ -306,6 +309,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     } catch (err: any) {
       alert(`Could not cancel appointment: ${err.message}`);
     }
+  };
+
+  // Share Public Booking Page (Option 2b) State
+  const [linkCopied, setLinkCopied] = useState(false);
+  const handleCopyBookingLink = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+    const bookingUrl = `${origin}/book/calicut-dental`;
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(bookingUrl);
+    }
+    setLinkCopied(true);
+    showToast('Public patient booking link copied to clipboard!');
+    setTimeout(() => setLinkCopied(false), 2500);
   };
 
   // New Booking Modal State
@@ -1178,6 +1194,38 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <span className="hidden md:inline">{isReloadingWeek ? 'Reloading...' : 'Reload Week'}</span>
               <span className="md:hidden">Week</span>
             </button>
+
+            {/* Share Public Booking Link (Option 2b) */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyBookingLink}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0"
+                title="Copy public booking link for patients or website integration"
+              >
+                {linkCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-emerald-700 dark:text-emerald-300">Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <span className="hidden md:inline">Share Link</span>
+                    <span className="md:hidden">Link</span>
+                  </>
+                )}
+              </button>
+              <a
+                href="/book/calicut-dental"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 border border-slate-200/80 dark:border-slate-700/80 rounded-lg transition shadow-2xs shrink-0 cursor-pointer"
+                title="Preview Public Booking Webpage in new tab"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
 
             {/* + NEW BOOKING Button */}
             <button

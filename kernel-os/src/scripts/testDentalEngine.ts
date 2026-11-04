@@ -53,7 +53,7 @@ async function runTests() {
     assert(implantResult.intent === 'implant_inquiry', 'NLP correctly detects implant inquiry');
 
     const bookResult = await adapter.parseInboundIntent('I want to book an appointment with Dr. Manoj');
-    assert(bookResult.intent === 'book_appointment', 'NLP detects book appointment intent');
+    assert(bookResult.intent === 'book_appointment_link' || bookResult.intent === 'book_appointment', 'NLP detects book appointment intent');
     assert(bookResult.targetStage === 'consultation_booked', 'Sets target stage to consultation_booked');
 
     // Interactive Reply hook

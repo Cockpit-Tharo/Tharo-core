@@ -17,9 +17,222 @@ import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
+import { broadcastRealtimeEvent } from '../events/pusherService';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PUBLIC ENDPOINTS (Zero-Auth Required)
+// For 2a (Existing Clinic Website Integration) & 2b (Public Booking Webpage)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// 0a. GET /api/dental/public/clinic-info
+// Returns clinic profile, operating hours, doctors, and available slot windows for public booking template
+router.get('/public/clinic-info', async (req: Request, res: Response) => {
+  try {
+    const slug = (req.query.slug as string) || (req.query.clinic as string) || 'calicut-dental';
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
+    const tenantId = tenant ? tenant._id.toString() : 'default_tenant';
+
+    const branch = await DentalBranch.findOne({ tenantId, isActive: true }).lean() || {
+      name: 'ABC Dental Clinic & Implant Center',
+      tagline: 'Painless Dentistry & Digital Smile Design',
+      address: 'Mavoor Road, Near Central Mall, Calicut, Kerala - 673004',
+      phone: '+91 98765 43210',
+      workingHours: 'Mon - Sat: 09:00 AM - 08:00 PM (Sun: On Call)',
+      chairsCount: 3
+    };
+
+    return res.status(200).json({
+      success: true,
+      clinic: {
+        slug,
+        name: (branch as any).name || 'ABC Dental Clinic & Implant Center',
+        tagline: 'Painless Dentistry & Digital Smile Design',
+        address: (branch as any).address || 'Mavoor Road, Near Central Mall, Calicut, Kerala - 673004',
+        phone: (branch as any).phone || '+91 98765 43210',
+        workingHours: (branch as any).workingHours || 'Mon - Sat: 09:00 AM - 08:00 PM',
+        doctors: [
+          { name: 'Dr. Manoj', specialty: 'Oral Surgery & RCT', room: 'Operatory 1' },
+          { name: 'Dr. Saachi', specialty: 'Cosmetic & Restorative Dentistry', room: 'Operatory 2' },
+          { name: 'Dr. Saara', specialty: 'Aligners & Orthodontics', room: 'Operatory 3' }
+        ],
+        availableSlots: [
+          { id: 'morning', label: 'Morning Slot', window: '09:00 AM - 12:00 PM', description: 'Routine cleanings, x-rays & general consultations' },
+          { id: 'afternoon', label: 'Afternoon Slot', window: '12:00 PM - 04:00 PM', description: 'Detailed restorative procedures & aligner scans' },
+          { id: 'evening', label: 'Evening Slot', window: '04:00 PM - 08:00 PM', description: 'Convenient after-work hours for working professionals' }
+        ],
+        commonServices: [
+          'Routine Teeth Cleaning & Scaling',
+          'Severe Toothache & Pain Relief',
+          'Root Canal Treatment (Single-Sitting RCT)',
+          'Clear Aligners & Invisible Braces',
+          'Dental Implants Assessment',
+          'Wisdom Tooth Removal & Extraction',
+          'Zirconia Crowns & Ceramic Bridges',
+          'Composite Aesthetic Fillings',
+          'General Dental Consultation & X-Ray'
+        ]
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to retrieve clinic info', details: err.message });
+  }
+});
+
+// 0b. POST /api/dental/public/slot-request
+// External slot inquiry intake from clinic website (2a) or standalone booking webpage (2b)
+const PublicSlotRequestSchema = z.object({
+  tenantSlug: z.string().optional(),
+  branchId: z.string().optional().default('branch_calicut'),
+  patientName: z.string().min(2, 'Patient full name is required'),
+  patientPhone: z.string().min(8, 'Valid WhatsApp phone is required'),
+  patientAge: z.number().optional().default(28),
+  patientGender: z.enum(['male', 'female', 'other']).optional().default('female'),
+  preferredDate: z.string().min(8, 'Preferred date is required'),
+  preferredSlot: z.enum(['morning', 'afternoon', 'evening']),
+  service: z.string().min(2, 'Desired treatment / service is required'),
+  notes: z.string().optional(),
+  source: z.enum(['external', 'website', 'whatsapp', 'phone', 'walkin']).optional().default('website')
+});
+
+router.post('/public/slot-request', async (req: Request, res: Response) => {
+  try {
+    const parse = PublicSlotRequestSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
+    const tenantId = tenant ? tenant._id.toString() : 'default_tenant';
+
+    // Map slot to default sorting time:
+    // Morning -> 10:00 AM, Afternoon -> 02:00 PM, Evening -> 05:30 PM
+    const timeForSlot = data.preferredSlot === 'morning' ? '10:00:00' : data.preferredSlot === 'afternoon' ? '14:00:00' : '17:30:00';
+    const scheduledTime = new Date(`${data.preferredDate}T${timeForSlot}`);
+
+    // Clean phone number format
+    let cleanPhone = data.patientPhone.trim();
+    if (!cleanPhone.startsWith('+')) cleanPhone = '+91' + cleanPhone.replace(/^0+/, '');
+
+    // Auto-create or link Customer record in WhatsApp CRM
+    let customer = await Customer.findOne({ tenantId, phone: cleanPhone });
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        name: data.patientName.trim(),
+        phone: cleanPhone,
+        tags: ['dental_patient', 'inbound_lead', 'slot_requested'],
+        chatStatus: 'open',
+        leadStage: 'consultation_booked',
+        lastInteraction: new Date(),
+        slaBreached: false,
+        optOut: false,
+        isDeleted: false,
+        customFields: {
+          age: data.patientAge,
+          gender: data.patientGender,
+          inboundSource: data.source || 'website',
+          preferredSlot: data.preferredSlot
+        }
+      });
+    }
+
+    // Create the appointment with status 'requested' and slotAssigned false
+    const appointment = await DentalAppointment.create({
+      tenantId,
+      branchId: data.branchId || 'branch_calicut',
+      customerId: customer._id.toString(),
+      patientName: data.patientName.trim(),
+      patientPhone: cleanPhone,
+      patientAge: data.patientAge,
+      patientGender: data.patientGender,
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      chairId: 'chair_1',
+      scheduledTime,
+      durationMinutes: 30,
+      reasonForVisit: data.service,
+      toothNumbers: [],
+      status: 'requested',
+      preferredSlot: data.preferredSlot,
+      slotAssigned: false,
+      source: data.source || 'website',
+      notes: data.notes
+    });
+
+    const slotLabel = data.preferredSlot.charAt(0).toUpperCase() + data.preferredSlot.slice(1);
+    const dateFormatted = scheduledTime.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+
+    // Outbound WhatsApp acknowledgment message to patient
+    try {
+      await Message.create({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        customerId: customer._id,
+        senderType: 'system',
+        direction: 'outbound',
+        messageType: 'text',
+        status: 'sent',
+        content: `Hello ${data.patientName}, thank you for choosing our dental clinic! We have received your appointment request for ${data.service} on ${dateFormatted} (${slotLabel} slot). Our reception team will review real-time clinic operatory slots and WhatsApp you your confirmed timing and attending doctor shortly.`
+      });
+    } catch (msgErr) {
+      console.warn('[DentalRouter] Warning sending slot request WhatsApp acknowledgment:', msgErr);
+    }
+
+    // Broadcast real-time event to receptionist dashboard
+    try {
+      await broadcastRealtimeEvent(tenantId, 'appointment:slot_requested', {
+        appointmentId: appointment._id,
+        patientName: appointment.patientName,
+        preferredSlot: data.preferredSlot,
+        service: data.service,
+        source: data.source
+      });
+    } catch (e) {}
+
+    // Audit log
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'CLINICAL',
+      action: 'SLOT_REQUEST_RECEIVED',
+      summary: `External appointment slot request received from ${data.patientName} for ${data.service} (${slotLabel} slot on ${dateFormatted}) via ${data.source}.`,
+      tenantId,
+      req,
+      details: {
+        appointmentId: appointment._id,
+        patientName: data.patientName,
+        patientPhone: cleanPhone,
+        preferredSlot: data.preferredSlot,
+        preferredDate: data.preferredDate,
+        service: data.service,
+        source: data.source
+      },
+      target: {
+        type: 'appointment',
+        id: appointment._id.toString(),
+        name: data.patientName
+      }
+    });
+
+    return res.status(201).json({
+      success: true,
+      appointmentId: appointment._id,
+      message: 'Appointment request received successfully. Our reception team will confirm your timing on WhatsApp shortly.',
+      appointment: {
+        id: appointment._id,
+        patientName: appointment.patientName,
+        preferredSlot: appointment.preferredSlot,
+        preferredDate: data.preferredDate,
+        service: appointment.reasonForVisit,
+        status: appointment.status
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to process slot request', details: err.message });
+  }
+});
 
 // Zero-Trust Tenant Scoping
 router.use(requireAuth);
