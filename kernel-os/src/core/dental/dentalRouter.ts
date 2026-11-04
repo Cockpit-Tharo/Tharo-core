@@ -236,6 +236,10 @@ const CreateAppointmentSchema = z.object({
   durationMinutes: z.number().min(5).max(480).default(30),
   reasonForVisit: z.string().min(2),
   toothNumbers: z.array(z.number()).optional(),
+  status: z.enum(['requested', 'pending', 'confirmed', 'booked', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show']).optional().default('pending'),
+  preferredSlot: z.enum(['morning', 'afternoon', 'evening']).optional(),
+  slotAssigned: z.boolean().optional(),
+  source: z.enum(['whatsapp', 'external', 'website', 'phone', 'walkin']).optional(),
   notes: z.string().optional()
 });
 
@@ -350,7 +354,10 @@ router.post('/appointments', async (req: Request, res: Response) => {
       durationMinutes,
       reasonForVisit: data.reasonForVisit,
       toothNumbers: data.toothNumbers || [],
-      status: 'pending',
+      status: data.status || 'pending',
+      preferredSlot: data.preferredSlot,
+      slotAssigned: data.slotAssigned !== undefined ? data.slotAssigned : (data.status !== 'requested'),
+      source: data.source || 'whatsapp',
       notes: data.notes
     });
 
@@ -465,8 +472,8 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { status } = req.body;
-    if (!['pending', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show'].includes(status)) {
+    const { status, completionAction, customMessage } = req.body;
+    if (!['requested', 'pending', 'confirmed', 'booked', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show'].includes(status)) {
       return res.status(400).json({ error: 'Invalid appointment status' });
     }
 
@@ -477,6 +484,9 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
 
     const prevStatus = appointment.status;
     appointment.status = status;
+    if (status === 'confirmed' || status === 'booked') {
+      appointment.slotAssigned = true;
+    }
 
     if (status === 'checked_in' && !appointment.checkInTime) {
       appointment.checkInTime = new Date();
@@ -487,6 +497,25 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     }
 
     await appointment.save();
+
+    // Outbound WhatsApp booking confirmation upon booking confirmation
+    if ((status === 'confirmed' || status === 'booked') && prevStatus !== 'confirmed' && prevStatus !== 'booked') {
+      try {
+        const apptDate = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }) : 'today';
+        const apptTime = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+        await Message.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          customerId: new mongoose.Types.ObjectId(appointment.customerId),
+          senderType: 'system',
+          direction: 'outbound',
+          messageType: 'text',
+          status: 'sent',
+          content: customMessage || `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
+        });
+      } catch (err) {
+        console.warn('[DentalRouter] Warning sending booking confirmation:', err);
+      }
+    }
 
     // Cancel pending reminders if appointment is cancelled or completed
     if (status === 'cancelled' || status === 'completed') {
@@ -512,8 +541,37 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
       }
     }
 
-    // Trigger adapter domain hooks if completed
+    // Trigger completion actions and adapter domain hooks if completed
     if (status === 'completed' && prevStatus !== 'completed') {
+      if (completionAction === 'review_and_thank_you') {
+        try {
+          await Message.create({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            customerId: new mongoose.Types.ObjectId(appointment.customerId),
+            senderType: 'system',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: customMessage || `Dear ${appointment.patientName}, thank you for visiting our dental clinic today! Dr. ${appointment.doctorName} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
+          });
+        } catch (err) {
+          console.warn('[DentalRouter] Warning sending review request:', err);
+        }
+      } else if (completionAction === 'thank_you_only') {
+        try {
+          await Message.create({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            customerId: new mongoose.Types.ObjectId(appointment.customerId),
+            senderType: 'system',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: customMessage || `Dear ${appointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by Dr. ${appointment.doctorName}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
+          });
+        } catch (err) {
+          console.warn('[DentalRouter] Warning sending thank you message:', err);
+        }
+      }
       try {
         const reasonLower = (appointment.reasonForVisit || '').toLowerCase();
         let condition: any = 'healthy';
@@ -583,7 +641,11 @@ const UpdateAppointmentSchema = z.object({
   reasonForVisit: z.string().min(2).optional(),
   toothNumbers: z.array(z.number()).optional(),
   notes: z.string().optional(),
-  status: z.enum(['pending', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show']).optional()
+  status: z.enum(['requested', 'pending', 'confirmed', 'booked', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show']).optional(),
+  preferredSlot: z.enum(['morning', 'afternoon', 'evening']).optional(),
+  slotAssigned: z.boolean().optional(),
+  source: z.enum(['whatsapp', 'external', 'website', 'phone', 'walkin']).optional(),
+  sendWhatsAppConfirmation: z.boolean().optional()
 });
 
 router.put('/appointments/:id', async (req: Request, res: Response) => {
@@ -668,9 +730,41 @@ router.put('/appointments/:id', async (req: Request, res: Response) => {
     if (data.reasonForVisit) appointment.reasonForVisit = data.reasonForVisit;
     if (data.toothNumbers) appointment.toothNumbers = data.toothNumbers;
     if (data.notes !== undefined) appointment.notes = data.notes;
+    if (data.preferredSlot) appointment.preferredSlot = data.preferredSlot;
+    if (data.slotAssigned !== undefined) appointment.slotAssigned = data.slotAssigned;
+    if (data.source) appointment.source = data.source;
+
+    const prevStatus = appointment.status;
+    const wasSlotAssigned = appointment.slotAssigned;
     if (data.status) appointment.status = data.status;
+    if (data.slotAssigned === true && appointment.status === 'requested') {
+      appointment.status = 'confirmed';
+    }
 
     await appointment.save();
+
+    // Auto-dispatch WhatsApp confirmation if slot was assigned or confirmed and sendWhatsAppConfirmation is not false
+    if ((data.slotAssigned && !wasSlotAssigned) || (data.status === 'confirmed' && prevStatus !== 'confirmed')) {
+      if (data.sendWhatsAppConfirmation !== false) {
+        try {
+          const apptDate = targetScheduledTime ? new Date(targetScheduledTime).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }) : 'today';
+          const apptTime = targetScheduledTime ? new Date(targetScheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+          const doc = data.doctorName || appointment.doctorName;
+          const chair = (data.chairId || appointment.chairId || 'chair_1').replace('_', ' ').replace('chair', 'Operatory');
+          await Message.create({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            customerId: appointment.customerId ? new mongoose.Types.ObjectId(appointment.customerId) : undefined,
+            senderType: 'system',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: `Hello ${appointment.patientName}, your dental appointment with ${doc} (${chair}) on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
+          });
+        } catch (msgErr) {
+          console.warn('[DentalRouter] Warning sending slot allotment confirmation message:', msgErr);
+        }
+      }
+    }
 
     // Sync Customer record if patient info updated
     if (appointment.customerId && (data.patientName || data.patientPhone || data.patientAge !== undefined || data.patientGender)) {
@@ -2806,7 +2900,9 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       { name: 'Divya Mohan', phone: '+919876543122', age: 23, gender: 'female' },
       { name: 'Sandeep Kurup', phone: '+919876543123', age: 27, gender: 'male' },
       { name: 'Pooja Hegde', phone: '+919876543124', age: 32, gender: 'female' },
-      { name: 'Vinod K', phone: '+919876543125', age: 44, gender: 'male' }
+      { name: 'Vinod K', phone: '+919876543125', age: 44, gender: 'male' },
+      { name: 'Ananya Sen', phone: '+919876543130', age: 29, gender: 'female' },
+      { name: 'Vikram Malhotra', phone: '+919876543131', age: 36, gender: 'male' }
     ];
 
     const customerMap: Record<string, string> = {};
@@ -2829,8 +2925,69 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       customerMap[p.name] = cust._id.toString();
     }
 
-    // 2. Comprehensive 40-Appointment Roster Across Complete Week (Monday - Sunday)
+    // 2. Comprehensive Appointment Roster Across Complete Week + Inbound Slot Requests
     const mockAppointments = [
+      // ── INBOUND SLOT REQUESTS (WhatsApp & External Booking Engine) ──────────
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Ananya Sen'],
+        patientName: 'Ananya Sen',
+        patientPhone: '+919876543130',
+        patientAge: 29,
+        patientGender: 'female' as const,
+        doctorId: 'doc_priya',
+        doctorName: 'Dr. Priya',
+        chairId: 'chair_2',
+        scheduledTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+        durationMinutes: 30,
+        status: 'requested' as const,
+        preferredSlot: 'morning' as const,
+        slotAssigned: false,
+        source: 'whatsapp' as const,
+        reasonForVisit: 'Teeth Scaling & Polishing (Morning Preferred)',
+        notes: 'Requested via WhatsApp bot. Prefers morning slot between 10am-12pm.'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Vikram Malhotra'],
+        patientName: 'Vikram Malhotra',
+        patientPhone: '+919876543131',
+        patientAge: 36,
+        patientGender: 'male' as const,
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        chairId: 'chair_1',
+        scheduledTime: new Date(Date.now() + 4 * 60 * 60 * 1000),
+        durationMinutes: 45,
+        status: 'requested' as const,
+        preferredSlot: 'evening' as const,
+        slotAssigned: false,
+        source: 'whatsapp' as const,
+        reasonForVisit: 'Severe Toothache Consultation (Evening Preferred)',
+        notes: 'Inbound WhatsApp request. Available after 5:30 PM due to work.'
+      },
+      {
+        tenantId,
+        branchId: 'branch_calicut',
+        customerId: customerMap['Pooja Hegde'],
+        patientName: 'Pooja Hegde',
+        patientPhone: '+919876543124',
+        patientAge: 32,
+        patientGender: 'female' as const,
+        doctorId: 'doc_suresh',
+        doctorName: 'Dr. Suresh',
+        chairId: 'chair_3',
+        scheduledTime: new Date(Date.now() + 26 * 60 * 60 * 1000),
+        durationMinutes: 45,
+        status: 'requested' as const,
+        preferredSlot: 'afternoon' as const,
+        slotAssigned: false,
+        source: 'external' as const,
+        reasonForVisit: 'Clear Aligners Consultation (Afternoon Preferred)',
+        notes: 'Web lead from clinic portal. Prefers afternoon 2:00 PM - 3:30 PM.'
+      },
       // ── MONDAY (Day 0) ────────────────────────────────────────────────────────
       {
         tenantId,

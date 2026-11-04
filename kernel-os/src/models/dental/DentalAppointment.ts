@@ -1,7 +1,10 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type DentalAppointmentStatus = 
+  | 'requested'
   | 'pending' 
+  | 'confirmed'
+  | 'booked'
   | 'checked_in' 
   | 'in_process' 
   | 'completed' 
@@ -24,6 +27,9 @@ export interface IDentalAppointment extends Document {
   reasonForVisit: string; // 'Root Canal Stage 1', 'Teeth Cleaning', 'Severe Pain'
   toothNumbers?: number[]; // FDI notation: [16, 21, 36]
   status: DentalAppointmentStatus;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening';
+  slotAssigned?: boolean;
+  source?: 'whatsapp' | 'external' | 'website' | 'phone' | 'walkin';
   checkInTime?: Date;
   chairStartTime?: Date;
   chairEndTime?: Date;
@@ -51,10 +57,13 @@ const DentalAppointmentSchema = new Schema<IDentalAppointment>(
     toothNumbers: [{ type: Number }],
     status: {
       type: String,
-      enum: ['pending', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show'],
+      enum: ['requested', 'pending', 'confirmed', 'booked', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show'],
       default: 'pending',
       index: true
     },
+    preferredSlot: { type: String, enum: ['morning', 'afternoon', 'evening'] },
+    slotAssigned: { type: Boolean, default: true },
+    source: { type: String, default: 'whatsapp' },
     checkInTime: { type: Date },
     chairStartTime: { type: Date },
     chairEndTime: { type: Date },

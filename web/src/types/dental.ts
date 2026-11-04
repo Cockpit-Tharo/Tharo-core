@@ -1,5 +1,8 @@
 export type DentalAppointmentStatus = 
+  | 'requested'
   | 'pending' 
+  | 'confirmed'
+  | 'booked'
   | 'checked_in' 
   | 'in_process' 
   | 'completed' 
@@ -23,11 +26,16 @@ export interface DentalAppointment {
   reasonForVisit: string;
   toothNumbers?: number[];
   status: DentalAppointmentStatus;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening';
+  slotAssigned?: boolean;
+  source?: 'whatsapp' | 'external' | 'website' | 'phone' | 'walkin';
   checkInTime?: string | Date;
   chairStartTime?: string | Date;
   chairEndTime?: string | Date;
   whatsappReminderSent?: boolean;
   notes?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
 }
 
 export type ToothSurfaceState = 

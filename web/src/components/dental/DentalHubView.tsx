@@ -476,14 +476,32 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   };
 
   // ── 1-Click Status Transitions in Live Queue ──
-  const handleUpdateStatus = async (apptId: string, nextStatus: DentalAppointmentStatus) => {
+  const handleUpdateStatus = async (
+    apptId: string, 
+    nextStatus: DentalAppointmentStatus,
+    completionAction?: 'review_and_thank_you' | 'thank_you_only' | 'complete_only',
+    customMessage?: string
+  ) => {
     try {
       await apiClient(`/api/dental/appointments/${apptId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus })
+        body: JSON.stringify({ 
+          status: nextStatus,
+          completionAction,
+          customMessage
+        })
       });
       // Optimistic local state update
-      setLiveQueue(prev => prev.map(a => a._id === apptId ? { ...a, status: nextStatus } : a));
+      setLiveQueue(prev => prev.map(a => a._id === apptId ? { 
+        ...a, 
+        status: nextStatus, 
+        slotAssigned: (nextStatus === 'confirmed' || nextStatus === 'booked') ? true : a.slotAssigned 
+      } : a));
+      setAllAppointments(prev => prev.map(a => a._id === apptId ? { 
+        ...a, 
+        status: nextStatus, 
+        slotAssigned: (nextStatus === 'confirmed' || nextStatus === 'booked') ? true : a.slotAssigned 
+      } : a));
       fetchDashboardData();
     } catch (err: any) {
       alert(`Error updating queue status: ${err.message}`);
@@ -695,6 +713,21 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500">
             Cancelled
+          </span>
+        );
+      case 'requested':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            <span>Slot Requested ({appt.preferredSlot || 'Any'})</span>
+          </span>
+        );
+      case 'confirmed':
+      case 'booked':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+            <span>{status === 'confirmed' ? 'Confirmed' : 'Booked'}</span>
           </span>
         );
       case 'pending':
