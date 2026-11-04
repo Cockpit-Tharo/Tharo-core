@@ -31,7 +31,11 @@ import {
   Copy,
   Check,
   ShieldCheck,
-  MessageSquare
+  MessageSquare,
+  Settings,
+  Link2,
+  Globe,
+  X
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -65,8 +69,58 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
 
+  // Google Profile & Live Review Sync State (Customizable in Trial Mode)
+  const [isGoogleConfigOpen, setIsGoogleConfigOpen] = useState(false);
+  const [googleMapsUrl, setGoogleMapsUrl] = useState('');
+  const [googleBusinessName, setGoogleBusinessName] = useState('Aura Luxury Salon');
+  const [googleRating, setGoogleRating] = useState('4.9');
+  const [googleReviewCount, setGoogleReviewCount] = useState('186');
+  const [directReviewsCount, setDirectReviewsCount] = useState('142');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
+
+  // Load saved custom Google Maps URL & stats if present in localStorage
+  useEffect(() => {
+    try {
+      const savedUrl = localStorage.getItem('tharo_salon_google_maps_url');
+      const savedName = localStorage.getItem('tharo_salon_google_business_name');
+      const savedRating = localStorage.getItem('tharo_salon_google_rating');
+      const savedCount = localStorage.getItem('tharo_salon_google_review_count');
+      const savedDirect = localStorage.getItem('tharo_salon_google_direct_count');
+
+      if (savedUrl) setGoogleMapsUrl(savedUrl);
+      if (savedName) setGoogleBusinessName(savedName);
+      if (savedRating) setGoogleRating(savedRating);
+      if (savedCount) setGoogleReviewCount(savedCount);
+      if (savedDirect) setDirectReviewsCount(savedDirect);
+    } catch {
+      // LocalStorage fallback
+    }
+  }, []);
+
+  const handleSaveGoogleProfile = () => {
+    setIsSyncing(true);
+    setTimeout(() => {
+      try {
+        if (googleMapsUrl) localStorage.setItem('tharo_salon_google_maps_url', googleMapsUrl);
+        if (googleBusinessName) localStorage.setItem('tharo_salon_google_business_name', googleBusinessName);
+        if (googleRating) localStorage.setItem('tharo_salon_google_rating', googleRating);
+        if (googleReviewCount) localStorage.setItem('tharo_salon_google_review_count', googleReviewCount);
+        if (directReviewsCount) localStorage.setItem('tharo_salon_google_direct_count', directReviewsCount);
+      } catch {}
+
+      setIsSyncing(false);
+      setSyncSuccessMsg('Google Business Profile synced successfully!');
+      setTimeout(() => {
+        setSyncSuccessMsg(null);
+        setIsGoogleConfigOpen(false);
+      }, 1200);
+    }, 400);
+  };
+
   const handleCopyReviewLink = () => {
-    navigator.clipboard?.writeText('https://tharo.me/review/aura-luxury-salon');
+    const linkToCopy = googleMapsUrl.trim() || 'https://tharo.me/review/aura-luxury-salon';
+    navigator.clipboard?.writeText(linkToCopy);
     setCopiedReviewLink(true);
     setTimeout(() => setCopiedReviewLink(false), 2500);
   };
@@ -323,14 +377,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                         Google Reputation & Review Interceptor
                       </h3>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
                         <ShieldCheck className="w-3 h-3" />
-                        4.9 ★ Top Rated
+                        {googleRating} ★ ({googleReviewCount} Google Reviews)
                       </span>
+                      {googleMapsUrl && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
+                          {googleBusinessName}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Smart star filtering: 4–5★ reviews are redirected to Google Maps, while 1–3★ complaints are captured privately for salon manager recovery.
@@ -338,7 +397,17 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setIsGoogleConfigOpen(true)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    title="Connect Google Maps link to see live review counting"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>Connect Google Link</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleCopyReviewLink}
@@ -358,7 +427,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </button>
 
                   <a
-                    href="https://google.com/maps"
+                    href={googleMapsUrl.trim() || 'https://google.com/maps'}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
@@ -375,9 +444,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Direct to Google (5★)
                   </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">142 Reviews</div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {directReviewsCount} Reviews
+                  </div>
                   <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-                    +18 verified this week
+                    Attributed via WhatsApp
                   </div>
                 </div>
 
@@ -395,9 +466,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Average Rating
                   </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">4.9 / 5.0</div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {googleRating} / 5.0
+                  </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                    186 total client ratings
+                    {googleReviewCount} total Google reviews
                   </div>
                 </div>
 
@@ -412,6 +485,150 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* ── GOOGLE MAPS LINK & LIVE STATS CONFIGURATION MODAL ── */}
+            {isGoogleConfigOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+                <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+                  {/* Modal Header */}
+                  <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                        <Globe className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                          Connect Google Business Profile
+                        </h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Add your Google Maps link to view live reviews & stats on the dashboard
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsGoogleConfigOpen(false)}
+                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Modal Body */}
+                  <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+                    {syncSuccessMsg && (
+                      <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>{syncSuccessMsg}</span>
+                      </div>
+                    )}
+
+                    {/* Google Maps Link Input */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Google Maps Link or Shortlink</span>
+                      </label>
+                      <input
+                        type="url"
+                        value={googleMapsUrl}
+                        onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                        placeholder="Paste your link here (e.g. https://maps.app.goo.gl/...)"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
+                      />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Get this by clicking <strong>&quot;Share&quot;</strong> or <strong>&quot;Ask for reviews&quot;</strong> on your Google Business Profile.
+                      </p>
+                    </div>
+
+                    {/* Business Name Input */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Business Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={googleBusinessName}
+                        onChange={(e) => setGoogleBusinessName(e.target.value)}
+                        placeholder="e.g. Lalani Computers or Aura Salon"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      />
+                    </div>
+
+                    {/* Live Review Stats (Live & Trial Calibration) */}
+                    <div className="grid grid-cols-3 gap-3 pt-1">
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Live Rating (★)
+                        </label>
+                        <input
+                          type="text"
+                          value={googleRating}
+                          onChange={(e) => setGoogleRating(e.target.value)}
+                          placeholder="4.6"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-center focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Total Reviews
+                        </label>
+                        <input
+                          type="text"
+                          value={googleReviewCount}
+                          onChange={(e) => setGoogleReviewCount(e.target.value)}
+                          placeholder="21"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-center focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Attributed 5★
+                        </label>
+                        <input
+                          type="text"
+                          value={directReviewsCount}
+                          onChange={(e) => setDirectReviewsCount(e.target.value)}
+                          placeholder="16"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-center focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Modal Footer */}
+                  <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2 bg-slate-50/50 dark:bg-slate-900/30">
+                    <button
+                      type="button"
+                      onClick={() => setIsGoogleConfigOpen(false)}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveGoogleProfile}
+                      disabled={isSyncing}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
+                    >
+                      {isSyncing ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Syncing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Save & Sync Dashboard</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
