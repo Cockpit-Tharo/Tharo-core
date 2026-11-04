@@ -18,6 +18,7 @@ import Tenant from '../tenant/Tenant';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
@@ -468,8 +469,14 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
       return res.status(400).json({ error: 'Valid phone number is required' });
     }
 
-    let cleanPhone = patientPhone.trim();
-    if (!cleanPhone.startsWith('+')) cleanPhone = '+91' + cleanPhone.replace(/^0+/, '');
+    let cleanPhone = patientPhone.replace(/[^0-9+]/g, '').trim();
+    if (cleanPhone.startsWith('+')) {
+      // Valid international format
+    } else if (cleanPhone.startsWith('91') && cleanPhone.length === 12) {
+      cleanPhone = '+' + cleanPhone;
+    } else {
+      cleanPhone = '+91' + cleanPhone.replace(/^0+/, '');
+    }
 
     const name = patientName && patientName.trim() ? patientName.trim() : 'Patient';
     const slug = clinicSlug || 'calicut-dental';
@@ -491,24 +498,69 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
         optOut: false,
         isDeleted: false
       });
+    } else {
+      if (name !== 'Patient' && (!customer.name || customer.name === 'Patient' || customer.name === customer.phone)) {
+        customer.name = name;
+      }
+      if (!customer.tags.includes('link_sent')) {
+        customer.tags.push('link_sent');
+      }
+      customer.lastInteraction = new Date();
+      await customer.save();
     }
 
     const messageText = `Hello ${name}, thank you for contacting our dental clinic! Please use the link below to select your preferred date, timing slot (Morning, Afternoon, or Evening), and treatment:\n\n${bookingUrl}\n\nOur reception team will review real-time operatory chair slots and WhatsApp you your confirmed doctor and timing shortly!`;
 
-    // Dispatch WhatsApp record
+    // Dispatch WhatsApp message via SmartInterceptor with fallback to recorded message thread
+    let wamid = `wamid.booking_${Date.now()}`;
+    let isDispatchedViaSmart = false;
+
     try {
-      await Message.create({
-        tenantId: new mongoose.Types.ObjectId(tenantId),
-        customerId: customer._id,
-        senderType: 'user',
-        direction: 'outbound',
-        messageType: 'text',
-        status: 'sent',
-        content: messageText
+      const smartResult = await sendWhatsAppSmartMessage({
+        tenantId: tenantId.toString(),
+        customerId: customer._id.toString(),
+        customText: messageText,
+        senderRole: 'agent'
       });
-    } catch (msgErr) {
-      console.warn('[DentalRouter] Warning saving booking link message:', msgErr);
+      if (smartResult && smartResult.wamid) {
+        wamid = smartResult.wamid;
+        isDispatchedViaSmart = true;
+      }
+    } catch (smartErr: any) {
+      console.warn('[DentalRouter] SmartInterceptor notice:', smartErr.message);
     }
+
+    if (!isDispatchedViaSmart) {
+      try {
+        const savedMsg = await Message.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          customerId: customer._id,
+          senderType: 'agent',
+          direction: 'outbound',
+          messageType: 'text',
+          status: 'sent',
+          content: messageText,
+          whatsappMessageId: wamid
+        });
+
+        customer.lastMessageSentAt = new Date();
+        customer.lastInteraction = new Date();
+        await customer.save();
+
+        await broadcastRealtimeEvent(tenantId.toString(), 'message:new', {
+          customer: { id: customer._id, name: customer.name, phone: customer.phone },
+          message: savedMsg
+        });
+      } catch (msgErr: any) {
+        console.error('[DentalRouter] Error saving booking link message:', msgErr.message);
+      }
+    }
+
+    // Broadcast customer update so chats view list updates preview & timestamp
+    await broadcastRealtimeEvent(tenantId.toString(), 'customer:updated', {
+      customerId: customer._id,
+      customer
+    });
 
     // Major Event Audit Log
     systemLogService.logMajorEvent({
