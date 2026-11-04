@@ -48,3 +48,4 @@ const SalonWaitlistSchema = new Schema<ISalonWaitlist>(
 
 export default mongoose.models.SalonWaitlist ||
   mongoose.model<ISalonWaitlist>('SalonWaitlist', SalonWaitlistSchema);
+

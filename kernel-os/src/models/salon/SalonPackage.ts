@@ -42,3 +42,4 @@ const SalonPackageTemplateSchema = new Schema<ISalonPackageTemplate>(
 
 export default mongoose.models.SalonPackageTemplate ||
   mongoose.model<ISalonPackageTemplate>('SalonPackageTemplate', SalonPackageTemplateSchema);
+

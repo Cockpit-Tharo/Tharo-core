@@ -758,3 +758,4 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     </div>
   );
 };
+

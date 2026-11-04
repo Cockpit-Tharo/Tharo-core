@@ -1194,3 +1194,4 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     </div>
   );
 };
+
