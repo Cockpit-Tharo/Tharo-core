@@ -651,6 +651,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 39. Google Review Auto-Resolution, Reputation Sync, and Salon Nav Rail Scroll Architecture
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 04 November 2026
+* **What was added**:
+  * **Automated Google Business Profile Link Resolver (`kernel-os/src/core/salon/salonRouter.ts`)**:
+    * Implemented `POST /api/salon/reputation/resolve-link` supporting `g.page/r/...`, `maps.app.goo.gl/...`, `share.google/...`, and standard Google Maps URLs.
+    * Resolves HTTP redirects with header inspection, parses place queries, extracts canonical CID or Place IDs, and queries Google Places API (`GOOGLE_MAPS_API_KEY`) to fetch live verified business name, star rating, and review counts.
+  * **Reputation Dashboard Card & Connection Modal Modernization (`SalonHubView.tsx`)**:
+    * Removed manual numeric inputs (`0 / 0 / 0`) from the Connect Google Link modal and replaced with automatic URL ingestion and real-time verification preview.
+    * Removed the legacy private complaints interception inbox from the main dashboard reputation card to streamline the cockpit.
+    * Calibrated initial WhatsApp review attribution to 0 for newly connected external businesses to prevent misleading historical attribution.
+  * **Navigation Rail Scroll Affordance & UI Polish (`web/src/components/layout/FloatingNavRail.tsx`)**:
+    * Removed `scrollbar-none` and added custom thin scrollbar styling (`[scrollbar-width:thin]` and WebKit scrollbars) to guarantee visible scroll tracks across all viewport heights.
+    * Preserved standard, comfortable typography and click targets (`text-xs font-semibold`, `text-[10px]` sublabels, `w-7.5 h-7.5` icon containers, and `px-2.5 py-1.5` padding).
+    * Implemented dynamic, stationary, neutral bottom scroll cue (`[ ↓ Scroll for more ]` in expanded mode, circular down chevron in collapsed mode) driven by real-time scroll and window resize listeners, automatically hiding when all operations are in view.
+* **Why it was added**:
+  * Automates Google Business reputation linking with live review metrics instead of requiring manual numerical entry.
+  * Fixes cutoff navigation items (like Digital Forms and System Governance) and lack of scroll affordance across different viewport heights in both open and collapsed sidebar states without sacrificing readability or introducing distracting jumping animations.
+* **Decision Rationale**:
+  * Clean server-side link resolution handles arbitrary Google Maps shortlinks and redirects safely.
+  * Stationary neutral floating cues over soft gradient fades respect standard SaaS aesthetics while ensuring 100% discoverability of lower menu operations.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
