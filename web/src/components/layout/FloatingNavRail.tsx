@@ -343,27 +343,16 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
           {/* Bottom Scroll Cue when more items exist below */}
           {hasMoreBelow && (
-            <div className="absolute bottom-0 inset-x-0 pt-6 pb-2 bg-gradient-to-t from-white via-white/95 to-transparent dark:from-[#0f172a] dark:via-[#0f172a]/95 dark:to-transparent flex items-center justify-center pointer-events-none z-10 transition-all duration-200">
-              {isExpanded ? (
-                <button
-                  type="button"
-                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
-                  className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-lg shadow-teal-600/30 text-[10.5px] font-bold hover:scale-105 active:scale-95 transition cursor-pointer animate-bounce"
-                  title="Scroll to view more operations"
-                >
-                  <span>More operations</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
-                  className="pointer-events-auto w-7.5 h-7.5 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-lg shadow-teal-600/30 flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer animate-bounce"
-                  title="More operations below (click to scroll)"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-              )}
+            <div className="absolute bottom-0 inset-x-0 pt-5 pb-1.5 bg-gradient-to-t from-white via-white/95 to-transparent dark:from-[#0f172a] dark:via-[#0f172a]/95 dark:to-transparent flex items-center justify-center pointer-events-none z-10 transition-all duration-200">
+              <button
+                type="button"
+                onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
+                className="pointer-events-auto w-7.5 h-7.5 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-lg shadow-teal-600/30 flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer animate-bounce"
+                title="Scroll down to view more operations"
+                aria-label="Scroll down to view more operations"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
             </div>
           )}
         </div>
