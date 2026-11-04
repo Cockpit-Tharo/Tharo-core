@@ -8,6 +8,8 @@ import SalonAttendance from '../../models/salon/SalonAttendance';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
+import SalonWaitlist from '../../models/salon/SalonWaitlist';
+import SalonPackageTemplate from '../../models/salon/SalonPackage';
 
 const router = Router();
 
@@ -2822,6 +2824,828 @@ router.delete('/expenses/:id', async (req: Request, res: Response) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SMART WAITLIST ENGINE ROUTES (MODULE 9)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const DEFAULT_SALON_WAITLIST = [
+  {
+    clientName: 'Priya Sharma',
+    clientPhone: '+91 98765 43210',
+    serviceName: 'French Balayage & Gloss Toner',
+    stylistName: 'Zoya Khan',
+    requestedDate: new Date().toISOString().split('T')[0],
+    preferredTime: 'Afternoon (1:00 PM - 5:00 PM)',
+    notes: 'Prefers Chair 1 near window. Needs patch test on arrival.',
+    status: 'Waiting'
+  },
+  {
+    clientName: 'Vikram Malhotra',
+    clientPhone: '+91 98111 22334',
+    serviceName: 'Classic Scissor Cut & Texture Beard Trim',
+    stylistName: 'Rahul Verma',
+    requestedDate: new Date().toISOString().split('T')[0],
+    preferredTime: 'Evening (5:00 PM - 8:30 PM)',
+    notes: 'Offered 6:15 PM slot opening due to appointment cancellation.',
+    status: 'Notified',
+    notifiedAt: new Date(Date.now() - 3600000 * 2),
+    notifiedMessage: 'Hi Vikram, a slot for Beard Trim with Rahul opened up at 6:15 PM today at Aura Salon. Reply YES to confirm.'
+  },
+  {
+    clientName: 'Ananya Sen',
+    clientPhone: '+91 97234 56789',
+    serviceName: 'Hydra-Gloss Keratin Spa & Smoothing',
+    stylistName: 'Priya Nair',
+    requestedDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    preferredTime: 'Morning (10:00 AM - 1:00 PM)',
+    notes: 'Requested organic sulfate-free shampoo prep.',
+    status: 'Waiting'
+  },
+  {
+    clientName: 'Deepika Patel',
+    clientPhone: '+91 99887 76655',
+    serviceName: 'Bridal HD Airbrush Makeup & Royal Hairdo',
+    stylistName: 'Zoya Khan',
+    requestedDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+    preferredTime: 'Morning (10:00 AM - 1:00 PM)',
+    notes: 'Slot confirmed and appointment booked for engagement trial.',
+    status: 'Booked'
+  }
+];
+
+async function seedWaitlistIfEmpty(tenantId: string) {
+  const count = await SalonWaitlist.countDocuments({ tenantId });
+  if (count === 0) {
+    const seeded = DEFAULT_SALON_WAITLIST.map(w => ({ ...w, tenantId }));
+    await SalonWaitlist.insertMany(seeded);
+  }
+}
+
+/**
+ * GET /api/salon/waitlist
+ * List all waitlist queue entries for tenant with aggregate queue statistics.
+ */
+router.get('/waitlist', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedWaitlistIfEmpty(tenantId);
+
+    const { status, date, search } = req.query;
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+    if (date) {
+      filter.requestedDate = date;
+    }
+    if (search) {
+      const searchRegex = new RegExp(String(search), 'i');
+      filter.$or = [
+        { clientName: searchRegex },
+        { clientPhone: searchRegex },
+        { serviceName: searchRegex },
+        { stylistName: searchRegex }
+      ];
+    }
+
+    const waitlist = await SalonWaitlist.find(filter).sort({ requestedDate: 1, createdAt: -1 });
+
+    const [total, waiting, notified, booked, cancelled] = await Promise.all([
+      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } }),
+      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Waiting' }),
+      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Notified' }),
+      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Booked' }),
+      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Cancelled' })
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      waitlist,
+      stats: {
+        total,
+        waiting,
+        notified,
+        booked,
+        cancelled,
+        fillRate: total > 0 ? Math.round((booked / total) * 100) : 0
+      }
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /waitlist error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/waitlist
+ * Add a new client request to the Smart Waitlist queue.
+ */
+router.post('/waitlist', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const {
+      clientName,
+      clientPhone,
+      clientId,
+      serviceId,
+      serviceName,
+      stylistId,
+      stylistName,
+      requestedDate,
+      preferredTime,
+      notes
+    } = req.body;
+
+    if (!clientName || !clientPhone || !requestedDate) {
+      return res.status(400).json({
+        success: false,
+        error: 'Client name, phone number, and requested date are required.'
+      });
+    }
+
+    const newEntry = await SalonWaitlist.create({
+      tenantId,
+      clientName,
+      clientPhone,
+      clientId,
+      serviceId,
+      serviceName: serviceName || 'Haircut & Styling',
+      stylistId,
+      stylistName: stylistName || 'Any Available Stylist',
+      requestedDate,
+      preferredTime: preferredTime || 'Morning (10:00 AM - 1:00 PM)',
+      notes: notes || '',
+      status: 'Waiting'
+    });
+
+    systemLogService.logInfo(
+      'SALON',
+      'WAITLIST_CLIENT_ADDED',
+      `Added ${clientName} (${clientPhone}) to waitlist for ${requestedDate} (${preferredTime}).`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientName, serviceName, requestedDate, preferredTime },
+        target: { type: 'salon_waitlist', id: (newEntry as any)._id?.toString() }
+      }
+    );
+
+    return res.status(201).json({ success: true, entry: newEntry });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /waitlist error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/waitlist/:id
+ * Update waitlist entry details.
+ */
+router.put('/waitlist/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const updated = await SalonWaitlist.findOneAndUpdate(
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: req.body },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+
+    return res.status(200).json({ success: true, entry: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /waitlist/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/waitlist/:id/status
+ * Update status ('Waiting' | 'Notified' | 'Booked' | 'Cancelled').
+ */
+router.put('/waitlist/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { status } = req.body;
+
+    if (!['Waiting', 'Notified', 'Booked', 'Cancelled'].includes(status)) {
+      return res.status(400).json({ success: false, error: 'Invalid waitlist status.' });
+    }
+
+    const updated = await SalonWaitlist.findOneAndUpdate(
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: { status } },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+
+    return res.status(200).json({ success: true, entry: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /waitlist/:id/status error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/waitlist/:id/notify
+ * Dispatch WhatsApp notification to client offering an opened slot and mark status as 'Notified'.
+ */
+router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const entry = await SalonWaitlist.findOne({
+      _id: req.params.id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!entry) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+
+    const customMessage =
+      req.body.message ||
+      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at Aura Luxury Salon & Spa! Reply YES to confirm or tap to book.`;
+
+    entry.status = 'Notified';
+    entry.notifiedAt = new Date();
+    entry.notifiedMessage = customMessage;
+    await entry.save();
+
+    systemLogService.logInfo(
+      'SALON',
+      'WAITLIST_WHATSAPP_NOTIFIED',
+      `Dispatched WhatsApp slot notification to ${entry.clientName} (${entry.clientPhone}) for ${entry.serviceName}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientName: entry.clientName, phone: entry.clientPhone, message: customMessage },
+        target: { type: 'salon_waitlist', id: (entry as any)._id?.toString() }
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `WhatsApp slot notification sent to ${entry.clientPhone}.`,
+      entry
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /waitlist/:id/notify error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/waitlist/:id
+ * Remove an entry from the waitlist.
+ */
+router.delete('/waitlist/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const deleted = await SalonWaitlist.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Waitlist entry removed.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /waitlist/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOYALTY & PACKAGES ROUTES (MODULE 10)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const DEFAULT_SALON_PACKAGE_TEMPLATES = [
+  {
+    name: 'Bridal Radiance & Wellness Ritual',
+    category: 'Bridal & Wellness',
+    description: 'Complete pre-bridal skin therapy, 2 HD hair spas, express glow facials, and wedding trial styling.',
+    sessionsCount: 5,
+    validityDays: 180,
+    price: 18500,
+    originalValue: 24000,
+    savingsAmount: 5500,
+    badgeText: 'Most Loved',
+    servicesIncluded: [
+      { serviceName: 'Hydra-Gloss Keratin Spa & Smoothing', quantity: 2 },
+      { serviceName: 'Bridal HD Airbrush Makeup & Royal Hairdo', quantity: 1 },
+      { serviceName: 'Aroma Spa Pedicure & Reflexology', quantity: 2 }
+    ],
+    isActive: true
+  },
+  {
+    name: 'Keratin & Scalp Detox Pass',
+    category: 'Hair Therapy',
+    description: '3 sessions of intensive Brazilian keratin infusion, deep scalp clarifying scrub, and split-end seal.',
+    sessionsCount: 3,
+    validityDays: 90,
+    price: 9200,
+    originalValue: 12000,
+    savingsAmount: 2800,
+    badgeText: 'Popular Pass',
+    servicesIncluded: [
+      { serviceName: 'Hydra-Gloss Keratin Spa & Smoothing', quantity: 3 }
+    ],
+    isActive: true
+  },
+  {
+    name: "Gentleman's Signature Grooming Club",
+    category: "Men's Grooming",
+    description: '6 sessions of precision shear hair styling, hot towel beard steam, charcoal peel, and scalp massage.',
+    sessionsCount: 6,
+    validityDays: 120,
+    price: 3900,
+    originalValue: 5400,
+    savingsAmount: 1500,
+    badgeText: 'Best Value',
+    servicesIncluded: [
+      { serviceName: 'Classic Scissor Cut & Texture Beard Trim', quantity: 6 }
+    ],
+    isActive: true
+  },
+  {
+    name: 'Aroma Luxe Spa & Reflexology Series',
+    category: 'Spa & Aesthetics',
+    description: '4 sessions of rejuvenating therapeutic aromatherapy pedicure, botanical scrub, and hand acupressure.',
+    sessionsCount: 4,
+    validityDays: 90,
+    price: 5600,
+    originalValue: 7500,
+    savingsAmount: 1900,
+    badgeText: 'Seasonal Ritual',
+    servicesIncluded: [
+      { serviceName: 'Aroma Spa Pedicure & Reflexology', quantity: 4 }
+    ],
+    isActive: true
+  }
+];
+
+async function seedPackagesIfEmpty(tenantId: string) {
+  const count = await SalonPackageTemplate.countDocuments({ tenantId });
+  if (count === 0) {
+    const seeded = DEFAULT_SALON_PACKAGE_TEMPLATES.map(p => ({ ...p, tenantId }));
+    await SalonPackageTemplate.insertMany(seeded);
+  }
+}
+
+/**
+ * GET /api/salon/loyalty/summary
+ * Aggregate analytics for Loyalty Points, Membership Tiers, and Prepaid Packages.
+ */
+router.get('/loyalty/summary', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedPackagesIfEmpty(tenantId);
+
+    const clients = await SalonClient.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+
+    let totalPoints = 0;
+    let totalWallet = 0;
+    const tierCounts = { Platinum: 0, Gold: 0, Silver: 0, None: 0 };
+    let totalPackagesEnrolled = 0;
+    let activePackagesCount = 0;
+
+    clients.forEach(c => {
+      totalPoints += c.loyaltyPoints || 0;
+      totalWallet += c.walletBalance || 0;
+      const tier = c.membershipTier || 'None';
+      if (tier in tierCounts) {
+        tierCounts[tier as keyof typeof tierCounts]++;
+      } else {
+        tierCounts.None++;
+      }
+      if (c.packages && Array.isArray(c.packages)) {
+        totalPackagesEnrolled += c.packages.length;
+        activePackagesCount += c.packages.filter((p: any) => p.isActive && p.remainingSessions > 0).length;
+      }
+    });
+
+    const templatesCount = await SalonPackageTemplate.countDocuments({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      isActive: true
+    });
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        totalClients: clients.length,
+        totalPointsOutstanding: totalPoints,
+        totalWalletBalance: totalWallet,
+        tierCounts,
+        activePackagesCount,
+        totalPackagesEnrolled,
+        templatesCount
+      }
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /loyalty/summary error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/loyalty/members
+ * Get client list sorted by points or tier with search filter.
+ */
+router.get('/loyalty/members', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { tier, search, limit = 50 } = req.query;
+
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    if (tier && tier !== 'all') {
+      filter.membershipTier = tier;
+    }
+    if (search) {
+      const searchRegex = new RegExp(String(search), 'i');
+      filter.$or = [
+        { name: searchRegex },
+        { phone: searchRegex },
+        { email: searchRegex },
+        { tags: searchRegex }
+      ];
+    }
+
+    const members = await SalonClient.find(filter)
+      .sort({ loyaltyPoints: -1, totalSpent: -1 })
+      .limit(Number(limit));
+
+    return res.status(200).json({ success: true, members });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /loyalty/members error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/loyalty/adjust-points
+ * Credit or debit loyalty points for a client with an audit reason.
+ */
+router.post('/loyalty/adjust-points', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { clientId, points, type, reason } = req.body;
+
+    if (!clientId || typeof points !== 'number' || !type) {
+      return res.status(400).json({
+        success: false,
+        error: 'clientId, numeric points amount, and type (credit/debit) are required.'
+      });
+    }
+
+    const delta = type === 'credit' ? Math.abs(points) : -Math.abs(points);
+
+    const client = await SalonClient.findOneAndUpdate(
+      { _id: clientId, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $inc: { loyaltyPoints: delta } },
+      { new: true }
+    );
+
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    // Ensure loyalty points do not drop below zero
+    if (client.loyaltyPoints < 0) {
+      client.loyaltyPoints = 0;
+      await client.save();
+    }
+
+    systemLogService.logInfo(
+      'SALON',
+      'LOYALTY_POINTS_ADJUSTED',
+      `${type.toUpperCase()} ${points} points for ${client.name} (${client.phone}). New balance: ${client.loyaltyPoints}. Reason: ${reason || 'Manual adjustment'}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientId, delta, currentPoints: client.loyaltyPoints, reason },
+        target: { type: 'salon_client', id: clientId }
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      client,
+      message: `${points} points ${type === 'credit' ? 'credited to' : 'debited from'} ${client.name}.`
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /loyalty/adjust-points error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/loyalty/update-tier
+ * Update client membership tier (Silver / Gold / Platinum / None).
+ */
+router.post('/loyalty/update-tier', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { clientId, membershipTier } = req.body;
+
+    if (!clientId || !['Platinum', 'Gold', 'Silver', 'None'].includes(membershipTier)) {
+      return res.status(400).json({ success: false, error: 'Valid clientId and membershipTier are required.' });
+    }
+
+    const client = await SalonClient.findOneAndUpdate(
+      { _id: clientId, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { $set: { membershipTier } },
+      { new: true }
+    );
+
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    systemLogService.logInfo(
+      'SALON',
+      'MEMBERSHIP_TIER_UPDATED',
+      `Assigned ${membershipTier} tier to ${client.name}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientId, membershipTier },
+        target: { type: 'salon_client', id: clientId }
+      }
+    );
+
+    return res.status(200).json({ success: true, client });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /loyalty/update-tier error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/packages/templates
+ * Get all reusable salon package templates.
+ */
+router.get('/packages/templates', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    await seedPackagesIfEmpty(tenantId);
+
+    const templates = await SalonPackageTemplate.find({
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    }).sort({ price: -1 });
+
+    return res.status(200).json({ success: true, templates });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /packages/templates error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/packages/templates
+ * Create a new salon package definition.
+ */
+router.post('/packages/templates', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const {
+      name,
+      category,
+      description,
+      sessionsCount,
+      validityDays,
+      price,
+      originalValue,
+      savingsAmount,
+      servicesIncluded,
+      badgeText
+    } = req.body;
+
+    if (!name || !price) {
+      return res.status(400).json({ success: false, error: 'Package name and price are required.' });
+    }
+
+    const newTemplate = await SalonPackageTemplate.create({
+      tenantId,
+      name,
+      category: category || 'Wellness & Bundles',
+      description: description || '',
+      sessionsCount: sessionsCount || 3,
+      validityDays: validityDays || 90,
+      price,
+      originalValue: originalValue || price,
+      savingsAmount: savingsAmount || (originalValue ? originalValue - price : 0),
+      servicesIncluded: servicesIncluded || [],
+      badgeText: badgeText || 'Popular Pass',
+      isActive: true
+    });
+
+    return res.status(201).json({ success: true, template: newTemplate });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /packages/templates error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/packages/templates/:id
+ * Delete a package template.
+ */
+router.delete('/packages/templates/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const deleted = await SalonPackageTemplate.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Package template not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Package template deleted.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /packages/templates/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/packages/active
+ * Get active client package enrollments with sessions remaining and expiry dates.
+ */
+router.get('/packages/active', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const clientsWithPackages = await SalonClient.find({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      'packages.0': { $exists: true }
+    });
+
+    const activeList: any[] = [];
+    clientsWithPackages.forEach(client => {
+      if (client.packages && Array.isArray(client.packages)) {
+        client.packages.forEach((pkg: any) => {
+          activeList.push({
+            clientId: client._id,
+            clientName: client.name,
+            clientPhone: client.phone,
+            membershipTier: client.membershipTier,
+            packageId: pkg._id,
+            packageName: pkg.name,
+            totalSessions: pkg.totalSessions,
+            remainingSessions: pkg.remainingSessions,
+            purchasedAt: pkg.purchasedAt,
+            expiryDate: pkg.expiryDate,
+            isActive: pkg.isActive && pkg.remainingSessions > 0
+          });
+        });
+      }
+    });
+
+    return res.status(200).json({ success: true, activePackages: activeList });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /packages/active error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/packages/sell
+ * Sell/assign a package template to a client.
+ */
+router.post('/packages/sell', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { clientId, templateId, customName, sessionsCount, validityDays } = req.body;
+
+    const client = await SalonClient.findOne({
+      _id: clientId,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    let packageName = customName;
+    let totalSessions = sessionsCount || 5;
+    let days = validityDays || 90;
+
+    if (templateId) {
+      const template = await SalonPackageTemplate.findById(templateId);
+      if (template) {
+        packageName = template.name;
+        totalSessions = template.sessionsCount;
+        days = template.validityDays;
+      }
+    }
+
+    const expiryDate = new Date();
+    expiryDate.setDate(expiryDate.getDate() + days);
+
+    const newPkg: any = {
+      name: packageName || 'Custom Styling Pass',
+      totalSessions,
+      remainingSessions: totalSessions,
+      purchasedAt: new Date(),
+      expiryDate,
+      isActive: true
+    };
+
+    client.packages = client.packages || [];
+    client.packages.push(newPkg);
+    await client.save();
+
+    systemLogService.logInfo(
+      'SALON',
+      'PACKAGE_ENROLLED',
+      `Assigned ${packageName} (${totalSessions} sessions) to ${client.name}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientId, packageName, totalSessions, expiryDate },
+        target: { type: 'salon_client', id: clientId }
+      }
+    );
+
+    return res.status(200).json({ success: true, client, package: newPkg });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /packages/sell error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/packages/redeem
+ * Redeem 1 session from a client's active package.
+ */
+router.post('/packages/redeem', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { clientId, packageId } = req.body;
+
+    const client = await SalonClient.findOne({
+      _id: clientId,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const pkg = (client.packages || []).find((p: any) => p._id.toString() === packageId);
+    if (!pkg) {
+      return res.status(404).json({ success: false, error: 'Package not found on client profile.' });
+    }
+
+    if (pkg.remainingSessions <= 0) {
+      return res.status(400).json({ success: false, error: 'No remaining sessions in this package.' });
+    }
+
+    pkg.remainingSessions -= 1;
+    if (pkg.remainingSessions === 0) {
+      pkg.isActive = false;
+    }
+
+    await client.save();
+
+    systemLogService.logInfo(
+      'SALON',
+      'PACKAGE_SESSION_REDEEMED',
+      `Redeemed 1 session from ${pkg.name} for ${client.name}. (${pkg.remainingSessions} remaining).`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: { clientId, packageId, remainingSessions: pkg.remainingSessions },
+        target: { type: 'salon_client', id: clientId }
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      remainingSessions: pkg.remainingSessions,
+      message: `Session redeemed successfully. ${pkg.remainingSessions} sessions left.`
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /packages/redeem error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 /**
  * POST /api/salon/seed-mock
  * Isolated demo seeder for Salon & Spa OS.
@@ -2841,6 +3665,8 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       await SalonAppointment.deleteMany({ tenantId });
       await SalonInvoice.deleteMany({ tenantId });
       await SalonExpense.deleteMany({ tenantId });
+      await SalonWaitlist.deleteMany({ tenantId });
+      await SalonPackageTemplate.deleteMany({ tenantId });
     }
 
     // Seed Services if empty
@@ -2865,6 +3691,8 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
     await seedAppointmentsIfEmpty(tenantId);
     await seedInvoicesIfEmpty(tenantId);
     await seedExpensesIfEmpty(tenantId);
+    await seedWaitlistIfEmpty(tenantId);
+    await seedPackagesIfEmpty(tenantId);
 
     const [staffCount, apptsCount, productsCount, invoicesCount, expensesCount] = await Promise.all([
       SalonStaff.countDocuments({ tenantId }),

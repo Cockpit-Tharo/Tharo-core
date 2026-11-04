@@ -52,7 +52,6 @@ export const salonConfig: VerticalConfig = {
     { id: 'expenses', label: 'Expenses', sublabel: 'Supplies & Operating Costs', icon: <Receipt className="w-4 h-4" /> },
     { id: 'waitlist', label: 'Waitlist', sublabel: 'Queue & Slot Openings', icon: <Clock className="w-4 h-4" /> },
     { id: 'loyalty', label: 'Loyalty & Packages', sublabel: 'Points & Prepaid Credits', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'reviews', label: 'Reputation', sublabel: 'Google Interceptor Flow', icon: <Star className="w-4 h-4" /> },
     { id: 'forms', label: 'Digital Forms', sublabel: 'Consultations & Consent', icon: <ClipboardList className="w-4 h-4" /> }
   ],
   permissionModules: [

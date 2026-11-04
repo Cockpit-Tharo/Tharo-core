@@ -26,7 +26,12 @@ import {
   ClipboardList,
   Package,
   Receipt,
-  FileText
+  FileText,
+  ExternalLink,
+  Copy,
+  Check,
+  ShieldCheck,
+  MessageSquare
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -36,6 +41,8 @@ import { SalonPOSView } from './pos/SalonPOSView';
 import { SalonInvoicesView } from './invoices/SalonInvoicesView';
 import { SalonInventoryView } from './inventory/SalonInventoryView';
 import { SalonExpensesView } from './expenses/SalonExpensesView';
+import { SalonWaitlistView } from './waitlist/SalonWaitlistView';
+import { SalonLoyaltyView } from './loyalty/SalonLoyaltyView';
 
 interface SalonHubViewProps {
   tenant: Tenant | null;
@@ -56,6 +63,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 }) => {
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [copiedReviewLink, setCopiedReviewLink] = useState(false);
+
+  const handleCopyReviewLink = () => {
+    navigator.clipboard?.writeText('https://tharo.me/review/aura-luxury-salon');
+    setCopiedReviewLink(true);
+    setTimeout(() => setCopiedReviewLink(false), 2500);
+  };
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
@@ -299,6 +313,201 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* ── GOOGLE REPUTATION & REVIEW INTERCEPTOR (Executive Cockpit Section) ── */}
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-5">
+              {/* Header with Google Brand Badge and Quick Share Controls */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-2xs">
+                    <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Google Reputation & Review Interceptor
+                      </h3>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                        <ShieldCheck className="w-3 h-3" />
+                        4.9 ★ Top Rated
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Smart star filtering: 4–5★ reviews are redirected to Google Maps, while 1–3★ complaints are captured privately for salon manager recovery.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyReviewLink}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedReviewLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  <a
+                    href="https://google.com/maps"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>View on Google</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 4 KPI Metrics Bento Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Direct to Google (5★)
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">142 Reviews</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                    +18 verified this week
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Private Interceptions
+                  </div>
+                  <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">8 Handled</div>
+                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
+                    100% saved before public
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Average Rating
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">4.9 / 5.0</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                    186 total client ratings
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    WhatsApp Review Invites
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">248 Sent</div>
+                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
+                    68% client conversion rate
+                  </div>
+                </div>
+              </div>
+
+              {/* Intercepted Negative Feedback Inbox (Client Recovery) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                      Private Feedback Inbox (Intercepted Complaints)
+                    </h4>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
+                      Prevented from Google
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Direct client resolution channel
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {[
+                    {
+                      name: 'Sneha Kapur',
+                      phone: '+91 98451 22910',
+                      rating: 3,
+                      date: 'Today, 11:45 AM',
+                      service: 'Balayage & Hair Spa',
+                      stylist: 'Simran K.',
+                      feedback: 'Stylist was 20 minutes late to start. Treatment was great but wait time threw off my schedule.',
+                      resolutionStatus: 'Resolved',
+                      actionTaken: 'Complimentary ₹250 Blow-dry voucher dispatched'
+                    },
+                    {
+                      name: 'Amit Patel',
+                      phone: '+91 98210 77412',
+                      rating: 2,
+                      date: 'Yesterday, 04:15 PM',
+                      service: 'Beard Sculpt & Charcoal Steam',
+                      stylist: 'Rahul M.',
+                      feedback: 'The AC vent near Chair 1 was dripping water on my shoe. Please fix the unit.',
+                      resolutionStatus: 'Under Review',
+                      actionTaken: 'Manager called client & maintenance repaired HVAC unit'
+                    }
+                  ].map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-slate-50/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">{item.name}</span>
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{item.phone}</span>
+                          <div className="flex items-center text-amber-500 text-xs">
+                            {Array.from({ length: 5 }).map((_, sIdx) => (
+                              <Star
+                                key={sIdx}
+                                className={`w-3 h-3 ${sIdx < item.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-700'}`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500">• {item.date}</span>
+                        </div>
+
+                        <p className="text-xs text-slate-700 dark:text-slate-300 italic">
+                          &ldquo;{item.feedback}&rdquo;
+                        </p>
+
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                          <span>{item.service} ({item.stylist})</span>
+                          <span>•</span>
+                          <span className="text-teal-600 dark:text-teal-400 font-semibold">{item.actionTaken}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            item.resolutionStatus === 'Resolved'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80'
+                              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80'
+                          }`}
+                        >
+                          {item.resolutionStatus}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToChats?.()}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>WhatsApp</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -372,7 +581,27 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           />
         )}
 
-        {/* Other Subtabs Placeholder (Modules 9 - 14) */}
+        {/* Subtab: Waitlist & Slot Openings (Module 9) */}
+        {currentSubTab === 'waitlist' && (
+          <SalonWaitlistView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            onNavigateToChats={onNavigateToChats}
+            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+          />
+        )}
+
+        {/* Subtab: Loyalty & Packages (Module 10) */}
+        {currentSubTab === 'loyalty' && (
+          <SalonLoyaltyView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            onNavigateToPOS={() => onSubTabChange?.('pos')}
+            onNavigateToChats={onNavigateToChats}
+          />
+        )}
+
+        {/* Other Subtabs Placeholder (Digital Forms & Governance) */}
         {currentSubTab !== 'dashboard' &&
           currentSubTab !== 'services' &&
           currentSubTab !== 'clients' &&
@@ -381,7 +610,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           currentSubTab !== 'pos' &&
           currentSubTab !== 'invoices' &&
           currentSubTab !== 'inventory' &&
-          currentSubTab !== 'expenses' && (
+          currentSubTab !== 'expenses' &&
+          currentSubTab !== 'waitlist' &&
+          currentSubTab !== 'loyalty' && (
           <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
             <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs">
               <Scissors className="w-7 h-7" />

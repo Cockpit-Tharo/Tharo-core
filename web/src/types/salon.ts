@@ -279,5 +279,96 @@ export interface SalonExpenseStats {
   categoryBreakdown: { [category: string]: number };
 }
 
+export interface SalonWaitlistEntry {
+  _id: string;
+  tenantId: string;
+  clientName: string;
+  clientPhone: string;
+  clientId?: string;
+  serviceId?: string;
+  serviceName: string;
+  stylistId?: string;
+  stylistName: string;
+  requestedDate: string;
+  preferredTime: string;
+  notes?: string;
+  status: 'Waiting' | 'Notified' | 'Booked' | 'Cancelled';
+  notifiedAt?: string;
+  notifiedMessage?: string;
+  bookedAppointmentId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonWaitlistStats {
+  total: number;
+  waiting: number;
+  notified: number;
+  booked: number;
+  cancelled: number;
+  fillRate: number;
+}
+
+export interface SalonPackageTemplate {
+  _id: string;
+  tenantId: string;
+  name: string;
+  category: string;
+  description: string;
+  sessionsCount: number;
+  validityDays: number;
+  price: number;
+  originalValue: number;
+  savingsAmount: number;
+  badgeText?: string;
+  servicesIncluded: Array<{ serviceName: string; quantity: number }>;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonActiveClientPackage {
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  membershipTier: string;
+  packageId: string;
+  packageName: string;
+  totalSessions: number;
+  remainingSessions: number;
+  purchasedAt?: string;
+  expiryDate?: string;
+  isActive: boolean;
+}
+
+export interface SalonLoyaltySummary {
+  totalClients: number;
+  totalPointsOutstanding: number;
+  totalWalletBalance: number;
+  tierCounts: {
+    Platinum: number;
+    Gold: number;
+    Silver: number;
+    None: number;
+  };
+  activePackagesCount: number;
+  totalPackagesEnrolled: number;
+  templatesCount: number;
+}
+
+export interface SalonReviewFeedback {
+  id: string;
+  clientName: string;
+  clientPhone: string;
+  stylistName: string;
+  serviceName: string;
+  rating: number; // 1-5
+  feedbackText: string;
+  date: string;
+  status: 'intercepted_private' | 'resolved' | 'google_published';
+  divertedFromGoogle: boolean;
+}
+
+
 
 
