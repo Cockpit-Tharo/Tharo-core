@@ -530,33 +530,38 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 34. Unified Salon & Wellness OS (Modules 1–8) & Browser Reload Persistence
-* **Author / Contributor**: Khush Jain (KhushJ-17)
-* **Date**: 03 November 2026 16:00 IST
+### 35. Dynamic Vertical Adapter Registry, Context Isolation, Hydration Stability & Odontogram Ergonomics
+* **Author / Contributor**: Himank Lalani
+* **Date**: 04 November 2026
 * **What was added**:
-  * **Unified Salon & Wellness OS Core Adapter (`SalonHubView.tsx`, `salonRouter.ts`)**:
-    * Clean modular adapter architecture built directly into Tharo Core with zero regression to Dental Clinic ERP.
-    * **Module 1: Treatment Menu & Services (`services`)**: Multi-category salon service catalog, pricing, cost price, duration, and stylist commission rates.
-    * **Module 2: Client CRM & Treatment History (`clients`)**: VIP/Regular segmentation, color formulas, patch test allergy alerts, packages, and historical visit ledger.
-    * **Module 3: Stylist Stations & Booking Grid (`schedule`)**: Multi-chair station timeline, real-time client status in chair, and appointment status workflow.
-    * **Module 4: Staff Attendance & Commissions (`staff`)**: Attendance roster, live punch clock, commission calculations, and monthly salary payout pools.
-    * **Module 5: Point of Sale (POS) Checkout (`pos`)**: Quick service/product cart, multi-payment tender (Cash, Card, UPI, Wallet, Split), instant inventory stock deduction, and WhatsApp billing.
-    * **Module 6: Invoices & GST Billing (`invoices`)**: CGST/SGST tax breakdown, thermal print receipts, WhatsApp receipt dispatch, and CSV tax reporting.
-    * **Module 7: Inventory & Product Stock (`inventory`)**: Retail & backbar supply tracking, low-stock threshold monitoring, quick inline stock adjustment, and mobile app-inspired iOS/WhatsApp numerical alert badge with quick-restock popover.
-    * **Module 8: Operational Expenses & Cash Flow Tracker (`expenses`)**: Rent, utilities, supplies, petty cash drawer, and maintenance ledger with category distribution visualizer, KPI pulse cards, and CSV ledger export.
-  * **Seamless Active Vertical, Tab & Subtab Persistence (`page.tsx`)**:
-    * Dual-layer persistence using `localStorage` and non-reloading URL query synchronization (`window.history.replaceState`).
-    * Full state restoration across browser reloads (F5 / Chrome reload) ensuring the active vertical (Salon or Clinic) and active subtabs persist seamlessly without hydration mismatch warnings.
+  * **Dynamic Vertical Adapter Registry Architecture (`web/src/config/verticals/`)**:
+    * Created a type-safe vertical registry configuration module (`types.ts`, `dentalConfig.tsx`, `salonConfig.tsx`, `realEstateConfig.tsx`, `index.ts`).
+    * Configured vertical identities (`id`, `displayName`, `tagline`, `terminology`, `defaultBranches`, `defaultStaff`, `defaultRoles`, and `navPages`) for Dental Practices, Luxury Salons, and Real Estate Agencies.
+    * Dynamically decoupled navigation rails (`FloatingNavRail.tsx`), role-based access profiles (`UserProfileModal.tsx`), and branch context models (`BranchContext.tsx`) from hardcoded dental assumptions.
+  * **Vertical Context Isolation & Dedicated Seeders (`kernel-os/src/core/salon/salonRouter.ts`)**:
+    * Implemented dedicated mock seeder endpoint `POST /api/salon/seed-mock?reset=true` seeding isolated luxury salon mock data (haircut/color services, stylists, stations, expenses, POS transactions) without mutating clinical dental tables.
+    * Upgraded system audit logging (`kernel-os/src/core/logging/auditLogger.ts` and `adminRouter.ts`) with vertical tagging (`vertical: 'dental' | 'salon' | 'real_estate' | 'core'`) and query filtering (`GET /api/admin/system-logs?vertical=...`).
+    * Added vertical filter pill controls to `SystemLogsModal.tsx` allowing developers and operations engineers to audit logs partitioned per business vertical.
+  * **Super Admin Control Centre Hub View Default (`Header.tsx`, `UserProfileModal.tsx`)**:
+    * Updated "Go to Profile" click handlers to open the 6-module Super Admin Control Centre hub view (`activeSection: null`) rather than locking directly into Personal Profile.
+    * Ensured terminology across Profile cards dynamically adapts to the active vertical (e.g. "Salon & Organisation", "Dental Clinic & Practice", "Real Estate Agency").
+  * **SSR & Client Hydration Failure Resolution (`BranchContext.tsx`, `page.tsx`)**:
+    * Eliminated client-server hydration mismatch caused by synchronous `localStorage` reads inside `useState` lazy initializers.
+    * Initialized `internalVertical`, `branches`, `staff`, and `roles` deterministically with static default templates on both server and initial client evaluation.
+    * Shifted persisted storage synchronization into client-side `useEffect` post-mount hooks, resolving Next.js Turbopack hydration failures.
+  * **FDI Odontogram Panoramic Dual Arch Scaling & Mobile Selection Popup (`FdiOdontogramInteractive.tsx`)**:
+    * Re-architected desktop and tablet dual-arch dental chart with responsive `flex-col xl:flex-row` layout and fluid SVG tooth sizing (`w-4` to `w-7`), eliminating horizontal overflow and preventing margin clipping of teeth 18 and 28.
+    * Upgraded mobile tooth selection flow: clicking any tooth immediately opens the 5-surface condition and billing tray inspector bottom sheet popup (`isMobileInspectorOpen = true`), removing the need for clinicians to manually scroll to the bottom of the page.
 * **Why it was added**:
-  * Transforms Tharo Core into a multi-vertical operational platform supporting both Dental Practices and High-End Salons & Wellness Studios with shared CRM, communication engine, and billing infrastructure.
-  * Eliminates reload resets where users working in Salon OS were jarringly thrown back into Dental Clinic on page refresh.
+  * Prevents hardcoded single-vertical cross-contamination as partner teams scale development of Dental, Salon, and upcoming Real Estate adapters simultaneously.
+  * Ensures zero hydration warnings, clean multi-branch profile management, and smooth clinician ergonomics on mobile and tablet screens.
 * **Decision Rationale**:
-  * Isolated models (`models/salon/*`) and router (`core/salon/salonRouter.ts`) ensure complete backend isolation from clinical practice schemas while sharing the central multi-tenant authentication engine.
-  * Standardized subtab design system returning `<div className="space-y-5 animate-in fade-in duration-200">` under `SalonHubView`'s master header guarantees zero duplicate headers and zero nested scrollbars across all sub-views.
+  * Registry pattern decouples core WhatsApp and CRM primitives from vertical-specific workflows, allowing new verticals (like Real Estate) to be onboarded with pure configuration objects.
+  * Two-pass hydration pattern ensures static HTML generated during SSR exactly matches initial client DOM before localStorage hydration occurs, satisfying React 19 / Turbopack hydration invariants.
 
 ---
 
-### 35. Salon & Wellness OS Native Mobile Interface Polish & Touch Optimization
+### 36. Salon & Wellness OS Native Mobile Interface Polish & Touch Optimization
 * **Author / Contributor**: Khush Jain (KhushJ-17)
 * **Date**: 04 November 2026 12:45 IST
 * **What was added**:
@@ -575,9 +580,9 @@ All team members contributing to Tharo Core must append their entries adhering t
     * Station column sizing updated to fluid `w-[85vw] sm:w-80` allowing comfortable viewport fitting with subtle peek-ahead to encourage horizontal touch swipe.
     * Mobile date input constrained to prevent width-overflow on mobile Safari and Chrome; header title and back buttons optimized for 360px–430px viewports.
 * **Why it was added**:
-    * Salon floor managers, receptionists, and stylists routinely operate on smartphones and portable POS tablets. This delivers an ergonomic, 100% native mobile app feel with zero table truncation and zero scroll friction before beginning Module 9.
+  * Salon floor managers, receptionists, and stylists routinely operate on smartphones and portable POS tablets. This delivers an ergonomic, 100% native mobile app feel with zero table truncation and zero scroll friction before beginning Module 9.
 * **Decision Rationale**:
-    * Responsive card wrappers (`sm:hidden` + `hidden sm:block`) maintain maximum data density on laptops/desktops while providing thumb-friendly tap targets on mobile without complex client-side device branching.
+  * Responsive card wrappers (`sm:hidden` + `hidden sm:block`) maintain maximum data density on laptops/desktops while providing thumb-friendly tap targets on mobile without complex client-side device branching.
 
 ---
 
