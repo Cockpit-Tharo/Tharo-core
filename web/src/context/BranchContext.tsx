@@ -61,16 +61,7 @@ export interface BranchProviderProps {
   onVerticalChange?: (vertical: IndustryVerticalId) => void;
 }
 
-function getInitialBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem(`tharo_branches_${verticalId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-  }
+function getDefaultBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
   const cfg = getVerticalConfig(verticalId);
   return cfg.defaultBranches.map((b) => ({
     id: b.id,
@@ -99,16 +90,20 @@ function getInitialBranchesForVertical(verticalId: IndustryVerticalId): DentalBr
   }));
 }
 
-function getInitialStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[] {
+function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
   if (typeof window !== 'undefined') {
     try {
-      const saved = localStorage.getItem(`tharo_staff_${verticalId}`);
+      const saved = localStorage.getItem(`tharo_branches_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {}
   }
+  return getDefaultBranchesForVertical(verticalId);
+}
+
+function getDefaultStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[] {
   const cfg = getVerticalConfig(verticalId);
   return cfg.defaultStaff.map((s) => ({
     id: s.id,
@@ -129,16 +124,20 @@ function getInitialStaffForVertical(verticalId: IndustryVerticalId): DentalStaff
   }));
 }
 
-function getInitialRolesForVertical(verticalId: IndustryVerticalId): DentalRole[] {
+function getStoredStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[] {
   if (typeof window !== 'undefined') {
     try {
-      const saved = localStorage.getItem(`tharo_roles_${verticalId}`);
+      const saved = localStorage.getItem(`tharo_staff_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {}
   }
+  return getDefaultStaffForVertical(verticalId);
+}
+
+function getDefaultRolesForVertical(verticalId: IndustryVerticalId): DentalRole[] {
   const cfg = getVerticalConfig(verticalId);
   return cfg.defaultRoles.map((r) => ({
     id: r.id,
@@ -155,6 +154,19 @@ function getInitialRolesForVertical(verticalId: IndustryVerticalId): DentalRole[
   }));
 }
 
+function getStoredRolesForVertical(verticalId: IndustryVerticalId): DentalRole[] {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem(`tharo_roles_${verticalId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+  }
+  return getDefaultRolesForVertical(verticalId);
+}
+
 const BranchContext = createContext<BranchContextType | undefined>(undefined);
 
 export const BranchProvider: React.FC<BranchProviderProps> = ({
@@ -162,27 +174,19 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   activeVertical: controlledVertical,
   onVerticalChange
 }) => {
-  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
-        if (stored && ['dental', 'salon', 'real_estate'].includes(stored)) {
-          return stored;
-        }
-      } catch {}
-    }
-    return 'dental';
-  });
+  // Deterministic default initial state prevents SSR / client hydration mismatches
+  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>('dental');
 
   const activeVertical = controlledVertical || internalVertical;
   const verticalConfig = getVerticalConfig(activeVertical);
   const terminology = verticalConfig.terminology;
 
-  const [branches, setBranches] = useState<DentalBranch[]>(() => getInitialBranchesForVertical(activeVertical));
-  const [staff, setStaff] = useState<DentalStaff[]>(() => getInitialStaffForVertical(activeVertical));
-  const [roles, setRoles] = useState<DentalRole[]>(() => getInitialRolesForVertical(activeVertical));
+  // Pure deterministic default states for initial render
+  const [branches, setBranches] = useState<DentalBranch[]>(() => getDefaultBranchesForVertical('dental'));
+  const [staff, setStaff] = useState<DentalStaff[]>(() => getDefaultStaffForVertical('dental'));
+  const [roles, setRoles] = useState<DentalRole[]>(() => getDefaultRolesForVertical('dental'));
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
-    const primary = getInitialBranchesForVertical(activeVertical).find((b) => b.isPrimary);
+    const primary = getDefaultBranchesForVertical('dental').find((b) => b.isPrimary);
     return primary?.id || primary?.branchId || 'branch_calicut';
   });
 
@@ -213,9 +217,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       } catch {}
 
       // Re-hydrate branches, staff, and roles for the newly selected vertical
-      const nextBranches = getInitialBranchesForVertical(newVertical);
-      const nextStaff = getInitialStaffForVertical(newVertical);
-      const nextRoles = getInitialRolesForVertical(newVertical);
+      const nextBranches = getStoredBranchesForVertical(newVertical);
+      const nextStaff = getStoredStaffForVertical(newVertical);
+      const nextRoles = getStoredRolesForVertical(newVertical);
 
       setBranches(nextBranches);
       setStaff(nextStaff);
@@ -235,10 +239,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   useEffect(() => {
     if (controlledVertical && controlledVertical !== internalVertical) {
       setInternalVertical(controlledVertical);
-      const nextBranches = getInitialBranchesForVertical(controlledVertical);
+      const nextBranches = getStoredBranchesForVertical(controlledVertical);
       setBranches(nextBranches);
-      setStaff(getInitialStaffForVertical(controlledVertical));
-      setRoles(getInitialRolesForVertical(controlledVertical));
+      setStaff(getStoredStaffForVertical(controlledVertical));
+      setRoles(getStoredRolesForVertical(controlledVertical));
       const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
       if (primary) {
         setSelectedBranchId(primary.id || primary.branchId || '');
@@ -274,17 +278,43 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     [activeVertical]
   );
 
-  // Hydrate presence status and branch selection from localStorage
+  // Hydrate presence status, active vertical, branch selection and custom data from localStorage post-mount
   useEffect(() => {
     try {
+      let currentActive = activeVertical;
+
+      // 1. Check if an active vertical was stored
+      if (!controlledVertical) {
+        const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
+        if (storedVert && ['dental', 'salon', 'real_estate'].includes(storedVert)) {
+          currentActive = storedVert;
+          setInternalVertical(storedVert);
+        }
+      }
+
+      // 2. Hydrate custom branches/staff/roles for current active vertical
+      const nextBranches = getStoredBranchesForVertical(currentActive);
+      const nextStaff = getStoredStaffForVertical(currentActive);
+      const nextRoles = getStoredRolesForVertical(currentActive);
+      setBranches(nextBranches);
+      setStaff(nextStaff);
+      setRoles(nextRoles);
+
+      const storedBranch = localStorage.getItem('tharo_active_branch_id');
+      if (storedBranch && nextBranches.some(b => b.id === storedBranch || b.branchId === storedBranch)) {
+        setSelectedBranchId(storedBranch);
+      } else {
+        const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
+        if (primary) {
+          setSelectedBranchId(primary.id || primary.branchId || '');
+        }
+      }
+
       const storedStatus = localStorage.getItem('tharo_presence_status') as PresenceStatus | null;
       if (storedStatus && ['online', 'inclinic', 'away', 'offline'].includes(storedStatus)) {
         setLocalPresenceStatus(storedStatus);
       }
-      const storedBranch = localStorage.getItem('tharo_active_branch_id');
-      if (storedBranch) {
-        setSelectedBranchId(storedBranch);
-      }
+
       const storedDemo = localStorage.getItem('tharo_demo_plan') as DemoPlanTier | null;
       if (storedDemo && ['BASIC', 'PRO', 'ULTRA'].includes(storedDemo)) {
         setDemoPlanState(storedDemo);

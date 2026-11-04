@@ -232,19 +232,21 @@ function HomeContent() {
       // Check URL search params or localStorage for vertical, tab, subtab
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        const urlVertical = params.get('vertical') as 'dental' | 'salon' | null;
+        const urlVertical = params.get('vertical') as IndustryVerticalId | null;
         const urlTab = params.get('tab') as TabType | null;
         const urlSubTab = params.get('subtab');
 
-        const storedVertical = localStorage.getItem('tharo_active_vertical') as 'dental' | 'salon' | null;
+        const storedVertical = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
         const storedTab = localStorage.getItem('tharo_active_tab') as TabType | null;
         const storedSalonSubTab = localStorage.getItem('tharo_salon_subtab');
         const storedDentalSubTab = localStorage.getItem('tharo_dental_subtab');
 
         // Determine effective vertical: URL param > localStorage > default ('dental')
-        let effectiveVertical: 'dental' | 'salon' = 'dental';
+        let effectiveVertical: IndustryVerticalId = 'dental';
         if (urlVertical === 'salon' || (!urlVertical && storedVertical === 'salon') || (!urlVertical && !storedVertical && storedTab === 'salon')) {
           effectiveVertical = 'salon';
+        } else if (urlVertical === 'real_estate' || (!urlVertical && storedVertical === 'real_estate') || (!urlVertical && !storedVertical && storedTab === 'real_estate')) {
+          effectiveVertical = 'real_estate';
         } else if (urlVertical === 'dental' || (!urlVertical && storedVertical === 'dental')) {
           effectiveVertical = 'dental';
         }
@@ -256,7 +258,7 @@ function HomeContent() {
         if (urlTab) {
           effectiveTab = urlTab;
         } else if (storedTab) {
-          if (storedTab === 'salon' || storedTab === 'dental') {
+          if (storedTab === 'salon' || storedTab === 'dental' || storedTab === 'real_estate') {
             effectiveTab = effectiveVertical;
           } else {
             effectiveTab = storedTab;
