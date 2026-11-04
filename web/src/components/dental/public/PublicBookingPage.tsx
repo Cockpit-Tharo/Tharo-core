@@ -259,8 +259,8 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
 
   return (
     <div className="public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-teal-500 selection:text-white pb-24 lg:pb-16 overflow-y-auto">
-      {/* ── TOP UTILITY NAVIGATION BAR ── */}
-      <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-[#0d1322]/95 backdrop-blur-md sticky top-0 z-30">
+      {/* ── TOP UTILITY NAVIGATION BAR (DESKTOP ONLY) ── */}
+      <header className="hidden lg:block border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-[#0d1322]/95 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-teal-600 dark:bg-teal-500 text-white flex items-center justify-center font-bold shadow-sm shrink-0">
@@ -270,14 +270,14 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
               <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white leading-tight">
                 {clinic.name}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
                 {clinic.tagline}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
               <ShieldCheck className="w-3.5 h-3.5" />
               Verified Clinic
             </span>
@@ -286,19 +286,62 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
             >
               <Phone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span className="hidden sm:inline">{clinic.phone}</span>
-              <span className="sm:hidden">Call</span>
+              <span>{clinic.phone}</span>
             </a>
           </div>
         </div>
       </header>
 
-      {/* ── MAIN CONTENT: RESPONSIVE TWO-COLUMN WORKSPACE ── */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+      {/* ── MAIN CONTENT: RESPONSIVE WORKSPACE ── */}
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-6 lg:pt-8">
+        
+        {/* ── MOBILE COMPACT CLINIC TRUST CARD (DIRECT & SMALL ON PHONES) ── */}
+        <div className="lg:hidden bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-4 shadow-sm mb-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <div className="w-7 h-7 rounded-lg bg-teal-600 dark:bg-teal-500 text-white flex items-center justify-center font-bold shadow-2xs shrink-0">
+                  <Stethoscope className="w-3.5 h-3.5" />
+                </div>
+                <h1 className="font-bold text-sm text-slate-900 dark:text-white leading-tight truncate">
+                  {clinic.name}
+                </h1>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                  <ShieldCheck className="w-2.5 h-2.5" />
+                  Verified
+                </span>
+              </div>
+
+              {/* Stars & Reviews */}
+              <div className="flex items-center gap-1.5 mt-1 text-[11px]">
+                <div className="flex text-amber-400 shrink-0">
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                </div>
+                <span className="font-bold text-slate-800 dark:text-slate-200">4.9</span>
+                <span className="text-slate-400">(280+ Reviews)</span>
+                <span className="text-slate-300 dark:text-slate-600">•</span>
+                <span className="text-slate-500 dark:text-slate-400 truncate">Mavoor Rd, Calicut</span>
+              </div>
+            </div>
+
+            <a
+              href={`tel:${clinic.phone.replace(/\s+/g, '')}`}
+              className="px-2.5 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+            >
+              <Phone className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+              <span>Call</span>
+            </a>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
-          {/* ── LEFT COLUMN: CLINIC AUTHORITY, DOCTORS & TRUST (SPAN 5) ── */}
-          <aside className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
+          {/* ── LEFT COLUMN: CLINIC AUTHORITY, DOCTORS & TRUST (DESKTOP ONLY) ── */}
+          <aside className="hidden lg:block lg:col-span-5 space-y-5 lg:sticky lg:top-24">
             {/* Primary Clinic Identity Card */}
             <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm">
               <div className="flex items-center gap-1.5 mb-2">
@@ -496,54 +539,59 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
               </div>
             ) : (
               /* ── HIGH-CONVERSION INTAKE FORM ── */
-              <form onSubmit={handleSubmit} className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-7">
+              <form onSubmit={handleSubmit} className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 lg:p-8 shadow-sm space-y-4 sm:space-y-6">
                 
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Request an Appointment Slot
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Select your preferred date, timing window, and reason for visit. The receptionist assigns your exact doctor and chair.
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                      Request an Appointment Slot
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Select your preferred date, timing window, and reason for visit.
+                    </p>
+                  </div>
+                  <span className="hidden sm:inline-block text-[11px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1 rounded-full border border-teal-200 dark:border-teal-800 shrink-0">
+                    No Prepayment
+                  </span>
                 </div>
 
                 {submitError && (
-                  <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2.5">
+                  <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl p-3 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{submitError}</span>
                   </div>
                 )}
 
                 {/* ── 1. PATIENT INFORMATION ── */}
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                     Patient Details
                   </h3>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Full Name <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
-                        <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                         <input
                           type="text"
                           required
                           placeholder="e.g. Ramesh Kumar"
                           value={patientName}
                           onChange={(e) => setPatientName(e.target.value)}
-                          className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                          className="w-full pl-9 pr-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         WhatsApp Phone Number <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
-                        <div className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">
+                        <div className="absolute left-3 top-2 text-xs font-bold text-slate-400">
                           +91
                         </div>
                         <input
@@ -552,16 +600,16 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                           placeholder="98765 43210"
                           value={patientPhone}
                           onChange={(e) => setPatientPhone(e.target.value)}
-                          className="w-full pl-12 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                          className="w-full pl-11 pr-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                         />
                       </div>
-                      <span className="text-[10.5px] text-slate-400 dark:text-slate-500 mt-1 block">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 block">
                         We send your confirmed time slot to this WhatsApp number.
                       </span>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Age
                       </label>
                       <input
@@ -571,21 +619,21 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                         placeholder="28"
                         value={patientAge}
                         onChange={(e) => setPatientAge(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                        className="w-full px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Gender
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                         {(['female', 'male', 'other'] as const).map((g) => (
                           <button
                             key={g}
                             type="button"
                             onClick={() => setPatientGender(g)}
-                            className={`py-2 px-2 rounded-xl text-xs font-semibold capitalize border transition text-center cursor-pointer ${
+                            className={`py-1.5 sm:py-2 px-1.5 rounded-xl text-xs font-semibold capitalize border transition text-center cursor-pointer ${
                               patientGender === g
                                 ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
                                 : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -600,15 +648,15 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 </div>
 
                 {/* ── 2. REASON FOR VISIT / TREATMENT ── */}
-                <div className="space-y-3.5 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                       Reason for Visit / Treatment
                     </h3>
-                    <span className="text-[11px] text-slate-400">Select one</span>
+                    <span className="text-[10.5px] text-slate-400">Select one</span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
                     {clinic.commonServices.map((srv) => {
                       const isSelected = !isOtherService && selectedService === srv;
                       return (
@@ -619,19 +667,19 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                             setSelectedService(srv);
                             setIsOtherService(false);
                           }}
-                          className={`text-left p-3 rounded-xl border text-xs sm:text-sm transition flex items-center justify-between cursor-pointer ${
+                          className={`text-left p-2 sm:p-3 rounded-xl border text-[11px] sm:text-xs transition flex items-center justify-between cursor-pointer ${
                             isSelected
                               ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500 text-teal-900 dark:text-teal-100 font-semibold ring-1 ring-teal-500'
                               : 'border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          <span>{srv}</span>
+                          <span className="truncate">{srv}</span>
                           {isSelected ? (
-                            <div className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0">
-                              <Check className="w-3 h-3" />
+                            <div className="w-4 h-4 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0 ml-1">
+                              <Check className="w-2.5 h-2.5" />
                             </div>
                           ) : (
-                            <div className="w-5 h-5 rounded-full border border-slate-300 dark:border-slate-600 shrink-0" />
+                            <div className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0 ml-1" />
                           )}
                         </button>
                       );
@@ -640,7 +688,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                     <button
                       type="button"
                       onClick={() => setIsOtherService(true)}
-                      className={`text-left p-3 rounded-xl border text-xs sm:text-sm transition flex items-center justify-between cursor-pointer ${
+                      className={`text-left p-2 sm:p-3 rounded-xl border text-[11px] sm:text-xs transition flex items-center justify-between cursor-pointer col-span-2 ${
                         isOtherService
                           ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500 text-teal-900 dark:text-teal-100 font-semibold ring-1 ring-teal-500'
                           : 'border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
@@ -648,41 +696,41 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                     >
                       <span>Other Specific Treatment / Checkup</span>
                       {isOtherService ? (
-                        <div className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3" />
+                        <div className="w-4 h-4 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0 ml-1">
+                          <Check className="w-2.5 h-2.5" />
                         </div>
                       ) : (
-                        <div className="w-5 h-5 rounded-full border border-slate-300 dark:border-slate-600 shrink-0" />
+                        <div className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0 ml-1" />
                       )}
                     </button>
                   </div>
 
                   {isOtherService && (
-                    <div className="mt-2.5">
+                    <div className="mt-2">
                       <input
                         type="text"
                         required={isOtherService}
                         placeholder="Describe your dental symptom (e.g. Broken filling, Gum bleeding, Jaw pain)"
                         value={customService}
                         onChange={(e) => setCustomService(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                       />
                     </div>
                   )}
                 </div>
 
                 {/* ── 3. PREFERRED DATE & PREFERRED SLOT WINDOW ── */}
-                <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+                <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
                   <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                     Preferred Date & Timing Window
                   </h3>
 
                   {/* Date Selector */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Choose Date
                     </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2.5">
+                    <div className="grid grid-cols-4 gap-1.5 sm:gap-2 mb-2">
                       {quickDates.map((qd) => {
                         const isDateSelected = preferredDate === qd.value;
                         return (
@@ -690,15 +738,15 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                             key={qd.value}
                             type="button"
                             onClick={() => setPreferredDate(qd.value)}
-                            className={`p-2.5 rounded-xl text-xs font-semibold border transition text-center cursor-pointer ${
+                            className={`py-1.5 sm:py-2 px-1 rounded-xl text-xs font-semibold border transition text-center cursor-pointer ${
                               isDateSelected
                                 ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
                                 : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                             }`}
                           >
-                            <div className="font-bold">{qd.label}</div>
-                            <div className={`text-[11px] ${isDateSelected ? 'text-teal-100' : 'text-slate-400'}`}>
-                              {formatDateDisplay(qd.value)}
+                            <div className="font-bold text-[11px] sm:text-xs">{qd.label}</div>
+                            <div className={`text-[9.5px] sm:text-[10px] ${isDateSelected ? 'text-teal-100' : 'text-slate-400'}`}>
+                              {formatDateDisplay(qd.value).split(',')[0]}
                             </div>
                           </button>
                         );
@@ -706,24 +754,24 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                     </div>
 
                     <div className="relative">
-                      <Calendar className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                      <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                       <input
                         type="date"
                         min={todayStr}
                         value={preferredDate}
                         onChange={(e) => setPreferredDate(e.target.value)}
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                       />
                     </div>
                   </div>
 
                   {/* Preferred Slot (Morning / Afternoon / Evening) */}
-                  <div className="pt-2">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  <div className="pt-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Preferred Slot Window
                     </label>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
                       {clinic.availableSlots.map((slot) => {
                         const isSelected = preferredSlot === slot.id;
                         const meta = slotMeta[slot.id];
@@ -733,28 +781,28 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                           <div
                             key={slot.id}
                             onClick={() => setPreferredSlot(slot.id)}
-                            className={`p-4 rounded-xl border transition cursor-pointer flex flex-col justify-between ${
+                            className={`p-2.5 sm:p-3.5 rounded-xl border transition cursor-pointer flex flex-col justify-between ${
                               isSelected
                                 ? 'bg-teal-50/80 dark:bg-teal-950/60 border-teal-500 ring-2 ring-teal-500/30 shadow-xs'
                                 : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                             }`}
                           >
                             <div>
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="flex items-center gap-1.5 font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
-                                  <IconComponent className={`w-4 h-4 ${meta.color}`} />
-                                  {slot.label}
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="flex items-center gap-1 font-bold text-[11px] sm:text-xs text-slate-900 dark:text-white">
+                                  <IconComponent className={`w-3.5 h-3.5 ${meta.color} shrink-0`} />
+                                  <span className="truncate">{slot.label.replace(' Slot', '')}</span>
                                 </span>
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                                <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
                                   isSelected ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300 dark:border-slate-600'
                                 }`}>
-                                  {isSelected && <Check className="w-2.5 h-2.5" />}
+                                  {isSelected && <Check className="w-2 h-2" />}
                                 </div>
                               </div>
-                              <div className="text-xs font-bold text-teal-700 dark:text-teal-300 mb-1">
+                              <div className="text-[10px] sm:text-xs font-bold text-teal-700 dark:text-teal-300">
                                 {slot.window}
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                              <p className="text-[9.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-1 hidden sm:block">
                                 {slot.description}
                               </p>
                             </div>
@@ -766,25 +814,25 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 </div>
 
                 {/* ── 4. CLINICAL NOTES (OPTIONAL) ── */}
-                <div className="space-y-2 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+                <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Specific Symptoms or Medical History (Optional)
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="E.g. Severe throbbing pain since 2 days, diabetic, allergic to penicillin..."
+                    placeholder="E.g. Throbbing pain since 2 days, diabetic, allergic to penicillin..."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/60 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition"
                   />
                 </div>
 
-                {/* ── DESKTOP SUBMIT CTA ── */}
-                <div className="pt-2">
+                {/* ── SUBMIT CTA ── */}
+                <div className="pt-1">
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-3.5 px-6 rounded-xl bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-50 cursor-pointer"
+                    className="w-full py-3 sm:py-3.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-50 cursor-pointer"
                   >
                     {submitting ? (
                       <>
@@ -798,8 +846,8 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                       </>
                     )}
                   </button>
-                  <p className="text-center text-[11.5px] text-slate-400 dark:text-slate-500 mt-2.5">
-                    No payment required now. Our receptionist will WhatsApp your exact time and doctor.
+                  <p className="text-center text-[10.5px] sm:text-[11px] text-slate-400 dark:text-slate-500 mt-2">
+                    Zero advance payment. Our receptionist allots your exact time and attending doctor.
                   </p>
                 </div>
               </form>
