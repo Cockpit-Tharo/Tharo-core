@@ -10,3 +10,4 @@ export default async function BookSlugPage({ params }: PageProps) {
 
   return <PublicBookingPage clinicSlug={slug} />;
 }
+

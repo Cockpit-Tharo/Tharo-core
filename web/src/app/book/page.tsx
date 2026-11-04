@@ -8,3 +8,4 @@ export const metadata = {
 export default function BookDefaultPage() {
   return <PublicBookingPage clinicSlug="calicut-dental" />;
 }
+
