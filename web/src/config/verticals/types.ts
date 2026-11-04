@@ -108,3 +108,4 @@ export interface VerticalConfig {
     label: string;
   };
 }
+

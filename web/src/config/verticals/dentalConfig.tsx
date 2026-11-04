@@ -296,3 +296,4 @@ export const dentalConfig: VerticalConfig = {
     label: 'Dental Clinical & Practice'
   }
 };
+

@@ -22,3 +22,4 @@ export function getVerticalConfig(verticalId?: string | null): VerticalConfig {
   }
   return dentalConfig;
 }
+

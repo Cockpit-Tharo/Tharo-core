@@ -304,3 +304,4 @@ export const salonConfig: VerticalConfig = {
     label: 'Salon & Spa Operations'
   }
 };
+

@@ -89,7 +89,8 @@ export const Header: React.FC<HeaderProps> = ({
     demoPlan,
     setDemoPlan,
     openUpgradeModal,
-    isMultiBranch
+    isMultiBranch,
+    terminology
   } = useBranch();
 
   // Developer authorization verification: only authorized developers in development/demo environments
@@ -355,18 +356,18 @@ export const Header: React.FC<HeaderProps> = ({
                           <span className={`w-1.5 h-1.5 rounded-full ${activePresence.dot}`} />
                           <span className="capitalize">{activePresence.label}</span>
                           <span>•</span>
-                          <span className="truncate">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
+                          <span className="truncate">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* ── DROPDOWN ITEM 1: Go to Profile ── */}
+                  {/* ── DROPDOWN ITEM 1: Go to Profile (Opens Control Centre Hub) ── */}
                   <button
                     type="button"
                     onClick={() => {
                       setIsAvatarMenuOpen(false);
-                      onOpenProfile?.('profile');
+                      onOpenProfile?.();
                     }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
                   >
@@ -540,7 +541,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </span>
                           </div>
                           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                            Active: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
+                            Active: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
                           </div>
                         </div>
                       </div>
