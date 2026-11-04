@@ -218,7 +218,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     }
   };
 
-  const handleToothSelect = (toothNum: number, fromMobile: boolean = false) => {
+  const handleToothSelect = (toothNum: number, fromMobile: boolean = true) => {
     setSelectedTooth(toothNum);
     const rec = records[toothNum];
     setEditingNotes(rec?.notes || '');
@@ -724,7 +724,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     return (
       <div 
         key={toothNum}
-        onClick={() => handleToothSelect(toothNum, false)}
+        onClick={() => handleToothSelect(toothNum, true)}
         className={`w-full min-w-0 flex flex-col items-center justify-between rounded-lg sm:rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 sm:p-1 xl:p-1.5 ${
           isSelected 
             ? 'bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-600 dark:border-teal-400 shadow-md ring-2 ring-teal-500/20 z-10' 
@@ -735,7 +735,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           {toothNum}
         </span>
 
-        <div className="relative w-5 h-5 sm:w-6 sm:h-6 xl:w-8 xl:h-8 my-0.5 sm:my-1 flex items-center justify-center shrink-0">
+        <div className="relative w-4 h-4 sm:w-5 sm:h-5 md:w-6 md:h-6 xl:w-7 xl:h-7 my-0.5 sm:my-1 flex items-center justify-center shrink-0">
           <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible">
             {cond === 'crown' && (
               <circle cx="20" cy="20" r="18" fill="none" stroke="#d97706" strokeWidth="2.5" strokeDasharray="3,2" />
@@ -1559,12 +1559,12 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. DESKTOP LAYOUT (hidden lg:flex) */}
-      {/* Dual panoramic arches with right-hand drawer */}
+      {/* 2. DESKTOP & TABLET LAYOUT (hidden lg:flex) */}
+      {/* Dual panoramic arches with responsive drawer (stacked on tablet, side-by-side on desktop) */}
       {/* ========================================================================= */}
-      <div className="hidden lg:flex flex-row gap-4 h-full min-w-0">
+      <div className="hidden lg:flex flex-col xl:flex-row gap-4 h-full min-w-0">
         {/* Left Column: Interactive Dental Arch Chart */}
-        <div className="flex-1 min-w-0 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between overflow-y-auto overflow-x-hidden">
+        <div className="flex-1 min-w-0 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3 sm:p-4 flex flex-col justify-between overflow-y-auto overflow-x-auto">
           <div>
             {/* Odontogram Header & Arch Switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
@@ -1690,7 +1690,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>UPPER LEFT (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2 sm:p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad1.map(renderDesktopToothSvg)}
                   </div>
@@ -1707,7 +1707,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>LOWER LEFT (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2 sm:p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad4.map(renderDesktopToothSvg)}
                   </div>
@@ -1732,7 +1732,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         {/* Right Column: Selected Tooth Diagnostic & Surface Inspector Drawer */}
-        <div className="w-72 xl:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between shrink-0 shadow-sm min-w-0">
+        <div className="w-full xl:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between shrink-0 shadow-sm min-w-0">
           {selectedTooth ? (
             <div className="space-y-4">
               {/* Header with Tooth Number and FDI description */}
