@@ -10,6 +10,7 @@ import {
   Stethoscope,
   Info,
   ChevronDown,
+  ChevronUp,
   Check,
   ZoomIn,
   X,
@@ -148,6 +149,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
   const [editingNotes, setEditingNotes] = useState<string>('');
   const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
   const [traySuccessMsg, setTraySuccessMsg] = useState<string | null>(null);
+  const [isMobileInspectorOpen, setIsMobileInspectorOpen] = useState(false);
 
   // Permanent teeth quadrants
   const quad1 = [18, 17, 16, 15, 14, 13, 12, 11]; // Upper Right
@@ -216,12 +218,15 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     }
   };
 
-  const handleToothSelect = (toothNum: number) => {
+  const handleToothSelect = (toothNum: number, fromMobile: boolean = false) => {
     setSelectedTooth(toothNum);
     const rec = records[toothNum];
     setEditingNotes(rec?.notes || '');
     const isUpper = (toothNum >= 11 && toothNum <= 28) || (toothNum >= 51 && toothNum <= 65);
     setMobileArchTab(isUpper ? 'upper' : 'lower');
+    if (fromMobile) {
+      setIsMobileInspectorOpen(true);
+    }
   };
 
   // Surface click handler
@@ -294,8 +299,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     return (
       <div
         key={toothNum}
-        onClick={() => handleToothSelect(toothNum)}
-        className={`p-2 rounded-2xl flex flex-col items-center justify-between text-center transition cursor-pointer select-none min-h-[96px] ${
+        onClick={() => handleToothSelect(toothNum, true)}
+        className={`w-full min-w-0 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl flex flex-col items-center justify-between text-center transition cursor-pointer select-none min-h-[88px] sm:min-h-[96px] ${
           isSelected
             ? 'bg-teal-50 dark:bg-teal-950/60 border-2 border-teal-600 dark:border-teal-400 shadow-md ring-2 ring-teal-500/20'
             : 'bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-800 hover:border-teal-400'
@@ -394,8 +399,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     return (
       <div 
         key={toothNum}
-        onClick={() => handleToothSelect(toothNum)}
-        className={`flex flex-col items-center justify-between rounded-xl cursor-pointer transition-all duration-150 select-none p-1 min-h-[56px] w-full ${
+        onClick={() => handleToothSelect(toothNum, true)}
+        className={`w-full min-w-0 flex flex-col items-center justify-between rounded-lg sm:rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 sm:p-1 min-h-[52px] sm:min-h-[56px] ${
           isSelected 
             ? 'bg-teal-50 dark:bg-teal-950/60 border-2 border-teal-600 dark:border-teal-400 shadow-sm' 
             : 'bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
@@ -719,19 +724,19 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     return (
       <div 
         key={toothNum}
-        onClick={() => handleToothSelect(toothNum)}
-        className={`flex flex-col items-center justify-between rounded-xl cursor-pointer transition-all duration-150 select-none p-1.5 ${
+        onClick={() => handleToothSelect(toothNum, false)}
+        className={`w-full min-w-0 flex flex-col items-center justify-between rounded-lg sm:rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 sm:p-1 xl:p-1.5 ${
           isSelected 
-            ? 'bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-600 dark:border-teal-400 shadow-md scale-105 z-10' 
+            ? 'bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-600 dark:border-teal-400 shadow-md ring-2 ring-teal-500/20 z-10' 
             : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800'
         }`}
       >
-        <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-400">
+        <span className="text-[8.5px] sm:text-[9.5px] xl:text-[10px] font-mono font-bold text-slate-600 dark:text-slate-400 truncate">
           {toothNum}
         </span>
 
-        <div className="relative w-8 h-8 my-1 flex items-center justify-center shrink-0">
-          <svg viewBox="0 0 40 40" className="w-8 h-8 overflow-visible">
+        <div className="relative w-5 h-5 sm:w-6 sm:h-6 xl:w-8 xl:h-8 my-0.5 sm:my-1 flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible">
             {cond === 'crown' && (
               <circle cx="20" cy="20" r="18" fill="none" stroke="#d97706" strokeWidth="2.5" strokeDasharray="3,2" />
             )}
@@ -766,7 +771,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         <span 
-          className="w-full text-center rounded text-[8px] px-1 py-0.5 font-bold uppercase truncate"
+          className="w-full text-center rounded text-[6.5px] sm:text-[7.5px] xl:text-[8px] px-0.5 py-0.5 font-bold uppercase truncate"
           style={{ 
             color: condColor,
             backgroundColor: `${condColor}18` 
@@ -1166,212 +1171,267 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           )}
         </div>
 
-        {/* ── Mobile Selected Tooth Diagnostic Card with Zoomed Surface Inspector ── */}
-        {selectedTooth ? (
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-2xs space-y-3.5">
-            {/* Tooth Identity Banner with Full Screen Zoom Button */}
-            <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-lg font-black font-mono text-teal-600 dark:text-teal-400">
-                    Tooth #{selectedTooth}
-                  </span>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {getToothFdiName(selectedTooth)}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  {getToothQuadrantDesc(selectedTooth)}
-                </p>
+        {/* ── MOBILE BOTTOM SHEET POPUP FOR TOOTH INSPECTOR & CONDITION CHOOSER ── */}
+        {isMobileInspectorOpen && selectedTooth && (
+          <>
+            {/* Backdrop */}
+            <div
+              className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-50 transition-opacity animate-in fade-in duration-200"
+              onClick={() => setIsMobileInspectorOpen(false)}
+              aria-hidden="true"
+            />
+
+            {/* Slide-in Sheet from Bottom */}
+            <div
+              className="lg:hidden fixed inset-x-0 bottom-0 z-50 max-h-[85vh] bg-white dark:bg-[#0f172a] rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-250 ease-out"
+              role="dialog"
+              aria-modal="true"
+            >
+              {/* Grab Handle */}
+              <div className="pt-2.5 pb-1 flex justify-center shrink-0">
+                <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              {/* Popup Header */}
+              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base font-black font-mono text-teal-600 dark:text-teal-400">
+                      Tooth #{selectedTooth}
+                    </span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                      {getToothFdiName(selectedTooth)}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    {getToothQuadrantDesc(selectedTooth)}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsZoomModalOpen(true)}
+                    className="p-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    title="Full-screen zoom"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileInspectorOpen(false)}
+                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                    title="Close popup"
+                  >
+                    <X className="w-4.5 h-4.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Popup Scrollable Body */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 overscroll-contain">
+                {/* 1. Set Clinical Condition */}
+                <div>
+                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
+                    Select Clinical Condition
+                  </span>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                    {[
+                      { id: 'healthy', label: 'Sound', color: 'text-teal-700 bg-teal-50 dark:bg-teal-950/60 border-teal-500' },
+                      { id: 'caries', label: 'Caries', color: 'text-red-700 bg-red-50 dark:bg-red-950/60 border-red-500' },
+                      { id: 'rct_active', label: 'RCT Active', color: 'text-amber-700 bg-amber-50 dark:bg-amber-950/60 border-amber-500' },
+                      { id: 'rct_done', label: 'RCT Done', color: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500' },
+                      { id: 'crown', label: 'Crown / Cap', color: 'text-yellow-700 bg-yellow-50 dark:bg-yellow-950/60 border-yellow-500' },
+                      { id: 'implant', label: 'Implant', color: 'text-purple-700 bg-purple-50 dark:bg-purple-950/60 border-purple-500' },
+                      { id: 'missing', label: 'Missing (X)', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 border-slate-700' }
+                    ].map((item) => {
+                      const isActive = currentRecord.condition === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleConditionSelect(item.id as ToothClinicalCondition)}
+                          className={`py-2 px-1.5 rounded-xl text-xs font-semibold text-center transition border cursor-pointer ${
+                            isActive
+                              ? `${item.color} font-bold ring-2 ring-current shadow-2xs`
+                              : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 bg-slate-50/50 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Interactive Anatomical 5-Surface Mapper */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      5-Surface Anatomical Chart
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Paint:</span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSurfaceMode('caries')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                          activeSurfaceMode === 'caries' ? 'bg-red-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Caries
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSurfaceMode('restoration_composite')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                          activeSurfaceMode === 'restoration_composite' ? 'bg-blue-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Fill
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSurfaceMode('sound')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                          activeSurfaceMode === 'sound' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 dark:bg-slate-900/60 p-3 rounded-2xl border border-slate-200/60 dark:border-slate-800 flex flex-col items-center">
+                    {renderZoomedToothSvg(selectedTooth, 185)}
+
+                    {/* Surface Touch Buttons */}
+                    <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
+                      {renderSurfaceStatusButton('buccal', 'Buccal (Facial)')}
+                      {renderSurfaceStatusButton('lingual', 'Lingual (Tongue)')}
+                      {renderSurfaceStatusButton('mesial', 'Mesial (Front)')}
+                      {renderSurfaceStatusButton('distal', 'Distal (Back)')}
+                      <div className="col-span-2">
+                        {renderSurfaceStatusButton('occlusal', 'Occlusal / Chewing')}
+                      </div>
+                    </div>
+
+                    <div className="w-full flex items-center justify-between pt-2 text-[10px] text-slate-400">
+                      <span>Paint: <strong className="capitalize text-slate-700 dark:text-slate-300">{activeSurfaceMode.replace('_', ' ')}</strong></span>
+                      <button
+                        type="button"
+                        onClick={handleResetAllSurfaces}
+                        className="text-slate-400 hover:text-red-500 flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset All to Sound</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Quick Procedures Add to Billing Tray */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Add Procedure to Billing Tray
+                    </span>
+                    {traySuccessMsg && (
+                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        {traySuccessMsg}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAddProcedure('RCT', 'Single Visit Endodontic RCT', 3500)}
+                      className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center justify-between border border-teal-200 dark:border-teal-800 transition cursor-pointer"
+                    >
+                      <span>+ Endodontic RCT</span>
+                      <span className="font-mono font-bold">₹3,500</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAddProcedure('CROWN-ZIRC', 'Translucent Zirconia Crown', 8500)}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-between border border-amber-200 dark:border-amber-800 transition cursor-pointer"
+                    >
+                      <span>+ Zirconia Crown</span>
+                      <span className="font-mono font-bold">₹8,500</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAddProcedure('COMPOSITE', '3-Surface Composite Restoration', 1500)}
+                      className="w-full py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center justify-between border border-blue-200 dark:border-blue-800 transition cursor-pointer"
+                    >
+                      <span>+ Composite Filling</span>
+                      <span className="font-mono font-bold">₹1,500</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4. Clinical Diagnosis Notes */}
+                <div>
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+                    Clinical Notes
+                  </span>
+                  <textarea
+                    value={editingNotes}
+                    onChange={(e) => setEditingNotes(e.target.value)}
+                    onBlur={() => {
+                      if (selectedTooth && editingNotes !== currentRecord.notes) {
+                        onUpdateTooth(selectedTooth, { toothNumber: selectedTooth, notes: editingNotes });
+                      }
+                    }}
+                    placeholder="e.g. Deep caries involving pulp. Single visit RCT recommended."
+                    rows={2}
+                    className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
+                  />
+                </div>
+              </div>
+
+              {/* Popup Sticky Done Button */}
+              <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsZoomModalOpen(true)}
-                  className="px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[10px] font-bold flex items-center gap-1 hover:bg-teal-100 transition shadow-2xs"
+                  onClick={() => setIsMobileInspectorOpen(false)}
+                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
                 >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                  <span>Zoom In</span>
+                  Done Charting Tooth #{selectedTooth}
                 </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Floating Sticky Bottom Bar on Mobile when Popup is Closed */}
+        {!isMobileInspectorOpen && selectedTooth && (
+          <div className="lg:hidden fixed bottom-4 inset-x-3 z-40 animate-in fade-in slide-in-from-bottom duration-200">
+            <button
+              type="button"
+              onClick={() => setIsMobileInspectorOpen(true)}
+              className="w-full bg-[#0f172a] dark:bg-slate-800 text-white rounded-2xl py-2.5 px-4 shadow-xl border border-white/10 flex items-center justify-between font-bold text-xs cursor-pointer active:scale-98 transition"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-400 shrink-0 animate-pulse" />
+                <span className="truncate">Tooth #{selectedTooth} • {getToothShortName(selectedTooth)}</span>
                 <span 
-                  className="px-2 py-1 rounded text-[10px] font-bold uppercase shrink-0"
+                  className="text-[9px] px-1.5 py-0.5 rounded font-mono uppercase"
                   style={{ 
                     color: getConditionColor(currentRecord.condition),
-                    backgroundColor: `${getConditionColor(currentRecord.condition)}18` 
+                    backgroundColor: `${getConditionColor(currentRecord.condition)}25`
                   }}
                 >
                   {currentRecord.condition.replace('_', ' ')}
                 </span>
               </div>
-            </div>
-
-            {/* Quick Condition Selector */}
-            <div>
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
-                Set Clinical Condition
-              </span>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                {[
-                  { id: 'healthy', label: 'Sound', color: 'text-teal-700 bg-teal-50 dark:bg-teal-950/60 border-teal-500' },
-                  { id: 'caries', label: 'Caries', color: 'text-red-700 bg-red-50 dark:bg-red-950/60 border-red-500' },
-                  { id: 'rct_active', label: 'RCT Active', color: 'text-amber-700 bg-amber-50 dark:bg-amber-950/60 border-amber-500' },
-                  { id: 'rct_done', label: 'RCT Done', color: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500' },
-                  { id: 'crown', label: 'Crown / Cap', color: 'text-yellow-700 bg-yellow-50 dark:bg-yellow-950/60 border-yellow-500' },
-                  { id: 'implant', label: 'Implant', color: 'text-purple-700 bg-purple-50 dark:bg-purple-950/60 border-purple-500' },
-                  { id: 'missing', label: 'Missing (✕)', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 border-slate-700' }
-                ].map((item) => {
-                  const isActive = currentRecord.condition === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleConditionSelect(item.id as ToothClinicalCondition)}
-                      className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold text-center transition border ${
-                        isActive
-                          ? `${item.color} font-bold ring-1 ring-current shadow-2xs`
-                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 bg-slate-50/50 hover:bg-slate-100'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-1 text-teal-400 text-xs shrink-0 pl-2">
+                <span>Inspect / Chart</span>
+                <ChevronUp className="w-4 h-4" />
               </div>
-            </div>
-
-            {/* ── Zoomed Anatomical Surface Inspector (Inline) ── */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Surface Chart (Tap Quadrant to Mark)
-                </span>
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-slate-400">Paint:</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSurfaceMode('caries')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
-                      activeSurfaceMode === 'caries' ? 'bg-red-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Caries
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSurfaceMode('restoration_composite')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
-                      activeSurfaceMode === 'restoration_composite' ? 'bg-blue-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Fill
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSurfaceMode('sound')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
-                      activeSurfaceMode === 'sound' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-
-              {/* Giant Zoomed Interactive Tooth Canvas */}
-              <div className="bg-slate-50 dark:bg-slate-900/60 p-3 rounded-2xl border border-slate-200/60 dark:border-slate-800 flex flex-col items-center">
-                {renderZoomedToothSvg(selectedTooth, 195)}
-
-                {/* Surface Status Matrix (Direct touch buttons with color dots) */}
-                <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
-                  {renderSurfaceStatusButton('buccal', 'Buccal')}
-                  {renderSurfaceStatusButton('lingual', 'Lingual')}
-                  {renderSurfaceStatusButton('mesial', 'Mesial')}
-                  {renderSurfaceStatusButton('distal', 'Distal')}
-                  <div className="col-span-2">
-                    {renderSurfaceStatusButton('occlusal', 'Occlusal / Chewing')}
-                  </div>
-                </div>
-
-                <div className="w-full flex items-center justify-between pt-2 text-[10px] text-slate-400">
-                  <span>Active Paint: <strong className="capitalize text-slate-700 dark:text-slate-300">{activeSurfaceMode.replace('_', ' ')}</strong></span>
-                  <button
-                    type="button"
-                    onClick={handleResetAllSurfaces}
-                    className="text-slate-400 hover:text-red-500 flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Reset All to Sound</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Procedures to Treatment Tray */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Add Procedure to Billing Tray
-                </span>
-                {traySuccessMsg && (
-                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    {traySuccessMsg}
-                  </span>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleQuickAddProcedure('RCT', 'Single Visit Endodontic RCT', 3500)}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center justify-between border border-teal-200 dark:border-teal-800 transition cursor-pointer"
-                >
-                  <span>+ Endodontic RCT</span>
-                  <span className="font-mono font-bold">₹3,500</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleQuickAddProcedure('CROWN-ZIRC', 'Translucent Zirconia Crown', 8500)}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-between border border-amber-200 dark:border-amber-800 transition cursor-pointer"
-                >
-                  <span>+ Zirconia Crown</span>
-                  <span className="font-mono font-bold">₹8,500</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleQuickAddProcedure('COMPOSITE', '3-Surface Composite Restoration', 1500)}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center justify-between border border-blue-200 dark:border-blue-800 transition cursor-pointer"
-                >
-                  <span>+ Composite Filling</span>
-                  <span className="font-mono font-bold">₹1,500</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Clinical Diagnosis Notes */}
-            <div>
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
-                Clinical Notes
-              </span>
-              <textarea
-                value={editingNotes}
-                onChange={(e) => setEditingNotes(e.target.value)}
-                onBlur={() => {
-                  if (selectedTooth && editingNotes !== currentRecord.notes) {
-                    onUpdateTooth(selectedTooth, { toothNumber: selectedTooth, notes: editingNotes });
-                  }
-                }}
-                placeholder="e.g. Deep caries involving pulp. Single visit RCT recommended."
-                rows={2}
-                className="w-full text-xs px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 text-center text-slate-400 space-y-1.5">
-            <Stethoscope className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
-            <p className="text-xs">Tap any tooth on the arch above to chart conditions and surfaces.</p>
+            </button>
           </div>
         )}
 
@@ -1502,9 +1562,9 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
       {/* 2. DESKTOP LAYOUT (hidden lg:flex) */}
       {/* Dual panoramic arches with right-hand drawer */}
       {/* ========================================================================= */}
-      <div className="hidden lg:flex flex-row gap-4 h-full">
+      <div className="hidden lg:flex flex-row gap-4 h-full min-w-0">
         {/* Left Column: Interactive Dental Arch Chart */}
-        <div className="flex-1 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between overflow-y-auto">
+        <div className="flex-1 min-w-0 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between overflow-y-auto overflow-x-hidden">
           <div>
             {/* Odontogram Header & Arch Switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
@@ -1617,41 +1677,41 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-900 dark:bg-slate-200" />
-                <span>Missing (✕)</span>
+                <span>Missing (X)</span>
               </span>
             </div>
 
             {/* Dental Arch Grid (Desktop Dual Arch) */}
-            <div className="space-y-4 my-2">
+            <div className="space-y-4 my-2 w-full min-w-0">
               {/* UPPER ARCH (Maxilla) */}
-              <div>
+              <div className="w-full min-w-0">
                 <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
                   <span>UPPER RIGHT (Quad {archMode === 'permanent' ? '1' : '5'})</span>
                   <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>UPPER LEFT (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60">
-                  <div className="flex justify-end gap-1">
+                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2 sm:p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad1.map(renderDesktopToothSvg)}
                   </div>
-                  <div className="flex justify-start gap-1 border-l border-dashed border-teal-500/40 pl-2">
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0 border-l border-dashed border-teal-500/40 pl-1 sm:pl-2`}>
                     {currentQuad2.map(renderDesktopToothSvg)}
                   </div>
                 </div>
               </div>
 
               {/* LOWER ARCH (Mandible) */}
-              <div>
+              <div className="w-full min-w-0">
                 <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
                   <span>LOWER RIGHT (Quad {archMode === 'permanent' ? '4' : '8'})</span>
                   <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>LOWER LEFT (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60">
-                  <div className="flex justify-end gap-1">
+                <div className="grid grid-cols-2 gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-2 sm:p-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad4.map(renderDesktopToothSvg)}
                   </div>
-                  <div className="flex justify-start gap-1 border-l border-dashed border-teal-500/40 pl-2">
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0 border-l border-dashed border-teal-500/40 pl-1 sm:pl-2`}>
                     {currentQuad3.map(renderDesktopToothSvg)}
                   </div>
                 </div>
@@ -1660,19 +1720,19 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </div>
 
           {/* Clinical Disclaimer & Odontogram Status Bar */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <div className="flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>FDI Two-Digit Dental Chart conforms to Indian Dental Council & FDI World Dental Federation specifications.</span>
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span className="truncate">FDI Two-Digit Dental Chart conforms to Indian Dental Council & FDI World Dental Federation specifications.</span>
             </div>
-            <div className="font-mono text-[11px]">
+            <div className="font-mono text-[11px] shrink-0">
               Selected: <strong className="text-slate-800 dark:text-slate-200">#{selectedTooth || 'None'}</strong>
             </div>
           </div>
         </div>
 
         {/* Right Column: Selected Tooth Diagnostic & Surface Inspector Drawer */}
-        <div className="w-full lg:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between shrink-0 shadow-sm">
+        <div className="w-72 xl:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between shrink-0 shadow-sm min-w-0">
           {selectedTooth ? (
             <div className="space-y-4">
               {/* Header with Tooth Number and FDI description */}

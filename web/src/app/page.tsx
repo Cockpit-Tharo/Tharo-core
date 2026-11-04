@@ -26,6 +26,8 @@ import { ClientResolutionAlertBanner } from '@/components/notifications/ClientRe
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { BranchProvider, useBranch } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
+import { getVerticalConfig } from '@/config/verticals';
+import { IndustryVerticalId } from '@/config/verticals/types';
 import { MessageSquare, Users, FileText, Calendar, Megaphone, Play, Plug, Workflow, Sparkles, ArrowRight } from 'lucide-react';
 
 function GlobalUpgradePlanModal() {
@@ -34,7 +36,7 @@ function GlobalUpgradePlanModal() {
 }
 
 function HomeContent() {
-  const [activeVertical, setActiveVertical] = useState<'dental' | 'salon'>('dental');
+  const { activeVertical, setActiveVertical } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('dental');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
@@ -90,7 +92,7 @@ function HomeContent() {
   }>>([]);
 
   const syncUrlAndStorage = (
-    vert: 'dental' | 'salon',
+    vert: IndustryVerticalId,
     tab: TabType,
     subTab?: string
   ) => {
@@ -142,7 +144,7 @@ function HomeContent() {
     const currentSub = activeVertical === 'salon' ? salonSubTab : dentalSubTab;
     pushNavState(activeTab, currentSub, activeCustomer);
     setActiveTab(newTab);
-    const vert: 'dental' | 'salon' = newTab === 'salon' ? 'salon' : (newTab === 'dental' ? 'dental' : activeVertical);
+    const vert: IndustryVerticalId = newTab === 'salon' ? 'salon' : (newTab === 'dental' ? 'dental' : activeVertical);
     if (newTab === 'salon' || newTab === 'dental') {
       setActiveVertical(vert);
     }
@@ -175,7 +177,7 @@ function HomeContent() {
       const previous = navHistory[navHistory.length - 1];
       setNavHistory((prev) => prev.slice(0, -1));
       setActiveTab(previous.tab);
-      const vert: 'dental' | 'salon' = previous.tab === 'salon' ? 'salon' : (previous.tab === 'dental' ? 'dental' : activeVertical);
+      const vert: IndustryVerticalId = previous.tab === 'salon' ? 'salon' : (previous.tab === 'dental' ? 'dental' : activeVertical);
       setActiveVertical(vert);
       if (previous.dentalSubTab) {
         if (vert === 'salon') {
@@ -389,12 +391,14 @@ function HomeContent() {
       await apiClient('/api/dev/seed-demo', { method: 'POST' });
       await getAuthToken(true);
       await fetchTenantData(true);
+
+      const vertical = getVerticalConfig(activeVertical);
       try {
-        await apiClient('/api/dental/seed-mock?reset=true', { method: 'POST' });
+        await apiClient(`${vertical.seeder.endpoint}${vertical.seeder.resetParam}`, { method: 'POST' });
       } catch (e) {
-        console.warn('Dental seed-mock note:', e);
+        console.warn(`${vertical.displayName} seeder note:`, e);
       }
-      setSeedNotice('Demo data loaded successfully. All mock data, templates and conversations ready.');
+      setSeedNotice(`${vertical.displayName} demo data loaded successfully. All mock data, templates and conversations ready.`);
       setTimeout(() => setSeedNotice(null), 4000);
       if (typeof window !== 'undefined') {
         window.location.reload();
@@ -498,9 +502,10 @@ function HomeContent() {
         activeVertical={activeVertical}
         onVerticalChange={(vert) => {
           setActiveVertical(vert);
-          setActiveTab(vert);
+          const targetTab: TabType = vert === 'salon' ? 'salon' : (vert === 'dental' ? 'dental' : 'real_estate');
+          setActiveTab(targetTab);
           const currentSub = vert === 'salon' ? salonSubTab : dentalSubTab;
-          syncUrlAndStorage(vert, vert, currentSub);
+          syncUrlAndStorage(vert, targetTab, currentSub);
         }}
         dentalSubTab={dentalSubTab}
         onDentalSubTabChange={handleNavigateDentalSubTab}
@@ -792,6 +797,7 @@ function HomeContent() {
           isOpen={isSystemLogsOpen}
           onClose={() => setIsSystemLogsOpen(false)}
           isDarkMode={isDarkMode}
+          initialVertical={activeVertical}
         />
 
         {/* Pipo AI: Silent Voice-to-Action Copilot (Alt+V) */}

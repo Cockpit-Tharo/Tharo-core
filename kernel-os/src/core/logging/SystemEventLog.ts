@@ -11,12 +11,15 @@ export type LogCategory =
   | 'WEBHOOK' 
   | 'BROADCAST' 
   | 'CLINICAL' 
+  | 'SALON'
+  | 'REAL_ESTATE'
   | 'SYSTEM';
 
 export interface ISystemEventLog extends Document {
   timestamp: Date;
   level: LogLevel;
   category: LogCategory;
+  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantId?: mongoose.Types.ObjectId | null;
@@ -64,8 +67,14 @@ const SystemEventLogSchema = new Schema<ISystemEventLog>({
   },
   category: { 
     type: String, 
-    enum: ['AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'RESILIENCE', 'WEBHOOK', 'BROADCAST', 'CLINICAL', 'SYSTEM'], 
+    enum: ['AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'RESILIENCE', 'WEBHOOK', 'BROADCAST', 'CLINICAL', 'SALON', 'REAL_ESTATE', 'SYSTEM'], 
     required: true, 
+    index: true 
+  },
+  vertical: { 
+    type: String, 
+    enum: ['dental', 'salon', 'real_estate', 'core'], 
+    default: 'core', 
     index: true 
   },
   action: { type: String, required: true, index: true },

@@ -146,7 +146,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     currentBranch,
     selectedBranchId,
     presenceStatus,
-    setPresenceStatus
+    setPresenceStatus,
+    activeVertical,
+    terminology,
+    verticalConfig
   } = useBranch();
 
   const [activeSection, setActiveSection] = useState<SectionId | null>(initialSection);
@@ -167,6 +170,51 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     }
   }, [isOpen, initialSection]);
 
+  const navCards = useMemo<NavCard[]>(() => [
+    {
+      id: 'profile',
+      title: 'Personal Profile',
+      subtitle: 'Admin identity, contact verification, dynamic initials & profile appearance.',
+      icon: <User className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
+      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+    },
+    {
+      id: 'roles',
+      title: 'Roles & Permissions',
+      subtitle: `${terminology.staffLabelPlural} directory, role editor, ${verticalConfig.permissionModules.length}-module permissions & invitations.`,
+      icon: <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />,
+      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800'
+    },
+    {
+      id: 'clinic',
+      title: terminology.orgLabelFull,
+      subtitle: `${terminology.orgLabel} identity, multi-branch topology, 7-step branch creation & legal compliance.`,
+      icon: <Building2 className="w-5 h-5 text-sky-600 dark:text-sky-400" />,
+      iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
+    },
+    {
+      id: 'integrations',
+      title: 'Integrations & Communication',
+      subtitle: 'Meta WhatsApp WABA, messaging limits, API registry & webhooks.',
+      icon: <MessageSquare className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
+      iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+    },
+    {
+      id: 'billing',
+      title: 'Billing & Subscription',
+      subtitle: 'Current plan, branch quotas, prepaid credits, usage & invoices.',
+      icon: <Wallet className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
+      iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+    },
+    {
+      id: 'security',
+      title: 'Security & Privacy',
+      subtitle: 'Authentication, active sessions, 2FA, data privacy & support access.',
+      icon: <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400" />,
+      iconBg: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+    }
+  ], [terminology, verticalConfig]);
+
   // Close presence menu on outside click
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -182,7 +230,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const presenceLabels: Record<PresenceStatus, { label: string; color: string; dot: string }> = {
     online: { label: 'Online', color: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700', dot: 'bg-emerald-500' },
-    inclinic: { label: 'In Clinic', color: 'text-amber-700 bg-amber-50 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700', dot: 'bg-amber-500' },
+    inclinic: { label: terminology.presenceInOfficeLabel, color: 'text-amber-700 bg-amber-50 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700', dot: 'bg-amber-500' },
     away: { label: 'Away', color: 'text-slate-700 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700', dot: 'bg-slate-400' },
     offline: { label: 'Offline', color: 'text-rose-700 bg-rose-50 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-700', dot: 'bg-rose-500' }
   };
@@ -299,13 +347,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   Super Admin Control Centre
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Select an administrative management module below to configure your clinic ERP.
+                  Select an administrative management module below to configure your {terminology.orgLabel.toLowerCase()} operations.
                 </p>
               </div>
 
               {/* Responsive Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {NAV_CARDS.map((card) => (
+                {navCards.map((card) => (
                   <button
                     key={card.id}
                     type="button"
@@ -357,7 +405,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     Control Centre Module
                   </span>
                   <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    {NAV_CARDS.find((c) => c.id === activeSection)?.title}
+                    {navCards.find((c) => c.id === activeSection)?.title}
                   </div>
                 </div>
               </div>
@@ -413,7 +461,7 @@ function SectionPersonalProfile({
   const [alternateEmail, setAlternateEmail] = useState('aryan.mehta@dentalhospital.org');
   const [primaryMobile, setPrimaryMobile] = useState('+91 98765 43210');
   const [alternateMobile, setAlternateMobile] = useState('+91 98765 43219');
-  const [selectedEmoji, setSelectedEmoji] = useState('👨‍⚕️');
+  const [selectedBadge, setSelectedBadge] = useState('LEAD');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -430,7 +478,7 @@ function SectionPersonalProfile({
     { name: 'Slate Executive', bg: 'from-slate-700 to-slate-900' }
   ];
 
-  const EMOJI_OPTIONS = ['👨‍⚕️', '👩‍⚕️', '🦷', '🏥', '⚡', '🛡️', '🌟', '💼'];
+  const BADGE_OPTIONS = ['LEAD', 'CHIEF', 'MD', 'VIP', 'ADMIN', 'OPS', 'STAR', 'CORE'];
 
   // Dynamic Initials derived live from fullName (Section 6B)
   const liveInitials = useMemo(() => computeInitials(fullName), [fullName]);
@@ -463,7 +511,7 @@ function SectionPersonalProfile({
           primaryMobile,
           alternateEmail,
           alternateMobile,
-          avatarEmoji: selectedEmoji
+          avatarBadge: selectedBadge
         })
       });
       setIsEditing(false);
@@ -505,7 +553,9 @@ function SectionPersonalProfile({
                   {liveInitials}
                 </div>
               )}
-              <span className="absolute -bottom-1 -right-1 text-sm">{selectedEmoji}</span>
+              <span className="absolute -bottom-1 -right-1 text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-md bg-slate-900 text-white border border-white dark:border-slate-800 shadow-2xs tracking-wider">
+                {selectedBadge}
+              </span>
             </div>
 
             <div>
@@ -753,23 +803,25 @@ function SectionPersonalProfile({
           </div>
         </div>
 
-        {/* Emoji Status Badges */}
+        {/* Executive Status Badges */}
         <div className="space-y-2 pt-1">
-          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Emoji Status Badge</div>
+          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Executive Status Badge</div>
           <div className="flex flex-wrap gap-2">
-            {EMOJI_OPTIONS.map((emoji) => (
+            {BADGE_OPTIONS.map((badge) => (
               <button
-                key={emoji}
+                key={badge}
                 type="button"
                 onClick={() => {
-                  setSelectedEmoji(emoji);
+                  setSelectedBadge(badge);
                   onEditChange?.();
                 }}
-                className={`w-8.5 h-8.5 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-sm transition cursor-pointer ${
-                  selectedEmoji === emoji ? 'ring-2 ring-[#008069] bg-emerald-50 dark:bg-emerald-950 scale-105' : 'hover:scale-105'
+                className={`px-3 py-1.5 rounded-xl text-[10.5px] font-extrabold tracking-wider transition cursor-pointer border ${
+                  selectedBadge === badge
+                    ? 'ring-2 ring-[#008069] bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border-emerald-400 scale-105'
+                    : 'bg-slate-100 dark:bg-slate-750 text-slate-700 dark:text-slate-300 border-transparent hover:scale-102'
                 }`}
               >
-                {emoji}
+                {badge}
               </button>
             ))}
           </div>
@@ -836,7 +888,9 @@ function SectionRolesPermissions() {
     inviteStaff,
     createRole,
     updateRole,
-    deleteRole
+    deleteRole,
+    verticalConfig,
+    terminology
   } = useBranch();
 
   // Active view: 'staff' (Directory) or 'roles' (Role Editor)
@@ -863,13 +917,8 @@ function SectionRolesPermissions() {
   const [invitePrivileges, setInvitePrivileges] = useState<string[]>(['View All Branches']);
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
-  // 16 Standard Clinical Modules for Permission Editor (Section 8F)
-  const CLINICAL_MODULES = [
-    'Patient Management', 'Appointments', 'Doctors & Staff', 'Dental Treatment Plans',
-    'Billing & Invoices', 'Payments & Refunds', 'Pharmacy & Inventory', 'Laboratory Management',
-    'CRM & Marketing', 'HR & Payroll', 'Finance & Accounting', 'Reports & Analytics',
-    'Branch Management', 'System Configuration', 'Integrations & APIs', 'Data Export & Backup'
-  ];
+  // Standard Modules for Permission Editor derived dynamically from Active Vertical
+  const permissionModules = verticalConfig.permissionModules;
 
   const PERMISSION_ACTIONS = ['View', 'Create', 'Edit', 'Delete', 'Approve', 'Export', 'Manage'];
 
@@ -905,7 +954,7 @@ function SectionRolesPermissions() {
       setEditorRoleScope('Organisation');
       setEditorBranchScope('All Branches');
       const emptyPerms: Record<string, Record<string, boolean>> = {};
-      CLINICAL_MODULES.forEach((m) => {
+      permissionModules.forEach((m) => {
         emptyPerms[m] = { View: true, Create: false, Edit: false, Delete: false, Approve: false, Export: false, Manage: false };
       });
       setEditorPermissions(emptyPerms);
@@ -1534,17 +1583,17 @@ function SectionRolesPermissions() {
                 </div>
               </div>
 
-              {/* 16-Module Grouped Permission Grid (Section 8F: Desktop 2-Col, Mobile 1-Col) */}
+              {/* Module Grouped Permission Grid */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-                    16 Clinical & Administrative Modules Permission Grid
+                    {permissionModules.length} {terminology.orgLabel} & Administrative Modules Permission Grid
                   </h5>
                   <span className="text-[10px] text-slate-400">Click actions to toggle privileges</span>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  {CLINICAL_MODULES.map((module) => {
+                  {permissionModules.map((module) => {
                     const modPerms = editorPermissions[module] || {};
                     const isAll = PERMISSION_ACTIONS.every((a) => modPerms[a]);
 
@@ -1666,24 +1715,25 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     updateBranch,
     deleteBranch,
     openUpgradeModal,
-    demoPlan
+    demoPlan,
+    terminology,
+    verticalConfig
   } = useBranch();
 
   // Wizard state: false (list view) or step number 1 to 7
   const [wizardStep, setWizardStep] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // 7-Step Branch Form State (Section 9B)
+  // 7-Step Branch Form State
   // Step 1: Identity
   const [formName, setFormName] = useState('');
   const [formDisplayName, setFormDisplayName] = useState('');
   const [formCode, setFormCode] = useState('');
   const [formType, setFormType] = useState<'Flagship' | 'Satellite' | 'Specialist' | 'Express'>('Satellite');
   const [formDescription, setFormDescription] = useState('');
-  const [formEmoji, setFormEmoji] = useState('🏥');
 
   // Step 2: Legal & Tax
-  const [formLegalName, setFormLegalName] = useState('ABC Dental Healthcare LLP');
+  const [formLegalName, setFormLegalName] = useState(terminology.orgEntityNameDefault);
   const [formGstin, setFormGstin] = useState('');
   const [formPan, setFormPan] = useState('');
   const [formClinicRegNo, setFormClinicRegNo] = useState('');
@@ -1707,13 +1757,13 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 
   // Step 5: Operations
   const [formManager, setFormManager] = useState('');
-  const [formChairs, setFormChairs] = useState(3);
+  const [formUnits, setFormUnits] = useState(3);
   const [formWorkingHours, setFormWorkingHours] = useState('Mon-Sat: 09:00 AM - 08:00 PM');
   const [formWeeklyHolidays, setFormWeeklyHolidays] = useState('Sunday');
 
   // Step 6: Documents
   const [uploadedDocs, setUploadedDocs] = useState<Array<{ name: string; type: string }>>([
-    { name: 'Clinic_Establishment_Registration.pdf', type: 'PDF' },
+    { name: `${terminology.orgLabel}_Establishment_Registration.pdf`, type: 'PDF' },
     { name: 'GSTIN_Registration_Certificate.pdf', type: 'PDF' }
   ]);
 
@@ -1742,15 +1792,17 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
       code: formCode || `BR-${branches.length + 1}`,
       type: formType,
       address: fullAddress,
-      city: formCity || 'Kerala',
+      city: formCity || 'Calicut',
       state: formState || 'Kerala',
       pincode: formPincode,
       country: formCountry,
       phone: formPhone,
       alternatePhone: formAltPhone,
       email: formEmail,
-      branchManager: formManager || 'Dr. Aryan Mehta',
-      chairsCount: formChairs,
+      branchManager: formManager || terminology.leadStaffDesignation,
+      chairsCount: formUnits,
+      stationsCount: formUnits,
+      unitsCount: formUnits,
       workingHours: formWorkingHours,
       weeklyHolidays: formWeeklyHolidays,
       emergencyContact: formEmergencyContact,
@@ -1759,8 +1811,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
       pan: formPan,
       clinicRegNumber: formClinicRegNo,
       stateLicenceNumber: formStateLicence,
-      taxState: formTaxState,
-      emoji: formEmoji
+      taxState: formTaxState
     });
 
     if (res.success) {
@@ -1895,10 +1946,10 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Clinic Registration Number</label>
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">{terminology.licenseLabel}</label>
                   <input
                     type="text"
-                    placeholder="KL-CL-2024-9921"
+                    placeholder={terminology.licensePlaceholder}
                     value={formClinicRegNo}
                     onChange={(e) => setFormClinicRegNo(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-semibold"
@@ -2019,13 +2070,13 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Dental Operatory Chairs</label>
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">{terminology.unitLabelPlural}</label>
                   <input
                     type="number"
                     min={1}
-                    max={20}
-                    value={formChairs}
-                    onChange={(e) => setFormChairs(Number(e.target.value))}
+                    max={50}
+                    value={formUnits}
+                    onChange={(e) => setFormUnits(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
                   />
                 </div>
@@ -2055,7 +2106,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           {wizardStep === 6 && (
             <div className="space-y-3 text-xs animate-in fade-in">
               <p className="text-[11px] text-slate-500">
-                Uploaded compliance documents (PDF/JPG) are securely stored and verified against state clinical registration guidelines.
+                Uploaded compliance documents (PDF/JPG) are securely stored and verified against state {terminology.orgLabel.toLowerCase()} registration guidelines.
               </p>
               <div className="space-y-2">
                 {uploadedDocs.map((doc, idx) => (
@@ -2078,13 +2129,13 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
             <div className="space-y-3 text-xs animate-in fade-in">
               <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-500/20 space-y-2">
                 <div className="font-bold text-sm text-[#008069] dark:text-emerald-400">
-                  Review & Confirm New Clinic Branch
+                  Review & Confirm New {terminology.orgLabel} Branch
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-300">
                   <div>Branch Name: <span className="font-bold">{formName}</span></div>
                   <div>Code: <span className="font-mono font-bold">{formCode}</span></div>
-                  <div>Chairs: <span className="font-bold">{formChairs} Chairs</span></div>
-                  <div>Manager: <span className="font-bold">{formManager || 'Dr. Aryan Mehta'}</span></div>
+                  <div>{terminology.unitLabelPlural}: <span className="font-bold">{formUnits} {terminology.unitLabelPlural}</span></div>
+                  <div>Manager: <span className="font-bold">{formManager || terminology.leadStaffDesignation}</span></div>
                   <div className="col-span-2">Address: <span className="font-bold">{formAddress1}, {formCity}</span></div>
                 </div>
               </div>
@@ -2127,10 +2178,10 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
               <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                Clinic Branch Topology & Roster ({branches.length} Locations)
+                {terminology.orgLabel} Branch Topology & Roster ({branches.length} Locations)
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Configured clinical branches, operating chairs, and doctors.
+                Configured {terminology.orgLabel.toLowerCase()} branches, {terminology.unitLabelPlural.toLowerCase()}, and staff.
               </p>
             </div>
 
@@ -2140,7 +2191,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] transition cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Clinic Branch</span>
+              <span>Add {terminology.orgLabel} Branch</span>
             </button>
           </div>
 
@@ -2169,8 +2220,8 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                   <p className="text-[11px] text-slate-500 mt-0.5">{b.address}</p>
 
                   <div className="pt-2 text-[10.5px] text-slate-600 dark:text-slate-400 space-y-0.5">
-                    <div>Manager: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.branchManager || 'Dr. Aryan Mehta'}</span></div>
-                    <div>Chairs: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.chairsCount} Operatories</span></div>
+                    <div>Manager: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.branchManager || terminology.leadStaffDesignation}</span></div>
+                    <div>{terminology.unitLabelPlural}: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.unitsCount || b.chairsCount || (b as any).stationsCount || 3} {terminology.unitLabelPlural}</span></div>
                     {b.gstin && <div>GSTIN: <span className="font-mono">{b.gstin}</span></div>}
                   </div>
                 </div>

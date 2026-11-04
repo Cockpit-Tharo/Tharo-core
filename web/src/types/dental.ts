@@ -154,6 +154,8 @@ export interface DentalBranch {
   email?: string;
   branchManager?: string;
   chairsCount: number;
+  stationsCount?: number;
+  unitsCount?: number;
   workingHours?: string;
   weeklyHolidays?: string;
   emergencyContact?: string;
@@ -174,7 +176,7 @@ export interface DentalBranch {
   isActive?: boolean;
 }
 
-export type StaffStatus = 'Active' | 'Pending Invitation' | 'Suspended' | 'Deactivated';
+export type StaffStatus = 'Active' | 'Pending Invitation' | 'Pending Invite' | 'Suspended' | 'Deactivated';
 
 export interface DentalStaff {
   id: string;

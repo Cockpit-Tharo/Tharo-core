@@ -767,7 +767,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                 onClick={() => setIsAddPatientOpen(false)}
                 className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 

@@ -26,6 +26,7 @@ import { PatientDirectoryView } from './patients/PatientDirectoryView';
 import { PrescriptionManagerView } from './prescriptions/PrescriptionManagerView';
 import { AppointmentsSplitView } from './appointments/AppointmentsSplitView';
 import { PointOfSaleView } from './pos/PointOfSaleView';
+import { DentalDashboardView } from './dashboard/DentalDashboardView';
 import {
   Calendar,
   Clock,
@@ -61,7 +62,8 @@ import {
   Star,
   Receipt,
   ShieldCheck,
-  Pill
+  Pill,
+  X
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -665,38 +667,22 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     }
   };
 
-  // Status Badge Pill for Live Queue
+  // Status Badge Pill for Live Queue (Observational Only)
   const getQueueStatusPill = (status: DentalAppointmentStatus, appt: DentalAppointment) => {
     switch (status) {
       case 'in_process':
         return (
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5 animate-pulse">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-              <span>In Chair ({appt.chairId.replace('_', ' ')})</span>
-            </span>
-            <button
-              onClick={() => handleUpdateStatus(appt._id, 'completed')}
-              className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer transition shadow-2xs"
-            >
-              Complete
-            </button>
-          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5 animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            <span>In Chair ({appt.chairId.replace('_', ' ')})</span>
+          </span>
         );
       case 'checked_in':
         return (
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-              <span>Checked In (Lobby)</span>
-            </span>
-            <button
-              onClick={() => handleUpdateStatus(appt._id, 'in_process')}
-              className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer transition shadow-2xs"
-            >
-              Start Chair
-            </button>
-          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+            <span>Checked In (Lobby)</span>
+          </span>
         );
       case 'completed':
         return (
@@ -714,17 +700,9 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
       case 'pending':
       default:
         return (
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-              Pending
-            </span>
-            <button
-              onClick={() => handleUpdateStatus(appt._id, 'checked_in')}
-              className="px-2 py-0.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold cursor-pointer transition shadow-2xs"
-            >
-              Check In
-            </button>
-          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+            Pending
+          </span>
         );
     }
   };
@@ -818,18 +796,6 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          {/* Contextual CTA Button */}
-          {activeSubTab === 'dashboard' && (
-            <button
-              type="button"
-              onClick={() => setIsAddApptModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Appointment</span>
-            </button>
-          )}
-
           {activeSubTab === 'invoices' && (
             <button
               type="button"
@@ -860,388 +826,23 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         {/* TAB 1: DENTOBEES DASHBOARD COCKPIT */}
         {/* ========================================================================= */}
         {activeSubTab === 'dashboard' && (
-          <div className="space-y-5">
-            {/* Dentobees Welcome Strip */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Welcome, {tenant?.name || 'Max Dental Studio'}
-                </h2>
-              </div>
-            </div>
-            {/* Top 4 KPI Pulse Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {/* Card 1: Appointments */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Appointments</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setIsAddApptModalOpen(true)}
-                      className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 hover:bg-teal-100 dark:hover:bg-teal-900/40 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
-                      title="Add Appointment"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>New</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSetTab('appointments')}
-                      className="p-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 hover:bg-teal-100 transition cursor-pointer"
-                      title="View Appointments Calendar"
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-                    {metrics.appointments.total} Nos
-                  </span>
-                  {metrics.appointments.cancelled > 0 && (
-                    <span className="text-xs font-semibold text-rose-500">
-                      ({metrics.appointments.cancelled} Cancelled)
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-1">
-                  Active in schedule today: {metrics.appointments.active} patients
-                </div>
-              </div>
-
-              {/* Card 2: Check-Ins */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Patient Check-Ins</span>
-                  <span className="p-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400">
-                    <Users className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-                    {metrics.checkIns} Nos
-                  </span>
-                  <span className="text-xs font-semibold text-emerald-600">
-                    Lobby & Chairs
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-1">
-                  Average lobby wait time: 8 mins
-                </div>
-              </div>
-
-              {/* Card 3: Billing */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Billing Today</span>
-                  <span className="p-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                    <FileText className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-                    ₹ {metrics.billing.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-1">
-                  Itemized clinical treatments
-                </div>
-              </div>
-
-              {/* Card 4: Payments Received */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Payments Received</span>
-                  <span className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                    <DollarSign className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-                    ₹ {metrics.paymentsReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-1">
-                  Collected via UPI & Cash
-                </div>
-              </div>
-            </div>
-
-            {/* Live Queue Table (The Core Operational Centerpiece) */}
-            <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-teal-500 animate-pulse" />
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Appointments (Live Operatory Queue)
-                  </h3>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    {liveQueue.length} Active Patients
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddApptModalOpen(true)}
-                    className="px-2.5 py-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSetTab('appointments')}
-                    className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-                  >
-                    View All →
-                  </button>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
-                      <th className="py-3 px-4">#</th>
-                      <th className="py-3 px-4">Patient Name</th>
-                      <th className="py-3 px-4">Time</th>
-                      <th className="py-3 px-4">Age / Sex</th>
-                      <th className="py-3 px-4">Doctor In-Charge</th>
-                      <th className="py-3 px-4">Procedure / Tooth #</th>
-                      <th className="py-3 px-4">Queue Status & Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {liveQueue.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-slate-400">
-                          No appointments queued for this branch today.
-                        </td>
-                      </tr>
-                    ) : (
-                      liveQueue.map((appt, idx) => (
-                        <tr key={appt._id} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40">
-                          <td className="py-3 px-4 font-mono text-slate-400">{idx + 1}</td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleSelectChartPatient({
-                                    customerId: appt.customerId,
-                                    patientName: appt.patientName,
-                                    patientPhone: appt.patientPhone,
-                                    doctorName: appt.doctorName
-                                  });
-                                  setActiveSubTab('odontogram');
-                                }}
-                                className="hover:text-teal-600 transition text-left cursor-pointer font-bold"
-                                title="Open FDI Odontogram"
-                              >
-                                {appt.patientName}
-                              </button>
-                              {appt.reasonForVisit.toLowerCase().includes('pain') && (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
-                                  Pain (!)
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono">{appt.patientPhone}</div>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
-                            {new Date(appt.scheduledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                          </td>
-                          <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                            {appt.patientAge ? `${appt.patientAge} ${appt.patientGender?.[0]?.toUpperCase() || 'M'}` : '—'}
-                          </td>
-                          <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
-                            {appt.doctorName}
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="font-medium text-slate-800 dark:text-slate-200 block truncate max-w-[200px]">
-                              {appt.reasonForVisit}
-                            </span>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              {appt.toothNumbers && appt.toothNumbers.length > 0 && (
-                                <span className="text-[10px] font-mono text-teal-600 font-semibold">
-                                  FDI #{appt.toothNumbers.join(', #')}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleSelectChartPatient({
-                                    customerId: appt.customerId,
-                                    patientName: appt.patientName,
-                                    patientPhone: appt.patientPhone,
-                                    doctorName: appt.doctorName
-                                  });
-                                  handleSetTab('odontogram');
-                                }}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900 border border-teal-200 dark:border-teal-800 transition cursor-pointer"
-                                title="Open FDI Odontogram chart for this patient"
-                              >
-                                <Activity className="w-3 h-3" />
-                                <span>Chart</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleSelectChartPatient({
-                                    customerId: appt.customerId,
-                                    patientName: appt.patientName,
-                                    patientPhone: appt.patientPhone,
-                                    doctorName: appt.doctorName
-                                  });
-                                  handleSetTab('prescriptions');
-                                }}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900 border border-blue-200 dark:border-blue-800 transition cursor-pointer"
-                                title="Write E-Prescription (Rx)"
-                              >
-                                <Pill className="w-3 h-3" />
-                                <span>Rx</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenInAppChat({ customerId: appt.customerId, name: appt.patientName, phone: appt.patientPhone })}
-                                className="p-0.5 rounded text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition cursor-pointer"
-                                title="Open WhatsApp Conversation"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            {getQueueStatusPill(appt.status, appt)}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Bottom 2 Split Columns: Doctors Activity Window & Latest Invoices */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Column A: Doctors Activity Window */}
-              <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-teal-600" />
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                      Doctors Activity Window
-                    </h3>
-                  </div>
-                  <span className="text-[11px] text-slate-400">Real-time operatory status</span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {doctorsActivity.map(doc => (
-                    <div
-                      key={doc.id}
-                      className="p-3 rounded-xl border border-slate-200/60 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
-                          <span>{doc.name}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">({doc.specialization})</span>
-                        </div>
-                        {doc.activePatient ? (
-                          <div className="text-[11px] text-amber-600 font-medium mt-0.5">
-                            In Operatory: <strong className="text-slate-800 dark:text-slate-200">{doc.activePatient.name}</strong> • {doc.activePatient.reason}
-                          </div>
-                        ) : doc.nextPatient ? (
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            Next: {doc.nextPatient.name} at {new Date(doc.nextPatient.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-emerald-600 mt-0.5">
-                            Chair open for walk-ins / immediate intake
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="text-right">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            doc.status === 'in_chair'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {doc.status === 'in_chair' ? 'In Chair' : 'Available'}
-                        </span>
-                        <div className="text-[10px] text-slate-400 mt-1 font-mono">
-                          {doc.completedToday} completed today
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Column B: Latest Transactions / Billing Summary */}
-              <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <CreditCard className="w-4 h-4 text-emerald-600" />
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                      Latest Transactions & Collections
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('invoices')}
-                    className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-                  >
-                    View All →
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {latestTransactions.length === 0 ? (
-                    <div className="text-center py-6 text-slate-400 text-xs">No recent invoices found.</div>
-                  ) : (
-                    latestTransactions.map(inv => (
-                      <div
-                        key={inv._id}
-                        className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <span>{inv.invoiceNumber}</span>
-                            <span className="text-slate-500 font-normal">• {inv.patientName}</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {inv.lineItems?.[0]?.description || 'Dental Procedure'}
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <div className="font-mono font-bold text-slate-900 dark:text-white">
-                            ₹{inv.grandTotal.toLocaleString('en-IN')}
-                          </div>
-                          <span
-                            className={`text-[9.5px] font-bold px-1.5 py-0.2 rounded-full ${
-                              inv.status === 'paid'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : inv.status === 'partial'
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-rose-50 text-rose-700'
-                            }`}
-                          >
-                            {inv.status === 'paid' ? 'Paid' : `Due ₹${inv.pendingDue}`}
-                          </span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <DentalDashboardView
+            tenant={tenant}
+            selectedBranch={selectedBranch}
+            branches={branches}
+            metrics={metrics}
+            liveQueue={liveQueue}
+            allAppointments={allAppointments}
+            allInvoices={allInvoices}
+            doctorsActivity={doctorsActivity}
+            patients={patients}
+            insuranceClaims={insuranceClaims}
+            labOrders={labOrders}
+            onSelectChartPatient={handleSelectChartPatient}
+            onNavigateToTab={handleSetTab}
+            onOpenInAppChat={handleOpenInAppChat}
+            onRefresh={fetchDashboardData}
+          />
         )}
 
 
@@ -1409,7 +1010,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                             className="text-slate-400 hover:text-rose-500 text-[10px] p-1 cursor-pointer"
                             title="Discard"
                           >
-                            ✕
+                            <X className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
@@ -1744,7 +1345,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 onClick={() => setIsAddApptModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -1878,7 +1479,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 onClick={() => setIsPaymentModalOpen(null)}
                 className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -1994,7 +1595,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 onClick={() => setIsAddLabOrderModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 

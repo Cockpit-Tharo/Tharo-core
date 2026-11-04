@@ -53,6 +53,7 @@ export interface SystemEventLogItem {
   timestamp: string;
   level: 'INFO' | 'WARN' | 'ERROR' | 'SECURITY';
   category: string;
+  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantSlug?: string;
@@ -86,12 +87,14 @@ interface SystemLogsModalProps {
   isOpen: boolean;
   onClose: () => void;
   isDarkMode?: boolean;
+  initialVertical?: string;
 }
 
 export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   isOpen,
   onClose,
-  isDarkMode = false
+  isDarkMode = false,
+  initialVertical
 }) => {
   const [logs, setLogs] = useState<SystemEventLogItem[]>([]);
   const [stats, setStats] = useState<LogStats | null>(null);
@@ -104,7 +107,14 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   // Filters
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedVertical, setSelectedVertical] = useState<string>(initialVertical || 'ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    if (isOpen && initialVertical) {
+      setSelectedVertical(initialVertical);
+    }
+  }, [isOpen, initialVertical]);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
@@ -112,12 +122,14 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
       const params = new URLSearchParams();
       if (selectedLevel !== 'ALL') params.set('level', selectedLevel);
       if (selectedCategory !== 'ALL') params.set('category', selectedCategory);
+      if (selectedVertical !== 'ALL') params.set('vertical', selectedVertical);
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       params.set('limit', '40');
 
+      const statsParam = selectedVertical !== 'ALL' ? `?vertical=${selectedVertical}` : '';
       const [logsRes, statsRes] = await Promise.all([
         apiClient(`/api/admin/logs?${params.toString()}`).catch(() => ({ logs: [] })),
-        apiClient('/api/admin/logs/stats').catch(() => null)
+        apiClient(`/api/admin/logs/stats${statsParam}`).catch(() => null)
       ]);
 
       setLogs(logsRes?.logs || []);
@@ -127,7 +139,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedLevel, selectedCategory, searchQuery]);
+  }, [selectedLevel, selectedCategory, selectedVertical, searchQuery]);
 
   useEffect(() => {
     if (isOpen) {
@@ -153,6 +165,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
     'WEBHOOK',
     'BROADCAST',
     'CLINICAL',
+    'SALON',
+    'REAL_ESTATE',
     'SYSTEM'
   ];
 
@@ -258,6 +272,35 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
         </div>
 
+        {/* Vertical Scope Selector Strip */}
+        <div className="px-5 sm:px-7 py-2 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0 mr-1 flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Vertical Domain:</span>
+          </span>
+          {[
+            { id: 'ALL', label: 'All Domains' },
+            { id: 'dental', label: 'Dental Clinic ERP (CLINICAL)' },
+            { id: 'salon', label: 'Salon & Spa OS (SALON)' },
+            { id: 'core', label: 'Core WhatsApp Engine' }
+          ].map((vert) => {
+            const isActive = selectedVertical === vert.id;
+            return (
+              <button
+                key={vert.id}
+                onClick={() => setSelectedVertical(vert.id)}
+                className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 border ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {vert.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Category Pills Strip */}
         <div className="px-5 sm:px-7 py-2 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 bg-white dark:bg-[#0b141a]">
           <span className="text-[11px] font-semibold text-slate-400 shrink-0 mr-1 flex items-center gap-1">
@@ -330,6 +373,13 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                           {item.category}
                         </span>
+
+                        {/* Vertical Domain Tag */}
+                        {item.vertical && item.vertical !== 'core' && (
+                          <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 uppercase">
+                            {item.vertical}
+                          </span>
+                        )}
 
                         {/* Tenant Slug */}
                         {item.tenantSlug && (

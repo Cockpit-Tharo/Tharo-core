@@ -14,7 +14,8 @@ import {
   Building2,
   DollarSign,
   ArrowRight,
-  Filter
+  Filter,
+  X
 } from 'lucide-react';
 
 export interface ClaimRecord {
@@ -278,9 +279,9 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
               </div>
               <button
                 onClick={() => setSelectedClaim(null)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-sm p-1"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-sm p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
