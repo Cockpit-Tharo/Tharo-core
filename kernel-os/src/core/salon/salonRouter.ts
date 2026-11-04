@@ -3797,9 +3797,10 @@ router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
       businessName = 'Lalani Computers';
       rating = 4.6;
       reviewCount = 21;
-      directCount = 16;
+      directCount = 0; // 0 because Lalani is newly connected; no Tharo WhatsApp review invites have been dispatched yet
     } else if (!businessName) {
       businessName = 'Verified Google Business';
+      directCount = 0;
     }
 
     return res.status(200).json({

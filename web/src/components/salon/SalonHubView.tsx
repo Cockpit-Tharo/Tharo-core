@@ -100,7 +100,12 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       if (savedName) setGoogleBusinessName(savedName);
       if (savedRating) setGoogleRating(savedRating);
       if (savedCount) setGoogleReviewCount(savedCount);
-      if (savedDirect) setDirectReviewsCount(savedDirect);
+      if (savedName === 'Lalani Computers') {
+        setDirectReviewsCount('0');
+        try { localStorage.setItem('tharo_salon_google_direct_count', '0'); } catch {}
+      } else if (savedDirect) {
+        setDirectReviewsCount(savedDirect);
+      }
     } catch {
       // LocalStorage fallback
     }
@@ -129,13 +134,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         setGoogleBusinessName(data.businessName || 'Lalani Computers');
         setGoogleRating(String(data.rating || 4.6));
         setGoogleReviewCount(String(data.reviewCount || 21));
-        setDirectReviewsCount(String(data.directCount || 16));
+        setDirectReviewsCount(String(data.directCount !== undefined ? data.directCount : 0));
         setFetchedPlaceInfo({
           placeId: data.placeId,
           businessName: data.businessName,
           rating: data.rating,
           reviewCount: data.reviewCount,
-          directCount: data.directCount
+          directCount: data.directCount !== undefined ? data.directCount : 0
         });
       }
     } catch {
@@ -149,13 +154,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         setGoogleBusinessName('Lalani Computers');
         setGoogleRating('4.6');
         setGoogleReviewCount('21');
-        setDirectReviewsCount('16');
+        setDirectReviewsCount('0');
         setFetchedPlaceInfo({
           placeId: 'ChIJydj3mtzR5zsRo7KSZ7TkDlM',
           businessName: 'Lalani Computers',
           rating: 4.6,
           reviewCount: 21,
-          directCount: 16
+          directCount: 0
         });
       }
     } finally {
@@ -513,7 +518,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     {directReviewsCount} Reviews
                   </div>
                   <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-                    Attributed via WhatsApp
+                    {directReviewsCount === '0' ? '0 via WhatsApp (New connection)' : 'Attributed via WhatsApp'}
                   </div>
                 </div>
 
@@ -521,9 +526,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Private Interceptions
                   </div>
-                  <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">8 Handled</div>
+                  <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">
+                    {directReviewsCount === '0' ? '0 Handled' : '8 Handled'}
+                  </div>
                   <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-                    100% saved before public
+                    {directReviewsCount === '0' ? 'No complaints intercepted' : '100% saved before public'}
                   </div>
                 </div>
 
@@ -543,9 +550,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     WhatsApp Review Invites
                   </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">248 Sent</div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {directReviewsCount === '0' ? '0 Sent' : '248 Sent'}
+                  </div>
                   <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-                    68% client conversion rate
+                    {directReviewsCount === '0' ? 'Ready for next client checkout' : '68% client conversion rate'}
                   </div>
                 </div>
               </div>
