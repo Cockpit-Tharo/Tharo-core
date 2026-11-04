@@ -219,7 +219,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           <div
             ref={desktopScrollRef}
             onScroll={checkScroll}
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2 space-y-2 overscroll-contain [scrollbar-width:thin] [scrollbar-color:rgba(156,163,175,0.4)_transparent] dark:[scrollbar-color:rgba(148,163,184,0.3)_transparent]"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2 space-y-2 overscroll-contain [scrollbar-width:thin] [scrollbar-color:rgba(148,163,184,0.5)_transparent] dark:[scrollbar-color:rgba(100,116,139,0.5)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 hover:[&::-webkit-scrollbar-thumb]:bg-slate-400 dark:hover:[&::-webkit-scrollbar-thumb]:bg-slate-600 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent"
           >
             <div className="space-y-0.5">
               {isExpanded && (
@@ -343,16 +343,29 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
           {/* Bottom Scroll Cue when more items exist below */}
           {hasMoreBelow && (
-            <div className="absolute bottom-0 inset-x-0 pt-5 pb-1.5 bg-gradient-to-t from-white via-white/95 to-transparent dark:from-[#0f172a] dark:via-[#0f172a]/95 dark:to-transparent flex items-center justify-center pointer-events-none z-10 transition-all duration-200">
-              <button
-                type="button"
-                onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
-                className="pointer-events-auto w-7.5 h-7.5 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-lg shadow-teal-600/30 flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer animate-bounce"
-                title="Scroll down to view more operations"
-                aria-label="Scroll down to view more operations"
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
+            <div className="absolute bottom-0 inset-x-0 pt-6 pb-1.5 bg-gradient-to-t from-white via-white/95 to-transparent dark:from-[#0f172a] dark:via-[#0f172a]/95 dark:to-transparent flex items-center justify-center pointer-events-none z-10 transition-all duration-200">
+              {isExpanded ? (
+                <button
+                  type="button"
+                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
+                  className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 shadow-sm hover:shadow hover:text-slate-950 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 transition cursor-pointer active:scale-95"
+                  title="Scroll down to view remaining operations"
+                  aria-label="Scroll down to view remaining operations"
+                >
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-400" />
+                  <span className="text-[11px] font-semibold tracking-tight">Scroll for more</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
+                  className="pointer-events-auto w-7.5 h-7.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 shadow-sm hover:shadow hover:text-slate-950 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 flex items-center justify-center transition cursor-pointer active:scale-95"
+                  title="Scroll down to view remaining operations"
+                  aria-label="Scroll down to view remaining operations"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           )}
         </div>
