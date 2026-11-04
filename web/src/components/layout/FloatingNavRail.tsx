@@ -14,7 +14,8 @@ import {
   Scissors,
   Building2,
   Shuffle,
-  Terminal
+  Terminal,
+  ChevronDown
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -61,6 +62,39 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onOpenSystemLogs
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  const desktopScrollRef = useRef<HTMLDivElement>(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+  const [hasMoreAbove, setHasMoreAbove] = useState(false);
+
+  const currentVertical = getVerticalConfig(activeVertical);
+  const currentPages = currentVertical.navPages;
+
+  const nextVerticalIndex = (AVAILABLE_VERTICALS.findIndex(v => v === activeVertical) + 1) % AVAILABLE_VERTICALS.length;
+  const nextVerticalId = AVAILABLE_VERTICALS[nextVerticalIndex];
+  const nextVertical = getVerticalConfig(nextVerticalId);
+
+  const checkScroll = () => {
+    const el = desktopScrollRef.current;
+    if (el) {
+      const remainingBelow = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setHasMoreBelow(remainingBelow > 16);
+      setHasMoreAbove(el.scrollTop > 16);
+    }
+  };
+
+  useEffect(() => {
+    checkScroll();
+    const timer1 = setTimeout(checkScroll, 50);
+    const timer2 = setTimeout(checkScroll, 200);
+    const timer3 = setTimeout(checkScroll, 350);
+    window.addEventListener('resize', checkScroll);
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+      clearTimeout(timer3);
+      window.removeEventListener('resize', checkScroll);
+    };
+  }, [currentPages, isExpanded, activeVertical]);
 
   // Lock body scroll when mobile drawer is open
   useEffect(() => {
@@ -95,13 +129,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     touchStartX.current = null;
     touchCurrentX.current = null;
   };
-
-  const currentVertical = getVerticalConfig(activeVertical);
-  const currentPages = currentVertical.navPages;
-
-  const nextVerticalIndex = (AVAILABLE_VERTICALS.findIndex(v => v === activeVertical) + 1) % AVAILABLE_VERTICALS.length;
-  const nextVerticalId = AVAILABLE_VERTICALS[nextVerticalIndex];
-  const nextVertical = getVerticalConfig(nextVerticalId);
 
   const handlePageClick = (pageId: string) => {
     onTabChange(currentVertical.tabKey);
@@ -141,28 +168,28 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative overflow-hidden`}
       >
         {/* Top of Sidebar: Brand Squircle + Active Vertical Name */}
-        <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
+        <div className="h-11 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
           {!isExpanded ? (
             <button
               type="button"
               onClick={() => setIsExpanded(true)}
-              className="w-9 h-9 mx-auto rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 flex items-center justify-center shrink-0 border border-teal-200/80 dark:border-teal-800/80 transition shadow-2xs cursor-pointer group"
+              className="w-8.5 h-8.5 mx-auto rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 flex items-center justify-center shrink-0 border border-teal-200/80 dark:border-teal-800/80 transition shadow-2xs cursor-pointer group"
               title={`Expand Sidebar • ${currentVertical.displayName}`}
               aria-label="Expand sidebar"
             >
-              <PanelLeftOpen className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
+              <PanelLeftOpen className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             </button>
           ) : (
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8.5 h-8.5 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  {getVerticalIcon(activeVertical, "w-4.5 h-4.5")}
+                <div className="w-7.5 h-7.5 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  {getVerticalIcon(activeVertical, "w-4 h-4")}
                 </div>
                 <div className="min-w-0">
                   <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate">
                     {currentVertical.displayName}
                   </div>
-                  <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate leading-tight">
+                  <div className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate leading-tight">
                     {currentVertical.shortName}
                   </div>
                 </div>
@@ -181,147 +208,185 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           )}
         </div>
 
-        {/* Scrollable Navigation Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2 space-y-2 scrollbar-none overscroll-contain">
-          <div className="space-y-0.5">
-            {isExpanded && (
-              <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                {currentVertical.navGroupTitle}
-              </div>
-            )}
+        {/* Scrollable Navigation Body Wrapper */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          {/* Subtle Top Gradient when scrolled down */}
+          {hasMoreAbove && (
+            <div className="absolute top-0 inset-x-0 h-3 bg-gradient-to-b from-white/90 dark:from-[#0f172a]/90 to-transparent pointer-events-none z-10" />
+          )}
 
-            {currentPages.map(page => {
-              const isActive = isPageActive(page.id);
-              const tooltipText = page.badge
-                ? `${page.label} (${page.badge}) • ${page.sublabel}`
-                : `${page.label} • ${page.sublabel}`;
-
-              return (
-                <button
-                  key={page.id}
-                  type="button"
-                  onClick={() => handlePageClick(page.id)}
-                  title={tooltipText}
-                  className={`w-full flex items-center ${
-                    isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
-                  } rounded-xl transition cursor-pointer group relative text-left ${
-                    isActive
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {/* Accent Indicator Line */}
-                  {isActive && (
-                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-4.5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
-                  )}
-
-                  {/* Icon */}
-                  <div
-                    className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center shrink-0 transition relative ${
-                      isActive
-                        ? 'text-teal-600 dark:text-teal-400'
-                        : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
-                    }`}
-                  >
-                    {page.icon}
-                    {/* Badge indicator dot in collapsed mode */}
-                    {!isExpanded && page.badge && (
-                      <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-teal-500 ring-2 ring-white dark:ring-slate-900" />
-                    )}
-                  </div>
-
-                  {/* Expanded Label */}
-                  {isExpanded && (
-                    <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className={`text-xs font-semibold truncate leading-tight ${
-                          isActive ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-700 dark:text-slate-300'
-                        }`}>
-                          {page.label}
-                        </div>
-                        <div className="text-[9.5px] truncate text-slate-400 leading-tight">
-                          {page.sublabel}
-                        </div>
-                      </div>
-
-                      {page.badge && (
-                        <span
-                          className={`text-[9px] font-semibold px-1.5 py-0.2 rounded-md ${
-                            isActive
-                              ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60'
-                          }`}
-                        >
-                          {page.badge}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Section 2: System Governance & Logs */}
-          <div className="space-y-0.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
-            {isExpanded && (
-              <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                System Governance
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenSystemLogs}
-              title="System Audit Logs • Milestones & Diagnostics (Live)"
-              className={`w-full flex items-center ${
-                isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
-              } rounded-xl transition cursor-pointer group relative text-left hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300`}
-            >
-              <div className="w-7.5 h-7.5 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition">
-                <Terminal className="w-4 h-4" />
-              </div>
-
-              {/* Expanded Label */}
+          {/* Scrollable Navigation Body */}
+          <div
+            ref={desktopScrollRef}
+            onScroll={checkScroll}
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-1.5 space-y-1.5 overscroll-contain [scrollbar-width:thin] [scrollbar-color:rgba(156,163,175,0.4)_transparent] dark:[scrollbar-color:rgba(148,163,184,0.3)_transparent]"
+          >
+            <div className="space-y-0.5">
               {isExpanded && (
-                <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold truncate text-indigo-950 dark:text-indigo-200 leading-tight">
-                      Audit & System Logs
-                    </div>
-                    <div className="text-[9.5px] truncate text-indigo-600/80 dark:text-indigo-400 leading-tight">
-                      Milestones & Diagnostics
-                    </div>
-                  </div>
-
-                  <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
-                    Live
-                  </span>
+                <div className="px-2 pt-0.5 pb-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  {currentVertical.navGroupTitle}
                 </div>
               )}
-            </button>
+
+              {currentPages.map(page => {
+                const isActive = isPageActive(page.id);
+                const tooltipText = page.badge
+                  ? `${page.label} (${page.badge}) • ${page.sublabel}`
+                  : `${page.label} • ${page.sublabel}`;
+
+                return (
+                  <button
+                    key={page.id}
+                    type="button"
+                    onClick={() => handlePageClick(page.id)}
+                    title={tooltipText}
+                    className={`w-full flex items-center ${
+                      isExpanded ? 'px-2 py-1' : 'justify-center p-1 w-8.5 h-8.5 mx-auto'
+                    } rounded-xl transition cursor-pointer group relative text-left ${
+                      isActive
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
+                        : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {/* Accent Indicator Line */}
+                    {isActive && (
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-3.5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
+                    )}
+
+                    {/* Icon */}
+                    <div
+                      className={`w-6.5 h-6.5 rounded-lg flex items-center justify-center shrink-0 transition relative ${
+                        isActive
+                          ? 'text-teal-600 dark:text-teal-400'
+                          : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
+                      }`}
+                    >
+                      {page.icon}
+                      {/* Badge indicator dot in collapsed mode */}
+                      {!isExpanded && page.badge && (
+                        <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-teal-500 ring-2 ring-white dark:ring-slate-900" />
+                      )}
+                    </div>
+
+                    {/* Expanded Label */}
+                    {isExpanded && (
+                      <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
+                        <div className="min-w-0">
+                          <div className={`text-[11.5px] font-semibold truncate leading-tight ${
+                            isActive ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-700 dark:text-slate-300'
+                          }`}>
+                            {page.label}
+                          </div>
+                          <div className="text-[9px] truncate text-slate-400 dark:text-slate-500 leading-none mt-0.5">
+                            {page.sublabel}
+                          </div>
+                        </div>
+
+                        {page.badge && (
+                          <span
+                            className={`text-[8.5px] font-semibold px-1.5 py-0.2 rounded-md ${
+                              isActive
+                                ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60'
+                            }`}
+                          >
+                            {page.badge}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Section 2: System Governance & Logs */}
+            <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+              {isExpanded && (
+                <div className="px-2 pt-0.5 pb-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  System Governance
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenSystemLogs}
+                title="System Audit Logs • Milestones & Diagnostics (Live)"
+                className={`w-full flex items-center ${
+                  isExpanded ? 'px-2 py-1' : 'justify-center p-1 w-8.5 h-8.5 mx-auto'
+                } rounded-xl transition cursor-pointer group relative text-left hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300`}
+              >
+                <div className="w-6.5 h-6.5 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition">
+                  <Terminal className="w-3.5 h-3.5" />
+                </div>
+
+                {/* Expanded Label */}
+                {isExpanded && (
+                  <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-bold truncate text-indigo-950 dark:text-indigo-200 leading-tight">
+                        Audit & System Logs
+                      </div>
+                      <div className="text-[9px] truncate text-indigo-600/80 dark:text-indigo-400 leading-none mt-0.5">
+                        Milestones & Diagnostics
+                      </div>
+                    </div>
+
+                    <span className="text-[8.5px] font-semibold px-1.5 py-0.2 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
+                      Live
+                    </span>
+                  </div>
+                )}
+              </button>
+            </div>
           </div>
+
+          {/* Bottom Scroll Cue when more items exist below */}
+          {hasMoreBelow && (
+            <div className="absolute bottom-0 inset-x-0 pt-5 pb-1 bg-gradient-to-t from-white via-white/95 to-transparent dark:from-[#0f172a] dark:via-[#0f172a]/95 dark:to-transparent flex items-center justify-center pointer-events-none z-10 transition-all duration-200">
+              {isExpanded ? (
+                <button
+                  type="button"
+                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 120, behavior: 'smooth' })}
+                  className="pointer-events-auto flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-md text-[9.5px] font-bold hover:scale-105 active:scale-95 transition cursor-pointer animate-bounce"
+                  title="Scroll to view more operations"
+                >
+                  <span>More operations</span>
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => desktopScrollRef.current?.scrollBy({ top: 120, behavior: 'smooth' })}
+                  className="pointer-events-auto w-6.5 h-6.5 rounded-full bg-teal-600 hover:bg-teal-700 text-white shadow-md flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer animate-bounce"
+                  title="More operations below (click to scroll)"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bottom Switcher & Theme Control */}
-        <div className="p-2 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
+        <div className="p-1.5 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
           {/* Vertical Switcher Button */}
           <button
             type="button"
             onClick={handleToggleVertical}
             className={`w-full flex items-center ${
-              isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+              isExpanded ? 'px-2 py-1' : 'justify-center p-1 w-8.5 h-8.5 mx-auto'
             } rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 transition cursor-pointer group relative text-left`}
             title={`Switch Vertical • Current: ${currentVertical.displayName} (Click to switch to ${nextVertical.displayName})`}
           >
-            <div className="w-7.5 h-7.5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+            <div className="w-6.5 h-6.5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
               <Shuffle className="w-3.5 h-3.5" />
             </div>
 
             {isExpanded && (
               <div className="ml-2 flex-1 min-w-0">
-                <div className="text-[11px] font-bold truncate leading-tight">Switch Vertical</div>
-                <div className="text-[9px] text-amber-600/80 dark:text-amber-400/80 truncate leading-tight">
+                <div className="text-[10.5px] font-bold truncate leading-tight">Switch Vertical</div>
+                <div className="text-[8.5px] text-amber-600/80 dark:text-amber-400/80 truncate leading-none mt-0.5">
                   Current: {currentVertical.shortName}
                 </div>
               </div>
@@ -333,18 +398,18 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             type="button"
             onClick={onToggleDarkMode}
             className={`w-full flex items-center ${
-              isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+              isExpanded ? 'px-2 py-1' : 'justify-center p-1 w-8.5 h-8.5 mx-auto'
             } rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition cursor-pointer group relative text-left`}
             title={isDarkMode ? 'Appearance • Switch to Clean Daylight' : 'Appearance • Switch to Night Charcoal'}
           >
-            <div className="w-7.5 h-7.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
+            <div className="w-6.5 h-6.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
               {isDarkMode ? <Moon className="w-3.5 h-3.5 text-cyan-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
             </div>
 
             {isExpanded && (
               <div className="ml-2 flex-1 min-w-0">
-                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Appearance</div>
-                <div className="text-[9px] text-slate-400 truncate leading-tight">
+                <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Appearance</div>
+                <div className="text-[8.5px] text-slate-400 truncate leading-none mt-0.5">
                   {isDarkMode ? 'Night Charcoal' : 'Clean Daylight'}
                 </div>
               </div>
