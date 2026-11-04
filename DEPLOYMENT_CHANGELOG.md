@@ -593,6 +593,39 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 37. Standalone Public Booking Page, Receptionist Link Dispatch Bar, Manual Booking Streamlining & WhatsApp Interceptor Resilience
+* **Author / Contributor**: Himank Lalani
+* **Date**: 04 November 2026
+* **What was added**:
+  * **External Booking Architecture (Path 2a & Path 2b)**:
+    * Developed public zero-auth REST endpoints in `kernel-os/src/core/dental/dentalRouter.ts`:
+      * `GET /api/dental/public/clinic-info`: Delivers clinic profile, doctor roster, and slot windows for website embedding (Path 2a) and standalone pages (Path 2b).
+      * `POST /api/dental/public/slot-request`: Ingests patient slot requests from external web portals or standalone pages, auto-creates CRM customer profiles, sends WhatsApp receipt acknowledgments, logs clinical major audit events, and broadcasts `appointment:slot_requested` over Pusher.
+    * Created dedicated standalone public booking page (`web/src/app/book/layout.tsx`, `page.tsx`, `[slug]/page.tsx`, `PublicBookingPage.tsx`):
+      * Desktop: 2-column layout with sticky clinic authority profile, verified badges, Google reviews rating, attending doctor credentials, and intake guarantee.
+      * Mobile: Compact clinic card header immediately followed by patient intake above the fold with zero mandatory scrolling.
+      * Unlocked vertical viewport scrolling via dedicated layout wrapper and CSS `:has(.public-scroll-page)` override in `globals.css`.
+  * **WhatsApp Inbound Interactive Menu & Link Dispatch (`DentalAdapter.ts`, `webhookRouter.ts`)**:
+    * Inbound WhatsApp messages (`hi`, `hello`, `menu`) provide structured numbered options. Pressing `2` (or sending `book`) automatically replies with the direct clinic booking link (`/book/calicut-dental`).
+  * **Receptionist Quick Dispatch Toolbar Bar (`AppointmentsSplitView.tsx`)**:
+    * Integrated unified quick dispatch bar (`[ Patient Name ] [ WhatsApp Phone ] [ Send Link ]`) into the secondary toolbar alongside search and status filters.
+    * Allows receptionists to instantly send the public booking link to any patient via WhatsApp with automatic clipboard copying.
+  * **Manual Booking Modal Streamlining (`AppointmentsSplitView.tsx`)**:
+    * Removed the dual-mode switcher (`Scheduled Booking` vs `Slot Request`) from the manual `+ Booking` modal.
+    * Manual receptionist bookings now directly open the confirmed scheduling form with real-time operatory room availability checking, chair conflict detection, and doctor assignments.
+  * **SmartInterceptor Wiring & Guaranteed Message Persistence (`dentalRouter.ts`)**:
+    * Upgraded `POST /api/dental/appointments/send-booking-link` to route through `sendWhatsAppSmartMessage`.
+    * Resolved Mongoose validation error on `Message.create` by aligning `senderType` with schema enum (`agent`).
+    * Added fallback persistence and real-time Pusher broadcast (`message:new` and `customer:updated`), guaranteeing sent booking link bubbles appear immediately inside the customer chat thread in `ChatsView`.
+* **Why it was added**:
+  * Provides a complete external booking pipeline for clinics with or without existing websites.
+  * Eliminates confusion between external patient slot inquiries and internal confirmed bookings while ensuring all outbound links are tracked in CRM message history.
+* **Decision Rationale**:
+  * Standalone `/book/:slug` route uses a dedicated sub-layout without sidebar nav rails, providing a clean patient-facing experience without modifying authenticated app routes.
+  * Routing dispatch through `sendWhatsAppSmartMessage` guarantees compliance with Meta Cloud API rules, provides simulated fallback in dev environments, and ensures conversation threads remain synchronized in real time.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
