@@ -35,7 +35,12 @@ import {
   Settings,
   Link2,
   Globe,
-  X
+  X,
+  Phone,
+  Send,
+  AlertTriangle,
+  ShoppingBag,
+  DollarSign
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -86,6 +91,95 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     reviewCount?: number;
     directCount?: number;
   } | null>(null);
+
+  // Live Salon Operations Cockpit State
+  const [queueFilter, setQueueFilter] = useState<'all' | 'in_chair' | 'checked_in' | 'confirmed' | 'completed'>('all');
+  const [stationQueue, setStationQueue] = useState([
+    {
+      id: 'appt_1',
+      clientName: 'Kavita Sundaram',
+      clientPhone: '+91 98201 11223',
+      service: 'French Balayage & Hair Spa',
+      stylist: 'Simran K.',
+      station: 'Station 2',
+      time: '11:30 AM',
+      price: 4500,
+      status: 'in_chair',
+      isVip: true
+    },
+    {
+      id: 'appt_2',
+      clientName: 'Rohan Deshmukh',
+      clientPhone: '+91 98192 33445',
+      service: 'Beard Sculpt & Charcoal Steam',
+      stylist: 'Rahul M.',
+      station: 'Station 1',
+      time: '12:00 PM',
+      price: 850,
+      status: 'checked_in',
+      isVip: false
+    },
+    {
+      id: 'appt_3',
+      clientName: 'Ananya Sharma',
+      clientPhone: '+91 98334 55667',
+      service: 'Hydra-Oxygen Glow Facial',
+      stylist: 'Priya N.',
+      station: 'Spa Room 1',
+      time: '12:30 PM',
+      price: 2800,
+      status: 'confirmed',
+      isVip: true
+    },
+    {
+      id: 'appt_4',
+      clientName: 'Vikram Malhotra',
+      clientPhone: '+91 98920 44556',
+      service: 'Precision Hair Cut & Style',
+      stylist: 'Rahul M.',
+      station: 'Station 1',
+      time: '10:00 AM',
+      price: 650,
+      status: 'completed',
+      isVip: false
+    }
+  ]);
+
+  const [stylists, setStylists] = useState([
+    { id: 'sty_1', name: 'Rahul M.', role: 'Senior Stylist', station: 'Station 1', status: 'in_chair', rating: 4.9, completedToday: 4, revenue: '₹3,400' },
+    { id: 'sty_2', name: 'Simran K.', role: 'Color Specialist', station: 'Station 2', status: 'in_chair', rating: 4.95, completedToday: 3, revenue: '₹6,800' },
+    { id: 'sty_3', name: 'Priya N.', role: 'Skin Aesthetician', station: 'Spa Room 1', status: 'available', rating: 4.9, completedToday: 2, revenue: '₹4,500' },
+    { id: 'sty_4', name: 'Arjun P.', role: 'Stylist & Grooming', station: 'Station 3', status: 'available', rating: 4.8, completedToday: 3, revenue: '₹2,100' },
+    { id: 'sty_5', name: 'Meera T.', role: 'Keratin & Blowout', station: 'Station 4', status: 'break', rating: 4.85, completedToday: 2, revenue: '₹1,650' }
+  ]);
+
+  const [quickPhone, setQuickPhone] = useState('');
+  const [dispatchStatus, setDispatchStatus] = useState<string | null>(null);
+
+  const handleUpdateApptStatus = (id: string, newStatus: string) => {
+    setStationQueue(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
+  };
+
+  const handleQuickDispatchReview = () => {
+    const rawPhone = quickPhone.trim().replace(/[^0-9]/g, '');
+    if (!rawPhone || rawPhone.length < 10) return;
+
+    const reviewLink = googleMapsUrl.trim() || 'https://g.page/r/Cadykme0SA5TEBM/review';
+    const text = encodeURIComponent(
+      `Hello! Thank you for visiting ${googleBusinessName || 'our salon'} today! ✨ We would love to hear your feedback on Google: ${reviewLink}`
+    );
+    window.open(`https://wa.me/${rawPhone}?text=${text}`, '_blank');
+    setDispatchStatus('WhatsApp link dispatched!');
+    setTimeout(() => {
+      setDispatchStatus(null);
+      setQuickPhone('');
+    }, 2500);
+  };
+
+  const filteredQueue = stationQueue.filter(item => {
+    if (queueFilter === 'all') return true;
+    return item.status === queueFilter;
+  });
 
   // Load saved custom Google Maps URL & stats if present in localStorage
   useEffect(() => {
@@ -287,159 +381,463 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Top 4 KPI Pulse Cards (Numbers-first, identical box heights) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[108px] flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Today's Bookings</span>
-                  <CalendarDays className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">12 Nos</div>
-                <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1.5 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-                  <span>3 In Service Chair Now</span>
-                </div>
-              </div>
+            {/* ── RECEPTIONIST & MANAGER DAILY COMMAND STRIP ── */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('schedule')}
+                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Booking</span>
+              </button>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[108px] flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Gross Service Sales</span>
-                  <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">₹18,450</div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-                  +14% vs yesterday
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('pos')}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>Fast POS Sale</span>
+              </button>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[108px] flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Active Stylists</span>
-                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">5 On Duty</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                  2 Stations Available
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('waitlist')}
+                className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Add Walk-In to Waitlist</span>
+              </button>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[108px] flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Standby Waitlist</span>
-                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">4 Clients</div>
-                <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-                  1 Open Cancellation Slot
-                </div>
-              </div>
-            </div>
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('invoices')}
+                className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
+              >
+                <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>Invoices & GST Billing</span>
+              </button>
 
-            {/* Treatment Menu & Catalog Bento Banner */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-teal-500/20 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-                  <Scissors className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Salon Adapter Active: Treatment Menu & Pricing
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Manage treatments, packages, durations, stylist commission splits, and WhatsApp catalog discovery.
-                  </p>
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('inventory')}
+                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
+              >
+                <Package className="w-3.5 h-3.5 text-slate-500" />
+                <span>Products & Stock</span>
+              </button>
 
               <button
                 type="button"
                 onClick={() => onSubTabChange?.('services')}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
               >
-                <span>Open Service Menu</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <Scissors className="w-3.5 h-3.5 text-slate-500" />
+                <span>Treatment Menu</span>
               </button>
             </div>
 
-            {/* Stylist Stations & Live Service Queue */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <div className="lg:col-span-2 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5 flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Salon Station Queue</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Current clients in chair and upcoming appointments
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80">
-                    Real-time
-                  </span>
+            {/* ── TOP 4 ELEVATED SALON KPI CARDS ── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Today's Bookings</span>
+                  <CalendarDays className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 </div>
-
-                <div className="space-y-2.5">
-                  {[
-                    { name: 'Kavita Sundaram', service: 'Balayage & Hair Spa', stylist: 'Simran (Station 2)', time: '11:30 AM', status: 'In Chair', statusColor: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80' },
-                    { name: 'Rohan Deshmukh', service: 'Beard Sculpt & Fade', stylist: 'Rahul (Station 1)', time: '12:00 PM', status: 'Checked In', statusColor: 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80' },
-                    { name: 'Ananya Sharma', service: 'Hydra Facial & Glow', stylist: 'Priya (Spa Room 1)', time: '12:30 PM', status: 'Confirmed', statusColor: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
-                  ].map((q, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl bg-slate-50/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{q.name}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {q.service} • {q.stylist}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0 ml-3">
-                        <span className="text-xs font-mono font-medium text-slate-500 dark:text-slate-400">{q.time}</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${q.statusColor}`}>
-                          {q.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">12 Bookings</div>
+                <div className="flex items-center justify-between text-[11px] mt-0.5">
+                  <span className="text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
+                    3 In Chair Now
+                  </span>
+                  <span className="text-slate-400 dark:text-slate-500">8 Completed</span>
                 </div>
               </div>
 
-              {/* Stylist Roster Card */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5 flex flex-col justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Stylist Roster</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Today's station assignments</p>
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Gross Sales Today</span>
+                  <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 </div>
+                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">₹18,450</div>
+                <div className="flex items-center justify-between text-[11px] mt-0.5">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">+14% vs yesterday</span>
+                  <span className="text-slate-400 dark:text-slate-500">₹3,600 Retail</span>
+                </div>
+              </div>
 
-                <div className="space-y-2.5">
-                  {[
-                    { name: 'Rahul M.', role: 'Senior Stylist', station: 'Station 1', status: 'In Chair' },
-                    { name: 'Simran K.', role: 'Color Specialist', station: 'Station 2', status: 'In Chair' },
-                    { name: 'Priya N.', role: 'Skin Aesthetician', station: 'Spa Room 1', status: 'Available' },
-                    { name: 'Arjun P.', role: 'Stylist & Grooming', station: 'Station 3', status: 'Available' }
-                  ].map((s, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.name}</div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{s.role} • {s.station}</div>
-                      </div>
-                      <span className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ml-2 ${
-                        s.status === 'In Chair'
-                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80'
-                          : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80'
-                      }`}>
-                        {s.status}
-                      </span>
-                    </div>
-                  ))}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Chair Occupancy</span>
+                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">75% Occupancy</div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">6 of 8 Chairs Active</span>
+                  <span>5 Stylists on Floor</span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Waitlist & Walk-Ins</span>
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">4 In Queue</div>
+                <div className="flex items-center justify-between text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                  <span>Est. wait: 15 mins</span>
+                  <span className="text-[10px] bg-amber-500/10 px-1.5 py-0.2 rounded-md">1 Slot Open</span>
                 </div>
               </div>
             </div>
 
-            {/* ── GOOGLE REPUTATION & REVIEW INTERCEPTOR (Executive Cockpit Section) ── */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-5">
+            {/* ── MAIN FLOOR OPERATIONS GRID ── */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {/* Left Column (2/3 width): Live Queue & Payment Tender Mix */}
+              <div className="lg:col-span-2 space-y-5">
+                {/* 1. Live Station & Chair Floor Queue */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Station & Chair Queue</h3>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
+                          Real-time
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Stylist station assignments, treatment progress & quick checkouts
+                      </p>
+                    </div>
+
+                    {/* Filter chips */}
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {(['all', 'in_chair', 'checked_in', 'confirmed', 'completed'] as const).map(tab => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setQueueFilter(tab)}
+                          className={`text-[10.5px] font-semibold px-2 py-0.8 rounded-lg capitalize transition cursor-pointer ${
+                            queueFilter === tab
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {tab.replace('_', ' ')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Queue Items */}
+                  <div className="space-y-2.5">
+                    {filteredQueue.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        No clients found in {queueFilter.replace('_', ' ')} status.
+                      </div>
+                    ) : (
+                      filteredQueue.map((q) => (
+                        <div
+                          key={q.id}
+                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
+                        >
+                          <div className="min-w-0 flex items-center gap-3">
+                            <div className="w-8.5 h-8.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
+                              {q.clientName.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {q.clientName}
+                                </span>
+                                {q.isVip && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                    VIP
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {q.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{q.stylist} ({q.station})</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
+                            <div className="text-right">
+                              <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
+                                ₹{q.price}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {q.time}
+                              </div>
+                            </div>
+
+                            {/* Contextual Status Action */}
+                            {q.status === 'in_chair' && (
+                              <button
+                                type="button"
+                                onClick={() => onSubTabChange?.('pos')}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-teal-600 hover:bg-teal-700 text-white shadow-2xs flex items-center gap-1 transition cursor-pointer"
+                                title="Open POS register to settle bill"
+                              >
+                                <span>Bill at POS</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            )}
+
+                            {q.status === 'checked_in' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateApptStatus(q.id, 'in_chair')}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 flex items-center gap-1 transition cursor-pointer"
+                                title="Mark as seated in chair"
+                              >
+                                <Scissors className="w-3 h-3" />
+                                <span>Seat in Chair</span>
+                              </button>
+                            )}
+
+                            {q.status === 'confirmed' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateApptStatus(q.id, 'checked_in')}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center gap-1 transition cursor-pointer"
+                                title="Mark client as arrived"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Check In</span>
+                              </button>
+                            )}
+
+                            {q.status === 'completed' && (
+                              <span className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                <span>Settled</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* View Full Schedule Footer */}
+                  <div className="pt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('schedule')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>View Full Chair & Stylist Schedule Grid</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Today's Revenue & Payment Tender Breakdown */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Today's Sales & Settlement Tender</h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Real-time revenue split across payment modes & retail products
+                      </p>
+                    </div>
+                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
+                      ₹18,450
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-teal-500" />
+                          UPI / Dynamic QR
+                        </span>
+                        <span className="font-mono">61%</span>
+                      </div>
+                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹11,200</div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-teal-500 h-full rounded-full" style={{ width: '61%' }} />
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                          Cards / POS Swipe
+                        </span>
+                        <span className="font-mono">26%</span>
+                      </div>
+                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹4,850</div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-indigo-500 h-full rounded-full" style={{ width: '26%' }} />
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-amber-500" />
+                          Cash Register
+                        </span>
+                        <span className="font-mono">13%</span>
+                      </div>
+                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹2,400</div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-amber-500 h-full rounded-full" style={{ width: '13%' }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 text-xs">
+                    <div className="flex items-center gap-4 text-slate-500 dark:text-slate-400">
+                      <span>Services: <strong className="text-slate-900 dark:text-white font-mono">₹14,850</strong></span>
+                      <span>Retail Products: <strong className="text-slate-900 dark:text-white font-mono">₹3,600</strong></span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('invoices')}
+                      className="font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Open Invoices Ledger</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column (1/3 width): Stylist Roster & Low Stock Supplies */}
+              <div className="space-y-5">
+                {/* 1. Stylist Floor Assignments & Status */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stylist Station Roster</h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">On-floor availability & workloads</p>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">5 Active</span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {stylists.map(s => (
+                      <div
+                        key={s.id}
+                        className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.name}</span>
+                            <span className="text-[9.5px] font-semibold text-amber-500 flex items-center">
+                              ★ {s.rating}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {s.station} • {s.completedToday} Done Today ({s.revenue})
+                          </div>
+                        </div>
+
+                        <span className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ml-2 ${
+                          s.status === 'in_chair'
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80'
+                            : s.status === 'available'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                        }`}>
+                          {s.status === 'in_chair' ? 'In Chair' : s.status === 'available' ? 'Available' : 'On Break'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('staff')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Manage Staff & Commissions</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Critical Supplies & Low Stock Watchlist */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-amber-500/20 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-amber-500/10">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                        <AlertTriangle className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Critical Stock Alerts</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Reorder threshold reached</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                      3 Items Low
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          L’Oréal Majirel 5.0 (Brown)
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Salon Treatment Supply</div>
+                      </div>
+                      <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 shrink-0 ml-2">
+                        1 Tube Left
+                      </span>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          MoroccanOil Treatment (100ml)
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Retail Serum</div>
+                      </div>
+                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
+                        2 Left
+                      </span>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          Olaplex No. 1 Bond Multiplier
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Chemical Additive</div>
+                      </div>
+                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
+                        2 Units Left
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('inventory')}
+                      className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Restock Products via Inventory</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ── GOOGLE REPUTATION & WHATSAPP REVIEW INTERCEPTOR ── */}
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
               {/* Header with Google Brand Badge and Quick Share Controls */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-start gap-3">
@@ -556,6 +954,33 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
                     {directReviewsCount === '0' ? 'Ready for next client checkout' : '68% client conversion rate'}
                   </div>
+                </div>
+              </div>
+
+              {/* Direct WhatsApp Review Link Dispatcher Toolbar */}
+              <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 min-w-0">
+                  <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Instant Review Invite: Send link to client's WhatsApp right after chair checkout</span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="tel"
+                    value={quickPhone}
+                    onChange={(e) => setQuickPhone(e.target.value)}
+                    placeholder="e.g. 9820111223"
+                    className="px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono w-40 sm:w-44"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickDispatchReview}
+                    disabled={!quickPhone.trim()}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer disabled:opacity-40"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{dispatchStatus || 'Send via WhatsApp'}</span>
+                  </button>
                 </div>
               </div>
             </div>
