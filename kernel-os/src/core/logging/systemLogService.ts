@@ -7,6 +7,7 @@ import { translateErrorToResolution, IResolvedErrorData } from './errorTaxonomy'
 export interface LogMajorEventOptions {
   level: LogLevel;
   category: LogCategory;
+  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantId?: string | mongoose.Types.ObjectId | null;
@@ -106,11 +107,19 @@ class SystemLogService {
         console.log(consoleMsg);
       }
 
+      const resolvedVertical = options.vertical || (
+        category === 'CLINICAL' ? 'dental' :
+        category === 'SALON' ? 'salon' :
+        category === 'REAL_ESTATE' ? 'real_estate' :
+        'core'
+      );
+
       // ── 2. DATABASE PERSISTENCE (NON-BLOCKING WITH BUFFER FALLBACK) ─────────
       const logDoc = {
         timestamp: new Date(),
         level,
         category,
+        vertical: resolvedVertical,
         action,
         summary: safeSummary,
         tenantId: tenantId ? (typeof tenantId === 'string' ? new mongoose.Types.ObjectId(tenantId) : tenantId) : null,

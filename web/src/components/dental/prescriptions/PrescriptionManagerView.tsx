@@ -14,7 +14,8 @@ import {
   RefreshCw,
   Search,
   Pill,
-  Sparkles
+  Sparkles,
+  X
 } from 'lucide-react';
 
 interface PrescriptionManagerViewProps {
@@ -358,7 +359,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                 onClick={() => setIsComposerOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -640,7 +641,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   onClick={() => setViewingRx(null)}
                   className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>

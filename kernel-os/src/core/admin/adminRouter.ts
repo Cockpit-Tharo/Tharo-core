@@ -594,6 +594,9 @@ router.get('/logs', async (req: Request, res: Response) => {
     if (req.query.category && req.query.category !== 'ALL') {
       query.category = req.query.category;
     }
+    if (req.query.vertical && req.query.vertical !== 'ALL') {
+      query.vertical = req.query.vertical;
+    }
     if (req.query.tenantId) {
       query.tenantId = req.query.tenantId;
     }
@@ -641,21 +644,25 @@ router.get('/logs', async (req: Request, res: Response) => {
 });
 
 // ── GET /api/admin/logs/stats :  24h Diagnostic KPI Summary ────────────────
-router.get('/logs/stats', async (_req: Request, res: Response) => {
+router.get('/logs/stats', async (req: Request, res: Response) => {
   try {
     const past24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const baseMatch: any = { timestamp: { $gte: past24h } };
+    if (req.query.vertical && req.query.vertical !== 'ALL') {
+      baseMatch.vertical = req.query.vertical;
+    }
 
     const [totalEvents, errorCount, securityAlerts, categoryBreakdown, topTenants] = await Promise.all([
-      SystemEventLog.countDocuments({ timestamp: { $gte: past24h } }),
-      SystemEventLog.countDocuments({ timestamp: { $gte: past24h }, level: 'ERROR' }),
-      SystemEventLog.countDocuments({ timestamp: { $gte: past24h }, level: 'SECURITY' }),
+      SystemEventLog.countDocuments(baseMatch),
+      SystemEventLog.countDocuments({ ...baseMatch, level: 'ERROR' }),
+      SystemEventLog.countDocuments({ ...baseMatch, level: 'SECURITY' }),
       SystemEventLog.aggregate([
-        { $match: { timestamp: { $gte: past24h } } },
+        { $match: baseMatch },
         { $group: { _id: '$category', count: { $sum: 1 } } },
         { $sort: { count: -1 } }
       ]),
       SystemEventLog.aggregate([
-        { $match: { timestamp: { $gte: past24h }, tenantSlug: { $ne: null } } },
+        { $match: { ...baseMatch, tenantSlug: { $ne: null } } },
         { $group: { _id: '$tenantSlug', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: 5 }

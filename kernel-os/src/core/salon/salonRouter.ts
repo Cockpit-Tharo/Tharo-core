@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import systemLogService from '../logging/systemLogService';
 import SalonService from '../../models/salon/SalonService';
 import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
@@ -2818,6 +2819,96 @@ router.delete('/expenses/:id', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[SalonRouter] DELETE /expenses/:id error:', err);
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/seed-mock
+ * Isolated demo seeder for Salon & Spa OS.
+ * Supports ?reset=true to wipe only salon collections and repopulate fresh mock dataset.
+ */
+router.post('/seed-mock', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const isReset = req.query.reset === 'true' || req.body?.reset === true;
+
+    if (isReset) {
+      await SalonService.deleteMany({ tenantId });
+      await SalonClient.deleteMany({ tenantId });
+      await SalonStaff.deleteMany({ tenantId });
+      await SalonAttendance.deleteMany({ tenantId });
+      await SalonProduct.deleteMany({ tenantId });
+      await SalonAppointment.deleteMany({ tenantId });
+      await SalonInvoice.deleteMany({ tenantId });
+      await SalonExpense.deleteMany({ tenantId });
+    }
+
+    // Seed Services if empty
+    const servicesCount = await SalonService.countDocuments({ tenantId });
+    if (servicesCount === 0) {
+      const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId }));
+      await SalonService.insertMany(seeded);
+    }
+
+    // Seed Clients if empty
+    const clientsCount = await SalonClient.countDocuments({ tenantId });
+    if (clientsCount === 0) {
+      const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId }));
+      await SalonClient.insertMany(seeded);
+    }
+
+    // Seed Staff, Attendance, Products, Appointments, Invoices, Expenses
+    await seedStaffIfEmpty(tenantId);
+    const todayStr = new Date().toISOString().split('T')[0];
+    await seedAttendanceIfEmpty(tenantId, todayStr);
+    await seedProductsIfEmpty(tenantId);
+    await seedAppointmentsIfEmpty(tenantId);
+    await seedInvoicesIfEmpty(tenantId);
+    await seedExpensesIfEmpty(tenantId);
+
+    const [staffCount, apptsCount, productsCount, invoicesCount, expensesCount] = await Promise.all([
+      SalonStaff.countDocuments({ tenantId }),
+      SalonAppointment.countDocuments({ tenantId }),
+      SalonProduct.countDocuments({ tenantId }),
+      SalonInvoice.countDocuments({ tenantId }),
+      SalonExpense.countDocuments({ tenantId })
+    ]);
+
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_MOCK_SEEDED',
+      `Salon mock dataset seeded (${apptsCount} appointments, ${staffCount} stylists, ${productsCount} retail products, ${invoicesCount} invoices).`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        details: {
+          staffCount,
+          apptsCount,
+          productsCount,
+          invoicesCount,
+          expensesCount,
+          isReset
+        },
+        target: {
+          type: 'salon_dataset',
+          id: tenantId
+        }
+      }
+    );
+
+    return res.status(201).json({
+      message: 'Seeded Salon & Spa OS mock dataset successfully',
+      seeded: true,
+      staffCount,
+      appointmentsCount: apptsCount,
+      productsCount,
+      invoicesCount,
+      expensesCount
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /seed-mock error:', err);
+    return res.status(500).json({ error: err.message });
   }
 });
 
