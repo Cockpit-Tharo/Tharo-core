@@ -530,9 +530,61 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 34. Unified Salon & Wellness OS (Modules 1–8) & Browser Reload Persistence
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 03 November 2026 16:00 IST
+* **What was added**:
+  * **Unified Salon & Wellness OS Core Adapter (`SalonHubView.tsx`, `salonRouter.ts`)**:
+    * Clean modular adapter architecture built directly into Tharo Core with zero regression to Dental Clinic ERP.
+    * **Module 1: Treatment Menu & Services (`services`)**: Multi-category salon service catalog, pricing, cost price, duration, and stylist commission rates.
+    * **Module 2: Client CRM & Treatment History (`clients`)**: VIP/Regular segmentation, color formulas, patch test allergy alerts, packages, and historical visit ledger.
+    * **Module 3: Stylist Stations & Booking Grid (`schedule`)**: Multi-chair station timeline, real-time client status in chair, and appointment status workflow.
+    * **Module 4: Staff Attendance & Commissions (`staff`)**: Attendance roster, live punch clock, commission calculations, and monthly salary payout pools.
+    * **Module 5: Point of Sale (POS) Checkout (`pos`)**: Quick service/product cart, multi-payment tender (Cash, Card, UPI, Wallet, Split), instant inventory stock deduction, and WhatsApp billing.
+    * **Module 6: Invoices & GST Billing (`invoices`)**: CGST/SGST tax breakdown, thermal print receipts, WhatsApp receipt dispatch, and CSV tax reporting.
+    * **Module 7: Inventory & Product Stock (`inventory`)**: Retail & backbar supply tracking, low-stock threshold monitoring, quick inline stock adjustment, and mobile app-inspired iOS/WhatsApp numerical alert badge with quick-restock popover.
+    * **Module 8: Operational Expenses & Cash Flow Tracker (`expenses`)**: Rent, utilities, supplies, petty cash drawer, and maintenance ledger with category distribution visualizer, KPI pulse cards, and CSV ledger export.
+  * **Seamless Active Vertical, Tab & Subtab Persistence (`page.tsx`)**:
+    * Dual-layer persistence using `localStorage` and non-reloading URL query synchronization (`window.history.replaceState`).
+    * Full state restoration across browser reloads (F5 / Chrome reload) ensuring the active vertical (Salon or Clinic) and active subtabs persist seamlessly without hydration mismatch warnings.
+* **Why it was added**:
+  * Transforms Tharo Core into a multi-vertical operational platform supporting both Dental Practices and High-End Salons & Wellness Studios with shared CRM, communication engine, and billing infrastructure.
+  * Eliminates reload resets where users working in Salon OS were jarringly thrown back into Dental Clinic on page refresh.
+* **Decision Rationale**:
+  * Isolated models (`models/salon/*`) and router (`core/salon/salonRouter.ts`) ensure complete backend isolation from clinical practice schemas while sharing the central multi-tenant authentication engine.
+  * Standardized subtab design system returning `<div className="space-y-5 animate-in fade-in duration-200">` under `SalonHubView`'s master header guarantees zero duplicate headers and zero nested scrollbars across all sub-views.
+
+---
+
+### 35. Salon & Wellness OS Native Mobile Interface Polish & Touch Optimization
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 04 November 2026 12:45 IST
+* **What was added**:
+  * **Vertical-Aware Dynamic Mobile Navigation Dock (`web/src/app/page.tsx`)**:
+    * Dynamically swaps bottom dock items based on active vertical. When in Salon (`activeTab === 'salon'`), the dock provides instant thumb-zone access to: **Salon** (Cockpit/Dashboard), **Schedule** (Station bookings), **POS** (Cashier register), **Clients** (CRM & dossier), **Billing** (Invoices & Expenses), and **Menu** (Floating drawer slide-in).
+    * When in Dental (`activeTab === 'dental'`), presents Clinic, Schedule, Patients, Treatments, Billing, and Menu.
+    * When in generic tabs, retains WhatsApp marketing and automation tabs.
+  * **Mobile-First POS Checkout Flow (`web/src/components/salon/pos/SalonPOSView.tsx`)**:
+    * Added segmented mobile tab switcher (`Catalog` vs `Cart & Pay`) eliminating scroll-fatigue on mobile screens.
+    * Implemented sticky floating bottom cart pill bar (`lg:hidden`) displaying item count, subtotal, and 1-tap jump to cart review and checkout.
+    * Added convenient 1-tap "Back to Catalog" return trigger in cart view.
+  * **Touch-Friendly Responsive Card Views (`SalonInvoicesView.tsx`, `SalonExpensesView.tsx`)**:
+    * Replaced horizontal table overflow on small mobile viewports (<640px) with rich touch-native cards displaying client details, items summary, payment tender badge, amount, and direct action triggers (WhatsApp receipt send, view bill modal, status toggle, edit).
+    * Retained clean multi-column desktop tables on tablet and desktop screens (`hidden sm:block`).
+  * **Mobile Viewport Optimization & Header Compactness (`SalonScheduleView.tsx`, `SalonHubView.tsx`)**:
+    * Station column sizing updated to fluid `w-[85vw] sm:w-80` allowing comfortable viewport fitting with subtle peek-ahead to encourage horizontal touch swipe.
+    * Mobile date input constrained to prevent width-overflow on mobile Safari and Chrome; header title and back buttons optimized for 360px–430px viewports.
+* **Why it was added**:
+    * Salon floor managers, receptionists, and stylists routinely operate on smartphones and portable POS tablets. This delivers an ergonomic, 100% native mobile app feel with zero table truncation and zero scroll friction before beginning Module 9.
+* **Decision Rationale**:
+    * Responsive card wrappers (`sm:hidden` + `hidden sm:block`) maintain maximum data density on laptops/desktops while providing thumb-friendly tap targets on mobile without complex client-side device branching.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
 2. Verify all secrets are isolated to `.env` and zero API tokens are staged.
 3. Append a new entry to this document if any architectural, schema, or API changes were introduced, following the **Author / Date / What / Why / Decision** format.
+
 

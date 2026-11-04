@@ -25,7 +25,8 @@ import {
   Tag,
   ShieldCheck,
   Send,
-  AlertCircle
+  AlertCircle,
+  ArrowRight
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
@@ -88,6 +89,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [splitOnlineAmount, setSplitOnlineAmount] = useState<number>(0);
 
   // UI Flow & Modals
+  const [mobilePosTab, setMobilePosTab] = useState<'catalog' | 'cart'>('catalog');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<SalonInvoice | null>(null);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
@@ -226,6 +228,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   };
 
   // Bill Calculations
+  const totalCartQuantity = useMemo(() => {
+    return cartItems.reduce((acc, item) => acc + item.quantity, 0);
+  }, [cartItems]);
+
   const subtotal = useMemo(() => {
     return cartItems.reduce((acc, item) => acc + item.totalPrice, 0);
   }, [cartItems]);
@@ -378,10 +384,42 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
       </div>
 
+      {/* Mobile Tab Switcher (Catalog vs Cart) */}
+      <div className="lg:hidden flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setMobilePosTab('catalog')}
+          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            mobilePosTab === 'catalog'
+              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
+              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+          <span>Catalog ({services.length + products.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobilePosTab('cart')}
+          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer relative ${
+            mobilePosTab === 'cart'
+              ? 'bg-teal-600 text-white shadow-2xs'
+              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>Cart ({totalCartQuantity})</span>
+          {totalCartQuantity > 0 && (
+            <span className="font-mono text-[11px] opacity-90">• ₹{totalAmount.toLocaleString('en-IN')}</span>
+          )}
+        </button>
+      </div>
+
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className="lg:col-span-7 space-y-3.5">
+        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} lg:block lg:col-span-7 space-y-3.5`}>
           {/* Search & Category Filter Bar */}
           <div className="p-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5">
             <div className="relative">
@@ -533,7 +571,17 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
 
         {/* ── RIGHT PANEL: BILLING CART & CASHIER (5 Cols) ─────────────────────────── */}
-        <div className="lg:col-span-5 space-y-3.5">
+        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} lg:block lg:col-span-5 space-y-3.5`}>
+          {/* Mobile Back to Catalog Button */}
+          <button
+            type="button"
+            onClick={() => setMobilePosTab('catalog')}
+            className="lg:hidden w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            <span>← Back to Catalog (Add Treatments/Retail)</span>
+          </button>
+
           <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
             {/* Cart Header & Client Selection */}
             <div className="space-y-2">
@@ -833,6 +881,31 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Floating Sticky Bottom Cart Action Bar on Mobile */}
+      {mobilePosTab === 'catalog' && totalCartQuantity > 0 && (
+        <div className="lg:hidden sticky bottom-2 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
+          <button
+            type="button"
+            onClick={() => setMobilePosTab('cart')}
+            className="w-full bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white p-3 rounded-2xl shadow-xl flex items-center justify-between font-bold text-xs border border-teal-400/30 backdrop-blur-md cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-4 h-4 text-white" />
+              </div>
+              <div className="text-left">
+                <div className="font-black text-sm">{totalCartQuantity} {totalCartQuantity === 1 ? 'Item' : 'Items'} in Cart</div>
+                <div className="text-[10px] text-teal-100 font-normal">Tap to review cart & checkout</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 font-mono shrink-0">
+              <span className="text-sm font-black">₹{totalAmount.toLocaleString('en-IN')}</span>
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </button>
+        </div>
+      )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           POST-CHECKOUT RECEIPT MODAL

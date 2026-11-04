@@ -689,7 +689,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Desktop / Tablet Table View */}
+            <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/75 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-slate-800">
                 <tr>
@@ -827,7 +829,120 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               </tbody>
             </table>
           </div>
-        )}
+
+          {/* Mobile Touch-Friendly Card View */}
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+            {filteredExpenses.map(expense => {
+              const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
+              const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
+                label: expense.paymentMethod,
+                badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              };
+
+              return (
+                <div
+                  key={`mob_exp_${expense._id}`}
+                  className="p-4 space-y-3 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition"
+                >
+                  {/* Header: Title, Category Badge & Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-slate-900 dark:text-white text-xs truncate">
+                        {expense.title}
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${catStyle.dot}`} />
+                          <span>{expense.category}</span>
+                        </span>
+
+                        {expense.invoiceRefNumber && (
+                          <span className="text-[10px] font-mono text-slate-400">
+                            #{expense.invoiceRefNumber}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(expense)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border transition cursor-pointer shrink-0 ${
+                        expense.status === 'paid'
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
+                          : expense.status === 'pending'
+                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      {expense.status === 'paid' && <Check className="w-2.5 h-2.5" />}
+                      {expense.status === 'pending' && <Clock className="w-2.5 h-2.5" />}
+                      <span className="capitalize">{expense.status}</span>
+                    </button>
+                  </div>
+
+                  {/* Middle Info Row */}
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                    <div>
+                      <span className="text-slate-400 text-[10px] block">Vendor / Recipient</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {expense.paidTo || 'Internal Store'}
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-slate-400 text-[10px] block">Payment Mode</span>
+                      <span
+                        className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-semibold ${methodStyle.badge}`}
+                      >
+                        {methodStyle.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Footer Row: Date, Amount & Actions */}
+                  <div className="flex items-center justify-between pt-0.5 text-xs">
+                    <div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric'
+                        })}
+                      </div>
+                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                        ₹{expense.amount.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(expense)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3 text-teal-600" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpense(expense)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
       </div>
 
       {/* ── LOG / EDIT EXPENSE MODAL ── */}

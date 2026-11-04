@@ -465,7 +465,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Desktop / Tablet Table View */}
+            <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -646,7 +648,136 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </tbody>
             </table>
           </div>
-        )}
+
+          {/* Mobile Touch-Friendly Card View */}
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+            {filteredInvoices.map(inv => {
+              const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+              const firstItem = inv.lineItems?.[0];
+              const additionalCount = (inv.lineItems?.length || 0) - 1;
+
+              return (
+                <div
+                  key={`mob_${inv._id || inv.invoiceId}`}
+                  className="p-4 space-y-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition"
+                >
+                  {/* Top Row: Invoice ID, Date & Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-bold text-teal-600 dark:text-teal-400 text-xs">
+                        {inv.invoiceId}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {invDate.toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short'
+                        })}{' '}
+                        • {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                        inv.status === 'paid'
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : inv.status === 'refunded'
+                          ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3" />}
+                      {inv.status}
+                    </span>
+                  </div>
+
+                  {/* Middle Row: Client & Items Summary */}
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {inv.clientName}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {inv.clientPhone}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                      {firstItem && (
+                        <span>
+                          {firstItem.name}
+                          {additionalCount > 0 && (
+                            <span className="ml-1 text-[10px] font-semibold text-teal-600 dark:text-teal-400">
+                              +{additionalCount} more
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="pt-1 flex items-center justify-between border-t border-slate-200/50 dark:border-slate-800/60 text-[10.5px]">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                          inv.paymentMethod === 'upi'
+                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : inv.paymentMethod === 'card'
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : inv.paymentMethod === 'cash'
+                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                            : inv.paymentMethod === 'wallet'
+                            ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        }`}
+                      >
+                        {inv.paymentMethod === 'upi' && <QrCode className="w-3 h-3" />}
+                        {inv.paymentMethod === 'card' && <CreditCard className="w-3 h-3" />}
+                        {inv.paymentMethod === 'cash' && <DollarSign className="w-3 h-3" />}
+                        {inv.paymentMethod}
+                      </span>
+
+                      <span className="font-mono font-bold text-xs text-slate-900 dark:text-white">
+                        ₹{inv.totalAmount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: Actions */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div>
+                      {inv.whatsappReceiptSent ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>WhatsApp Delivered</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSendWhatsApp(inv)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Send WhatsApp</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveInvoice(inv);
+                        setIsDetailModalOpen(true);
+                      }}
+                      className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>View Bill</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
       </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────

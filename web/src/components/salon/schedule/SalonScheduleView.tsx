@@ -430,7 +430,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             return (
               <div
                 key={station.id}
-                className="w-80 shrink-0 flex flex-col justify-between rounded-2xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 min-h-[460px]"
+                className="w-[85vw] sm:w-80 shrink-0 flex flex-col justify-between rounded-2xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 min-h-[460px]"
               >
                 {/* Station Column Header */}
                 <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
