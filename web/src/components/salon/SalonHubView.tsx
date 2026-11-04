@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Tenant } from '@/types';
 import { SalonSubTab, SalonService } from '@/types/salon';
 import { apiClient } from '@/lib/api';
@@ -20,6 +20,7 @@ import {
   Star,
   UserCheck,
   TrendingUp,
+  TrendingDown,
   AlertCircle,
   Building,
   LayoutDashboard,
@@ -40,7 +41,11 @@ import {
   Send,
   AlertTriangle,
   ShoppingBag,
-  DollarSign
+  DollarSign,
+  BarChart3,
+  Lightbulb,
+  Percent,
+  Layers
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -62,6 +67,52 @@ interface SalonHubViewProps {
   onNavigateToChats?: () => void;
 }
 
+export type SalonTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type SalonChartMetricView = 'revenue_expense' | 'bookings_wait';
+
+export interface SalonChartPoint {
+  label: string;
+  subLabel: string;
+  revenue: number;
+  expenses: number;
+  bookings: number;
+  waitMins: number;
+  isPeak?: boolean;
+  note?: string;
+}
+
+export interface SalonScopeData {
+  scopeTitle: string;
+  rangeLabel: string;
+  scopeSubtitle: string;
+  revenue: string;
+  revenueRaw: number;
+  servicesRev: string;
+  retailRev: string;
+  revGrowth: string;
+  expenses: string;
+  expensesRaw: number;
+  expenseDetails: string;
+  expenseRatio: string;
+  netProfit: string;
+  netProfitRaw: number;
+  marginPct: string;
+  marginBadge: string;
+  bookings: string;
+  bookingsRaw: number;
+  bookingsDetail: string;
+  bookingsFulfillment: string;
+  avgWaitMins: string;
+  avgWaitDetail: string;
+  avgWaitStatus: string;
+  chairOccupancy: string;
+  chairDetail: string;
+  stylistsOnFloor: string;
+  recommendationTitle: string;
+  recommendationIdea: string;
+  points: SalonChartPoint[];
+}
+
 export const SalonHubView: React.FC<SalonHubViewProps> = ({
   tenant,
   isDarkMode,
@@ -73,6 +124,218 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
+
+  // Time Horizon and Comparative Analytics State (Salon Dashboard)
+  const [timeScope, setTimeScope] = useState<SalonTimeScope>('day');
+  const [chartMetricView, setChartMetricView] = useState<SalonChartMetricView>('revenue_expense');
+  const [selectedChartIdx, setSelectedChartIdx] = useState<number | null>(null);
+
+  // Dynamic Metrics and Comparative Chart Telemetry by Time Horizon
+  const currentScopeData: SalonScopeData = useMemo(() => {
+    switch (timeScope) {
+      case 'day':
+        return {
+          scopeTitle: "Today's Salon Pulse & Operations",
+          rangeLabel: "Today • Live Telemetry",
+          scopeSubtitle: "Real-time earnings, station expenses, appointments flow & queue wait times",
+          revenue: '₹18,450',
+          revenueRaw: 18450,
+          servicesRev: '₹14,850',
+          retailRev: '₹3,600',
+          revGrowth: '+14.2% vs yesterday',
+          expenses: '₹4,200',
+          expensesRaw: 4200,
+          expenseDetails: 'Supplies: ₹2,100 • Utilities: ₹1,400 • Laundry: ₹700',
+          expenseRatio: '22.8% of Gross',
+          netProfit: '₹14,250',
+          netProfitRaw: 14250,
+          marginPct: '77.2%',
+          marginBadge: 'High Net Margin',
+          bookings: '12 Bookings',
+          bookingsRaw: 12,
+          bookingsDetail: '8 Completed • 3 In Chair • 1 Next',
+          bookingsFulfillment: '92% On-time Rate',
+          avgWaitMins: '14 Mins',
+          avgWaitDetail: 'Check-in to chair seating',
+          avgWaitStatus: '4 clients waiting now',
+          chairOccupancy: '75% Occupancy',
+          chairDetail: '6 of 8 Chairs Active',
+          stylistsOnFloor: '5 Stylists on Floor',
+          recommendationTitle: 'Afternoon Peak Chair Turnaround',
+          recommendationIdea: 'Peak salon chair turnover occurs between 5:00 PM – 7:00 PM (generating ₹5,100, 27.6% of day). Recommended: Pre-sanitize Station 2 and prep color bowls by 4:45 PM to compress client waiting times below 10 mins.',
+          points: [
+            { label: '9 - 11 AM', subLabel: 'Morning Open', revenue: 2400, expenses: 600, bookings: 2, waitMins: 10, note: 'Blowouts & cuts' },
+            { label: '11 - 1 PM', subLabel: 'Midday Wave', revenue: 4800, expenses: 1100, bookings: 3, waitMins: 16, note: 'Hair spa & colors' },
+            { label: '1 - 3 PM', subLabel: 'Post Lunch', revenue: 2150, expenses: 500, bookings: 2, waitMins: 12, note: 'Beard trim & quick styling' },
+            { label: '3 - 5 PM', subLabel: 'Afternoon Intake', revenue: 3200, expenses: 700, bookings: 2, waitMins: 14, note: 'Facials & root touchups' },
+            { label: '5 - 7 PM', subLabel: 'Peak Rush', revenue: 5100, expenses: 900, bookings: 3, waitMins: 18, isPeak: true, note: 'Balayage & full treatments' },
+            { label: '7 - 9 PM', subLabel: 'Evening Winddown', revenue: 800, expenses: 400, bookings: 0, waitMins: 8, note: 'Walk-in consultations' }
+          ]
+        };
+
+      case 'week':
+        return {
+          scopeTitle: 'Weekly Revenue Velocity & Expense Ratio',
+          rangeLabel: 'This Week (Mon - Sun)',
+          scopeSubtitle: 'Mon-to-Sun revenue velocity, supplies consumption, and station throughput',
+          revenue: '₹1,28,400',
+          revenueRaw: 128400,
+          servicesRev: '₹1,02,200',
+          retailRev: '₹26,200',
+          revGrowth: '+12.4% vs last week',
+          expenses: '₹29,800',
+          expensesRaw: 29800,
+          expenseDetails: 'Supplies: ₹17,200 • Power & Overheads: ₹8,600 • Laundry: ₹4,000',
+          expenseRatio: '23.2% of Gross',
+          netProfit: '₹98,600',
+          netProfitRaw: 98600,
+          marginPct: '76.8%',
+          marginBadge: 'Strong Profitability',
+          bookings: '84 Bookings',
+          bookingsRaw: 84,
+          bookingsDetail: '76 Served • 8 Walk-Ins Queued',
+          bookingsFulfillment: '91% Show Rate',
+          avgWaitMins: '15 Mins',
+          avgWaitDetail: 'Weekly average across 8 chairs',
+          avgWaitStatus: 'Weekend surge peaked at 21m',
+          chairOccupancy: '78% Occupancy',
+          chairDetail: 'Average 6.2 active chairs',
+          stylistsOnFloor: '5 Full-time Stylists',
+          recommendationTitle: 'Weekend Surge & Off-Peak Midweek Glow',
+          recommendationIdea: 'Friday through Sunday delivers 54.7% of weekly earnings (₹70,200) with an 81% net margin. Recommended: Introduce a Tue-Wed "Midweek Glow" bundle at 15% off to lift Tuesday chair utilization by 22%.',
+          points: [
+            { label: 'Mon', subLabel: '2 Nov', revenue: 12400, expenses: 3200, bookings: 8, waitMins: 11, note: 'Steady walk-ins' },
+            { label: 'Tue', subLabel: '3 Nov', revenue: 14100, expenses: 3400, bookings: 9, waitMins: 12, note: 'Midweek touch-ups' },
+            { label: 'Wed', subLabel: '4 Nov', revenue: 16500, expenses: 3800, bookings: 11, waitMins: 14, note: 'Spa & facial packages' },
+            { label: 'Thu', subLabel: '5 Nov', revenue: 15200, expenses: 3500, bookings: 10, waitMins: 13, note: 'Pre-weekend prep' },
+            { label: 'Fri', subLabel: '6 Nov', revenue: 22800, expenses: 5100, bookings: 15, waitMins: 18, note: 'Evening styling surge' },
+            { label: 'Sat', subLabel: '7 Nov', revenue: 26500, expenses: 5900, bookings: 18, waitMins: 21, isPeak: true, note: 'Bridal & full coloring rush' },
+            { label: 'Sun', subLabel: '8 Nov', revenue: 20900, expenses: 4900, bookings: 13, waitMins: 16, note: 'Family grooming & packages' }
+          ]
+        };
+
+      case 'month':
+        return {
+          scopeTitle: 'Monthly Cash Flow, Inventory Burn & Margin',
+          rangeLabel: 'This Month (November 2026)',
+          scopeSubtitle: '30-day performance trends, retail take-home margin, and client retention',
+          revenue: '₹5,48,000',
+          revenueRaw: 548000,
+          servicesRev: '₹4,36,000',
+          retailRev: '₹1,12,000',
+          revGrowth: '+15.8% vs last month',
+          expenses: '₹1,22,500',
+          expensesRaw: 122500,
+          expenseDetails: 'Color & Chemicals: ₹64,000 • Rent & Power: ₹46,500 • Misc: ₹12,000',
+          expenseRatio: '22.3% of Gross',
+          netProfit: '₹4,25,500',
+          netProfitRaw: 425500,
+          marginPct: '77.6%',
+          marginBadge: 'Healthy Operating Margin',
+          bookings: '364 Bookings',
+          bookingsRaw: 364,
+          bookingsDetail: '342 Completed • 22 Rescheduled',
+          bookingsFulfillment: '94% Client Turnout',
+          avgWaitMins: '15 Mins',
+          avgWaitDetail: 'Consistent across 4 working weeks',
+          avgWaitStatus: 'Well managed queue buffer',
+          chairOccupancy: '81% Occupancy',
+          chairDetail: 'Peak 91% on Friday-Sunday',
+          stylistsOnFloor: '5 Full-time + 1 On-call',
+          recommendationTitle: 'Retail Product Margin Leverage',
+          recommendationIdea: 'Retail haircare (MoroccanOil, Shampoos) contributed ₹1,12,000 (20.4% of total earnings) with zero added labor cost. Recommended: Offer stylists a 5% retail commission kicker to push retail share past 25% next month.',
+          points: [
+            { label: 'Week 1', subLabel: 'Days 1-7', revenue: 124000, expenses: 28500, bookings: 82, waitMins: 14, note: 'Solid month start' },
+            { label: 'Week 2', subLabel: 'Days 8-14', revenue: 132500, expenses: 30000, bookings: 88, waitMins: 15, note: 'Color re-touches' },
+            { label: 'Week 3', subLabel: 'Days 15-21', revenue: 138000, expenses: 31200, bookings: 92, waitMins: 16, note: 'Pre-festive bookings' },
+            { label: 'Week 4', subLabel: 'Days 22-30', revenue: 153500, expenses: 32800, bookings: 102, waitMins: 16, isPeak: true, note: 'Festive bridal peak' }
+          ]
+        };
+
+      case 'quarter':
+        return {
+          scopeTitle: 'Quarterly Performance, Seasonal Trends & Growth',
+          rangeLabel: 'Current Quarter (Q4: Oct - Dec)',
+          scopeSubtitle: '90-day macro velocity, inventory procurement cycles, and seasonal bridal trends',
+          revenue: '₹16,95,000',
+          revenueRaw: 1695000,
+          servicesRev: '₹13,50,000',
+          retailRev: '₹3,45,000',
+          revGrowth: '+18.2% vs Q3',
+          expenses: '₹3,78,000',
+          expensesRaw: 378000,
+          expenseDetails: 'Bulk Stock Reorders: ₹2,02,000 • Overheads: ₹1,44,000 • Equipment: ₹32,000',
+          expenseRatio: '22.3% of Gross',
+          netProfit: '₹13,17,000',
+          netProfitRaw: 1317000,
+          marginPct: '77.7%',
+          marginBadge: 'Exceptional Cash Yield',
+          bookings: '1,126 Bookings',
+          bookingsRaw: 1126,
+          bookingsDetail: '1,065 Fulfilled • 61 No-shows',
+          bookingsFulfillment: '94.6% Fulfillment',
+          avgWaitMins: '15 Mins',
+          avgWaitDetail: 'Fast chair turnaround maintained',
+          avgWaitStatus: 'Queue buffer stable',
+          chairOccupancy: '80% Occupancy',
+          chairDetail: '8 Chairs fully scheduled',
+          stylistsOnFloor: '5 Dedicated Stylists',
+          recommendationTitle: 'Bridal Season Advance Slot Reservation',
+          recommendationIdea: 'Q4 wedding and festive demand expanded average invoice size by 18.2% (₹2,850 avg ticket). Recommended: Secure early December wedding bookings with a 20% advance token to prevent weekend slot hogging.',
+          points: [
+            { label: 'Oct (M1)', subLabel: 'Festival Intake', revenue: 515000, expenses: 116000, bookings: 344, waitMins: 15, note: 'Diwali rush surge' },
+            { label: 'Nov (M2)', subLabel: 'Current Month', revenue: 548000, expenses: 122500, bookings: 364, waitMins: 15, note: 'Post-festive maintenance' },
+            { label: 'Dec (M3)', subLabel: 'Bridal Peak (Est)', revenue: 632000, expenses: 139500, bookings: 418, waitMins: 16, isPeak: true, note: 'Wedding season apex' }
+          ]
+        };
+
+      case 'year':
+        return {
+          scopeTitle: 'Annual Salon Growth, Profitability & Expansion',
+          rangeLabel: 'Fiscal Year (2026 - 2027)',
+          scopeSubtitle: '12-month consolidated revenue, annual product consumption, and chair utilization',
+          revenue: '₹68,40,000',
+          revenueRaw: 6840000,
+          servicesRev: '₹54,20,000',
+          retailRev: '₹14,20,000',
+          revGrowth: '+22.4% YoY Growth',
+          expenses: '₹14,90,000',
+          expensesRaw: 1490000,
+          expenseDetails: 'Chemicals & Supplies: ₹7,95,000 • Facility & Rent: ₹5,55,000 • Maintenance: ₹1,40,000',
+          expenseRatio: '21.8% of Gross',
+          netProfit: '₹53,50,000',
+          netProfitRaw: 5350000,
+          marginPct: '78.2%',
+          marginBadge: 'Elite Net Margin',
+          bookings: '4,490 Bookings',
+          bookingsRaw: 4490,
+          bookingsDetail: '4,280 Served • 210 Rescheduled',
+          bookingsFulfillment: '95.3% Client Retention',
+          avgWaitMins: '15.5 Mins',
+          avgWaitDetail: 'Target benchmark < 18 mins achieved',
+          avgWaitStatus: 'Zero client walk-outs',
+          chairOccupancy: '80% Occupancy',
+          chairDetail: '18% remaining capacity headroom',
+          stylistsOnFloor: '5 Core + 2 Part-time Stylists',
+          recommendationTitle: 'Annual Capacity & Weekend Expansion Horizon',
+          recommendationIdea: 'Annual revenue crossed ₹68.4L with 80% average chair utilization. Weekend demand is saturated at 92%. Recommended: Add 2 auxiliary styling stations or extend Friday-Saturday hours to 10:00 PM to capture ₹9.5L in latent demand.',
+          points: [
+            { label: 'Apr', subLabel: 'M1', revenue: 480000, expenses: 112000, bookings: 320, waitMins: 14, note: 'Spring salon intake' },
+            { label: 'May', subLabel: 'M2', revenue: 510000, expenses: 118000, bookings: 335, waitMins: 15, note: 'Summer hair care rush' },
+            { label: 'Jun', subLabel: 'M3', revenue: 460000, expenses: 108000, bookings: 310, waitMins: 14, note: 'Monsoon scalp treatments' },
+            { label: 'Jul', subLabel: 'M4', revenue: 490000, expenses: 114000, bookings: 325, waitMins: 14, note: 'Spa treatments & therapies' },
+            { label: 'Aug', subLabel: 'M5', revenue: 540000, expenses: 120000, bookings: 355, waitMins: 15, note: 'Festive season kickoff' },
+            { label: 'Sep', subLabel: 'M6', revenue: 560000, expenses: 122000, bookings: 370, waitMins: 15, note: 'Pre-wedding bookings' },
+            { label: 'Oct', subLabel: 'M7', revenue: 580000, expenses: 125000, bookings: 385, waitMins: 16, note: 'Diwali festive surge' },
+            { label: 'Nov', subLabel: 'M8', revenue: 610000, expenses: 129000, bookings: 405, waitMins: 16, note: 'Peak wedding schedules' },
+            { label: 'Dec', subLabel: 'M9', revenue: 690000, expenses: 142000, bookings: 460, waitMins: 18, isPeak: true, note: 'Annual bridal peak' },
+            { label: 'Jan', subLabel: 'M10', revenue: 550000, expenses: 120000, bookings: 365, waitMins: 15, note: 'New year glowups' },
+            { label: 'Feb', subLabel: 'M11', revenue: 570000, expenses: 124000, bookings: 375, waitMins: 15, note: 'Valentine styling packages' },
+            { label: 'Mar', subLabel: 'M12', revenue: 600000, expenses: 128000, bookings: 395, waitMins: 16, note: 'Fiscal year close' }
+          ]
+        };
+    }
+  }, [timeScope]);
 
   // Google Profile & Live Review Sync State (Customizable in Trial Mode)
   const [isGoogleConfigOpen, setIsGoogleConfigOpen] = useState(false);
@@ -381,113 +644,442 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* ── RECEPTIONIST & MANAGER DAILY COMMAND STRIP ── */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('schedule')}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Booking</span>
-              </button>
+            {/* ── TIME HORIZON SWITCHER & REAL-TIME REVENUE COCKPIT ── */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
+                  <TrendingUp className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      {currentScopeData.scopeTitle}
+                    </h2>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
+                      {currentScopeData.rangeLabel}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {currentScopeData.scopeSubtitle}
+                  </p>
+                </div>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('pos')}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>Fast POS Sale</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('waitlist')}
-                className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Add Walk-In to Waitlist</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('invoices')}
-                className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>Invoices & GST Billing</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('inventory')}
-                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <Package className="w-3.5 h-3.5 text-slate-500" />
-                <span>Products & Stock</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('services')}
-                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer hover:scale-[1.02] active:scale-95"
-              >
-                <Scissors className="w-3.5 h-3.5 text-slate-500" />
-                <span>Treatment Menu</span>
-              </button>
+              {/* Time Horizon Pills Switcher (Day, Week, Month, Quarter, Year) */}
+              <div className="flex items-center bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold shrink-0 self-start md:self-center">
+                {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => {
+                      setTimeScope(scope);
+                      setSelectedChartIdx(null);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg transition capitalize cursor-pointer font-bold ${
+                      timeScope === scope
+                        ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {scope}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* ── TOP 4 ELEVATED SALON KPI CARDS ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+            {/* ── 6 CORE DYNAMIC SALON KPI BENTO CARDS ── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+              {/* 1. Gross Earnings / Revenue */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Today's Bookings</span>
-                  <CalendarDays className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  <span>Gross Earnings</span>
+                  <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">12 Bookings</div>
-                <div className="flex items-center justify-between text-[11px] mt-0.5">
-                  <span className="text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
-                    3 In Chair Now
-                  </span>
-                  <span className="text-slate-400 dark:text-slate-500">8 Completed</span>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                    {currentScopeData.revenue}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                    {currentScopeData.servicesRev} Svc • {currentScopeData.retailRev} Retail
+                  </div>
+                </div>
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                  <TrendingUp className="w-3 h-3" />
+                  <span>{currentScopeData.revGrowth}</span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+              {/* 2. Operating Expenses */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Gross Sales Today</span>
-                  <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Operating Expenses</span>
+                  <Receipt className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                 </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">₹18,450</div>
-                <div className="flex items-center justify-between text-[11px] mt-0.5">
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">+14% vs yesterday</span>
-                  <span className="text-slate-400 dark:text-slate-500">₹3,600 Retail</span>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                    {currentScopeData.expenses}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate" title={currentScopeData.expenseDetails}>
+                    {currentScopeData.expenseDetails}
+                  </div>
+                </div>
+                <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+                  <span>{currentScopeData.expenseRatio}</span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+              {/* 3. Net Profit & Margin */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Chair Occupancy</span>
-                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Net Profit</span>
+                  <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">75% Occupancy</div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">6 of 8 Chairs Active</span>
-                  <span>5 Stylists on Floor</span>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-teal-600 dark:text-teal-400 leading-tight">
+                    {currentScopeData.netProfit}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
+                    Margin: <strong className="text-slate-900 dark:text-white font-mono">{currentScopeData.marginPct}</strong>
+                  </div>
+                </div>
+                <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                  <span>{currentScopeData.marginBadge}</span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs min-h-[112px] flex flex-col justify-between">
+              {/* 4. Bookings & Appointments */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Waitlist & Walk-Ins</span>
+                  <span>Total Bookings</span>
+                  <CalendarDays className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                    {currentScopeData.bookings}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                    {currentScopeData.bookingsDetail}
+                  </div>
+                </div>
+                <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
+                  <span>{currentScopeData.bookingsFulfillment}</span>
+                </div>
+              </div>
+
+              {/* 5. Average Waiting Time */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Avg Waiting Time</span>
                   <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 </div>
-                <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">4 In Queue</div>
-                <div className="flex items-center justify-between text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-                  <span>Est. wait: 15 mins</span>
-                  <span className="text-[10px] bg-amber-500/10 px-1.5 py-0.2 rounded-md">1 Slot Open</span>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                    {currentScopeData.avgWaitMins}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                    {currentScopeData.avgWaitDetail}
+                  </div>
+                </div>
+                <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+                  <span>{currentScopeData.avgWaitStatus}</span>
+                </div>
+              </div>
+
+              {/* 6. Station & Chair Occupancy */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                  <span>Chair Occupancy</span>
+                  <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                </div>
+                <div className="my-2">
+                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                    {currentScopeData.chairOccupancy}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                    {currentScopeData.chairDetail}
+                  </div>
+                </div>
+                <div className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
+                  <span>{currentScopeData.stylistsOnFloor}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* ── COMPARATIVE ANALYTICS GRAPH (REVENUE VS EXPENSE / BOOKINGS VS WAIT TIME) ── */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+              {/* Header & Metric View Switcher */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-start sm:items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <BarChart3 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Comparative Salon Performance Visualizer
+                      </h3>
+                      <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 capitalize">
+                        {timeScope} Horizon
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {chartMetricView === 'revenue_expense'
+                        ? 'Side-by-side comparison of Gross Earnings vs Operating Expenses across intervals'
+                        : 'Appointments volume throughput versus client waiting time trajectory'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* View Mode Toggle & Legend */}
+                <div className="flex items-center gap-2 flex-wrap self-start sm:self-center">
+                  <div className="flex bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setChartMetricView('revenue_expense')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-bold ${
+                        chartMetricView === 'revenue_expense'
+                          ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Revenue vs Expenses (₹)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartMetricView('bookings_wait')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-bold ${
+                        chartMetricView === 'bookings_wait'
+                          ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Bookings & Wait Time
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Legend Strip */}
+              <div className="flex items-center justify-between text-xs flex-wrap gap-2 pt-1">
+                <div className="flex items-center gap-4 text-xs font-medium">
+                  {chartMetricView === 'revenue_expense' ? (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-teal-500" />
+                        <span className="text-slate-600 dark:text-slate-300">Gross Earnings (₹)</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />
+                        <span className="text-slate-600 dark:text-slate-300">Operating Expenses (₹)</span>
+                      </div>
+                      <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span className="text-[11px]">Peak Interval</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" />
+                        <span className="text-slate-600 dark:text-slate-300">Total Bookings</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+                        <span className="text-slate-600 dark:text-slate-300">Avg Wait Time (Mins)</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-400">
+                  Click any column to inspect interval telemetry
+                </div>
+              </div>
+
+              {/* Interactive Multi-Series Bar Chart */}
+              <div className="pt-2">
+                {(() => {
+                  const points = currentScopeData.points;
+                  const maxRevenue = Math.max(...points.map(p => Math.max(p.revenue, p.expenses)), 100);
+                  const maxBookings = Math.max(...points.map(p => p.bookings), 1);
+                  const maxWait = Math.max(...points.map(p => p.waitMins), 1);
+
+                  return (
+                    <div className="grid grid-flow-col auto-cols-fr gap-2 sm:gap-3 items-end h-52 sm:h-56 pb-2 pt-6">
+                      {points.map((pt, idx) => {
+                        const isSelected = selectedChartIdx === idx;
+                        const revHeight = Math.max(12, Math.round((pt.revenue / maxRevenue) * 100));
+                        const expHeight = Math.max(8, Math.round((pt.expenses / maxRevenue) * 100));
+                        const bookHeight = Math.max(12, Math.round((pt.bookings / maxBookings) * 100));
+                        const waitHeight = Math.max(10, Math.round((pt.waitMins / maxWait) * 100));
+
+                        return (
+                          <div
+                            key={idx}
+                            onClick={() => setSelectedChartIdx(selectedChartIdx === idx ? null : idx)}
+                            className={`flex flex-col items-center justify-end h-full p-1 sm:p-2 rounded-xl transition cursor-pointer relative group ${
+                              isSelected
+                                ? 'bg-teal-500/10 dark:bg-teal-500/15 border border-teal-500/40 shadow-xs'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-900/60 border border-transparent'
+                            }`}
+                          >
+                            {/* Peak Indicator Badge */}
+                            {pt.isPeak && (
+                              <span className="absolute -top-3.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-bold text-[8.5px] uppercase tracking-wider shadow-2xs">
+                                Peak
+                              </span>
+                            )}
+
+                            {/* Column Top Values Badge */}
+                            <div className="text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 mb-2 truncate max-w-full text-center">
+                              {chartMetricView === 'revenue_expense' ? (
+                                <span>₹{Math.round(pt.revenue / 1000)}k</span>
+                              ) : (
+                                <span>{pt.bookings} bks</span>
+                              )}
+                            </div>
+
+                            {/* Dual Bars Container */}
+                            <div className="w-full flex items-end justify-center gap-1 sm:gap-1.5 h-32 sm:h-36">
+                              {chartMetricView === 'revenue_expense' ? (
+                                <>
+                                  {/* Gross Revenue Bar (Teal) */}
+                                  <div
+                                    style={{ height: `${revHeight}%` }}
+                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                      isSelected
+                                        ? 'bg-teal-600 dark:bg-teal-400 ring-2 ring-teal-400/40'
+                                        : 'bg-teal-500 hover:bg-teal-600 dark:bg-teal-500 dark:hover:bg-teal-400'
+                                    }`}
+                                    title={`Revenue: ₹${pt.revenue.toLocaleString('en-IN')}`}
+                                  />
+                                  {/* Operating Expense Bar (Rose) */}
+                                  <div
+                                    style={{ height: `${expHeight}%` }}
+                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                      isSelected
+                                        ? 'bg-rose-600 dark:bg-rose-400 ring-2 ring-rose-400/40'
+                                        : 'bg-rose-500 hover:bg-rose-600 dark:bg-rose-500/90 dark:hover:bg-rose-400'
+                                    }`}
+                                    title={`Expenses: ₹${pt.expenses.toLocaleString('en-IN')}`}
+                                  />
+                                </>
+                              ) : (
+                                <>
+                                  {/* Bookings Count Bar (Indigo) */}
+                                  <div
+                                    style={{ height: `${bookHeight}%` }}
+                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                      isSelected
+                                        ? 'bg-indigo-600 dark:bg-indigo-400 ring-2 ring-indigo-400/40'
+                                        : 'bg-indigo-500 hover:bg-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-400'
+                                    }`}
+                                    title={`Bookings: ${pt.bookings}`}
+                                  />
+                                  {/* Wait Time Bar (Amber) */}
+                                  <div
+                                    style={{ height: `${waitHeight}%` }}
+                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                      isSelected
+                                        ? 'bg-amber-600 dark:bg-amber-400 ring-2 ring-amber-400/40'
+                                        : 'bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400'
+                                    }`}
+                                    title={`Average Wait: ${pt.waitMins} mins`}
+                                  />
+                                </>
+                              )}
+                            </div>
+
+                            {/* X-Axis Label */}
+                            <div className="mt-2 text-center w-full">
+                              <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                                {pt.label}
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {pt.subLabel}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Selected Interval Telemetry Drilldown */}
+              {selectedChartIdx !== null && currentScopeData.points[selectedChartIdx] && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-teal-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-150">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center font-bold text-xs">
+                      {selectedChartIdx + 1}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Selected Interval: {currentScopeData.points[selectedChartIdx].label} ({currentScopeData.points[selectedChartIdx].subLabel})
+                        </span>
+                        {currentScopeData.points[selectedChartIdx].isPeak && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                            Peak Slot
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {currentScopeData.points[selectedChartIdx].note || 'Floor telemetry breakdown for this period'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs flex-wrap self-end sm:self-center font-mono">
+                    <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-400 text-[10px] block">Revenue:</span>
+                      <strong className="text-teal-600 dark:text-teal-400 font-bold">
+                        ₹{currentScopeData.points[selectedChartIdx].revenue.toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-400 text-[10px] block">Expenses:</span>
+                      <strong className="text-rose-600 dark:text-rose-400 font-bold">
+                        ₹{currentScopeData.points[selectedChartIdx].expenses.toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-400 text-[10px] block">Net Profit:</span>
+                      <strong className="text-emerald-600 dark:text-emerald-400 font-bold">
+                        ₹{(currentScopeData.points[selectedChartIdx].revenue - currentScopeData.points[selectedChartIdx].expenses).toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-400 text-[10px] block">Avg Wait:</span>
+                      <strong className="text-amber-600 dark:text-amber-400 font-bold">
+                        {currentScopeData.points[selectedChartIdx].waitMins}m
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChartIdx(null)}
+                      className="text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-1"
+                    >
+                      ✕ Close
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Actionable Salon Manager Growth Idea ("Take Idea" Banner) */}
+              <div className="p-3.5 sm:p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-xs">
+                <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <Lightbulb className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>Salon Growth & Operational Idea:</span>
+                    <span className="text-amber-700 dark:text-amber-400 font-extrabold">{currentScopeData.recommendationTitle}</span>
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-300 mt-1 leading-relaxed text-[11.5px]">
+                    {currentScopeData.recommendationIdea}
+                  </p>
                 </div>
               </div>
             </div>
