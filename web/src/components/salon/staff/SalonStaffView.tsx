@@ -342,11 +342,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>Staff & Shifts Management</span>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
-              Module 4
-            </span>
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            Staff & Shifts Management
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Attendance tracking, station assignments, shift rosters & stylist commission payouts.
