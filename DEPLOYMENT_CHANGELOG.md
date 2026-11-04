@@ -586,6 +586,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 37. Viewport-Constrained Scrollable Navigation Rail & Collapsed Sidebar Ergonomics
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 04 November 2026 15:05 IST
+* **What was added**:
+  * **Viewport Boundary Constraint & Scroll Restoration (`FloatingNavRail.tsx`)**:
+    * Constrained `<aside>` container with `h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)]` and `overflow-hidden`, strictly containing the desktop navigation rail within the browser viewport regardless of display resolution or zoom level.
+    * Replaced legacy `isExpanded ? 'overflow-y-auto' : 'overflow-visible'` with continuous `flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-none overscroll-contain`. Both expanded and collapsed states now scroll smoothly without bleeding outside the viewport.
+  * **Permanent Bottom Dock Pinning (`FloatingNavRail.tsx`)**:
+    * Enforced `shrink-0` on bottom utility controls container (`Switch Vertical` and `Appearance`), guaranteeing they remain permanently anchored and visible at the base of the sidebar at all times, never pushed off-screen.
+  * **Compact Ergonomic Spacing & Full Module Visibility**:
+    * Sized top brand header to sleek `h-13` (52px) with centered `w-9 h-9` expand button when collapsed.
+    * Refined button vertical geometry (`py-1.5 px-2`, `space-y-0.5`, `w-7.5 h-7.5` icon bounding box), allowing all 13 Salon navigation modules (Dashboard, Schedule, Clients, Service Menu, Staff, POS, Invoices, Inventory, Expenses, Waitlist, Loyalty, Reputation, Digital Forms) plus System Audit Logs and bottom controls to fit naturally on standard 768p and 1080p displays.
+  * **Unclipped Tooltips & Collapsed State Badges**:
+    * Added native browser `title` attributes with full module labels, sublabels, and active states to all navigation buttons, vertical switcher, and appearance toggle, providing instant, unclipped OS-level tooltips when hovering collapsed rail icons.
+    * Added active status dot badge indicator on collapsed icons (e.g. Schedule `Active`).
+* **Why it was added**:
+  * In Salon OS, the comprehensive 13-module menu combined with governance and switcher buttons exceeded 850px. Because collapsed mode applied `overflow-visible`, the container expanded past the screen edge, causing bottom buttons (Waitlist, Loyalty, Reputation, Forms, Switch Vertical, Appearance) to disappear off-screen with no ability to scroll.
+* **Decision Rationale**:
+  * Continuous `overflow-y-auto` paired with native `title` tooltips completely eliminates horizontal tooltip clipping while guaranteeing 100% reachability of every single navigation button on any viewport size.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

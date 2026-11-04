@@ -136,33 +136,34 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 my-3 ml-3 rounded-3xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
-          isExpanded ? 'overflow-hidden w-[270px] shadow-bento-lg' : 'overflow-visible w-[72px] shadow-bento'
-        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
+        className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
+          isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
+        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative overflow-hidden`}
       >
         {/* Top of Sidebar: Brand Squircle + Active Vertical Name */}
-        <div className="h-16 px-3.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
+        <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
           {!isExpanded ? (
             <button
               type="button"
               onClick={() => setIsExpanded(true)}
-              className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 flex items-center justify-center shrink-0 border border-teal-200/80 dark:border-teal-800/80 transition shadow-2xs cursor-pointer group relative"
-              title="Expand Sidebar"
+              className="w-9 h-9 mx-auto rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 flex items-center justify-center shrink-0 border border-teal-200/80 dark:border-teal-800/80 transition shadow-2xs cursor-pointer group"
+              title={`Expand Sidebar • ${currentVertical.displayName}`}
+              aria-label="Expand sidebar"
             >
-              <PanelLeftOpen className="w-5 h-5 text-teal-600 dark:text-teal-400" />
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 border border-white/10 text-xs font-bold">
-                {currentVertical.displayName}
-              </div>
+              <PanelLeftOpen className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
             </button>
           ) : (
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  {getVerticalIcon(activeVertical, "w-5 h-5")}
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8.5 h-8.5 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  {getVerticalIcon(activeVertical, "w-4.5 h-4.5")}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-black text-sm tracking-tight text-slate-950 dark:text-white leading-tight truncate">
+                  <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate">
                     {currentVertical.displayName}
+                  </div>
+                  <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate leading-tight">
+                    {currentVertical.shortName}
                   </div>
                 </div>
               </div>
@@ -170,8 +171,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               <button
                 type="button"
                 onClick={() => setIsExpanded(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                 title="Collapse Sidebar"
+                aria-label="Collapse sidebar"
               >
                 <PanelLeftClose className="w-4 h-4" />
               </button>
@@ -180,69 +182,71 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* Scrollable Navigation Body */}
-        <div className={`flex-1 p-2.5 space-y-4 scrollbar-none ${
-          isExpanded ? 'overflow-y-auto overflow-x-hidden' : 'overflow-visible'
-        }`}>
-          <div className="space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2 space-y-2 scrollbar-none overscroll-contain">
+          <div className="space-y-0.5">
             {isExpanded && (
-              <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 {currentVertical.navGroupTitle}
               </div>
             )}
 
             {currentPages.map(page => {
               const isActive = isPageActive(page.id);
+              const tooltipText = page.badge
+                ? `${page.label} (${page.badge}) • ${page.sublabel}`
+                : `${page.label} • ${page.sublabel}`;
 
               return (
                 <button
                   key={page.id}
                   type="button"
                   onClick={() => handlePageClick(page.id)}
-                  className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left ${
+                  title={tooltipText}
+                  className={`w-full flex items-center ${
+                    isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+                  } rounded-xl transition cursor-pointer group relative text-left ${
                     isActive
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                      : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {/* Accent Indicator Line */}
                   {isActive && (
-                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-teal-600 dark:teal-400 rounded-r-full" />
+                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-4.5 bg-teal-600 dark:bg-teal-400 rounded-r-full" />
                   )}
 
                   {/* Icon */}
                   <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition ${
+                    className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center shrink-0 transition relative ${
                       isActive
                         ? 'text-teal-600 dark:text-teal-400'
                         : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
                     }`}
                   >
                     {page.icon}
+                    {/* Badge indicator dot in collapsed mode */}
+                    {!isExpanded && page.badge && (
+                      <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-teal-500 ring-2 ring-white dark:ring-slate-900" />
+                    )}
                   </div>
-
-                  {/* Tooltip in Collapsed State */}
-                  {!isExpanded && (
-                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-1.5 px-3 rounded-xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 text-xs">
-                      <span className="font-bold">{page.label}</span>
-                      <span className="text-[10px] text-slate-300">{page.sublabel}</span>
-                    </div>
-                  )}
 
                   {/* Expanded Label */}
                   {isExpanded && (
                     <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
                       <div className="min-w-0">
-                        <div className={`text-xs font-semibold truncate ${isActive ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-700 dark:text-slate-300'}`}>
+                        <div className={`text-xs font-semibold truncate leading-tight ${
+                          isActive ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-700 dark:text-slate-300'
+                        }`}>
                           {page.label}
                         </div>
-                        <div className="text-[10px] truncate text-slate-400">
+                        <div className="text-[9.5px] truncate text-slate-400 leading-tight">
                           {page.sublabel}
                         </div>
                       </div>
 
                       {page.badge && (
                         <span
-                          className={`text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md ${
+                          className={`text-[9px] font-semibold px-1.5 py-0.2 rounded-md ${
                             isActive
                               ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60'
@@ -259,9 +263,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           </div>
 
           {/* Section 2: System Governance & Logs */}
-          <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="space-y-0.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
             {isExpanded && (
-              <div className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 System Governance
               </div>
             )}
@@ -269,33 +273,28 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             <button
               type="button"
               onClick={onOpenSystemLogs}
-              className={`w-full flex items-center ${isExpanded ? 'p-1.5' : 'justify-center p-1.5'} rounded-xl transition cursor-pointer group relative text-left hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300`}
+              title="System Audit Logs • Milestones & Diagnostics (Live)"
+              className={`w-full flex items-center ${
+                isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+              } rounded-xl transition cursor-pointer group relative text-left hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300`}
             >
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition">
+              <div className="w-7.5 h-7.5 rounded-lg flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition">
                 <Terminal className="w-4 h-4" />
               </div>
-
-              {/* Tooltip in Collapsed State */}
-              {!isExpanded && (
-                <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-1.5 px-3 rounded-xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 flex flex-col items-start gap-0.5 border border-white/10 text-xs">
-                  <span className="font-bold">System Audit Logs</span>
-                  <span className="text-[10px] text-slate-300">Milestones & Resolutions</span>
-                </div>
-              )}
 
               {/* Expanded Label */}
               {isExpanded && (
                 <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold truncate text-indigo-950 dark:text-indigo-200">
+                    <div className="text-xs font-bold truncate text-indigo-950 dark:text-indigo-200 leading-tight">
                       Audit & System Logs
                     </div>
-                    <div className="text-[10px] truncate text-indigo-600/80 dark:text-indigo-400">
+                    <div className="text-[9.5px] truncate text-indigo-600/80 dark:text-indigo-400 leading-tight">
                       Milestones & Diagnostics
                     </div>
                   </div>
 
-                  <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
+                  <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
                     Live
                   </span>
                 </div>
@@ -305,30 +304,24 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* Bottom Switcher & Theme Control */}
-        <div className={`p-2.5 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 ${
-          isExpanded ? '' : 'overflow-visible'
-        }`}>
+        <div className="p-2 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
           {/* Vertical Switcher Button */}
           <button
             type="button"
             onClick={handleToggleVertical}
-            className="w-full flex items-center p-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-700 dark:text-amber-400 transition cursor-pointer group relative text-left"
-            title={`Switch to ${nextVertical.displayName}`}
+            className={`w-full flex items-center ${
+              isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+            } rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 transition cursor-pointer group relative text-left`}
+            title={`Switch Vertical • Current: ${currentVertical.displayName} (Click to switch to ${nextVertical.displayName})`}
           >
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
-              <Shuffle className="w-4 h-4" />
+            <div className="w-7.5 h-7.5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+              <Shuffle className="w-3.5 h-3.5" />
             </div>
-
-            {!isExpanded && (
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 border border-white/10 text-xs font-bold">
-                Switch to {nextVertical.displayName}
-              </div>
-            )}
 
             {isExpanded && (
               <div className="ml-2 flex-1 min-w-0">
-                <div className="text-[11px] font-bold truncate">Switch Vertical</div>
-                <div className="text-[9.5px] text-amber-600/80 dark:text-amber-400/80 truncate">
+                <div className="text-[11px] font-bold truncate leading-tight">Switch Vertical</div>
+                <div className="text-[9px] text-amber-600/80 dark:text-amber-400/80 truncate leading-tight">
                   Current: {currentVertical.shortName}
                 </div>
               </div>
@@ -339,22 +332,19 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="w-full flex items-center p-1.5 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition cursor-pointer group relative text-left"
+            className={`w-full flex items-center ${
+              isExpanded ? 'px-2 py-1.5' : 'justify-center p-1.5'
+            } rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition cursor-pointer group relative text-left`}
+            title={isDarkMode ? 'Appearance • Switch to Clean Daylight' : 'Appearance • Switch to Night Charcoal'}
           >
-            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
-              {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
+            <div className="w-7.5 h-7.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs">
+              {isDarkMode ? <Moon className="w-3.5 h-3.5 text-cyan-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
             </div>
-
-            {!isExpanded && (
-              <div className="opacity-0 group-hover:opacity-100 pointer-events-none absolute left-[56px] top-1/2 -translate-y-1/2 bg-[#111b21] dark:bg-slate-800 text-white py-2 px-3 rounded-2xl whitespace-nowrap shadow-2xl z-50 transition -translate-x-2 group-hover:translate-x-0 border border-white/10 text-xs font-bold">
-                {isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              </div>
-            )}
 
             {isExpanded && (
               <div className="ml-2 flex-1 min-w-0">
-                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">Appearance</div>
-                <div className="text-[9.5px] text-slate-400 truncate">
+                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Appearance</div>
+                <div className="text-[9px] text-slate-400 truncate leading-tight">
                   {isDarkMode ? 'Night Charcoal' : 'Clean Daylight'}
                 </div>
               </div>
