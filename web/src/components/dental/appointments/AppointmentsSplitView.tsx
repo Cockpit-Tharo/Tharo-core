@@ -354,9 +354,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const [isNewBookingOpen, setIsNewBookingOpen] = useState(false);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [bookingForm, setBookingForm] = useState<{
-    bookingMode?: 'confirmed' | 'slot_request';
-    preferredSlot?: 'morning' | 'afternoon' | 'evening';
-    source?: 'whatsapp' | 'external' | 'phone' | 'walkin';
     patientName: string;
     patientPhone: string;
     patientAge: number;
@@ -370,9 +367,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     durationMinutes: number;
     notes: string;
   }>({
-    bookingMode: 'confirmed',
-    preferredSlot: 'morning',
-    source: 'whatsapp',
     patientName: '',
     patientPhone: '+91 ',
     patientAge: 28,
@@ -1111,10 +1105,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
     setIsSubmittingBooking(true);
     try {
-      const isSlotMode = bookingForm.bookingMode === 'slot_request';
-      const defaultTime = bookingForm.preferredSlot === 'morning' ? '10:00' : bookingForm.preferredSlot === 'afternoon' ? '14:00' : '17:30';
-      const chosenTime = isSlotMode ? defaultTime : bookingForm.time;
-      const scheduledDateTime = new Date(`${bookingForm.date}T${chosenTime}:00`);
+      const scheduledDateTime = new Date(`${bookingForm.date}T${bookingForm.time}:00`);
 
       await apiClient('/api/dental/appointments', {
         method: 'POST',
@@ -1130,23 +1121,16 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           scheduledTime: scheduledDateTime.toISOString(),
           durationMinutes: Number(bookingForm.durationMinutes),
           reasonForVisit: bookingForm.service,
-          status: isSlotMode ? 'requested' : 'confirmed',
-          preferredSlot: isSlotMode ? bookingForm.preferredSlot : undefined,
-          slotAssigned: !isSlotMode,
-          source: bookingForm.source || 'walkin',
+          status: 'confirmed',
+          slotAssigned: true,
+          source: 'walkin',
           notes: bookingForm.notes
         })
       });
 
       setIsNewBookingOpen(false);
-      showToast(isSlotMode 
-        ? `Slot request logged for ${bookingForm.patientName} (${bookingForm.preferredSlot} slot).`
-        : `Appointment confirmed and WhatsApp notification dispatched to ${bookingForm.patientName}.`
-      );
+      showToast(`Appointment confirmed and WhatsApp notification dispatched to ${bookingForm.patientName}.`);
       setBookingForm({
-        bookingMode: 'confirmed',
-        preferredSlot: 'morning',
-        source: 'whatsapp',
         patientName: '',
         patientPhone: '+91 ',
         patientAge: 28,
@@ -2927,7 +2911,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">New Appointment Booking</h3>
-                <p className="text-xs text-teal-600 font-medium">Schedule confirmed visit or log patient slot request</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Schedule confirmed visit with attending doctor and operatory chair</p>
               </div>
               <button
                 type="button"
@@ -2935,32 +2919,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
               >
                 <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Booking Mode Switcher */}
-            <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setBookingForm({ ...bookingForm, bookingMode: 'confirmed' })}
-                className={`py-1.5 text-xs font-bold rounded-lg transition cursor-pointer text-center ${
-                  bookingForm.bookingMode === 'confirmed'
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                }`}
-              >
-                Scheduled Booking
-              </button>
-              <button
-                type="button"
-                onClick={() => setBookingForm({ ...bookingForm, bookingMode: 'slot_request' })}
-                className={`py-1.5 text-xs font-bold rounded-lg transition cursor-pointer text-center ${
-                  bookingForm.bookingMode === 'slot_request'
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                }`}
-              >
-                Slot Request (WhatsApp / Inquiry)
               </button>
             </div>
 
@@ -3021,88 +2979,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 />
               </div>
 
-              {/* SLOT REQUEST MODE: Preferred Period & Source */}
-              {bookingForm.bookingMode === 'slot_request' ? (
-                <div className="space-y-3 p-3.5 rounded-2xl bg-teal-50/50 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/60">
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-slate-700 dark:text-slate-300 block">
-                      Patient Preferred Timing Window *
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setBookingForm({ ...bookingForm, preferredSlot: 'morning' })}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer flex flex-col items-center gap-1 ${
-                          bookingForm.preferredSlot === 'morning'
-                            ? 'border-teal-600 bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-200 ring-1 ring-teal-600 font-bold shadow-2xs'
-                            : 'border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Sun className="w-4 h-4 text-amber-500" />
-                        <span className="text-xs">Morning</span>
-                        <span className="text-[10px] text-slate-400">9am - 12pm</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setBookingForm({ ...bookingForm, preferredSlot: 'afternoon' })}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer flex flex-col items-center gap-1 ${
-                          bookingForm.preferredSlot === 'afternoon'
-                            ? 'border-teal-600 bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-200 ring-1 ring-teal-600 font-bold shadow-2xs'
-                            : 'border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Sunset className="w-4 h-4 text-orange-500" />
-                        <span className="text-xs">Afternoon</span>
-                        <span className="text-[10px] text-slate-400">12pm - 4pm</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setBookingForm({ ...bookingForm, preferredSlot: 'evening' })}
-                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer flex flex-col items-center gap-1 ${
-                          bookingForm.preferredSlot === 'evening'
-                            ? 'border-teal-600 bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-200 ring-1 ring-teal-600 font-bold shadow-2xs'
-                            : 'border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Moon className="w-4 h-4 text-indigo-500" />
-                        <span className="text-xs">Evening</span>
-                        <span className="text-[10px] text-slate-400">4pm - 8pm</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Requested Date</label>
-                      <input
-                        type="date"
-                        required
-                        value={bookingForm.date}
-                        onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono text-xs focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Inbound Channel</label>
-                      <select
-                        value={bookingForm.source}
-                        onChange={e => setBookingForm({ ...bookingForm, source: e.target.value as any })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="whatsapp">WhatsApp Inbound Bot</option>
-                        <option value="external">External Web Portal</option>
-                        <option value="phone">Phone Call</option>
-                        <option value="walkin">Reception Walk-In</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* SCHEDULED BOOKING MODE: Date, Time, Duration & Room */}
+              {/* Confirmed Booking: Date, Time, Duration & Room */}
                   <div className="grid grid-cols-3 gap-2.5">
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Date</label>
@@ -3219,8 +3096,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <option value="doc_suresh">Dr. Suresh (Orthodontics / Aligners)</option>
                     </select>
                   </div>
-                </>
-              )}
 
               {/* Buttons */}
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
