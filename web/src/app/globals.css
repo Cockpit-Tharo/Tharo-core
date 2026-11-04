@@ -48,6 +48,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html:has(.public-scroll-page),
+body:has(.public-scroll-page) {
+  overflow-y: auto !important;
+  height: auto !important;
+  max-height: none !important;
+}
+
 
 /* Custom scrollbars matching WhatsApp Web */
 ::-webkit-scrollbar {
