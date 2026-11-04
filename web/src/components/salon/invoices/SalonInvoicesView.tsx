@@ -39,7 +39,7 @@ interface SalonInvoicesViewProps {
   isDarkMode: boolean;
   onNavigateToPOS?: () => void;
   onNavigateToChats?: () => void;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({

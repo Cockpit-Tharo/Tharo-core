@@ -26,8 +26,7 @@ import {
   ClipboardList,
   Package,
   Receipt,
-  FileText,
-  ArrowLeft
+  FileText
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -45,7 +44,6 @@ interface SalonHubViewProps {
   onSubTabChange?: (subTab: string) => void;
   onSelectCustomer?: (customer: any) => void;
   onNavigateToChats?: () => void;
-  onBack?: () => void;
 }
 
 export const SalonHubView: React.FC<SalonHubViewProps> = ({
@@ -54,8 +52,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   controlledSubTab = 'dashboard',
   onSubTabChange,
   onSelectCustomer,
-  onNavigateToChats,
-  onBack
+  onNavigateToChats
 }) => {
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -66,18 +63,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       <header className="px-3 sm:px-6 py-2.5 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
         {/* Left: Active Module Identity */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-1.5 sm:px-2 sm:py-1 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition flex items-center gap-1 text-xs font-semibold shrink-0 cursor-pointer shadow-2xs group"
-              title="Go back"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
             {currentSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
             {currentSubTab === 'services' && <Scissors className="w-4 h-4" />}
@@ -322,7 +307,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonServicesView
             tenant={tenant}
             isDarkMode={isDarkMode}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -332,7 +316,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             tenant={tenant}
             isDarkMode={isDarkMode}
             onNavigateToChats={onNavigateToChats}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -342,7 +325,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             tenant={tenant}
             isDarkMode={isDarkMode}
             onNavigateToChats={onNavigateToChats}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -351,7 +333,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonStaffView
             tenant={tenant}
             isDarkMode={isDarkMode}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -361,7 +342,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             tenant={tenant}
             isDarkMode={isDarkMode}
             onNavigateToChats={onNavigateToChats}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -372,7 +352,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             isDarkMode={isDarkMode}
             onNavigateToPOS={() => onSubTabChange?.('pos')}
             onNavigateToChats={onNavigateToChats}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -382,7 +361,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             tenant={tenant}
             isDarkMode={isDarkMode}
             onNavigateToPOS={() => onSubTabChange?.('pos')}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 
@@ -391,7 +369,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonExpensesView
             tenant={tenant}
             isDarkMode={isDarkMode}
-            onBack={() => onSubTabChange?.('dashboard')}
           />
         )}
 

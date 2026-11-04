@@ -608,6 +608,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 38. Redundant Header Back Button Removal Across Salon Operations
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 04 November 2026 15:15 IST
+* **What was added**:
+  * **Unified Clean Header Standard (`SalonHubView.tsx` & `web/src/app/page.tsx`)**:
+    * Removed legacy `[ ← Back ]` button from `SalonHubView` header and omitted `onBack={handleGoBack}` from `page.tsx`.
+    * Aligned Salon OS header layout with Dental Hub: the header now starts directly with the active operation module icon and title without redundant navigation triggers.
+    * Made `onBack?: () => void;` optional across subviews (`SalonPOSView`, `SalonStaffView`, `SalonInvoicesView`, `SalonInventoryView`) and removed unused prop drilling.
+* **Why it was added**:
+  * In modern single-page ERPs, module navigation is handled natively by the persistent left navigation rail (desktop) and bottom navigation dock (mobile). Having a `← Back` button inside each salon operational view was confusing, redundant, and wasted horizontal header real estate.
+* **Decision Rationale**:
+  * Eliminating duplicate back navigation simplifies the UI, guarantees visual parity between the Dental and Salon verticals, and prevents accidental navigation hops.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

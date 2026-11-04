@@ -33,7 +33,7 @@ import { SalonStaff, SalonAttendance, SalonCommissionReport } from '@/types/salo
 interface SalonStaffViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 type StaffViewTab = 'roster' | 'attendance' | 'commissions';

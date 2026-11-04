@@ -43,7 +43,7 @@ interface SalonPOSViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToChats?: () => void;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 type CatalogTab = 'all' | 'services' | 'products';

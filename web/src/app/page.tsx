@@ -691,7 +691,6 @@ function HomeContent() {
               onSubTabChange={handleNavigateSalonSubTab}
               onSelectCustomer={setActiveCustomer}
               onNavigateToChats={() => handleNavigateTab('chats')}
-              onBack={handleGoBack}
             />
           )}
         </main>

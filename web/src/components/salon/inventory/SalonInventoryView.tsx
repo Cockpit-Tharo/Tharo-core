@@ -41,7 +41,7 @@ interface SalonInventoryViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToPOS?: () => void;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 interface InventoryStats {
