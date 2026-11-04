@@ -105,9 +105,6 @@ export interface SalonScopeData {
   avgWaitMins: string;
   avgWaitDetail: string;
   avgWaitStatus: string;
-  chairOccupancy: string;
-  chairDetail: string;
-  stylistsOnFloor: string;
   recommendationTitle: string;
   recommendationIdea: string;
   points: SalonChartPoint[];
@@ -158,9 +155,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitMins: '14 Mins',
           avgWaitDetail: 'Check-in to chair seating',
           avgWaitStatus: '4 clients waiting now',
-          chairOccupancy: '75% Occupancy',
-          chairDetail: '6 of 8 Chairs Active',
-          stylistsOnFloor: '5 Stylists on Floor',
           recommendationTitle: 'Afternoon Peak Chair Turnaround',
           recommendationIdea: 'Peak salon chair turnover occurs between 5:00 PM – 7:00 PM (generating ₹5,100, 27.6% of day). Recommended: Pre-sanitize Station 2 and prep color bowls by 4:45 PM to compress client waiting times below 10 mins.',
           points: [
@@ -198,9 +192,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitMins: '15 Mins',
           avgWaitDetail: 'Weekly average across 8 chairs',
           avgWaitStatus: 'Weekend surge peaked at 21m',
-          chairOccupancy: '78% Occupancy',
-          chairDetail: 'Average 6.2 active chairs',
-          stylistsOnFloor: '5 Full-time Stylists',
           recommendationTitle: 'Weekend Surge & Off-Peak Midweek Glow',
           recommendationIdea: 'Friday through Sunday delivers 54.7% of weekly earnings (₹70,200) with an 81% net margin. Recommended: Introduce a Tue-Wed "Midweek Glow" bundle at 15% off to lift Tuesday chair utilization by 22%.',
           points: [
@@ -239,9 +230,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitMins: '15 Mins',
           avgWaitDetail: 'Consistent across 4 working weeks',
           avgWaitStatus: 'Well managed queue buffer',
-          chairOccupancy: '81% Occupancy',
-          chairDetail: 'Peak 91% on Friday-Sunday',
-          stylistsOnFloor: '5 Full-time + 1 On-call',
           recommendationTitle: 'Retail Product Margin Leverage',
           recommendationIdea: 'Retail haircare (MoroccanOil, Shampoos) contributed ₹1,12,000 (20.4% of total earnings) with zero added labor cost. Recommended: Offer stylists a 5% retail commission kicker to push retail share past 25% next month.',
           points: [
@@ -277,9 +265,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitMins: '15 Mins',
           avgWaitDetail: 'Fast chair turnaround maintained',
           avgWaitStatus: 'Queue buffer stable',
-          chairOccupancy: '80% Occupancy',
-          chairDetail: '8 Chairs fully scheduled',
-          stylistsOnFloor: '5 Dedicated Stylists',
           recommendationTitle: 'Bridal Season Advance Slot Reservation',
           recommendationIdea: 'Q4 wedding and festive demand expanded average invoice size by 18.2% (₹2,850 avg ticket). Recommended: Secure early December wedding bookings with a 20% advance token to prevent weekend slot hogging.',
           points: [
@@ -314,9 +299,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitMins: '15.5 Mins',
           avgWaitDetail: 'Target benchmark < 18 mins achieved',
           avgWaitStatus: 'Zero client walk-outs',
-          chairOccupancy: '80% Occupancy',
-          chairDetail: '18% remaining capacity headroom',
-          stylistsOnFloor: '5 Core + 2 Part-time Stylists',
           recommendationTitle: 'Annual Capacity & Weekend Expansion Horizon',
           recommendationIdea: 'Annual revenue crossed ₹68.4L with 80% average chair utilization. Weekend demand is saturated at 92%. Recommended: Add 2 auxiliary styling stations or extend Friday-Saturday hours to 10:00 PM to capture ₹9.5L in latent demand.',
           points: [
@@ -687,136 +669,117 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </div>
             </div>
 
-            {/* ── 6 CORE DYNAMIC SALON KPI BENTO CARDS ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+            {/* ── 5 CORE MINIMALIST SALON KPI CARDS ── */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
               {/* 1. Gross Earnings / Revenue */}
               <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
                   <span>Gross Earnings</span>
-                  <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <DollarSign className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 </div>
                 <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
                     {currentScopeData.revenue}
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
                     {currentScopeData.servicesRev} Svc • {currentScopeData.retailRev} Retail
                   </div>
                 </div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                  <TrendingUp className="w-3 h-3" />
+                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
+                  <TrendingUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
                   <span>{currentScopeData.revGrowth}</span>
                 </div>
               </div>
 
               {/* 2. Operating Expenses */}
               <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
                   <span>Operating Expenses</span>
-                  <Receipt className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  <Receipt className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 </div>
                 <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
                     {currentScopeData.expenses}
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate" title={currentScopeData.expenseDetails}>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate" title={currentScopeData.expenseDetails}>
                     {currentScopeData.expenseDetails}
                   </div>
                 </div>
-                <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
                   <span>{currentScopeData.expenseRatio}</span>
                 </div>
               </div>
 
               {/* 3. Net Profit & Margin */}
               <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
                   <span>Net Profit</span>
-                  <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  <TrendingUp className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 </div>
                 <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-teal-600 dark:text-teal-400 leading-tight">
+                  <div className="text-2xl font-bold font-mono text-teal-600 dark:text-teal-400 leading-tight">
                     {currentScopeData.netProfit}
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                     Margin: <strong className="text-slate-900 dark:text-white font-mono">{currentScopeData.marginPct}</strong>
                   </div>
                 </div>
-                <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                <div className="text-[10.5px] text-teal-700 dark:text-teal-400 font-medium">
                   <span>{currentScopeData.marginBadge}</span>
                 </div>
               </div>
 
               {/* 4. Bookings & Appointments */}
               <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
                   <span>Total Bookings</span>
-                  <CalendarDays className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <CalendarDays className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 </div>
                 <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
                     {currentScopeData.bookings}
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
                     {currentScopeData.bookingsDetail}
                   </div>
                 </div>
-                <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
+                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
                   <span>{currentScopeData.bookingsFulfillment}</span>
                 </div>
               </div>
 
               {/* 5. Average Waiting Time */}
               <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
                   <span>Avg Waiting Time</span>
-                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <Clock className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 </div>
                 <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
+                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
                     {currentScopeData.avgWaitMins}
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
                     {currentScopeData.avgWaitDetail}
                   </div>
                 </div>
-                <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
                   <span>{currentScopeData.avgWaitStatus}</span>
-                </div>
-              </div>
-
-              {/* 6. Station & Chair Occupancy */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-                  <span>Chair Occupancy</span>
-                  <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-black font-mono text-slate-900 dark:text-white leading-tight">
-                    {currentScopeData.chairOccupancy}
-                  </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                    {currentScopeData.chairDetail}
-                  </div>
-                </div>
-                <div className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
-                  <span>{currentScopeData.stylistsOnFloor}</span>
                 </div>
               </div>
             </div>
 
-            {/* ── COMPARATIVE ANALYTICS GRAPH (REVENUE VS EXPENSE / BOOKINGS VS WAIT TIME) ── */}
+            {/* ── COMPARATIVE REVENUE & EXPENSE GRAPH ── */}
             <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
               {/* Header & Metric View Switcher */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-start sm:items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
                     <BarChart3 className="w-4 h-4" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Comparative Salon Performance Visualizer
+                        Comparative Revenue & Expense Trends
                       </h3>
                       <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 capitalize">
                         {timeScope} Horizon
@@ -830,15 +793,15 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
                 </div>
 
-                {/* View Mode Toggle & Legend */}
+                {/* View Mode Toggle */}
                 <div className="flex items-center gap-2 flex-wrap self-start sm:self-center">
                   <div className="flex bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
                     <button
                       type="button"
                       onClick={() => setChartMetricView('revenue_expense')}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-bold ${
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-semibold ${
                         chartMetricView === 'revenue_expense'
-                          ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
                           : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
@@ -847,13 +810,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setChartMetricView('bookings_wait')}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-bold ${
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-xs font-semibold ${
                         chartMetricView === 'bookings_wait'
-                          ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
                           : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      Bookings & Wait Time
+                      Bookings Volume
                     </button>
                   </div>
                 </div>
@@ -865,26 +828,26 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   {chartMetricView === 'revenue_expense' ? (
                     <>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-teal-500" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 dark:bg-teal-500" />
                         <span className="text-slate-600 dark:text-slate-300">Gross Earnings (₹)</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-slate-300 dark:bg-slate-600" />
                         <span className="text-slate-600 dark:text-slate-300">Operating Expenses (₹)</span>
                       </div>
                       <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
                         <span className="text-[11px]">Peak Interval</span>
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-slate-800 dark:bg-slate-200" />
                         <span className="text-slate-600 dark:text-slate-300">Total Bookings</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+                        <span className="w-2.5 h-2.5 rounded-xs bg-slate-400 dark:bg-slate-600" />
                         <span className="text-slate-600 dark:text-slate-300">Avg Wait Time (Mins)</span>
                       </div>
                     </>
@@ -892,7 +855,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
 
                 <div className="text-[11px] text-slate-400">
-                  Click any column to inspect interval telemetry
+                  Click any column to inspect interval numbers
                 </div>
               </div>
 
@@ -919,19 +882,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             onClick={() => setSelectedChartIdx(selectedChartIdx === idx ? null : idx)}
                             className={`flex flex-col items-center justify-end h-full p-1 sm:p-2 rounded-xl transition cursor-pointer relative group ${
                               isSelected
-                                ? 'bg-teal-500/10 dark:bg-teal-500/15 border border-teal-500/40 shadow-xs'
+                                ? 'bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 shadow-xs'
                                 : 'hover:bg-slate-50 dark:hover:bg-slate-900/60 border border-transparent'
                             }`}
                           >
                             {/* Peak Indicator Badge */}
                             {pt.isPeak && (
-                              <span className="absolute -top-3.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-bold text-[8.5px] uppercase tracking-wider shadow-2xs">
+                              <span className="absolute -top-3.5 px-1.5 py-0.2 rounded-full bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 font-bold text-[8.5px] uppercase tracking-wider shadow-2xs">
                                 Peak
                               </span>
                             )}
 
                             {/* Column Top Values Badge */}
-                            <div className="text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 mb-2 truncate max-w-full text-center">
+                            <div className="text-[10px] font-mono font-medium text-slate-600 dark:text-slate-400 mb-2 truncate max-w-full text-center">
                               {chartMetricView === 'revenue_expense' ? (
                                 <span>₹{Math.round(pt.revenue / 1000)}k</span>
                               ) : (
@@ -946,43 +909,43 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                                   {/* Gross Revenue Bar (Teal) */}
                                   <div
                                     style={{ height: `${revHeight}%` }}
-                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                    className={`w-1/2 max-w-[20px] rounded-t-sm transition-all duration-300 ${
                                       isSelected
-                                        ? 'bg-teal-600 dark:bg-teal-400 ring-2 ring-teal-400/40'
-                                        : 'bg-teal-500 hover:bg-teal-600 dark:bg-teal-500 dark:hover:bg-teal-400'
+                                        ? 'bg-teal-700 dark:bg-teal-400 ring-2 ring-teal-400/30'
+                                        : 'bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400'
                                     }`}
                                     title={`Revenue: ₹${pt.revenue.toLocaleString('en-IN')}`}
                                   />
-                                  {/* Operating Expense Bar (Rose) */}
+                                  {/* Operating Expense Bar (Clean Slate) */}
                                   <div
                                     style={{ height: `${expHeight}%` }}
-                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                    className={`w-1/2 max-w-[20px] rounded-t-sm transition-all duration-300 ${
                                       isSelected
-                                        ? 'bg-rose-600 dark:bg-rose-400 ring-2 ring-rose-400/40'
-                                        : 'bg-rose-500 hover:bg-rose-600 dark:bg-rose-500/90 dark:hover:bg-rose-400'
+                                        ? 'bg-slate-400 dark:bg-slate-500 ring-2 ring-slate-400/30'
+                                        : 'bg-slate-300 hover:bg-slate-400 dark:bg-slate-700 dark:hover:bg-slate-600'
                                     }`}
                                     title={`Expenses: ₹${pt.expenses.toLocaleString('en-IN')}`}
                                   />
                                 </>
                               ) : (
                                 <>
-                                  {/* Bookings Count Bar (Indigo) */}
+                                  {/* Bookings Count Bar (Slate Dark) */}
                                   <div
                                     style={{ height: `${bookHeight}%` }}
-                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                    className={`w-1/2 max-w-[20px] rounded-t-sm transition-all duration-300 ${
                                       isSelected
-                                        ? 'bg-indigo-600 dark:bg-indigo-400 ring-2 ring-indigo-400/40'
-                                        : 'bg-indigo-500 hover:bg-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-400'
+                                        ? 'bg-slate-900 dark:bg-white'
+                                        : 'bg-slate-800 hover:bg-slate-900 dark:bg-slate-200 dark:hover:bg-white'
                                     }`}
                                     title={`Bookings: ${pt.bookings}`}
                                   />
-                                  {/* Wait Time Bar (Amber) */}
+                                  {/* Wait Time Bar (Slate Light) */}
                                   <div
                                     style={{ height: `${waitHeight}%` }}
-                                    className={`w-1/2 max-w-[22px] rounded-t-md transition-all duration-300 shadow-2xs ${
+                                    className={`w-1/2 max-w-[20px] rounded-t-sm transition-all duration-300 ${
                                       isSelected
-                                        ? 'bg-amber-600 dark:bg-amber-400 ring-2 ring-amber-400/40'
-                                        : 'bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400'
+                                        ? 'bg-slate-500 dark:bg-slate-500'
+                                        : 'bg-slate-400 hover:bg-slate-500 dark:bg-slate-600 dark:hover:bg-slate-500'
                                     }`}
                                     title={`Average Wait: ${pt.waitMins} mins`}
                                   />
@@ -992,7 +955,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
                             {/* X-Axis Label */}
                             <div className="mt-2 text-center w-full">
-                              <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                              <div className="text-[10.5px] font-semibold text-slate-800 dark:text-slate-200 truncate">
                                 {pt.label}
                               </div>
                               <div className="text-[9px] text-slate-400 truncate">
@@ -1009,24 +972,24 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
               {/* Selected Interval Telemetry Drilldown */}
               {selectedChartIdx !== null && currentScopeData.points[selectedChartIdx] && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-teal-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-150">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-150">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center font-bold text-xs">
+                    <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs">
                       {selectedChartIdx + 1}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          Selected Interval: {currentScopeData.points[selectedChartIdx].label} ({currentScopeData.points[selectedChartIdx].subLabel})
+                          Selected: {currentScopeData.points[selectedChartIdx].label} ({currentScopeData.points[selectedChartIdx].subLabel})
                         </span>
                         {currentScopeData.points[selectedChartIdx].isPeak && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                          <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                             Peak Slot
                           </span>
                         )}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {currentScopeData.points[selectedChartIdx].note || 'Floor telemetry breakdown for this period'}
+                        {currentScopeData.points[selectedChartIdx].note || 'Interval breakdown'}
                       </div>
                     </div>
                   </div>
@@ -1034,25 +997,25 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <div className="flex items-center gap-3 text-xs flex-wrap self-end sm:self-center font-mono">
                     <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
                       <span className="text-slate-400 text-[10px] block">Revenue:</span>
-                      <strong className="text-teal-600 dark:text-teal-400 font-bold">
+                      <strong className="text-slate-900 dark:text-white font-bold">
                         ₹{currentScopeData.points[selectedChartIdx].revenue.toLocaleString('en-IN')}
                       </strong>
                     </div>
                     <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
                       <span className="text-slate-400 text-[10px] block">Expenses:</span>
-                      <strong className="text-rose-600 dark:text-rose-400 font-bold">
+                      <strong className="text-slate-700 dark:text-slate-300 font-bold">
                         ₹{currentScopeData.points[selectedChartIdx].expenses.toLocaleString('en-IN')}
                       </strong>
                     </div>
                     <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
                       <span className="text-slate-400 text-[10px] block">Net Profit:</span>
-                      <strong className="text-emerald-600 dark:text-emerald-400 font-bold">
+                      <strong className="text-teal-600 dark:text-teal-400 font-bold">
                         ₹{(currentScopeData.points[selectedChartIdx].revenue - currentScopeData.points[selectedChartIdx].expenses).toLocaleString('en-IN')}
                       </strong>
                     </div>
                     <div className="bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
                       <span className="text-slate-400 text-[10px] block">Avg Wait:</span>
-                      <strong className="text-amber-600 dark:text-amber-400 font-bold">
+                      <strong className="text-slate-900 dark:text-white font-bold">
                         {currentScopeData.points[selectedChartIdx].waitMins}m
                       </strong>
                     </div>
@@ -1068,16 +1031,16 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               )}
 
               {/* Actionable Salon Manager Growth Idea ("Take Idea" Banner) */}
-              <div className="p-3.5 sm:p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-xs">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+              <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-start gap-3 text-xs">
+                <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
                   <Lightbulb className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <span>Salon Growth & Operational Idea:</span>
-                    <span className="text-amber-700 dark:text-amber-400 font-extrabold">{currentScopeData.recommendationTitle}</span>
+                    <span>Operational Insight:</span>
+                    <span className="text-slate-700 dark:text-slate-300 font-semibold">{currentScopeData.recommendationTitle}</span>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-300 mt-1 leading-relaxed text-[11.5px]">
+                  <p className="text-slate-600 dark:text-slate-400 mt-1 leading-relaxed text-[11.5px]">
                     {currentScopeData.recommendationIdea}
                   </p>
                 </div>
@@ -1092,11 +1055,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Station & Chair Queue</h3>
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
                           Real-time
+                        </span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
+                          6 of 8 Chairs Active (75% Live Occupancy)
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
