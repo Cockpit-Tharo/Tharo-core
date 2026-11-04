@@ -153,13 +153,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       ) {
         setGoogleBusinessName('Lalani Computers');
         setGoogleRating('4.6');
-        setGoogleReviewCount('21');
+        setGoogleReviewCount('22');
         setDirectReviewsCount('0');
         setFetchedPlaceInfo({
           placeId: 'ChIJydj3mtzR5zsRo7KSZ7TkDlM',
           businessName: 'Lalani Computers',
           rating: 4.6,
-          reviewCount: 21,
+          reviewCount: 22,
           directCount: 0
         });
       }

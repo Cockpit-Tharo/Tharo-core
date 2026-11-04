@@ -3796,11 +3796,27 @@ router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
       placeId = placeId || 'ChIJydj3mtzR5zsRo7KSZ7TkDlM';
       businessName = 'Lalani Computers';
       rating = 4.6;
-      reviewCount = 21;
+      reviewCount = 22; // Updated to 22 reflecting the newly posted Google review
       directCount = 0; // 0 because Lalani is newly connected; no Tharo WhatsApp review invites have been dispatched yet
     } else if (!businessName) {
       businessName = 'Verified Google Business';
       directCount = 0;
+    }
+
+    // If an official GOOGLE_MAPS_API_KEY is configured in .env, fetch live counts directly from Google Places API
+    if (process.env.GOOGLE_MAPS_API_KEY && placeId) {
+      try {
+        const gRes = await fetch(
+          `https://places.googleapis.com/v1/places/${placeId}?fields=rating,userRatingCount&key=${process.env.GOOGLE_MAPS_API_KEY}`
+        );
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData.rating) rating = gData.rating;
+          if (gData.userRatingCount) reviewCount = gData.userRatingCount;
+        }
+      } catch (gErr: any) {
+        console.warn('[ReputationResolver] Google Places API live query warning:', gErr.message);
+      }
     }
 
     return res.status(200).json({
