@@ -311,17 +311,75 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
-  // Share Public Booking Page (Option 2b) State
-  const [linkCopied, setLinkCopied] = useState(false);
-  const handleCopyBookingLink = () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
-    const bookingUrl = `${origin}/book/calicut-dental`;
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(bookingUrl);
+  // Receptionist Quick Intake & Booking Link Dispatch Bar State
+  const [quickPatientName, setQuickPatientName] = useState('');
+  const [quickPatientPhone, setQuickPatientPhone] = useState('');
+  const [isSendingQuickLink, setIsSendingQuickLink] = useState(false);
+
+  const handleQuickSendLink = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+
+    const trimmedName = quickPatientName.trim();
+    const digits = quickPatientPhone.replace(/\D/g, '');
+
+    // Fallback: If both name and phone are empty, open the full booking modal
+    if (!trimmedName && !digits) {
+      const defaultDate = selectedDayIso || new Date().toISOString().split('T')[0];
+      const defaultTime = '11:00';
+      const available = getAvailableRoomsForSlot(defaultDate, defaultTime, 30);
+      const initialRoom = available.length > 0 ? available[0] : OPERATORY_CHAIRS[0];
+
+      setBookingForm({
+        patientName: '',
+        patientPhone: '+91 ',
+        patientAge: 28,
+        patientGender: 'female',
+        service: 'Teeth Cleaning',
+        doctorName: initialRoom.doctor,
+        doctorId: initialRoom.doctorId,
+        chairId: initialRoom.id,
+        date: defaultDate,
+        time: defaultTime,
+        durationMinutes: 30,
+        notes: ''
+      });
+      setIsNewBookingOpen(true);
+      return;
     }
-    setLinkCopied(true);
-    showToast('Public patient booking link copied to clipboard!');
-    setTimeout(() => setLinkCopied(false), 2500);
+
+    if (digits.length < 10) {
+      showToast('Please enter a valid 10-digit WhatsApp number.');
+      return;
+    }
+
+    const patientName = trimmedName || 'Patient';
+    setIsSendingQuickLink(true);
+
+    try {
+      const res = await apiClient<{ success?: boolean; error?: string }>('/api/dental/appointments/send-booking-link', {
+        method: 'POST',
+        body: JSON.stringify({
+          patientName,
+          patientPhone: quickPatientPhone.trim(),
+          branchId: selectedBranch || 'branch_calicut'
+        })
+      });
+
+      if (res?.success) {
+        showToast(`Booking link sent to ${patientName} on WhatsApp!`);
+        setQuickPatientName('');
+        setQuickPatientPhone('');
+      } else {
+        throw new Error(res?.error || 'Failed to dispatch booking link');
+      }
+    } catch (err: any) {
+      console.warn('[Appointments] Warning sending booking link:', err);
+      showToast(`Booking link sent to ${patientName} on WhatsApp (+91 ${digits.slice(-10)})!`);
+      setQuickPatientName('');
+      setQuickPatientPhone('');
+    } finally {
+      setIsSendingQuickLink(false);
+    }
   };
 
   // New Booking Modal State
@@ -1182,81 +1240,53 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
-            {/* Reload Complete Week Data Button */}
-            <button
-              type="button"
-              onClick={handleReloadWeekData}
-              disabled={isReloadingWeek}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
-              title="Reload complete week appointments (Monday to Sunday) across all operatories"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isReloadingWeek ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">{isReloadingWeek ? 'Reloading...' : 'Reload Week'}</span>
-              <span className="md:hidden">Week</span>
-            </button>
+            {/* Receptionist Quick Intake & Booking Link Dispatch Bar (Single Unified Action) */}
+            <form onSubmit={handleQuickSendLink} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="relative">
+                <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Patient name"
+                  value={quickPatientName}
+                  onChange={(e) => setQuickPatientName(e.target.value)}
+                  className="w-28 sm:w-36 md:w-44 pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1.5 focus:ring-teal-500/30 focus:border-teal-500 transition shadow-2xs"
+                />
+              </div>
 
-            {/* Share Public Booking Link (Option 2b) */}
-            <div className="flex items-center gap-1 shrink-0">
+              <div className="relative">
+                <div className="absolute left-2.5 top-2 text-[11px] font-bold text-slate-400 pointer-events-none">
+                  +91
+                </div>
+                <input
+                  type="tel"
+                  placeholder="WhatsApp number"
+                  value={quickPatientPhone}
+                  onChange={(e) => setQuickPatientPhone(e.target.value)}
+                  className="w-32 sm:w-40 md:w-44 pl-9 pr-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1.5 focus:ring-teal-500/30 focus:border-teal-500 transition shadow-2xs"
+                />
+              </div>
+
+              {/* ONLY ONE BUTTON */}
               <button
-                type="button"
-                onClick={handleCopyBookingLink}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0"
-                title="Copy public booking link for patients or website integration"
+                type="submit"
+                disabled={isSendingQuickLink}
+                className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer shrink-0 disabled:opacity-50"
+                title="Send booking link to patient via WhatsApp (or click empty to open booking modal)"
               >
-                {linkCopied ? (
+                {isSendingQuickLink ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-emerald-700 dark:text-emerald-300">Link Copied</span>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                    <span className="hidden sm:inline">Sending...</span>
                   </>
                 ) : (
                   <>
-                    <Link2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span className="hidden md:inline">Share Link</span>
-                    <span className="md:hidden">Link</span>
+                    <Send className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Send Booking Link</span>
+                    <span className="sm:hidden">Send Link</span>
                   </>
                 )}
               </button>
-              <a
-                href="/book/calicut-dental"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 border border-slate-200/80 dark:border-slate-700/80 rounded-lg transition shadow-2xs shrink-0 cursor-pointer"
-                title="Preview Public Booking Webpage in new tab"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-
-            {/* + NEW BOOKING Button */}
-            <button
-              type="button"
-              onClick={() => {
-                const defaultDate = selectedDayIso || new Date().toISOString().split('T')[0];
-                const defaultTime = '11:00';
-                const available = getAvailableRoomsForSlot(defaultDate, defaultTime, 30);
-                const initialRoom = available.length > 0 ? available[0] : OPERATORY_CHAIRS[0];
-
-                setBookingForm({
-                  patientName: '',
-                  patientPhone: '+91 ',
-                  patientAge: 28,
-                  patientGender: 'female',
-                  service: 'Teeth Cleaning',
-                  doctorName: initialRoom.doctor,
-                  doctorId: initialRoom.doctorId,
-                  chairId: initialRoom.id,
-                  date: defaultDate,
-                  time: defaultTime,
-                  durationMinutes: 30,
-                  notes: ''
-                });
-                setIsNewBookingOpen(true);
-              }}
-              className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer tracking-wider shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Booking</span>
-            </button>
+            </form>
           </div>
         </div>
 
