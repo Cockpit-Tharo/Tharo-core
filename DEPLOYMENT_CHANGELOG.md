@@ -908,6 +908,50 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 48. Salon Stylist-Centric Schedule, Interactive Month/Week Calendar & Zero-Sliding Mobile Agenda UX
+* **Author / Contributor**: KhushJ-17
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Direct Booking from Service Catalog (`SalonServicesView.tsx`)**:
+    * Added a 1-click **Book** action on every service card in the Treatment & Service catalog, opening the appointment drawer pre-filled with the exact service, category, price, and duration.
+  * **Stylist-Centric Scheduling & Removal of Fixed Stations (`SalonScheduleView.tsx`, `salonConfig.tsx`, `SalonHubView.tsx`)**:
+    * Decoupled physical salon chairs from bookings. In real salon operations, chairs are flexible on the floor while clients book based on their preferred stylist. Removed the station/chair selector dropdown entirely from booking modals.
+    * Replaced `"Any Available Stylist"` option with named specialist selection (`Rahul M.`, `Simran K.`, `Arjun P.`, `Meera T.`, `Priya N.`, `Ananya S.`).
+    * Added an "Assign Stylist" handoff action on unassigned or walk-in appointments so salon managers can reassign staff before service begins.
+    * Renamed sidebar and view headers from "Stations & Chairs Grid" to "Stylists & Appointments".
+  * **Unified Services Hierarchy & Monochromatic Emoji-Free Design (`SalonScheduleView.tsx`, `SalonServicesView.tsx`)**:
+    * Replaced segmented treatment pills and emojis with a clean, high-density ERP `<select>` grouped via `<optgroup>` across all 6 salon categories (Haircuts & Styling, Hair Color & Balayage, Keratin & Hair Spa, Skin & Facials, Nails & Manicure, Bridal & Grooming), listing all 18 salon services starting from Basic Haircut.
+    * Removed all casual emojis, rainbow badges, and loud accents in favor of a clean enterprise slate and emerald visual hierarchy.
+  * **Live Stylist Availability Slot Matrix (`SalonScheduleView.tsx`)**:
+    * Added a live time-slot availability engine (08:00 to 20:00) that calculates real-time appointment overlaps for the selected stylist and date.
+    * Busy/booked slots are rendered in low-contrast muted tones (`text-slate-400 line-through bg-slate-100 dark:bg-slate-800`), allowing receptionists and clients to immediately see and pick open slots without booking conflicts.
+  * **Full Interactive 7-Column Month & Week Calendar Grid (`SalonScheduleView.tsx`)**:
+    * Replaced the static "Monthly Schedule" placeholder box with a real 42-cell interactive 7-column calendar grid (Sun–Sat) showing:
+      * Current month days, previous/next month overflow padding, and highlighted today badge.
+      * Appointment preview chips with client name, service, and status color.
+      * Compact "+N more" badges for busy days.
+      * 1-click cell selection and hover `+` quick-booking button jumping straight to the chosen date.
+  * **Zero-Sliding Mobile Agenda Architecture (`SalonScheduleView.tsx`)**:
+    * Overhauled the mobile schedule experience to completely eliminate horizontal scrolling and table clipping on phones:
+      * **Mobile Day View**: Horizontal stylist selector pill bar + full-width vertical chronological schedule (08:00 to 20:00) for the selected stylist.
+      * **Mobile Week View**: 7-day horizontal date ribbon (`Mon 2` – `Sun 8`) with appointment density dots + vertical agenda cards for the selected day.
+      * **Mobile Month View**: Compact 7-column calendar widget + vertical list of scheduled appointments for the tapped date.
+      * **Mobile Table View**: Responsive stacked appointment cards showing client, service, stylist, time, and status instead of an overflowing data table.
+  * **Dedicated WhatsApp Booking Link Dispatch Modal (`SalonScheduleView.tsx`)**:
+    * Moved the cramped inline "Client Name" and "WhatsApp Phone" inputs out of the schedule navigation bar into a dedicated, clean modal (`isQuickDispatchOpen`), keeping the desktop and mobile header uncluttered.
+    * Added a native calendar datepicker button directly next to the date navigator to jump to any date instantly.
+* **Why it was added**:
+  * Real-world salon workflows are stylist-driven rather than station-driven: customers request a stylist (e.g. Rahul, Priya), and whichever chair is free is used for the haircut or treatment.
+  * The booking modal previously had emojis, cluttered categories, and hid basic services like haircuts; receptionists needed a unified catalog view with clear pricing and durations.
+  * The month schedule view previously showed an empty placeholder box with no actual dates or appointments.
+  * On mobile devices, wide stylist grids and tables caused awkward horizontal sliding, broken layouts, and cut-off content.
+* **Decision Rationale**:
+  * Grouping services via `<optgroup>` inside a standard select ensures 100% native keyboard and touch compatibility across desktop and mobile browsers without heavy third-party dropdown libraries.
+  * Disabling and dimming busy time slots directly in the UI prevents double-booking at the scheduling stage before hitting the backend.
+  * A vertical single-column agenda on mobile viewports provides a native iOS/Android calendar app experience, ensuring zero horizontal overflow (`overflow-x-hidden`) while preserving the multi-column stylist grid on desktop.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
