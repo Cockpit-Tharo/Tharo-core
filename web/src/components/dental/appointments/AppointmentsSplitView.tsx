@@ -42,8 +42,9 @@ interface AppointmentsViewProps {
   onUpdateStatus: (
     id: string, 
     status: DentalAppointmentStatus,
-    completionAction?: 'review_and_thank_you' | 'thank_you_only' | 'complete_only',
-    customMessage?: string
+    completionAction?: 'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only',
+    customMessage?: string,
+    followUpBooking?: { date: string; time?: string; reason?: string; doctorId?: string; doctorName?: string; chairId?: string }
   ) => Promise<void>;
   onSelectPatientChart?: (patient: { customerId: string; patientName: string; patientPhone: string; doctorName?: string }) => void;
   onNavigateToPrescriptions?: (patient: { customerId: string; patientName: string; patientPhone: string }) => void;
@@ -241,17 +242,55 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
-  // Complete Dental Visit Modal State (3-Option Post Visit Action)
+  // Complete Dental Visit Modal State (4-Option Post Visit Action)
   const [completingAppointment, setCompletingAppointment] = useState<DentalAppointment | null>(null);
-  const [completionOption, setCompletionOption] = useState<'review_and_thank_you' | 'thank_you_only' | 'complete_only'>('review_and_thank_you');
+  const [completionOption, setCompletionOption] = useState<'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only'>('review_and_thank_you');
   const [customCompletionMessage, setCustomCompletionMessage] = useState('');
   const [isSubmittingCompletion, setIsSubmittingCompletion] = useState(false);
+
+  // Follow-up Scheduling Sub-State
+  const [followUpPreset, setFollowUpPreset] = useState<'1m' | '3m' | '6m' | 'custom'>('1m');
+  const [followUpDate, setFollowUpDate] = useState<string>('');
+  const [followUpTime, setFollowUpTime] = useState<string>('11:00');
+  const [followUpReason, setFollowUpReason] = useState<string>('Routine Checkup & Prophylaxis');
+
+  const getPresetDate = (preset: '1m' | '3m' | '6m') => {
+    const d = new Date();
+    if (preset === '1m') d.setMonth(d.getMonth() + 1);
+    else if (preset === '3m') d.setMonth(d.getMonth() + 3);
+    else if (preset === '6m') d.setMonth(d.getMonth() + 6);
+    return d.toISOString().split('T')[0];
+  };
+
+  const updateFollowUpMessage = (appt: DentalAppointment, dateStr: string, timeStr: string, reasonStr: string) => {
+    const docName = appt.doctorName || 'Dr. Manoj';
+    const docLabel = docName.startsWith('Dr.') ? docName : `Dr. ${docName}`;
+    let formattedDate = dateStr;
+    try {
+      const parts = dateStr.split('-');
+      if (parts.length === 3) {
+        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        formattedDate = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      }
+    } catch {}
+
+    setCustomCompletionMessage(
+      `Dear ${appt.patientName}, thank you for visiting our dental clinic today! We have scheduled your follow-up visit on ${formattedDate} at ${timeStr} with ${docLabel} for ${reasonStr}. If you need to adjust this date, feel free to reply here. Keep smiling!`
+    );
+  };
 
   const handleOpenCompleteVisit = (appt: DentalAppointment) => {
     const docName = appt.doctorName || 'Dr. Manoj';
     const docLabel = docName.startsWith('Dr.') ? docName : `Dr. ${docName}`;
+    const defaultDate = getPresetDate('1m');
+    const defaultReason = appt.reasonForVisit ? `Follow-up: ${appt.reasonForVisit}` : 'Routine Checkup & Prophylaxis';
+
     setCompletingAppointment(appt);
     setCompletionOption('review_and_thank_you');
+    setFollowUpPreset('1m');
+    setFollowUpDate(defaultDate);
+    setFollowUpTime('11:00');
+    setFollowUpReason(defaultReason);
     setCustomCompletionMessage(
       `Dear ${appt.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
     );
@@ -260,22 +299,68 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
+  const handleSelectFollowUpPreset = (preset: '1m' | '3m' | '6m') => {
+    setFollowUpPreset(preset);
+    const newDate = getPresetDate(preset);
+    setFollowUpDate(newDate);
+    if (completingAppointment) {
+      updateFollowUpMessage(completingAppointment, newDate, followUpTime, followUpReason);
+    }
+  };
+
+  const handleCustomFollowUpDateChange = (dateVal: string) => {
+    setFollowUpPreset('custom');
+    setFollowUpDate(dateVal);
+    if (completingAppointment) {
+      updateFollowUpMessage(completingAppointment, dateVal, followUpTime, followUpReason);
+    }
+  };
+
+  const handleFollowUpTimeChange = (timeVal: string) => {
+    setFollowUpTime(timeVal);
+    if (completingAppointment) {
+      updateFollowUpMessage(completingAppointment, followUpDate, timeVal, followUpReason);
+    }
+  };
+
+  const handleFollowUpReasonChange = (reasonVal: string) => {
+    setFollowUpReason(reasonVal);
+    if (completingAppointment) {
+      updateFollowUpMessage(completingAppointment, followUpDate, followUpTime, reasonVal);
+    }
+  };
+
   const handleCompleteVisitSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!completingAppointment) return;
     setIsSubmittingCompletion(true);
     try {
+      const isFollowUp = completionOption === 'schedule_followup';
+      const followUpPayload = isFollowUp && followUpDate ? {
+        date: followUpDate,
+        time: followUpTime,
+        reason: followUpReason,
+        doctorId: completingAppointment.doctorId,
+        doctorName: completingAppointment.doctorName,
+        chairId: completingAppointment.chairId
+      } : undefined;
+
       await onUpdateStatus(
         completingAppointment._id,
         'completed',
         completionOption,
-        completionOption !== 'complete_only' ? customCompletionMessage : undefined
+        completionOption !== 'complete_only' ? customCompletionMessage : undefined,
+        followUpPayload
       );
+
       const successText = completionOption === 'review_and_thank_you'
         ? `Visit completed! WhatsApp review request sent to ${completingAppointment.patientName}.`
+        : completionOption === 'schedule_followup'
+        ? `Visit completed and follow-up scheduled for ${completingAppointment.patientName} on ${followUpDate}!`
         : completionOption === 'thank_you_only'
         ? `Visit completed! WhatsApp thank you sent to ${completingAppointment.patientName}.`
         : `Visit marked as completed for ${completingAppointment.patientName}.`;
+
       showToast(successText);
       setCompletingAppointment(null);
       onRefresh();
@@ -3731,12 +3816,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         </div>
       )}
 
-      {/* ── COMPLETE DENTAL VISIT MODAL (3 Options) ── */}
+      {/* ── COMPLETE DENTAL VISIT MODAL (4 Options with Follow-up Scheduler) ── */}
       {completingAppointment && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Header (Fixed) */}
+            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-between bg-white dark:bg-[#0f172a]">
               <div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                   <FileText className="w-4 h-4 text-emerald-600" />
@@ -3755,135 +3840,271 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
-            {/* Summary Row */}
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs flex items-center justify-between">
-              <div>
-                <div className="font-bold text-slate-900 dark:text-white">{completingAppointment.patientName}</div>
-                <div className="text-[11px] text-slate-500 font-mono mt-0.5">{completingAppointment.patientPhone}</div>
+            {/* Scrollable Modal Body */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
+              {/* Summary Row */}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs flex items-center justify-between">
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white">{completingAppointment.patientName}</div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">{completingAppointment.patientPhone}</div>
+                </div>
+                <div className="text-right">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">{completingAppointment.doctorName || 'Dr. Manoj'}</div>
+                  <div className="text-[11px] text-teal-600 font-medium">{completingAppointment.reasonForVisit || 'Consultation'}</div>
+                </div>
               </div>
-              <div className="text-right">
-                <div className="font-semibold text-slate-800 dark:text-slate-200">{completingAppointment.doctorName || 'Dr. Manoj'}</div>
-                <div className="text-[11px] text-teal-600 font-medium">{completingAppointment.reasonForVisit || 'Consultation'}</div>
-              </div>
-            </div>
 
-            {/* 3 Selectable Post-Visit Options */}
-            <div className="space-y-2.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                Select Completion & Follow-up Action:
-              </label>
+              {/* 4 Selectable Post-Visit Options */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                  Select Completion & Follow-up Action:
+                </label>
 
-              {/* Option 1: Send Review Request & Thank You */}
-              <div
-                onClick={() => {
-                  setCompletionOption('review_and_thank_you');
-                  const doc = completingAppointment.doctorName || 'Dr. Manoj';
-                  const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
-                  setCustomCompletionMessage(
-                    `Dear ${completingAppointment.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
-                  );
-                }}
-                className={`p-3.5 rounded-2xl border text-left transition cursor-pointer relative ${
-                  completionOption === 'review_and_thank_you'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                      <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
+                {/* Option 1: Send Review Request & Thank You */}
+                <div
+                  onClick={() => {
+                    setCompletionOption('review_and_thank_you');
+                    const doc = completingAppointment.doctorName || 'Dr. Manoj';
+                    const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
+                    setCustomCompletionMessage(
+                      `Dear ${completingAppointment.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
+                    );
+                  }}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                    completionOption === 'review_and_thank_you'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                        <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
+                      </div>
+                      <span className="font-bold text-xs text-slate-900 dark:text-white">
+                        Send Review Request & Thank You
+                      </span>
                     </div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
-                      Send Review Request & Thank You
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                      Recommended
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                    Recommended
-                  </span>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
+                    Sends an automated WhatsApp thank-you message with your clinic's Google 5-star review link.
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                  Sends an automated WhatsApp thank-you message with your clinic's Google 5-star review link.
-                </p>
+
+                {/* Option 2: Schedule Follow-up Appointment */}
+                <div
+                  onClick={() => {
+                    setCompletionOption('schedule_followup');
+                    updateFollowUpMessage(completingAppointment, followUpDate, followUpTime, followUpReason);
+                  }}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                    completionOption === 'schedule_followup'
+                      ? 'border-teal-500 bg-teal-50/80 dark:bg-teal-950/50 ring-1 ring-teal-500 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                        <CalendarDays className="w-4 h-4" />
+                      </div>
+                      <span className="font-bold text-xs text-slate-900 dark:text-white">
+                        Schedule Follow-Up Visit (1M / 3M / 6M / Calendar)
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border border-teal-300 dark:border-teal-700">
+                      Next Booking
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
+                    Schedules patient's next visit directly after 1, 3, or 6 months (or custom date) and sends confirmation.
+                  </p>
+                </div>
+
+                {/* Follow-up Scheduler Configuration Card (Expanded when schedule_followup active) */}
+                {completionOption === 'schedule_followup' && (
+                  <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 space-y-3 animate-in fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-teal-950 dark:text-teal-200 flex items-center gap-1.5">
+                        <CalendarDays className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Select Follow-Up Window</span>
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-teal-700 dark:text-teal-300 bg-teal-100 dark:bg-teal-900/60 px-2 py-0.5 rounded-md">
+                        Date: {followUpDate}
+                      </span>
+                    </div>
+
+                    {/* Quick Presets: 1 Month, 3 Month, 6 Month, Calendar */}
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectFollowUpPreset('1m')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                          followUpPreset === '1m'
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
+                        }`}
+                      >
+                        1 Month
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectFollowUpPreset('3m')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                          followUpPreset === '3m'
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
+                        }`}
+                      >
+                        3 Months
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectFollowUpPreset('6m')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                          followUpPreset === '6m'
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
+                        }`}
+                      >
+                        6 Months
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFollowUpPreset('custom')}
+                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                          followUpPreset === 'custom'
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
+                        }`}
+                      >
+                        Calendar
+                      </button>
+                    </div>
+
+                    {/* Follow-up Date, Time, and Service Form */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                          Follow-up Date
+                        </label>
+                        <input
+                          type="date"
+                          value={followUpDate}
+                          onChange={e => handleCustomFollowUpDateChange(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                          Preferred Time
+                        </label>
+                        <input
+                          type="time"
+                          value={followUpTime}
+                          onChange={e => handleFollowUpTimeChange(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                          Reason / Procedure
+                        </label>
+                        <input
+                          type="text"
+                          value={followUpReason}
+                          onChange={e => handleFollowUpReasonChange(e.target.value)}
+                          placeholder="e.g. Routine Cleaning, Suture Removal, Crown Trial"
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Option 3: Send Thank You Only */}
+                <div
+                  onClick={() => {
+                    setCompletionOption('thank_you_only');
+                    const doc = completingAppointment.doctorName || 'Dr. Manoj';
+                    const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
+                    setCustomCompletionMessage(
+                      `Dear ${completingAppointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${docLabel}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
+                    );
+                  }}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                    completionOption === 'thank_you_only'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-4 h-4" />
+                    </div>
+                    <span className="font-bold text-xs text-slate-900 dark:text-white">
+                      Send Thank You Only
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
+                    Sends post-treatment care instructions and a warm thank-you message without asking for a review.
+                  </p>
+                </div>
+
+                {/* Option 4: Complete Only (No Message) */}
+                <div
+                  onClick={() => setCompletionOption('complete_only')}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                    completionOption === 'complete_only'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
+                    <span className="font-bold text-xs text-slate-900 dark:text-white">
+                      Complete Only (No Message)
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
+                    Marks the appointment as completed in the queue and records without dispatching any WhatsApp message.
+                  </p>
+                </div>
               </div>
 
-              {/* Option 2: Send Thank You Only */}
-              <div
-                onClick={() => {
-                  setCompletionOption('thank_you_only');
-                  const doc = completingAppointment.doctorName || 'Dr. Manoj';
-                  const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
-                  setCustomCompletionMessage(
-                    `Dear ${completingAppointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${docLabel}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
-                  );
-                }}
-                className={`p-3.5 rounded-2xl border text-left transition cursor-pointer relative ${
-                  completionOption === 'thank_you_only'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                    <MessageCircle className="w-4 h-4" />
+              {/* Message Preview & Customization (for Options 1, 2, and 3) */}
+              {completionOption !== 'complete_only' && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>WhatsApp Message Preview & Customization</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400">Editable</span>
                   </div>
-                  <span className="font-bold text-xs text-slate-900 dark:text-white">
-                    Send Thank You Only
-                  </span>
+                  <textarea
+                    rows={3}
+                    value={customCompletionMessage}
+                    onChange={e => setCustomCompletionMessage(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-500 leading-relaxed font-sans"
+                  />
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                  Sends post-treatment care instructions and a warm thank-you message without asking for a review.
-                </p>
-              </div>
-
-              {/* Option 3: Complete Only (No Message) */}
-              <div
-                onClick={() => setCompletionOption('complete_only')}
-                className={`p-3.5 rounded-2xl border text-left transition cursor-pointer relative ${
-                  completionOption === 'complete_only'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <span className="font-bold text-xs text-slate-900 dark:text-white">
-                    Complete Only (No Message)
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                  Marks the appointment as completed in the queue and records without dispatching any WhatsApp message.
-                </p>
-              </div>
+              )}
             </div>
 
-            {/* Message Preview & Customization (for Option 1 and Option 2) */}
-            {completionOption !== 'complete_only' && (
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>WhatsApp Message Preview & Customization</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400">Editable</span>
-                </div>
-                <textarea
-                  rows={3}
-                  value={customCompletionMessage}
-                  onChange={e => setCustomCompletionMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-500 leading-relaxed font-sans"
-                />
-              </div>
-            )}
-
-            {/* Action Buttons */}
-            <form onSubmit={handleCompleteVisitSubmit} className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+            {/* Action Buttons (Fixed Footer) */}
+            <form onSubmit={handleCompleteVisitSubmit} className="p-4 border-t border-slate-100 dark:border-slate-800 shrink-0 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCompletingAppointment(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 font-semibold cursor-pointer text-xs"
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 font-semibold cursor-pointer text-xs transition"
               >
                 Cancel
               </button>
@@ -3893,7 +4114,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40"
               >
                 {isSubmittingCompletion ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                <span>{isSubmittingCompletion ? 'Completing...' : 'Confirm & Complete Visit'}</span>
+                <span>
+                  {isSubmittingCompletion
+                    ? 'Processing...'
+                    : completionOption === 'schedule_followup'
+                    ? 'Confirm & Schedule Follow-Up'
+                    : 'Confirm & Complete Visit'}
+                </span>
               </button>
             </form>
           </div>

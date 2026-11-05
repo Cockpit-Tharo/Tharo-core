@@ -480,8 +480,9 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   const handleUpdateStatus = async (
     apptId: string, 
     nextStatus: DentalAppointmentStatus,
-    completionAction?: 'review_and_thank_you' | 'thank_you_only' | 'complete_only',
-    customMessage?: string
+    completionAction?: 'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only',
+    customMessage?: string,
+    followUpBooking?: { date: string; time?: string; reason?: string; doctorId?: string; doctorName?: string; chairId?: string }
   ) => {
     try {
       await apiClient(`/api/dental/appointments/${apptId}/status`, {
@@ -489,7 +490,8 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         body: JSON.stringify({ 
           status: nextStatus,
           completionAction,
-          customMessage
+          customMessage,
+          followUpBooking
         })
       });
       // Optimistic local state update

@@ -827,7 +827,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { status, completionAction, customMessage } = req.body;
+    const { status, completionAction, customMessage, followUpBooking } = req.body;
     if (!['requested', 'pending', 'confirmed', 'booked', 'checked_in', 'in_process', 'completed', 'cancelled', 'no_show'].includes(status)) {
       return res.status(400).json({ error: 'Invalid appointment status' });
     }
@@ -925,6 +925,52 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
           });
         } catch (err) {
           console.warn('[DentalRouter] Warning sending thank you message:', err);
+        }
+      } else if (completionAction === 'schedule_followup') {
+        try {
+          await Message.create({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            customerId: new mongoose.Types.ObjectId(appointment.customerId),
+            senderType: 'system',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: customMessage || `Dear ${appointment.patientName}, your dental follow-up visit has been scheduled. Keep smiling!`
+          });
+        } catch (err) {
+          console.warn('[DentalRouter] Warning sending follow-up confirmation message:', err);
+        }
+      }
+
+      // Schedule follow-up visit if requested
+      if (followUpBooking && followUpBooking.date) {
+        try {
+          const followUpTimeStr = followUpBooking.time || '11:00';
+          const scheduledDateTime = new Date(`${followUpBooking.date}T${followUpTimeStr}:00`);
+          const newFollowUp = await DentalAppointment.create({
+            tenantId,
+            branchId: appointment.branchId || 'branch_default',
+            customerId: appointment.customerId,
+            patientName: appointment.patientName,
+            patientPhone: appointment.patientPhone,
+            patientAge: appointment.patientAge,
+            patientGender: appointment.patientGender,
+            doctorId: followUpBooking.doctorId || appointment.doctorId,
+            doctorName: followUpBooking.doctorName || appointment.doctorName,
+            chairId: followUpBooking.chairId || appointment.chairId || 'chair_1',
+            scheduledTime: scheduledDateTime,
+            durationMinutes: 30,
+            reasonForVisit: followUpBooking.reason || `Follow-up: ${appointment.reasonForVisit || 'Routine Checkup'}`,
+            status: 'confirmed',
+            slotAssigned: true,
+            source: 'followup'
+          });
+
+          broadcastRealtimeEvent(`tenant-${tenantId}`, 'appointment:created', {
+            appointment: newFollowUp
+          });
+        } catch (fErr) {
+          console.warn('[DentalRouter] Warning creating follow-up appointment:', fErr);
         }
       }
       try {
