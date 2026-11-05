@@ -45,7 +45,9 @@ import {
   BarChart3,
   Lightbulb,
   Percent,
-  Layers
+  Layers,
+  Repeat,
+  UserPlus
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -405,6 +407,51 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     setStationQueue(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
   };
 
+  // Active Lobby Walk-ins for real-time seat assignment
+  const [activeWaitlist, setActiveWaitlist] = useState([
+    {
+      id: 'wl_1',
+      clientName: 'Meenakshi Sundaram',
+      clientPhone: '+91 98201 11223',
+      service: 'Keratin Express Blowout',
+      stylist: 'Meera T.',
+      waitTime: '8m wait'
+    },
+    {
+      id: 'wl_2',
+      clientName: 'Rajesh Kulkarni',
+      clientPhone: '+91 98450 66778',
+      service: 'Classic Scissor Cut & Beard Trim',
+      stylist: 'Station 3 (First Avail)',
+      waitTime: '14m wait'
+    },
+    {
+      id: 'wl_3',
+      clientName: 'Sneha Patel',
+      clientPhone: '+91 99120 33445',
+      service: 'Hydra-Oxygen Facial Glow',
+      stylist: 'Priya N. (Spa Room 1)',
+      waitTime: '22m wait'
+    }
+  ]);
+
+  const handleSeatWaitlistClient = (item: typeof activeWaitlist[0]) => {
+    const newAppt = {
+      id: `appt_wl_${Date.now()}`,
+      clientName: item.clientName,
+      clientPhone: item.clientPhone,
+      service: item.service,
+      stylist: item.stylist.includes('(') ? item.stylist.split('(')[0].trim() : item.stylist,
+      station: item.stylist.includes('Station') ? (item.stylist.match(/Station \d/)?.[0] || 'Station 3') : 'Station 2',
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      price: 1250,
+      status: 'in_chair',
+      isVip: false
+    };
+    setStationQueue(prev => [newAppt, ...prev]);
+    setActiveWaitlist(prev => prev.filter(w => w.id !== item.id));
+  };
+
   const handleQuickDispatchReview = () => {
     const rawPhone = quickPhone.trim().replace(/[^0-9]/g, '');
     if (!rawPhone || rawPhone.length < 10) return;
@@ -595,19 +642,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             />
           </div>
 
-          {/* Contextual Action */}
-          {currentSubTab === 'dashboard' && (
-            <button
-              type="button"
-              onClick={() => onSubTabChange?.('services')}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-            >
-              <Scissors className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Treatment Catalog</span>
-              <span className="sm:hidden">Catalog</span>
-            </button>
-          )}
-
+          {/* Contextual Action (Dashboard Return shortcut when on sub-modules) */}
           {currentSubTab !== 'dashboard' && (
             <button
               type="button"
@@ -1053,37 +1088,40 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               <div className="lg:col-span-2 space-y-5">
                 {/* 1. Live Station & Chair Floor Queue */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div>
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Station & Chair Queue</h3>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1">
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1 shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-                          Real-time
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
-                          6 of 8 Chairs Active (75% Live Occupancy)
+                          Live Floor
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Stylist station assignments, treatment progress & quick checkouts
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        6 of 8 Chairs Active (75% Occupancy) • Stylist assignments & quick checkouts
                       </p>
                     </div>
 
-                    {/* Filter chips */}
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {(['all', 'in_chair', 'checked_in', 'confirmed', 'completed'] as const).map(tab => (
+                    {/* Segmented Filter Control — Clean single-line layout without awkward line breaks */}
+                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0 self-start md:self-auto overflow-x-auto max-w-full">
+                      {([
+                        { id: 'all', label: 'All' },
+                        { id: 'in_chair', label: 'In Chair' },
+                        { id: 'checked_in', label: 'Checked In' },
+                        { id: 'confirmed', label: 'Confirmed' },
+                        { id: 'completed', label: 'Completed' }
+                      ] as const).map(tab => (
                         <button
-                          key={tab}
+                          key={tab.id}
                           type="button"
-                          onClick={() => setQueueFilter(tab)}
-                          className={`text-[10.5px] font-semibold px-2 py-0.8 rounded-lg capitalize transition cursor-pointer ${
-                            queueFilter === tab
-                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
-                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          onClick={() => setQueueFilter(tab.id)}
+                          className={`text-[11px] px-2.5 py-1 rounded-lg transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                            queueFilter === tab.id
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-950 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
                           }`}
                         >
-                          {tab.replace('_', ' ')}
+                          {tab.label}
                         </button>
                       ))}
                     </div>
@@ -1122,59 +1160,62 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
-                            <div className="text-right">
+                          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                            {/* Price & Time — Aligned vertical column */}
+                            <div className="w-18 text-right shrink-0">
                               <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
                                 ₹{q.price}
                               </div>
-                              <div className="text-[10px] text-slate-400 font-mono">
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">
                                 {q.time}
                               </div>
                             </div>
 
-                            {/* Contextual Status Action */}
-                            {q.status === 'in_chair' && (
-                              <button
-                                type="button"
-                                onClick={() => onSubTabChange?.('pos')}
-                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-teal-600 hover:bg-teal-700 text-white shadow-2xs flex items-center gap-1 transition cursor-pointer"
-                                title="Open POS register to settle bill"
-                              >
-                                <span>Bill at POS</span>
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            )}
+                            {/* Contextual Status Action — Uniform width and height across all statuses */}
+                            <div className="w-28 sm:w-30 flex justify-end shrink-0">
+                              {q.status === 'in_chair' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSubTabChange?.('pos')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                  title="Open POS register to settle bill"
+                                >
+                                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Bill in POS</span>
+                                </button>
+                              )}
 
-                            {q.status === 'checked_in' && (
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateApptStatus(q.id, 'in_chair')}
-                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 flex items-center gap-1 transition cursor-pointer"
-                                title="Mark as seated in chair"
-                              >
-                                <Scissors className="w-3 h-3" />
-                                <span>Seat in Chair</span>
-                              </button>
-                            )}
+                              {q.status === 'checked_in' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApptStatus(q.id, 'in_chair')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 active:scale-95 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                                  title="Mark as seated in chair"
+                                >
+                                  <Scissors className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Seat in Chair</span>
+                                </button>
+                              )}
 
-                            {q.status === 'confirmed' && (
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateApptStatus(q.id, 'checked_in')}
-                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center gap-1 transition cursor-pointer"
-                                title="Mark client as arrived"
-                              >
-                                <Check className="w-3 h-3" />
-                                <span>Check In</span>
-                              </button>
-                            )}
+                              {q.status === 'confirmed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApptStatus(q.id, 'checked_in')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                                  title="Mark client as arrived"
+                                >
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Check In</span>
+                                </button>
+                              )}
 
-                            {q.status === 'completed' && (
-                              <span className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                <span>Settled</span>
-                              </span>
-                            )}
+                              {q.status === 'completed' && (
+                                <span className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 flex items-center justify-center gap-1.5 shadow-2xs cursor-default">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span className="truncate">Settled</span>
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       ))
@@ -1194,7 +1235,84 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
                 </div>
 
-                {/* 2. Today's Revenue & Payment Tender Breakdown */}
+                {/* 2. Active Lobby Walk-In Waitlist & Fast Seat Assignment */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                        <Clock className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Walk-in Waitlist</h3>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
+                            {activeWaitlist.length} Waiting in Lobby
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Walk-in queue • Fast seat assignment & WhatsApp slot notifications
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('waitlist')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <span>Open Full Waitlist</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {activeWaitlist.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        No clients currently waiting in the lobby.
+                      </div>
+                    ) : (
+                      activeWaitlist.map((w) => (
+                        <div
+                          key={w.id}
+                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
+                        >
+                          <div className="min-w-0 flex items-center gap-3">
+                            <div className="w-8.5 h-8.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 flex items-center justify-center font-bold text-xs shrink-0">
+                              {w.clientName.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {w.clientName}
+                                </span>
+                                <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.2 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
+                                  {w.waitTime}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {w.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{w.stylist}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            <button
+                              type="button"
+                              onClick={() => handleSeatWaitlistClient(w)}
+                              className="h-8 px-3 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                              title="Seat this walk-in client in chair immediately"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                              <span>Seat in Chair</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Today's Revenue & Payment Tender Breakdown */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div>
@@ -1325,7 +1443,115 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
                 </div>
 
-                {/* 2. Critical Supplies & Low Stock Watchlist */}
+                {/* 2. Today's Top Treatments & Revenue Mix */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Top Treatments Today</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">High-volume & revenue services</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+                      5 Services Active
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    {[
+                      { name: 'French Balayage & Gloss Toner', category: 'Color', count: 4, revenue: '₹18,000', pct: 42 },
+                      { name: 'Hydra-Oxygen Glow Facial', category: 'Facial', count: 3, revenue: '₹8,400', pct: 24 },
+                      { name: 'Precision Layer Cut & Blow Dry', category: 'Cut', count: 6, revenue: '₹5,700', pct: 18 },
+                      { name: 'Classic Scissor Cut & Beard Trim', category: 'Grooming', count: 5, revenue: '₹3,750', pct: 11 }
+                    ].map((srv, idx) => (
+                      <div key={idx} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-slate-800 dark:text-slate-200 truncate pr-2">
+                            {srv.name}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
+                            {srv.revenue} <span className="text-[10px] text-slate-400 font-normal">({srv.count})</span>
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-teal-500 h-full rounded-full transition-all duration-300"
+                            style={{ width: `${srv.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('services')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Explore Treatment Catalog</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Client Retention & Rebooking Health */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                        <Repeat className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Retention & Loyalty Pulse</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Rebooking & repeat client health</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                      75% Rebooked
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Same-Day Rebooking</div>
+                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">75% (9/12)</div>
+                      <div className="text-[9.5px] text-emerald-600 font-semibold mt-0.5">+5% vs target</div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Repeat Regulars</div>
+                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">67% Loyal</div>
+                      <div className="text-[9.5px] text-slate-400 mt-0.5">33% First-timers</div>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="text-[10px] font-semibold text-slate-400">Loyalty Points & Packages</div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">₹1,850 Redeemed Today</div>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80">
+                      14 Active
+                    </span>
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('loyalty')}
+                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Manage Loyalty & Packages</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4. Critical Supplies & Low Stock Watchlist */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-amber-500/20 shadow-2xs space-y-3.5">
                   <div className="flex items-center justify-between pb-2 border-b border-amber-500/10">
                     <div className="flex items-center gap-2">
