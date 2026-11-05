@@ -39,6 +39,7 @@ import workflowRouter from './core/automation/workflowRouter';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
+import realEstateRouter from './core/real_estate/realEstateRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -186,6 +187,9 @@ app.use('/api/dental', tenantApiLimiter, dentalRouter);
 
 // ── 17D. SALON & WELLNESS OPERATING ENGINE & PRACTICE ERP ──────────────────────
 app.use('/api/salon', tenantApiLimiter, salonRouter);
+
+// ── 17E. REAL ESTATE OPERATING SYSTEM & ENTERPRISE ERP ────────────────────────
+app.use('/api/real-estate', tenantApiLimiter, realEstateRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {

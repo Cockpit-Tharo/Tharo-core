@@ -14,7 +14,7 @@ export const VERTICAL_REGISTRY: Record<IndustryVerticalId, VerticalConfig> = {
   real_estate: realEstateConfig
 };
 
-export const AVAILABLE_VERTICALS: IndustryVerticalId[] = ['dental', 'salon'];
+export const AVAILABLE_VERTICALS: IndustryVerticalId[] = ['dental', 'salon', 'real_estate'];
 
 export function getVerticalConfig(verticalId?: string | null): VerticalConfig {
   if (verticalId && verticalId in VERTICAL_REGISTRY) {

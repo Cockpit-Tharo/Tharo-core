@@ -626,8 +626,6 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
----
-
 ### 38. Dental Practice ERP Expansion (Services Catalog, Inventory, Expenses, Attendance, Payroll, Digital Forms), Batch Deletion, and Mobile-Optimized Follow-Up Scheduling
 * **Author / Contributor**: Himank Lalani
 * **Date**: 05 November 2026
@@ -775,7 +773,6 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Canvas-based e-signature capture stores vector/raster signature data directly inside submissions without third-party signing dependencies.
   * Modular modals maintain separation between in-salon walk-in intake, remote WhatsApp links, and physical QR codes.
-
 ---
 
 ### 43. WhatsApp-Native Message Reactions (24h Window Guard), Top-Right Chevron Contextual Menu, Swipe-to-Reply, Quoted Message Threading, Multi-Select & Forwarding
@@ -1016,6 +1013,47 @@ All team members contributing to Tharo Core must append their entries adhering t
   * Using `createPortal(..., document.body)` with `!isAnyModalActive` ensures modal footers are never obstructed by background floating action bars.
   * Condensing Restock Batch and Date side-by-side with secondary options inside a 3-dot popover preserves over 120px of vertical space, ensuring product preview checklists remain visible on small screens.
   * Using local calendar date string conversions (`toLocalIsoDate`) prevents midnight off-by-one date bugs in UTC-shifted timezones such as IST (+05:30).
+
+---
+
+### 50. Tharo Real Estate OS — Production Vertical SaaS Architecture & Enterprise Implementation
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Global Vertical OS Context Switching & Multi-Tenant Registry (`types/realEstate.ts`, `config/verticals/`, `page.tsx`, `FloatingNavRail.tsx`)**:
+    * Added `'real_estate'` into `AVAILABLE_VERTICALS`, unlocking seamless 3-way vertical switching across Tharo Salon OS, Tharo Clinic OS, and Tharo Real Estate OS.
+    * Configured full vertical metadata in `realEstateConfig.tsx` with dedicated navigation subtabs, 14 permission modules, default roles (Super Admin, Managing Broker, Developer Sales Director, Property Consultant), flagship branches (Mumbai BKC & Dubai Downtown), and staff rosters.
+    * Integrated URL search parameters (`?vertical=real_estate&subtab=...`) and localStorage state persistence (`tharo_real_estate_subtab`, `tharo_active_vertical`).
+  * **Four Specialist Operating Modes**:
+    1. *Brokerage OS*: Leads/CRM, multi-portal syndication (PropertyFinder, Bayut, 99acres, MagicBricks), deal pipeline, site visit logistics, and agent commission splits.
+    2. *Developer OS*: Master project hierarchy, phase/tower tracking, interactive unit stacking grid, 60-minute transactional holds, and statutory cost sheets.
+    3. *Property Management*: Leases, tenancy agreements, DLD Ejari / India registration tracking, automated rent collection, and maintenance work orders.
+    4. *Redevelopment & Land (JDA)*: Society member registers, Maharashtra Section 79A statutory consent tracking, FSI/FAR feasibility, and carpet area entitlement calculations.
+  * **13 Functional Real Estate Subtab Modules (`web/src/components/real_estate/`)**:
+    1. `RealEstateDashboardView.tsx`: Bento KPI cockpit, sales velocity (units/mo), gross commission revenue, active deals, and regional filter (India RERA / Dubai DLD).
+    2. `RealEstateLeadsView.tsx`: Full CRM lead pipeline with search, stage filters, lead scoring (0-100), SLA health indicators, WhatsApp integration, and create/edit modal.
+    3. `RealEstatePropertiesView.tsx`: Verified listings grid, resale & off-plan filters, bedroom/bathroom/area specs, Trakheesi & RERA badges, and portal syndication toggles.
+    4. `RealEstateProjectsView.tsx`: Developer portfolio overview, tower phases, and embedded GDV Viability & Feasibility Calculator.
+    5. `RealEstateInventoryView.tsx`: Live unit stacking matrix with color-coded status badges (`Available`, `Held`, `Reserved`, `Booked`, `Sold`), transactional hold timers, and itemized Cost Sheet Generator with statutory taxes.
+    6. `RealEstateDealsView.tsx`: 6-stage sales pipeline Kanban (`Qualified` → `Proposal` → `Negotiation` → `Token Received` → `Agreement Executed` → `Closed Won`), counter-offer history log, and escrow closing milestones.
+    7. `RealEstateSiteVisitsView.tsx`: Tour calendar, chauffeur vehicle dispatch, pickup logistics, check-in actions, and 5-star buyer feedback logging.
+    8. `RealEstateCommissionsView.tsx`: Brokerage split ledger, waterfall calculator (agent share %, team lead override %, TDS withholding), and approve/disburse workflows.
+    9. `RealEstateManagementView.tsx`: Property leases, monthly rent & security deposits, Ejari IDs, arrears tracking, and maintenance work order tallies.
+    10. `RealEstateRedevelopmentView.tsx`: Society member register, existing vs proposed carpet entitlement (+35%), hardship displacement transit rent, and corpus compensation.
+    11. `RealEstateMarketingView.tsx`: Ad campaign tracker, CAC closed-loop attribution, and AI Ad Studio with auto-injected RERA QR/permit disclaimers.
+    12. `RealEstateDealRoomView.tsx`: Compliance-as-Code vault with Dubai DLD unified forms (Forms A, B, F, I, Ejari) and India RERA legal contracts (Allotment Letters, AFS Model, GRAS Stamp Duty, Index II).
+    13. `RealEstateIntelligenceView.tsx`: Pipo AI Revenue Recovery Engine with dead-lead resurrecting alerts and objection intelligence closing scripts.
+  * **Backend Mongoose Schemas & REST Router (`kernel-os/src/models/real_estate/`, `realEstateRouter.ts`, `server.ts`)**:
+    * Created 9 Mongoose schemas: `RealEstateLead`, `RealEstateProperty`, `RealEstateProject`, `RealEstateUnit`, `RealEstateDeal`, `RealEstateSiteVisit`, `RealEstateCommission`, `RealEstateLease`, `RealEstateSociety`.
+    * Implemented comprehensive REST API router mounted at `/api/real-estate` with transactional lock endpoints (`/inventory/:id/status`), dynamic cost sheet engine (`/calculate-cost-sheet`), GDV feasibility engine (`/calculate-feasibility`), commission split engine (`/calculate-commission`), and mock data seeder (`/seed-mock?reset=true`).
+  * **Automated Mathematical Business Logic Verification (`tests/real_estate_test.ts`)**:
+    * Created and executed comprehensive test suite verifying exact statutory levies (India Stamp Duty 6%, GST 5%, registration cap at ₹30,000; Dubai DLD 4%, Oqood fee), GDV viability, zero-leakage commission waterfall ledger balancing, and society carpet entitlement.
+* **Why it was added**:
+  * Fulfills the strategic product objective to position Tharo Real Estate OS as the definitive third vertical operating system in the Tharo product ecosystem.
+  * Replaces fragmented, disconnected point solutions (Sell.Do, generic CRMs, spreadsheets) with an integrated, multi-country real estate enterprise platform.
+* **Decision Rationale**:
+  * Built as a shared-core vertical operating system within the same Next.js/Express repository, reusing the proven Bento design language, floating action headers, and dark/light mode token systems.
+  * Preserved strict tenant and vertical isolation: Real Estate data never leaks into Clinic or Salon records, while maintaining single-sign-on identity and global profile settings.
 
 ---
 

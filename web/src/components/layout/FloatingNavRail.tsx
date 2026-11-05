@@ -30,6 +30,8 @@ interface FloatingNavRailProps {
   onDentalSubTabChange?: (subTab: string) => void;
   salonSubTab?: string;
   onSalonSubTabChange?: (subTab: string) => void;
+  realEstateSubTab?: string;
+  onRealEstateSubTabChange?: (subTab: string) => void;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -55,6 +57,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onDentalSubTabChange,
   salonSubTab = 'dashboard',
   onSalonSubTabChange,
+  realEstateSubTab = 'dashboard',
+  onRealEstateSubTabChange,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -134,6 +138,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     onTabChange(currentVertical.tabKey);
     if (activeVertical === 'salon') {
       onSalonSubTabChange?.(pageId);
+    } else if (activeVertical === 'real_estate') {
+      onRealEstateSubTabChange?.(pageId);
     } else {
       onDentalSubTabChange?.(pageId);
     }
@@ -142,6 +148,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const isPageActive = (pageId: string) => {
     if (activeVertical === 'salon') {
       return activeTab === 'salon' && salonSubTab === pageId;
+    }
+    if (activeVertical === 'real_estate') {
+      return activeTab === 'real_estate' && realEstateSubTab === pageId;
     }
     return activeTab === 'dental' && dentalSubTab === pageId;
   };

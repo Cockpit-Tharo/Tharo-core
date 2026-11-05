@@ -1,0 +1,87 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IRealEstateProperty extends Document {
+  tenantId: string;
+  title: string;
+  propertyCode: string;
+  country: 'AE' | 'IN' | 'GLOBAL';
+  city: string;
+  community: string;
+  address: string;
+  propertyType: 'Apartment' | 'Villa' | 'Townhouse' | 'Penthouse' | 'Office' | 'Retail' | 'Plot' | 'Industrial';
+  listingType: 'Sale' | 'Rent' | 'Off-Plan';
+  bedrooms: number;
+  bathrooms: number;
+  builtUpAreaSqFt: number;
+  carpetAreaSqFt?: number;
+  plotAreaSqFt?: number;
+  price: number;
+  currency: 'AED' | 'INR';
+  pricePerSqFt: number;
+  status: 'Active' | 'Under Offer' | 'Sold' | 'Rented' | 'Draft';
+  images: string[];
+  permitNumber?: string;
+  furnishingStatus: 'Furnished' | 'Semi-Furnished' | 'Unfurnished';
+  featured: boolean;
+  assignedAgent?: string;
+  assignedAgentName?: string;
+  portalSyndication: {
+    propertyFinder?: boolean;
+    bayut?: boolean;
+    ninetyNineAcres?: boolean;
+    magicBricks?: boolean;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const RealEstatePropertySchema = new Schema<IRealEstateProperty>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    propertyCode: { type: String, required: true, trim: true, index: true },
+    country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
+    city: { type: String, required: true, trim: true },
+    community: { type: String, required: true, trim: true },
+    address: { type: String, required: true },
+    propertyType: {
+      type: String,
+      enum: ['Apartment', 'Villa', 'Townhouse', 'Penthouse', 'Office', 'Retail', 'Plot', 'Industrial'],
+      default: 'Apartment'
+    },
+    listingType: { type: String, enum: ['Sale', 'Rent', 'Off-Plan'], default: 'Sale' },
+    bedrooms: { type: Number, default: 2 },
+    bathrooms: { type: Number, default: 2 },
+    builtUpAreaSqFt: { type: Number, required: true },
+    carpetAreaSqFt: { type: Number },
+    plotAreaSqFt: { type: Number },
+    price: { type: Number, required: true },
+    currency: { type: String, enum: ['AED', 'INR'], default: 'INR' },
+    pricePerSqFt: { type: Number, default: 0 },
+    status: {
+      type: String,
+      enum: ['Active', 'Under Offer', 'Sold', 'Rented', 'Draft'],
+      default: 'Active'
+    },
+    images: [{ type: String }],
+    permitNumber: { type: String },
+    furnishingStatus: {
+      type: String,
+      enum: ['Furnished', 'Semi-Furnished', 'Unfurnished'],
+      default: 'Semi-Furnished'
+    },
+    featured: { type: Boolean, default: false },
+    assignedAgent: { type: String },
+    assignedAgentName: { type: String },
+    portalSyndication: {
+      propertyFinder: { type: Boolean, default: false },
+      bayut: { type: Boolean, default: false },
+      ninetyNineAcres: { type: Boolean, default: false },
+      magicBricks: { type: Boolean, default: false }
+    }
+  },
+  { timestamps: true }
+);
+
+export default mongoose.models.RealEstateProperty ||
+  mongoose.model<IRealEstateProperty>('RealEstateProperty', RealEstatePropertySchema);

@@ -1,0 +1,295 @@
+export type RealEstateOperatingMode = 'brokerage' | 'developer' | 'management' | 'redevelopment';
+
+export type RealEstateSubTab =
+  | 'dashboard'
+  | 'leads'
+  | 'properties'
+  | 'projects'
+  | 'inventory'
+  | 'deals'
+  | 'site_visits'
+  | 'commissions'
+  | 'management'
+  | 'redevelopment'
+  | 'marketing'
+  | 'deal_room'
+  | 'intelligence';
+
+export type CountryCode = 'AE' | 'IN' | 'GLOBAL';
+
+export interface RealEstateLead {
+  _id: string;
+  tenantId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  country: CountryCode;
+  source: 'Meta Ads' | 'Google Ads' | 'PropertyFinder' | '99acres' | 'MagicBricks' | 'Bayut' | 'Walk-in' | 'Referral';
+  stage: 'New' | 'Contacted' | 'Site Visit Scheduled' | 'Visited' | 'Negotiation' | 'Booked' | 'Lost';
+  score: number; // 0 - 100
+  budgetMin: number;
+  budgetMax: number;
+  currency: 'AED' | 'INR';
+  preferredType: 'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot';
+  preferredLocations: string[];
+  assignedAgent?: string;
+  assignedAgentName?: string;
+  slaStatus: 'healthy' | 'warning' | 'breached';
+  slaDueAt?: string;
+  pipoInsight?: string;
+  notes?: string;
+  lastContactedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateProperty {
+  _id: string;
+  tenantId: string;
+  title: string;
+  propertyCode: string;
+  country: CountryCode;
+  city: string;
+  community: string;
+  address: string;
+  propertyType: 'Apartment' | 'Villa' | 'Townhouse' | 'Penthouse' | 'Office' | 'Retail' | 'Plot' | 'Industrial';
+  listingType: 'Sale' | 'Rent' | 'Off-Plan';
+  bedrooms: number;
+  bathrooms: number;
+  builtUpAreaSqFt: number;
+  carpetAreaSqFt?: number;
+  plotAreaSqFt?: number;
+  price: number;
+  currency: 'AED' | 'INR';
+  pricePerSqFt: number;
+  status: 'Active' | 'Under Offer' | 'Sold' | 'Rented' | 'Draft';
+  images: string[];
+  permitNumber?: string; // Trakheesi Permit (Dubai) or RERA Reg No (India)
+  furnishingStatus: 'Furnished' | 'Semi-Furnished' | 'Unfurnished';
+  featured: boolean;
+  assignedAgent?: string;
+  assignedAgentName?: string;
+  portalSyndication: {
+    propertyFinder?: boolean;
+    bayut?: boolean;
+    ninetyNineAcres?: boolean;
+    magicBricks?: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateProject {
+  _id: string;
+  tenantId: string;
+  name: string;
+  projectCode: string;
+  developerName: string;
+  country: CountryCode;
+  city: string;
+  location: string;
+  reraNumber: string; // e.g. RERA-MH-2024-001 or DLD Permit 10442
+  projectType: 'Residential' | 'Commercial' | 'Mixed-Use' | 'Plotted';
+  launchDate: string;
+  completionDate: string;
+  status: 'Pre-Launch' | 'Under Construction' | 'Ready to Move';
+  totalUnits: number;
+  availableUnits: number;
+  totalLandAreaAcres?: number;
+  grossDevelopmentValue: number; // GDV
+  estimatedConstructionCost: number;
+  projectedProfitMargin: number; // Percentage
+  phases: {
+    phaseName: string;
+    towerName: string;
+    totalFloors: number;
+    unitsCount: number;
+    completionTarget: string;
+  }[];
+  heroImage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type UnitStatus = 'Available' | 'Held' | 'Reserved' | 'Booked' | 'Sold';
+
+export interface RealEstateUnit {
+  _id: string;
+  tenantId: string;
+  projectId: string;
+  projectName: string;
+  unitNumber: string;
+  tower: string;
+  floor: number;
+  unitType: '1BHK' | '2BHK' | '3BHK' | '4BHK' | 'Penthouse' | 'Office Suite' | 'Retail Shop';
+  carpetAreaSqFt: number;
+  superBuiltUpSqFt: number;
+  facing: 'North' | 'East' | 'West' | 'South' | 'Park Facing' | 'Sea View' | 'Burj Khalifa View';
+  baseRatePerSqFt: number;
+  floorRisePerSqFt: number;
+  plcCharge: number; // Preferential Location Charge
+  carParkingCost: number;
+  totalAgreementValue: number;
+  currency: 'AED' | 'INR';
+  status: UnitStatus;
+  heldByBuyerName?: string;
+  heldByAgentName?: string;
+  holdExpiresAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CostSheetBreakdown {
+  unitNumber: string;
+  projectName: string;
+  tower: string;
+  carpetAreaSqFt: number;
+  basePrice: number;
+  floorRise: number;
+  plcCharge: number;
+  carParkingCost: number;
+  netAgreementValue: number;
+  statutoryCharges: {
+    label: string;
+    percentage: number;
+    amount: number;
+  }[];
+  otherCharges: {
+    label: string;
+    amount: number;
+  }[];
+  grandTotal: number;
+  currency: 'AED' | 'INR';
+}
+
+export interface RealEstateDeal {
+  _id: string;
+  tenantId: string;
+  dealNumber: string;
+  clientName: string;
+  clientPhone: string;
+  agentName: string;
+  propertyOrUnitTitle: string;
+  dealType: 'Sale' | 'Lease' | 'Off-Plan Booking';
+  dealValue: number;
+  commissionPercentage: number;
+  grossCommission: number;
+  currency: 'AED' | 'INR';
+  stage: 'Qualified' | 'Proposal' | 'Negotiation' | 'Token Received' | 'Agreement Executed' | 'Closed Won' | 'Closed Lost';
+  country: CountryCode;
+  offers: {
+    offeredBy: 'Buyer' | 'Developer' | 'Seller';
+    amount: number;
+    terms?: string;
+    date: string;
+    status: 'Pending' | 'Accepted' | 'Rejected' | 'Countered';
+  }[];
+  expectedCloseDate: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateSiteVisit {
+  _id: string;
+  tenantId: string;
+  clientName: string;
+  clientPhone: string;
+  agentName: string;
+  projectNameOrProperty: string;
+  scheduledAt: string;
+  status: 'Scheduled' | 'Completed' | 'Cancelled' | 'No Show';
+  driverAssigned?: string;
+  cabPickupLocation?: string;
+  feedbackRating?: number; // 1 to 5
+  feedbackNotes?: string;
+  nextStep?: 'Send Cost Sheet' | 'Schedule 2nd Visit' | 'Make Offer' | 'Not Interested';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateCommission {
+  _id: string;
+  tenantId: string;
+  dealNumber: string;
+  clientName: string;
+  propertyTitle: string;
+  dealValue: number;
+  grossCommission: number;
+  agentName: string;
+  agentSharePercentage: number;
+  agentPayout: number;
+  teamLeadOverride: number;
+  brokerageRetention: number;
+  tdsDeduction: number;
+  currency: 'AED' | 'INR';
+  payoutStatus: 'Pending Approval' | 'Approved' | 'Disbursed';
+  disbursedAt?: string;
+  createdAt: string;
+}
+
+export interface RealEstateLease {
+  _id: string;
+  tenantId: string;
+  leaseNumber: string;
+  propertyTitle: string;
+  tenantName: string;
+  tenantPhone: string;
+  tenantEmail?: string;
+  ownerName: string;
+  monthlyRent: number;
+  securityDeposit: number;
+  leaseStartDate: string;
+  leaseEndDate: string;
+  currency: 'AED' | 'INR';
+  status: 'Active' | 'Expiring Soon' | 'Expired' | 'Terminated';
+  ejariOrRegistrationNumber?: string;
+  rentPaymentFrequency: 'Monthly' | 'Quarterly' | 'Yearly';
+  arrearsAmount: number;
+  nextRentDueDate: string;
+  workOrdersCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateSocietyRedev {
+  _id: string;
+  tenantId: string;
+  societyName: string;
+  societyRegistrationNumber: string;
+  location: string;
+  city: string;
+  totalMembers: number;
+  consentedMembers: number;
+  consentPercentage: number;
+  plotAreaSqMtrs: number;
+  existingBuiltUpSqFt: number;
+  baseFSI: number;
+  sanctionableFSI: number;
+  totalSaleableComponentSqFt: number;
+  minimumCarpetEntitlementPct: number; // e.g. 25% to 35% extra area
+  hardshipAllowancePerSqFtMonth: number; // Transit rent
+  corpusFundPerMember: number;
+  status: 'Feasibility' | 'Tender Issued' | 'DA Executed' | 'Vacation & Demolition' | 'Construction' | 'Handover';
+  members: {
+    flatNumber: string;
+    memberName: string;
+    existingCarpetSqFt: number;
+    entitledCarpetSqFt: number;
+    hasConsented: boolean;
+    transitRentPaidTill?: string;
+  }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateKPIs {
+  totalPipelineValue: number;
+  activeLeadsCount: number;
+  unitsAvailableCount: number;
+  unitsBookedCount: number;
+  grossCommissionEarned: number;
+  siteVisitsThisMonth: number;
+  currency: 'AED' | 'INR';
+  salesVelocityUnitsPerMonth: number;
+}

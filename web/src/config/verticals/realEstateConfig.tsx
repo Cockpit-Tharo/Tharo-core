@@ -7,68 +7,76 @@ import {
   FileCheck,
   Receipt,
   Layers,
-  Sparkles
+  Sparkles,
+  Grid3X3,
+  KeyRound,
+  Hammer,
+  ShieldCheck,
+  BrainCircuit
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
 export const realEstateConfig: VerticalConfig = {
   id: 'real_estate',
-  tabKey: 'simulator', // placeholder until dedicated real estate view is mounted
-  displayName: 'Real Estate CRM',
+  tabKey: 'real_estate',
+  displayName: 'Real Estate OS',
   shortName: 'Real Estate',
-  tagline: 'End-to-End Real Estate Brokerage, Inventory & Pipeline OS',
+  tagline: 'End-to-End Real Estate Brokerage, Developer & Inventory OS',
   accentColor: 'blue',
   terminology: {
-    orgLabel: 'Agency / Firm',
-    orgLabelFull: 'Agency & Organisation',
-    orgDescription: 'Brokerage identity, regional offices, desk allotments & RERA compliance.',
-    orgEntityNameDefault: 'Skyline Realty Partners LLP',
-    unitLabel: 'Active Desk / Unit',
-    unitLabelPlural: 'Active Desks & Workstations',
+    orgLabel: 'Agency / Developer Firm',
+    orgLabelFull: 'Real Estate Enterprise & Developer Group',
+    orgDescription: 'Brokerage operations, developer projects, unit inventory, and RERA/DLD compliance.',
+    orgEntityNameDefault: 'Skyline Realty & Infrastructure Group',
+    unitLabel: 'Property / Unit',
+    unitLabelPlural: 'Properties & Units',
     customerLabel: 'Lead / Buyer',
     customerLabelPlural: 'Leads & Buyers',
     staffLabel: 'Broker / Agent',
     staffLabelPlural: 'Brokers & Agents',
-    leadStaffDesignation: 'Managing Broker & Territory Lead',
-    licenseLabel: 'RERA Registration No',
-    licensePlaceholder: 'RERA-KA-2024-8891',
-    presenceInOfficeLabel: 'In Office'
+    leadStaffDesignation: 'Managing Broker & Territory Director',
+    licenseLabel: 'RERA / Trakheesi Registration No',
+    licensePlaceholder: 'MH-RERA-2024-8891 / DLD-ORN-1294',
+    presenceInOfficeLabel: 'On Duty'
   },
-  navGroupTitle: 'Brokerage Operations',
+  navGroupTitle: 'Real Estate Operations',
   navPages: [
-    { id: 'dashboard', label: 'Dashboard', sublabel: 'Deal Cockpit & Pipeline', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'leads', label: 'Leads & Buyers', sublabel: 'CRM & Property Inquiries', icon: <Users className="w-4 h-4" />, badge: 'New' },
+    { id: 'dashboard', label: 'Cockpit', sublabel: 'Executive KPIs & Velocity', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'leads', label: 'Leads & Buyers', sublabel: 'CRM & SLA Intelligence', icon: <Users className="w-4 h-4" />, badge: 'Active' },
+    { id: 'properties', label: 'Properties', sublabel: 'Catalog & Syndication', icon: <Building2 className="w-4 h-4" /> },
+    { id: 'projects', label: 'Developer Projects', sublabel: 'Phases & Feasibility', icon: <Layers className="w-4 h-4" /> },
+    { id: 'inventory', label: 'Unit Inventory', sublabel: 'Stacking Grid & Cost Sheets', icon: <Grid3X3 className="w-4 h-4" /> },
+    { id: 'deals', label: 'Deals & Pipeline', sublabel: 'Kanban & Negotiations', icon: <FileCheck className="w-4 h-4" /> },
     { id: 'site_visits', label: 'Site Visits', sublabel: 'Tour Calendar & Drivers', icon: <CalendarDays className="w-4 h-4" /> },
-    { id: 'properties', label: 'Properties & Units', sublabel: 'Inventory & Floor Plans', icon: <Building2 className="w-4 h-4" /> },
-    { id: 'deals', label: 'Deals & Contracts', sublabel: 'Allotments & Sale Deeds', icon: <FileCheck className="w-4 h-4" /> },
-    { id: 'commissions', label: 'Commissions', sublabel: 'Broker Splits & Payouts', icon: <Receipt className="w-4 h-4" /> },
-    { id: 'developers', label: 'Developer Portfolios', sublabel: 'Builder Mandates', icon: <Layers className="w-4 h-4" /> },
-    { id: 'marketing', label: 'Campaigns & Portals', sublabel: '99acres & MagicBricks', icon: <Sparkles className="w-4 h-4" /> }
+    { id: 'commissions', label: 'Commissions', sublabel: 'Agent Splits & Payouts', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'management', label: 'Property Mgmt', sublabel: 'Leases & Rent Arrears', icon: <KeyRound className="w-4 h-4" /> },
+    { id: 'redevelopment', label: 'Society & Land', sublabel: 'Carpet Entitlement & FSI', icon: <Hammer className="w-4 h-4" /> },
+    { id: 'marketing', label: 'Campaigns & Ads', sublabel: 'Ad-to-Inventory Links', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'deal_room', label: 'Deal Room & RERA', sublabel: 'Compliance-as-Code', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'intelligence', label: 'Pipo AI Engine', sublabel: 'Revenue Recovery & Alerts', icon: <BrainCircuit className="w-4 h-4" />, badge: 'AI' }
   ],
   permissionModules: [
-    'Lead Management (CRM)',
-    'Site Visits & Tours',
-    'Brokers & Agents',
-    'Property & Unit Inventory',
-    'Booking & Allotments',
-    'Commissions & Payouts',
-    'Invoices & Escrow Ledgers',
-    'Developer Mandates',
-    'Brochures & Floor Plans',
-    'Portal Syndication',
-    'Finance & Tax Filings',
-    'Reports & Analytics',
-    'Office / Branch Management',
-    'System Configuration',
-    'Integrations & Webhooks',
-    'Data Export & Backup'
+    'Lead Management & CRM',
+    'Developer Projects & Phases',
+    'Unit Inventory & Holds',
+    'Dynamic Cost Sheet Engine',
+    'Site Visits & Logistics',
+    'Deals & Counter-offers',
+    'Commissions & Agent Splits',
+    'Property Management & Leases',
+    'Redevelopment & FSI Calculators',
+    'Compliance (RERA / Ejari / DLD)',
+    'Marketing & Portal Syndication',
+    'Pipo AI Revenue Recovery',
+    'Office / Branch Operations',
+    'System Configuration & Audit'
   ],
   defaultRoles: [
     {
       id: 'role_re_1',
       roleId: 'role_super_admin',
       name: 'Super Admin',
-      description: 'Unrestricted brokerage authority across all branches, deals, escrow ledgers, and agent splits.',
+      description: 'Unrestricted authority across developer portfolios, brokerage branches, escrow ledgers, and agent splits.',
       roleScope: 'Organisation',
       branchScope: 'All Branches',
       assignedCount: 1,
@@ -88,38 +96,72 @@ export const realEstateConfig: VerticalConfig = {
     },
     {
       id: 'role_re_3',
+      roleId: 'role_developer_director',
+      name: 'Developer Sales Director',
+      description: 'Oversees project launches, tower inventory releases, pricing tiers, and channel partner relations.',
+      roleScope: 'Organisation',
+      branchScope: 'All Branches',
+      assignedCount: 1,
+      isSystemDefault: true,
+      additionalPrivileges: ['Manage Inventory Pricing', 'Approve Special Discounts', 'Launch War Room Access']
+    },
+    {
+      id: 'role_re_4',
       roleId: 'role_property_consultant',
       name: 'Property Consultant',
       description: 'Direct buyer consultations, property walkthroughs, WhatsApp brochure dispatch, and deal closing.',
       roleScope: 'Branch',
       branchScope: 'Assigned Branch',
-      assignedCount: 1,
+      assignedCount: 2,
       isSystemDefault: true,
-      additionalPrivileges: ['View Assigned Leads']
+      additionalPrivileges: ['View Assigned Leads', 'Generate Cost Sheets']
     }
   ],
   defaultBranches: [
     {
       id: 'branch_re_mumbai',
       branchId: 'branch_re_mumbai',
-      name: 'Skyline Realty BKC',
-      code: 'MUM-01',
-      type: 'Flagship',
-      address: 'Bandra Kurla Complex, Mumbai, Maharashtra',
+      name: 'Skyline Realty BKC (Mumbai)',
+      code: 'MUM-BKC',
+      type: 'Flagship Developer Hub',
+      address: 'Tower 2, One BKC, Bandra Kurla Complex, Mumbai, Maharashtra',
       city: 'Mumbai',
       state: 'Maharashtra',
       country: 'India',
       phone: '+91 98765 88001',
       branchManager: 'Vikram Singhania',
-      unitsCount: 15,
-      workingHours: 'Mon-Sat: 09:00 AM - 08:00 PM',
-      legalEntityName: 'Skyline Realty Partners LLP',
+      unitsCount: 120,
+      workingHours: 'Mon-Sat: 09:30 AM - 08:30 PM',
+      legalEntityName: 'Skyline Realty & Infrastructure LLP',
       gstin: '27AABCS9999F1Z3',
       pan: 'AABCS9999F',
       regNumber: 'MH-RERA-2024-1101',
       stateLicenceNumber: 'RERA-MH-9901',
       taxState: 'Maharashtra',
       isPrimary: true,
+      isActive: true
+    },
+    {
+      id: 'branch_re_dubai',
+      branchId: 'branch_re_dubai',
+      name: 'Skyline Realty Downtown (Dubai)',
+      code: 'DXB-DTN',
+      type: 'International Office',
+      address: 'Level 28, Boulevard Plaza Tower 1, Downtown Dubai, UAE',
+      city: 'Dubai',
+      state: 'Dubai',
+      country: 'UAE',
+      phone: '+971 4 398 7722',
+      branchManager: 'Tariq Al-Mansoor',
+      unitsCount: 85,
+      workingHours: 'Mon-Sat: 09:00 AM - 07:00 PM',
+      legalEntityName: 'Skyline Real Estate Brokerage LLC',
+      gstin: 'TRN-100293847500003',
+      pan: 'DLD-ORN-1294',
+      regNumber: 'DLD-ORN-1294',
+      stateLicenceNumber: 'TRAKHEESI-2024-9902',
+      taxState: 'Dubai',
+      isPrimary: false,
       isActive: true
     }
   ],
@@ -140,16 +182,32 @@ export const realEstateConfig: VerticalConfig = {
       invitationStatus: 'Accepted',
       accountAccess: true,
       additionalPrivileges: ['View All Branches', 'Create Branches']
+    },
+    {
+      id: 're_stf_2',
+      staffId: 'STF-RE-002',
+      name: 'Tariq Al-Mansoor',
+      email: 'tariq@skylinerealty.com',
+      mobile: '+971 50 123 4567',
+      employeeId: 'EMP-RE-02',
+      roleId: 'role_developer_director',
+      roleName: 'Developer Sales Director',
+      branchId: 'branch_re_dubai',
+      branchName: 'Skyline Realty Downtown (Dubai)',
+      designation: 'Director of Off-Plan Investments',
+      accountStatus: 'Active',
+      invitationStatus: 'Accepted',
+      accountAccess: true,
+      additionalPrivileges: ['Manage Inventory Pricing', 'Launch War Room Access']
     }
   ],
   seeder: {
     endpoint: '/api/real-estate/seed-mock',
     resetParam: '?reset=true',
-    successNotice: 'Real Estate demo environment loaded successfully.'
+    successNotice: 'Real Estate OS demo environment with Dubai and India projects loaded successfully.'
   },
   telemetry: {
     category: 'REAL_ESTATE',
-    label: 'Real Estate Brokerage Operations'
+    label: 'Real Estate Enterprise Operations'
   }
 };
-
