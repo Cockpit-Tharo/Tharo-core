@@ -291,8 +291,9 @@ function HomeContent() {
         setActiveTab(effectiveTab);
 
         // Restore active subtabs
-        let effectiveSubTab = 'dashboard';
+        let effectiveSubTab = 'appointments';
         if (effectiveVertical === 'salon' || effectiveTab === 'salon') {
+          effectiveSubTab = 'dashboard';
           if (urlSubTab) {
             effectiveSubTab = urlSubTab;
             setSalonSubTab(urlSubTab);
@@ -301,12 +302,15 @@ function HomeContent() {
             setSalonSubTab(storedSalonSubTab);
           }
         } else {
+          effectiveSubTab = 'appointments';
           if (urlSubTab) {
             effectiveSubTab = urlSubTab;
             setDentalSubTab(urlSubTab);
           } else if (storedDentalSubTab) {
             effectiveSubTab = storedDentalSubTab;
             setDentalSubTab(storedDentalSubTab);
+          } else {
+            setDentalSubTab('appointments');
           }
         }
 
@@ -706,7 +710,7 @@ function HomeContent() {
 
         {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav className="lg:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
+          <nav className="lg:hidden mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
               onClick={() => handleNavigateTab('chats')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${

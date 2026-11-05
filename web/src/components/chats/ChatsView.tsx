@@ -1132,7 +1132,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
 
           {/* Message Stream */}
-          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 pt-14 space-y-3">
             {isLoadingMessages ? (
               <div className="text-center text-xs text-[#54656f] dark:text-[#8696a0] py-8">Loading messages...</div>
             ) : messages.length === 0 ? (
@@ -1237,7 +1237,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${
                                 reactionPickerMessageId === m._id
                                   ? 'opacity-100 ring-2 ring-[#008069]'
-                                  : 'opacity-0 md:opacity-0 group-hover:opacity-100'
+                                  : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
                               }`}
                               title="React to message"
                             >
