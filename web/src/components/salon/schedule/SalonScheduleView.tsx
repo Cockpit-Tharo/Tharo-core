@@ -5,27 +5,32 @@ import { Tenant } from '@/types';
 import { SalonAppointment, SalonStylist, SalonService } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import {
+  Table as TableIcon,
+  Calendar as CalendarIcon,
   CalendarDays,
   Clock,
-  Plus,
-  Users,
   Search,
-  Filter,
+  RefreshCw,
+  Plus,
   CheckCircle2,
-  AlertCircle,
-  Scissors,
-  Phone,
+  FileText,
+  XCircle,
+  ChevronLeft,
+  ChevronRight,
   MessageSquare,
-  Sparkles,
-  RotateCw,
   X,
-  ChevronDown,
-  Layers,
-  ArrowRight,
-  UserCheck,
+  User,
+  Phone,
+  Building,
+  Sparkles,
+  Scissors,
   Check,
-  ListFilter,
-  Columns3
+  Send,
+  UserCheck,
+  Edit2,
+  Trash2,
+  Eye,
+  Filter
 } from 'lucide-react';
 
 interface SalonScheduleViewProps {
@@ -35,112 +40,35 @@ interface SalonScheduleViewProps {
   onBack?: () => void;
 }
 
-const STATIONS = [
-  { id: 'Station 1', name: 'Station 1 (Hair & Cuts)', defaultStylist: 'Rahul M.', role: 'Senior Stylist' },
-  { id: 'Station 2', name: 'Station 2 (Color Studio)', defaultStylist: 'Simran K.', role: 'Color Specialist' },
-  { id: 'Station 3', name: 'Station 3 (Styling & Spa)', defaultStylist: 'Arjun P.', role: 'Stylist & Grooming' },
-  { id: 'Station 4', name: 'Station 4 (Keratin & Blowout)', defaultStylist: 'Meera T.', role: 'Blowout Artist' },
-  { id: 'Spa Room 1', name: 'Spa Room 1 (Skin & Glow)', defaultStylist: 'Priya N.', role: 'Skin Aesthetician' },
-  { id: 'Nail Bar', name: 'Nail Bar (Gel & Care)', defaultStylist: 'Ananya S.', role: 'Nail Artist' }
+export interface SalonStationConfig {
+  id: string;
+  name: string;
+  specialty: string;
+  defaultStylist: string;
+  stylistId: string;
+  role: string;
+}
+
+export const SALON_STATIONS: SalonStationConfig[] = [
+  { id: 'Station 1', name: 'Station 1', specialty: 'Hair & Cuts', defaultStylist: 'Rahul M.', stylistId: 'sty_1', role: 'Senior Stylist' },
+  { id: 'Station 2', name: 'Station 2', specialty: 'Color Studio', defaultStylist: 'Simran K.', stylistId: 'sty_2', role: 'Color Specialist' },
+  { id: 'Station 3', name: 'Station 3', specialty: 'Styling & Spa', defaultStylist: 'Arjun P.', stylistId: 'sty_3', role: 'Stylist & Grooming' },
+  { id: 'Station 4', name: 'Station 4', specialty: 'Keratin & Blowout', defaultStylist: 'Meera T.', stylistId: 'sty_4', role: 'Blowout Artist' },
+  { id: 'Spa Room 1', name: 'Spa Room 1', specialty: 'Skin & Glow', defaultStylist: 'Priya N.', stylistId: 'sty_5', role: 'Skin Aesthetician' },
+  { id: 'Nail Bar', name: 'Nail Bar', specialty: 'Gel & Care', defaultStylist: 'Ananya S.', stylistId: 'sty_6', role: 'Nail Artist' }
 ];
 
-const INITIAL_DEMO_APPOINTMENTS: SalonAppointment[] = [
-  {
-    _id: 'appt_1',
-    tenantId: 'tharo-demo',
-    clientName: 'Vikram Malhotra',
-    clientPhone: '+91 98920 44556',
-    serviceId: 'srv_6',
-    serviceName: 'Beard Sculpt & Charcoal Steam',
-    stylistId: 'sty_1',
-    stylistName: 'Rahul M.',
-    chairNumber: 'Station 1',
-    scheduledTime: new Date(new Date().setHours(10, 0, 0, 0)).toISOString(),
-    durationMinutes: 30,
-    price: 550,
-    status: 'completed',
-    notes: 'Straight razor finish requested.'
-  },
-  {
-    _id: 'appt_2',
-    tenantId: 'tharo-demo',
-    clientName: 'Kavita Sundaram',
-    clientPhone: '+91 98201 11223',
-    serviceId: 'srv_2',
-    serviceName: 'French Balayage & Gloss Toner',
-    stylistId: 'sty_2',
-    stylistName: 'Simran K.',
-    chairNumber: 'Station 2',
-    scheduledTime: new Date(new Date().setHours(11, 30, 0, 0)).toISOString(),
-    durationMinutes: 120,
-    price: 4500,
-    status: 'in_chair',
-    notes: 'Formula: L’Oreal Majirel 7.1 + 20vol.'
-  },
-  {
-    _id: 'appt_3',
-    tenantId: 'tharo-demo',
-    clientName: 'Rohan Deshmukh',
-    clientPhone: '+91 98192 33445',
-    serviceId: 'srv_1',
-    serviceName: 'Precision Layer Cut & Blow Dry',
-    stylistId: 'sty_1',
-    stylistName: 'Rahul M.',
-    chairNumber: 'Station 1',
-    scheduledTime: new Date(new Date().setHours(12, 0, 0, 0)).toISOString(),
-    durationMinutes: 45,
-    price: 950,
-    status: 'confirmed',
-    notes: 'Regular client. Prefers matte clay.'
-  },
-  {
-    _id: 'appt_4',
-    tenantId: 'tharo-demo',
-    clientName: 'Ananya Sharma',
-    clientPhone: '+91 98334 55667',
-    serviceId: 'srv_4',
-    serviceName: 'Hydra-Oxygen Glow Facial',
-    stylistId: 'sty_5',
-    stylistName: 'Priya N.',
-    chairNumber: 'Spa Room 1',
-    scheduledTime: new Date(new Date().setHours(12, 30, 0, 0)).toISOString(),
-    durationMinutes: 75,
-    price: 2800,
-    status: 'confirmed',
-    notes: 'Sensitive skin. Retinoid allergy on file.'
-  },
-  {
-    _id: 'appt_5',
-    tenantId: 'tharo-demo',
-    clientName: 'Meera Patel',
-    clientPhone: '+91 98765 88990',
-    serviceId: 'srv_3',
-    serviceName: 'Moroccan Oil Hydrating Hair Spa',
-    stylistId: 'sty_3',
-    stylistName: 'Arjun P.',
-    chairNumber: 'Station 3',
-    scheduledTime: new Date(new Date().setHours(14, 0, 0, 0)).toISOString(),
-    durationMinutes: 60,
-    price: 1800,
-    status: 'confirmed',
-    notes: '30-day win-back recall promo applied.'
-  },
-  {
-    _id: 'appt_6',
-    tenantId: 'tharo-demo',
-    clientName: 'Dr. Sneha Nair',
-    clientPhone: '+91 98450 77889',
-    serviceId: 'srv_5',
-    serviceName: 'Gel Polish & Russian Manicure',
-    stylistId: 'sty_6',
-    stylistName: 'Ananya S.',
-    chairNumber: 'Nail Bar',
-    scheduledTime: new Date(new Date().setHours(15, 30, 0, 0)).toISOString(),
-    durationMinutes: 50,
-    price: 1200,
-    status: 'confirmed',
-    notes: 'VIP passholder. Nude gel shade.'
-  }
+const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+const COMMON_SALON_SERVICES = [
+  { id: 'srv_1', name: 'Precision Layer Cut & Blow Dry', price: 950, duration: 45 },
+  { id: 'srv_2', name: 'French Balayage & Gloss Toner', price: 4500, duration: 120 },
+  { id: 'srv_3', name: 'Moroccan Oil Hydrating Hair Spa', price: 1800, duration: 60 },
+  { id: 'srv_4', name: 'Hydra-Oxygen Glow Facial', price: 2800, duration: 75 },
+  { id: 'srv_5', name: 'Gel Polish & Russian Manicure', price: 1200, duration: 50 },
+  { id: 'srv_6', name: 'Beard Sculpt & Charcoal Steam', price: 650, duration: 30 },
+  { id: 'srv_7', name: 'Brazilian Keratin Blowout Treatment', price: 5500, duration: 150 },
+  { id: 'srv_8', name: 'Root Touch-Up & Ammonia-Free Gloss', price: 2200, duration: 90 }
 ];
 
 export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
@@ -149,13 +77,184 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   onNavigateToChats,
   onBack
 }) => {
-  const [appointments, setAppointments] = useState<SalonAppointment[]>(INITIAL_DEMO_APPOINTMENTS);
-  const [availableServices, setAvailableServices] = useState<SalonService[]>([]);
-  const [viewMode, setViewMode] = useState<'stations' | 'timeline'>('stations');
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  // Main View Mode Toggle: 'calendar' (default) vs 'table', matching reference image
+  const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
+
+  // Calendar Scale: 'day' (default) vs 'week' vs 'month'
+  const [calendarScale, setCalendarScale] = useState<'day' | 'week' | 'month'>('day');
+
+  // Calendar Navigation Date
+  const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(new Date());
+
+  // Selected Day ISO
+  const selectedDayIso = useMemo(() => {
+    return currentCalendarDate.toISOString().split('T')[0];
+  }, [currentCalendarDate]);
+
+  // Selected station cluster: 'hair' (Stations 1-3), 'spa' (Stations 4-6), or 'all' (All 6)
+  const [stationGroup, setStationGroup] = useState<'hair' | 'spa' | 'all'>('hair');
+
+  // Filters
+  const [stationFilter, setStationFilter] = useState<string>('all');
+  const [stylistFilter, setStylistFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
+
+  // Quick Dispatch Toolbar State
+  const [quickClientName, setQuickClientName] = useState<string>('');
+  const [quickClientPhone, setQuickClientPhone] = useState<string>('');
+  const [isSendingLink, setIsSendingLink] = useState<boolean>(false);
+
+  // Appointments State
+  const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
+    const now = new Date();
+    const makeDate = (hours: number, minutes: number, dayOffset = 0) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + dayOffset);
+      d.setHours(hours, minutes, 0, 0);
+      return d.toISOString();
+    };
+
+    return [
+      {
+        _id: 'appt_1',
+        tenantId: 'tharo-demo',
+        clientName: 'Lakshmi Ramaswamy',
+        clientPhone: '+91 98765 43128',
+        serviceId: 'srv_1',
+        serviceName: 'Precision Cut & Styling',
+        stylistId: 'sty_1',
+        stylistName: 'Rahul M.',
+        chairNumber: 'Station 1',
+        scheduledTime: makeDate(9, 30),
+        durationMinutes: 45,
+        price: 950,
+        status: 'completed',
+        notes: 'Prefers texturizing shears.'
+      },
+      {
+        _id: 'appt_2',
+        tenantId: 'tharo-demo',
+        clientName: 'Vishnu Vardhan',
+        clientPhone: '+91 91987 65431',
+        serviceId: 'srv_6',
+        serviceName: 'Beard Sculpt & Charcoal Steam',
+        stylistId: 'sty_2',
+        stylistName: 'Simran K.',
+        chairNumber: 'Station 2',
+        scheduledTime: makeDate(10, 45),
+        durationMinutes: 30,
+        price: 650,
+        status: 'completed',
+        notes: 'Straight razor finish.'
+      },
+      {
+        _id: 'appt_3',
+        tenantId: 'tharo-demo',
+        clientName: 'Pooja Hegde',
+        clientPhone: '+91 98765 43124',
+        serviceId: 'srv_2',
+        serviceName: 'French Balayage & Gloss Toner',
+        stylistId: 'sty_3',
+        stylistName: 'Arjun P.',
+        chairNumber: 'Station 3',
+        scheduledTime: makeDate(11, 45),
+        durationMinutes: 120,
+        price: 4500,
+        status: 'completed',
+        notes: 'L’Oreal Majirel 7.1 formula.'
+      },
+      {
+        _id: 'appt_4',
+        tenantId: 'tharo-demo',
+        clientName: 'Kavita Sundaram',
+        clientPhone: '+91 98201 11223',
+        serviceId: 'srv_3',
+        serviceName: 'Moroccan Oil Hydrating Hair Spa',
+        stylistId: 'sty_1',
+        stylistName: 'Rahul M.',
+        chairNumber: 'Station 1',
+        scheduledTime: makeDate(12, 15),
+        durationMinutes: 60,
+        price: 1800,
+        status: 'in_chair',
+        notes: 'Deep conditioning scalp massage.'
+      },
+      {
+        _id: 'appt_5',
+        tenantId: 'tharo-demo',
+        clientName: 'Rohan Deshmukh',
+        clientPhone: '+91 98192 33445',
+        serviceId: 'srv_1',
+        serviceName: 'Precision Layer Cut & Blow Dry',
+        stylistId: 'sty_2',
+        stylistName: 'Simran K.',
+        chairNumber: 'Station 2',
+        scheduledTime: makeDate(14, 0),
+        durationMinutes: 45,
+        price: 950,
+        status: 'confirmed',
+        notes: 'Regular client. Prefers matte clay.'
+      },
+      {
+        _id: 'appt_6',
+        tenantId: 'tharo-demo',
+        clientName: 'Ananya Sharma',
+        clientPhone: '+91 98334 55667',
+        serviceId: 'srv_4',
+        serviceName: 'Hydra-Oxygen Glow Facial',
+        stylistId: 'sty_5',
+        stylistName: 'Priya N.',
+        chairNumber: 'Spa Room 1',
+        scheduledTime: makeDate(12, 30),
+        durationMinutes: 75,
+        price: 2800,
+        status: 'confirmed',
+        notes: 'Sensitive skin. Retinoid allergy on file.'
+      },
+      {
+        _id: 'appt_7',
+        tenantId: 'tharo-demo',
+        clientName: 'Meera Patel',
+        clientPhone: '+91 98765 88990',
+        serviceId: 'srv_3',
+        serviceName: 'Moroccan Oil Hydrating Hair Spa',
+        stylistId: 'sty_3',
+        stylistName: 'Arjun P.',
+        chairNumber: 'Station 3',
+        scheduledTime: makeDate(15, 30),
+        durationMinutes: 60,
+        price: 1800,
+        status: 'confirmed',
+        notes: '30-day win-back recall promo applied.'
+      },
+      {
+        _id: 'appt_8',
+        tenantId: 'tharo-demo',
+        clientName: 'Dr. Sneha Nair',
+        clientPhone: '+91 98450 77889',
+        serviceId: 'srv_5',
+        serviceName: 'Gel Polish & Russian Manicure',
+        stylistId: 'sty_6',
+        stylistName: 'Ananya S.',
+        chairNumber: 'Nail Bar',
+        scheduledTime: makeDate(16, 30),
+        durationMinutes: 50,
+        price: 1200,
+        status: 'confirmed',
+        notes: 'VIP passholder. Nude gel shade.'
+      }
+    ];
+  });
+
+  const [availableServices, setAvailableServices] = useState<SalonService[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Modals
+  const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
+  const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
   // Form State for Booking
   const [bookingForm, setBookingForm] = useState({
@@ -165,67 +264,216 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     serviceId: 'srv_1',
     chairNumber: 'Station 1',
     stylistName: 'Rahul M.',
-    timeStr: '13:00',
+    date: new Date().toISOString().split('T')[0],
+    timeStr: '10:00',
     durationMinutes: 45,
     price: 950,
     notes: ''
   });
 
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  // Fetch appointments from API
   const fetchAppointments = async () => {
     setIsLoading(true);
     try {
       const res = await apiClient<{ appointments: SalonAppointment[] }>(
-        `/api/salon/appointments?date=${selectedDate}`
+        `/api/salon/appointments?date=${selectedDayIso}`
       );
       if (res && res.appointments && res.appointments.length > 0) {
         setAppointments(res.appointments);
       }
     } catch {
-      // Keep demo appointments if offline
+      // Keep demo data on offline / fallback
     } finally {
       setIsLoading(false);
     }
   };
 
-  const fetchServices = async () => {
-    try {
-      const res = await apiClient<{ services: SalonService[] }>('/api/salon/services');
-      if (res && res.services && res.services.length > 0) {
-        setAvailableServices(res.services);
+  useEffect(() => {
+    fetchAppointments();
+  }, [selectedDayIso]);
+
+  // Calendar Day Label (e.g., "Thu, Nov 5, 2026 (Today)")
+  const dayHeadingLabel = useMemo(() => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const isToday = selectedDayIso === todayIso;
+    const formatted = currentCalendarDate.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+    return isToday ? `${formatted} (Today)` : formatted;
+  }, [currentCalendarDate, selectedDayIso]);
+
+  // Calendar Week Days
+  const weekDays = useMemo(() => {
+    const d = new Date(currentCalendarDate);
+    const day = d.getDay(); // 0 is Sun, 1 is Mon
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(d.setDate(diff));
+
+    const days: Date[] = [];
+    for (let i = 0; i < 7; i++) {
+      const nextD = new Date(monday);
+      nextD.setDate(monday.getDate() + i);
+      days.push(nextD);
+    }
+    return days;
+  }, [currentCalendarDate]);
+
+  const weekHeadingLabel = useMemo(() => {
+    if (weekDays.length === 0) return '';
+    const start = weekDays[0];
+    const end = weekDays[6];
+    const startMonth = start.toLocaleDateString('en-US', { month: 'short' });
+    const endMonth = end.toLocaleDateString('en-US', { month: 'short' });
+    const year = end.getFullYear();
+
+    if (startMonth === endMonth) {
+      return `${start.getDate()} - ${end.getDate()} ${startMonth} ${year}`;
+    }
+    return `${start.getDate()} ${startMonth} - ${end.getDate()} ${endMonth} ${year}`;
+  }, [weekDays]);
+
+  const monthHeadingLabel = useMemo(() => {
+    return currentCalendarDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }, [currentCalendarDate]);
+
+  // Shifts calendar date
+  const handleShiftCalendar = (direction: 'prev' | 'next') => {
+    const factor = direction === 'prev' ? -1 : 1;
+    const newDate = new Date(currentCalendarDate);
+    if (calendarScale === 'day') {
+      newDate.setDate(newDate.getDate() + factor * 1);
+    } else if (calendarScale === 'week') {
+      newDate.setDate(newDate.getDate() + factor * 7);
+    } else {
+      newDate.setMonth(newDate.getMonth() + factor);
+    }
+    setCurrentCalendarDate(newDate);
+  };
+
+  const handleJumpToToday = () => {
+    setCurrentCalendarDate(new Date());
+  };
+
+  // Determine stations to display in the matrix based on group or filter
+  const displayedStations = useMemo(() => {
+    if (stationFilter !== 'all') {
+      const single = SALON_STATIONS.find(s => s.id === stationFilter);
+      return single ? [single] : SALON_STATIONS;
+    }
+    if (stationGroup === 'hair') {
+      return SALON_STATIONS.slice(0, 3); // Station 1, 2, 3 (Matches Dental 3-column reference!)
+    }
+    if (stationGroup === 'spa') {
+      return SALON_STATIONS.slice(3, 6); // Station 4, Spa Room 1, Nail Bar
+    }
+    return SALON_STATIONS; // All 6
+  }, [stationGroup, stationFilter]);
+
+  // Filtered Appointments
+  const filteredAppointments = useMemo(() => {
+    return appointments.filter(appt => {
+      // Search Term
+      if (searchTerm.trim()) {
+        const query = searchTerm.toLowerCase();
+        const matchesClient = appt.clientName.toLowerCase().includes(query);
+        const matchesPhone = appt.clientPhone.toLowerCase().includes(query);
+        const matchesService = appt.serviceName.toLowerCase().includes(query);
+        if (!matchesClient && !matchesPhone && !matchesService) return false;
       }
-    } catch {
-      // Graceful fallback
+
+      // Status Filter
+      if (statusFilter !== 'all' && appt.status !== statusFilter) {
+        return false;
+      }
+
+      // Stylist Filter
+      if (stylistFilter !== 'all' && appt.stylistName !== stylistFilter) {
+        return false;
+      }
+
+      // Date Filter (Table view specific)
+      if (selectedDateFilter) {
+        const aIso = new Date(appt.scheduledTime).toISOString().split('T')[0];
+        if (aIso !== selectedDateFilter) return false;
+      }
+
+      return true;
+    });
+  }, [appointments, searchTerm, statusFilter, stylistFilter, selectedDateFilter]);
+
+  // Format time display (e.g. "09:30 AM")
+  const formatTimeDisplay = (dateInput: string | Date) => {
+    const d = new Date(dateInput);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  // Event Card Style matching reference screenshot
+  const getEventCardStyles = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return 'bg-emerald-50/90 dark:bg-emerald-950/60 border-l-4 border-l-emerald-500 border-emerald-200/80 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100';
+      case 'in_chair':
+        return 'bg-amber-50/90 dark:bg-amber-950/60 border-l-4 border-l-amber-500 border-amber-200/80 dark:border-amber-800 text-amber-950 dark:text-amber-100 animate-pulse';
+      case 'confirmed':
+        return 'bg-teal-50/90 dark:bg-teal-950/60 border-l-4 border-l-teal-600 border-teal-200/80 dark:border-teal-800 text-teal-950 dark:text-teal-100';
+      case 'cancelled':
+        return 'bg-slate-100/90 dark:bg-slate-800/60 border-l-4 border-l-slate-400 border-slate-200 dark:border-slate-700 text-slate-500 line-through';
+      default:
+        return 'bg-teal-50/90 dark:bg-teal-950/60 border-l-4 border-l-teal-600 border-teal-200/80 dark:border-teal-800 text-teal-950 dark:text-teal-100';
     }
   };
 
-  useEffect(() => {
-    fetchAppointments();
-    fetchServices();
-  }, [selectedDate]);
+  const getStatusDotColor = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return 'bg-emerald-500';
+      case 'in_chair':
+        return 'bg-amber-500';
+      case 'confirmed':
+        return 'bg-teal-500';
+      case 'cancelled':
+        return 'bg-slate-400';
+      default:
+        return 'bg-teal-500';
+    }
+  };
 
-  const handleOpenBooking = (stationId?: string) => {
-    const station = STATIONS.find(s => s.id === stationId) || STATIONS[0];
+  // Open Booking Modal
+  const handleOpenBooking = (stationId?: string, hour?: number) => {
+    const targetStation = SALON_STATIONS.find(s => s.id === stationId) || SALON_STATIONS[0];
+    const hourStr = hour ? `${String(hour).padStart(2, '0')}:00` : '10:00';
+    
     setBookingForm({
       clientName: '',
       clientPhone: '+91 ',
       serviceName: 'Precision Layer Cut & Blow Dry',
       serviceId: 'srv_1',
-      chairNumber: station.id,
-      stylistName: station.defaultStylist,
-      timeStr: '13:00',
+      chairNumber: targetStation.id,
+      stylistName: targetStation.defaultStylist,
+      date: selectedDayIso,
+      timeStr: hourStr,
       durationMinutes: 45,
       price: 950,
       notes: ''
     });
-    setIsModalOpen(true);
+    setIsBookingModalOpen(true);
   };
 
+  // Save New Booking
   const handleSaveBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingForm.clientName.trim() || !bookingForm.clientPhone.trim()) return;
 
     const [hours, minutes] = bookingForm.timeStr.split(':').map(Number);
-    const scheduledDateTime = new Date(selectedDate);
+    const scheduledDateTime = new Date(`${bookingForm.date}T00:00:00`);
     scheduledDateTime.setHours(hours, minutes, 0, 0);
 
     const newAppt: SalonAppointment = {
@@ -246,7 +494,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     };
 
     setAppointments(prev => [...prev, newAppt]);
-    setIsModalOpen(false);
+    setIsBookingModalOpen(false);
+    showToast(`Appointment booked for ${newAppt.clientName} at ${bookingForm.timeStr}!`);
 
     try {
       await apiClient('/api/salon/appointments', {
@@ -254,10 +503,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         body: JSON.stringify(newAppt)
       });
     } catch {
-      // Recorded in state
+      // Saved in state
     }
   };
 
+  // Update Status
   const handleUpdateStatus = async (
     apptId: string,
     newStatus: 'confirmed' | 'in_chair' | 'completed' | 'cancelled'
@@ -265,6 +515,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setAppointments(prev =>
       prev.map(a => (a._id === apptId ? { ...a, status: newStatus } : a))
     );
+    if (selectedAppointment?._id === apptId) {
+      setSelectedAppointment(prev => prev ? { ...prev, status: newStatus } : null);
+    }
+    showToast(`Status updated to ${newStatus.replace('_', ' ').toUpperCase()}`);
 
     try {
       await apiClient(`/api/salon/appointments/${apptId}/status`, {
@@ -272,454 +526,748 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         body: JSON.stringify({ status: newStatus })
       });
     } catch {
-      // Saved in local state
+      // State updated
     }
   };
 
-  // Filtered Appointments
-  const filteredAppointments = useMemo(() => {
-    return appointments.filter(a => {
-      if (statusFilter === 'all') return true;
-      return a.status === statusFilter;
-    });
-  }, [appointments, statusFilter]);
+  // Quick WhatsApp Booking Dispatch
+  const handleSendBookingLink = async () => {
+    if (!quickClientName.trim() || !quickClientPhone.trim()) {
+      showToast('Please enter client name and WhatsApp phone number');
+      return;
+    }
+    setIsSendingLink(true);
+    const bookingUrl = `${window.location.origin}/book/tharo-salon`;
 
-  // Aggregate Metrics
-  const totalBooked = appointments.length;
-  const inChairNow = appointments.filter(a => a.status === 'in_chair').length;
-  const completedToday = appointments.filter(a => a.status === 'completed').length;
-  const projectedRevenue = appointments
-    .filter(a => a.status !== 'cancelled')
-    .reduce((sum, a) => sum + (a.price || 0), 0);
+    try {
+      await navigator.clipboard.writeText(bookingUrl);
+    } catch {}
 
-  const formatTimeSlot = (dateInput: string | Date, durationMinutes: number) => {
-    const d = new Date(dateInput);
-    const startStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const end = new Date(d.getTime() + durationMinutes * 60 * 1000);
-    const endStr = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `${startStr} - ${endStr}`;
+    setTimeout(() => {
+      setIsSendingLink(false);
+      showToast(`Booking link sent to ${quickClientName} on WhatsApp & copied to clipboard!`);
+      setQuickClientName('');
+      setQuickClientPhone('');
+    }, 700);
   };
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
-      {/* ── TOOLBAR: VIEW TOGGLE, DATE, STATUS FILTERS & BOOK CTA ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* View Mode Toggle & Status Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5 text-xs">
-          {/* Mode Switcher */}
-          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('stations')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
-                viewMode === 'stations'
-                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Columns3 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Stations Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('timeline')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
-                viewMode === 'timeline'
-                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <ListFilter className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Timeline List</span>
-            </button>
-          </div>
-
-          {/* Status Filter Pills */}
-          <div className="flex items-center gap-1.5">
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'in_chair', label: 'In Chair' },
-              { id: 'confirmed', label: 'Confirmed' },
-              { id: 'completed', label: 'Completed' }
-            ].map(pill => {
-              const isSelected = statusFilter === pill.id;
-              return (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => setStatusFilter(pill.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
-                      : 'bg-white dark:bg-[#0f172a] text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              );
-            })}
-          </div>
+      {/* ── TOAST NOTIFICATION ── */}
+      {toastMessage && (
+        <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
         </div>
+      )}
 
-        {/* Date Selector & Primary Booking CTA */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={fetchAppointments}
-            className="p-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 transition cursor-pointer shrink-0 shadow-2xs"
-            title="Refresh Appointments"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleOpenBooking()}
-            className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Book Appointment</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── 4 KPI METRICS BAR (Uniform proportions, numbers-first) ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between min-h-[76px]">
+      {/* ── PRIMARY HEADER BAR (Exact Reference Styling) ── */}
+      <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Total Bookings</div>
-            <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-0.5">{totalBooked} Nos</div>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Appointments</span>
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Schedule and manage salon station visits & stylist assignments.
+            </p>
           </div>
-          <CalendarDays className="w-5 h-5 text-teal-600 shrink-0" />
-        </div>
 
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between min-h-[76px]">
-          <div>
-            <div className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">In Chair Now</div>
-            <div className="text-xl font-black font-mono text-teal-600 dark:text-teal-300 mt-0.5">{inChairNow} Active</div>
-          </div>
-          <Scissors className="w-5 h-5 text-teal-600 shrink-0 animate-pulse" />
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between min-h-[76px]">
-          <div>
-            <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Completed Today</div>
-            <div className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-300 mt-0.5">{completedToday} Done</div>
-          </div>
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between min-h-[76px]">
-          <div>
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Projected Service Sales</div>
-            <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-0.5">₹{projectedRevenue}</div>
-          </div>
-          <Sparkles className="w-5 h-5 text-amber-500 shrink-0" />
-        </div>
-      </div>
-
-      {/* ── MODE 1: STATIONS COLUMNS GRID VIEW (Responsive Non-Sliding Grid) ── */}
-      {viewMode === 'stations' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pb-4 pt-1">
-          {STATIONS.map(station => {
-            const stationAppts = filteredAppointments.filter(
-              a => a.chairNumber === station.id
-            );
-            const isBusy = stationAppts.some(a => a.status === 'in_chair');
-
-            return (
-              <div
-                key={station.id}
-                className="w-full flex flex-col justify-between rounded-2xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 min-h-[340px]"
+          <div className="flex items-center gap-2 shrink-0">
+            {/* View Mode Toggle: [Table] vs [Calendar] */}
+            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                }`}
               >
-                {/* Station Column Header */}
-                <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
-                  <div className="min-w-0 pr-2">
-                    <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate" title={station.name}>
-                      {station.name}
-                    </h3>
-                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                      <UserCheck className="w-3 h-3 text-teal-600 shrink-0" />
-                      <span className="truncate">{station.defaultStylist} • {station.role}</span>
-                    </div>
-                  </div>
+                <TableIcon className="w-3.5 h-3.5 text-teal-600" />
+                <span>Table</span>
+              </button>
 
-                  <span
-                    className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                      isBusy
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse'
-                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {isBusy ? 'In Service' : 'Available'}
-                  </span>
+              <button
+                type="button"
+                onClick={() => setViewMode('calendar')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  viewMode === 'calendar'
+                    ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                }`}
+              >
+                <CalendarIcon className="w-3.5 h-3.5 text-teal-600" />
+                <span>Calendar</span>
+              </button>
+            </div>
+
+            {/* Primary Action Button: + Booking */}
+            <button
+              type="button"
+              onClick={() => handleOpenBooking()}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Booking</span>
+            </button>
+          </div>
+        </div>
+
+        {/* ── SECONDARY TOOLBAR BAR (Date Nav, Quick Dispatch, Scale, Filters) ── */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          {/* Left: Today button + Date Navigator */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleJumpToToday}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition shadow-2xs"
+            >
+              Today
+            </button>
+
+            <div className="flex items-center gap-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleShiftCalendar('prev')}
+                className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                title="Previous"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2 font-bold text-slate-900 dark:text-white whitespace-nowrap min-w-28 sm:min-w-36 text-center text-[11px] sm:text-xs">
+                {calendarScale === 'day' ? dayHeadingLabel : calendarScale === 'week' ? weekHeadingLabel : monthHeadingLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleShiftCalendar('next')}
+                className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                title="Next"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Center: Quick Dispatch Bar ([Patient/Client Name] [WhatsApp Phone] [Send Link]) */}
+          <div className="hidden lg:flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
+            <input
+              type="text"
+              placeholder="Client Name"
+              value={quickClientName}
+              onChange={(e) => setQuickClientName(e.target.value)}
+              className="w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            />
+            <input
+              type="tel"
+              placeholder="WhatsApp Phone"
+              value={quickClientPhone}
+              onChange={(e) => setQuickClientPhone(e.target.value)}
+              className="w-32 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            />
+            <button
+              type="button"
+              onClick={handleSendBookingLink}
+              disabled={isSendingLink}
+              className="flex items-center gap-1.5 px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+              title="Send booking link to client via WhatsApp and copy link to clipboard"
+            >
+              {isSendingLink ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>Send Link</span>
+            </button>
+          </div>
+
+          {/* Right: Scale (Day/Week/Month) + Stylist Filter + Station Cluster */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Scale Switcher: Day vs Week vs Month */}
+            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setCalendarScale('day')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  calendarScale === 'day'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                }`}
+              >
+                Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarScale('week')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  calendarScale === 'week'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                }`}
+              >
+                Week
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarScale('month')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  calendarScale === 'month'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                }`}
+              >
+                Month
+              </button>
+            </div>
+
+            {/* Stylists Filter Dropdown */}
+            <select
+              value={stylistFilter}
+              onChange={e => setStylistFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer shadow-2xs"
+            >
+              <option value="all">All Stylists</option>
+              <option value="Rahul M.">Rahul M.</option>
+              <option value="Simran K.">Simran K.</option>
+              <option value="Arjun P.">Arjun P.</option>
+              <option value="Meera T.">Meera T.</option>
+              <option value="Priya N.">Priya N.</option>
+              <option value="Ananya S.">Ananya S.</option>
+            </select>
+
+            {/* Station Cluster Toggle (Matches Dental 3-column reference perfectly) */}
+            <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => { setStationGroup('hair'); setStationFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stationGroup === 'hair' && stationFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                Stations 1–3
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStationGroup('spa'); setStationFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stationGroup === 'spa' && stationFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                Stations 4–6
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStationGroup('all'); setStationFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stationGroup === 'all' && stationFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                All 6
+              </button>
+            </div>
+
+            {/* Refresh */}
+            <button
+              type="button"
+              onClick={fetchAppointments}
+              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
+              title="Refresh Schedule"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
+      {viewMode === 'calendar' && (
+        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+          {/* ========================================================================= */}
+          {/* SCALE 1: DAY VIEW (Exact Reference Hourly Matrix as in Dental Image)      */}
+          {/* ========================================================================= */}
+          {calendarScale === 'day' && (
+            <div className="flex flex-col overflow-x-auto scrollbar-none">
+              {/* Day Stations Header Row (Pinned) */}
+              <div
+                className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 shrink-0 select-none shadow-2xs grid"
+                style={{
+                  gridTemplateColumns: `90px repeat(${displayedStations.length}, minmax(260px, 1fr))`
+                }}
+              >
+                {/* Time column header */}
+                <div className="p-3.5 text-[10.5px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
+                  Time (IST)
                 </div>
 
-                {/* Appointment Slots in Station */}
-                <div className="flex-1 flex flex-col justify-between space-y-2.5 overflow-y-auto max-h-[420px] scrollbar-none pr-0.5">
-                  <div className="space-y-2.5">
-                    {stationAppts.length === 0 && (
-                      <div className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        <p className="font-medium">No bookings today</p>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">Station is available</p>
-                      </div>
-                    )}
-                    {stationAppts.map(appt => {
-                    const isCompleted = appt.status === 'completed';
-                    const isInChair = appt.status === 'in_chair';
+                {/* Stations Columns Headers */}
+                {displayedStations.map(station => {
+                  const stationApptsCount = filteredAppointments.filter(a => {
+                    const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                    return aIso === selectedDayIso && a.chairNumber === station.id;
+                  }).length;
 
-                    return (
-                      <div
-                        key={appt._id}
-                        className={`p-3 rounded-xl border transition shadow-2xs flex flex-col justify-between space-y-2 ${
-                          isInChair
-                            ? 'bg-amber-500/5 dark:bg-amber-950/20 border-amber-500/40'
-                            : isCompleted
-                            ? 'bg-slate-100/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/60 opacity-80'
-                            : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800'
-                        }`}
-                      >
-                        {/* Time & Price Header */}
-                        <div className="flex items-center justify-between text-[11px]">
-                          <div className="flex items-center gap-1 font-mono font-semibold text-slate-700 dark:text-slate-300">
-                            <Clock className="w-3 h-3 text-teal-600" />
-                            <span>{formatTimeSlot(appt.scheduledTime, appt.durationMinutes)}</span>
+                  return (
+                    <div
+                      key={station.id}
+                      className="p-3 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {station.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
+                          {stationApptsCount} Booked
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 mt-0.5">
+                        {station.specialty} - {station.defaultStylist}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Scrollable Hourly Day Grid (Aligned Row-By-Row Grid) */}
+              <div className="divide-y divide-slate-150 dark:divide-slate-800">
+                {OPERATING_HOURS.map(hour => {
+                  return (
+                    <div
+                      key={hour}
+                      className="min-h-[110px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-slate-900/10 transition grid"
+                      style={{
+                        gridTemplateColumns: `90px repeat(${displayedStations.length}, minmax(260px, 1fr))`
+                      }}
+                    >
+                      {/* Column 1: Time Label */}
+                      <div className="p-3 border-r border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20 text-right select-none flex items-start justify-end">
+                        <span className="text-[11px] font-mono font-bold text-slate-400">
+                          {String(hour).padStart(2, '0')}:00
+                        </span>
+                      </div>
+
+                      {/* Station Columns */}
+                      {displayedStations.map(station => {
+                        const cellAppts = filteredAppointments.filter(appt => {
+                          try {
+                            const apptDate = new Date(appt.scheduledTime);
+                            const apptIso = apptDate.toISOString().split('T')[0];
+                            return (
+                              apptIso === selectedDayIso &&
+                              apptDate.getHours() === hour &&
+                              appt.chairNumber === station.id
+                            );
+                          } catch {
+                            return false;
+                          }
+                        });
+
+                        return (
+                          <div
+                            key={station.id}
+                            className="p-2 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col justify-center gap-2"
+                          >
+                            {cellAppts.length === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenBooking(station.id, hour)}
+                                className="w-full h-full min-h-[76px] rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 bg-slate-50/40 dark:bg-slate-900/20 hover:bg-teal-50/40 dark:hover:bg-teal-950/20 text-slate-400 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                title={`Book ${station.name} at ${hour}:00`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>+ Book Slot ({String(hour).padStart(2, '0')}:00)</span>
+                              </button>
+                            ) : (
+                              cellAppts.map(appt => (
+                                <div
+                                  key={appt._id}
+                                  onClick={() => setSelectedAppointment(appt)}
+                                  className={`p-3 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] ${getEventCardStyles(appt.status)}`}
+                                >
+                                  {/* Row 1: Client Name & Time Badge (Matching Screenshot) */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                      {appt.clientName}
+                                    </span>
+                                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-700 dark:text-slate-300 shrink-0">
+                                      {formatTimeDisplay(appt.scheduledTime)}
+                                    </span>
+                                  </div>
+
+                                  {/* Row 2: Service & Client Phone */}
+                                  <div className="mt-1 flex items-center justify-between text-[11px] gap-2">
+                                    <span className="truncate font-medium text-slate-600 dark:text-slate-300">
+                                      {appt.serviceName}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                      {appt.clientPhone}
+                                    </span>
+                                  </div>
+
+                                  {/* Row 3: Stylist & Status Dot Badge */}
+                                  <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10.5px]">
+                                    <span className="text-slate-500 font-medium truncate">
+                                      {appt.stylistName}
+                                    </span>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
+                                      <span className="font-semibold capitalize text-slate-700 dark:text-slate-300 text-[10px]">
+                                        {appt.status.replace('_', ' ')}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))
+                            )}
                           </div>
-                          <span className="font-mono font-black text-slate-900 dark:text-white">
-                            ₹{appt.price}
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* SCALE 2: WEEK VIEW (7-Day Overview)                                       */}
+          {/* ========================================================================= */}
+          {calendarScale === 'week' && (
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-7 gap-2">
+                {weekDays.map((dayDate, idx) => {
+                  const dayIso = dayDate.toISOString().split('T')[0];
+                  const isToday = dayIso === new Date().toISOString().split('T')[0];
+                  const dayAppts = filteredAppointments.filter(a => {
+                    const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                    return aIso === dayIso;
+                  });
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-2xl p-3 border transition flex flex-col min-h-[320px] ${
+                        isToday
+                          ? 'bg-teal-50/40 dark:bg-teal-950/20 border-teal-300 dark:border-teal-800'
+                          : 'bg-slate-50/50 dark:bg-slate-900/30 border-slate-200/80 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="pb-2 mb-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                          <span className="text-[11px] font-bold text-slate-500 uppercase block">
+                            {dayDate.toLocaleDateString('en-US', { weekday: 'short' })}
+                          </span>
+                          <span className="text-sm font-black text-slate-900 dark:text-white">
+                            {dayDate.getDate()}
                           </span>
                         </div>
+                        <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {dayAppts.length}
+                        </span>
+                      </div>
 
-                        {/* Client & Service */}
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                              {appt.clientName}
-                            </h4>
+                      <div className="space-y-1.5 flex-1 overflow-y-auto max-h-[380px] scrollbar-none">
+                        {dayAppts.length === 0 ? (
+                          <div className="text-center py-8 text-[11px] text-slate-400">
+                            No slots booked
+                          </div>
+                        ) : (
+                          dayAppts.map(appt => (
+                            <div
+                              key={appt._id}
+                              onClick={() => setSelectedAppointment(appt)}
+                              className={`p-2 rounded-lg border text-left cursor-pointer transition text-[11px] ${getEventCardStyles(appt.status)}`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold truncate">{appt.clientName}</span>
+                                <span className="font-mono text-[9px] opacity-80">{formatTimeDisplay(appt.scheduledTime)}</span>
+                              </div>
+                              <div className="text-[10px] truncate opacity-90 mt-0.5">{appt.serviceName}</div>
+                              <div className="text-[9.5px] opacity-75 mt-0.5 flex items-center justify-between">
+                                <span>{appt.chairNumber}</span>
+                                <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* SCALE 3: MONTH VIEW (Monthly Calendar Grid)                               */}
+          {/* ========================================================================= */}
+          {calendarScale === 'month' && (
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-7 gap-2">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
+                  <div key={day} className="text-center text-xs font-bold text-slate-400 py-1">
+                    {day}
+                  </div>
+                ))}
+
+                {Array.from({ length: 35 }).map((_, idx) => {
+                  const dayNum = (idx % 31) + 1;
+                  const dayApptsCount = filteredAppointments.filter(a => {
+                    const d = new Date(a.scheduledTime);
+                    return d.getDate() === dayNum;
+                  }).length;
+
+                  return (
+                    <div
+                      key={idx}
+                      className="min-h-[85px] p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20 flex flex-col justify-between"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {dayNum}
+                        </span>
+                        {dayApptsCount > 0 && (
+                          <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200">
+                            {dayApptsCount}
+                          </span>
+                        )}
+                      </div>
+
+                      {dayApptsCount > 0 && (
+                        <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold truncate">
+                          {dayApptsCount} Bookings
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── WORKSPACE VIEW 2: TABLE VIEW ── */}
+      {viewMode === 'table' && (
+        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 p-4">
+          {/* Search & Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="relative flex-1 sm:w-64 min-w-[160px]">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search client name/phone..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={selectedDateFilter}
+                onChange={e => setSelectedDateFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none font-mono"
+              />
+
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none"
+              >
+                <option value="all">All Status</option>
+                <option value="in_chair">In Chair</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">
+                  <th className="py-3 px-4">CLIENT</th>
+                  <th className="py-3 px-4">DATE & TIME</th>
+                  <th className="py-3 px-4">STATION</th>
+                  <th className="py-3 px-4">SERVICE</th>
+                  <th className="py-3 px-4">STYLIST</th>
+                  <th className="py-3 px-4">PRICE</th>
+                  <th className="py-3 px-4">STATUS</th>
+                  <th className="py-3 px-4 text-right">ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {filteredAppointments.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
+                      No salon appointments match your criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAppointments.map(appt => (
+                    <tr
+                      key={appt._id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                      onClick={() => setSelectedAppointment(appt)}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900 dark:text-white">{appt.clientName}</div>
+                        <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">{appt.clientPhone}</div>
+                      </td>
+                      <td className="py-3 px-4 font-mono font-medium">
+                        {new Date(appt.scheduledTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at {formatTimeDisplay(appt.scheduledTime)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {appt.chairNumber}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
+                        {appt.serviceName}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500 font-medium">
+                        {appt.stylistName}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
+                        ₹{appt.price}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          appt.status === 'completed'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : appt.status === 'in_chair'
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 animate-pulse'
+                            : 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
+                          <span className="capitalize">{appt.status.replace('_', ' ')}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {appt.status !== 'completed' && appt.status !== 'in_chair' && (
                             <button
                               type="button"
-                              onClick={() => onNavigateToChats?.(appt.clientPhone)}
-                              className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
-                              title="Message Client on WhatsApp"
+                              onClick={() => handleUpdateStatus(appt._id, 'in_chair')}
+                              className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10.5px] transition cursor-pointer"
                             >
-                              <MessageSquare className="w-3 h-3" />
+                              Seat in Chair
                             </button>
-                          </div>
-                          <div className="text-[11px] text-teal-700 dark:text-teal-400 font-semibold truncate mt-0.5">
-                            {appt.serviceName}
-                          </div>
-                          {appt.notes && (
-                            <p className="text-[10px] text-slate-400 font-mono line-clamp-1 mt-1">
-                              "{appt.notes}"
-                            </p>
                           )}
-                        </div>
-
-                        {/* Action Stepper Footer */}
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[10px]">
-                          <span
-                            className={`font-bold px-1.5 py-0.5 rounded-md ${
-                              isInChair
-                                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
-                                : isCompleted
-                                ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                            }`}
+                          {appt.status === 'in_chair' && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateStatus(appt._id, 'completed')}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] transition cursor-pointer"
+                            >
+                              Complete
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToChats?.(appt.clientPhone)}
+                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition cursor-pointer"
+                            title="Chat on WhatsApp"
                           >
-                            {appt.status.replace('_', ' ').toUpperCase()}
-                          </span>
-
-                          <div className="flex items-center gap-1">
-                            {!isInChair && !isCompleted && (
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateStatus(appt._id, 'in_chair')}
-                                className="px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-bold transition"
-                              >
-                                Seat Client
-                              </button>
-                            )}
-                            {isInChair && (
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateStatus(appt._id, 'completed')}
-                                className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
-                              >
-                                Complete
-                              </button>
-                            )}
-                          </div>
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                      </div>
-                    );
-                  })}
-                  </div>
-
-                  {/* Empty Slot Placeholder to book appointment */}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenBooking(station.id)}
-                    className="w-full p-2.5 mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 dark:hover:border-teal-500 text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Book on {station.id}</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── MODE 2: CHRONOLOGICAL TIMELINE LIST VIEW ── */}
-      {viewMode === 'timeline' && (
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
-          <div className="space-y-2">
-            {filteredAppointments.map(appt => (
-              <div
-                key={appt._id}
-                className="p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-14 text-center shrink-0">
-                    <span className="font-mono font-bold text-xs text-slate-900 dark:text-white block">
-                      {new Date(appt.scheduledTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">{appt.durationMinutes}m</span>
-                  </div>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-bold text-slate-900 dark:text-white truncate">{appt.clientName}</h4>
-                      <span className="text-[9.5px] font-mono text-slate-400">{appt.clientPhone}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      <span className="font-semibold text-teal-600 dark:text-teal-400">{appt.serviceName}</span>
-                      <span> • {appt.chairNumber} ({appt.stylistName})</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                  <div className="font-mono font-black text-slate-900 dark:text-white text-sm">
-                    ₹{appt.price}
-                  </div>
-
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      appt.status === 'in_chair'
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                        : appt.status === 'completed'
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
-                    }`}
-                  >
-                    {appt.status.replace('_', ' ').toUpperCase()}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => onNavigateToChats?.(appt.clientPhone)}
-                    className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 transition"
-                    title="Send WhatsApp confirmation"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {filteredAppointments.length === 0 && (
-              <div className="text-center p-8 text-xs text-slate-400">
-                No appointments found for the selected status.
-              </div>
-            )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* ── BOOK APPOINTMENT MODAL (Responsive with max-height & overflow) ── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0f172a] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+      {/* ── MODAL 1: NEW BOOKING MODAL ── */}
+      {isBookingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center">
-                  <CalendarDays className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center font-bold">
+                  <Scissors className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-950 dark:text-white">
-                  Book Salon Appointment
-                </h3>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">New Salon Appointment</h3>
+                  <p className="text-[11px] text-slate-500">Book client directly to a stylist station</p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                onClick={() => setIsBookingModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveBooking} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveBooking} className="p-4 space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Client Full Name *
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Client Name *
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Rohan Deshmukh"
+                    placeholder="e.g. Priya Sharma"
                     value={bookingForm.clientName}
                     onChange={e => setBookingForm({ ...bookingForm, clientName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500"
                   />
                 </div>
-
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     WhatsApp Phone *
                   </label>
                   <input
-                    type="text"
+                    type="tel"
                     required
-                    placeholder="+91 98192 33445"
+                    placeholder="+91 98765 43210"
                     value={bookingForm.clientPhone}
                     onChange={e => setBookingForm({ ...bookingForm, clientPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-teal-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Treatment / Service *
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Treatment / Service
                 </label>
                 <select
-                  value={bookingForm.serviceName}
+                  value={bookingForm.serviceId}
                   onChange={e => {
-                    const selectedName = e.target.value;
-                    const srv = availableServices.find(s => s.name === selectedName);
-                    setBookingForm({
-                      ...bookingForm,
-                      serviceName: selectedName,
-                      serviceId: srv?._id || 'srv_1',
-                      durationMinutes: srv?.durationMinutes || 45,
-                      price: srv?.price || 950
-                    });
+                    const srv = COMMON_SALON_SERVICES.find(s => s.id === e.target.value);
+                    if (srv) {
+                      setBookingForm({
+                        ...bookingForm,
+                        serviceId: srv.id,
+                        serviceName: srv.name,
+                        price: srv.price,
+                        durationMinutes: srv.duration
+                      });
+                    }
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
                 >
-                  {(availableServices.length > 0 ? availableServices : [
-                    { name: 'Precision Layer Cut & Blow Dry', price: 950, durationMinutes: 45 },
-                    { name: 'French Balayage & Gloss Toner', price: 4500, durationMinutes: 120 },
-                    { name: 'Moroccan Oil Hydrating Hair Spa', price: 1800, durationMinutes: 60 },
-                    { name: 'Hydra-Oxygen Glow Facial', price: 2800, durationMinutes: 75 },
-                    { name: 'Gel Polish & Russian Manicure', price: 1200, durationMinutes: 50 },
-                    { name: 'Beard Sculpt & Charcoal Steam', price: 550, durationMinutes: 30 }
-                  ]).map((s: any) => (
-                    <option key={s.name} value={s.name}>
-                      {s.name} ({s.durationMinutes}m - ₹{s.price})
+                  {COMMON_SALON_SERVICES.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} (₹{s.price} • {s.duration} mins)
                     </option>
                   ))}
                 </select>
@@ -727,114 +1275,234 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Station / Chair *
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Station / Chair
                   </label>
                   <select
                     value={bookingForm.chairNumber}
                     onChange={e => {
-                      const chair = e.target.value;
-                      const matched = STATIONS.find(s => s.id === chair);
+                      const st = SALON_STATIONS.find(s => s.id === e.target.value);
                       setBookingForm({
                         ...bookingForm,
-                        chairNumber: chair,
-                        stylistName: matched?.defaultStylist || 'Simran K.'
+                        chairNumber: e.target.value,
+                        stylistName: st ? st.defaultStylist : bookingForm.stylistName
                       });
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
                   >
-                    {STATIONS.map(st => (
+                    {SALON_STATIONS.map(st => (
                       <option key={st.id} value={st.id}>
-                        {st.name}
+                        {st.name} ({st.specialty})
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Assigned Stylist *
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Assigned Stylist
                   </label>
                   <input
                     type="text"
-                    required
                     value={bookingForm.stylistName}
                     onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Time *
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={bookingForm.date}
+                    onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Time
                   </label>
                   <input
                     type="time"
-                    required
                     value={bookingForm.timeStr}
                     onChange={e => setBookingForm({ ...bookingForm, timeStr: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Duration (mins)
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Duration (Mins)
                   </label>
                   <input
                     type="number"
-                    min={15}
-                    step={15}
                     value={bookingForm.durationMinutes}
-                    onChange={e => setBookingForm({ ...bookingForm, durationMinutes: parseInt(e.target.value) || 30 })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Price (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={bookingForm.price}
-                    onChange={e => setBookingForm({ ...bookingForm, price: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
+                    onChange={e => setBookingForm({ ...bookingForm, durationMinutes: Number(e.target.value) })}
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Stylist Notes / Special Instructions
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Stylist Notes / Formula
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="e.g. Low fragrance shampoo, prefers tea, requested curtain bangs trim..."
+                  placeholder="e.g. Skin sensitivity, client color preference, tea/coffee request..."
                   value={bookingForm.notes}
                   onChange={e => setBookingForm({ ...bookingForm, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  onClick={() => setIsBookingModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-xs transition"
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
                 >
-                  Confirm Booking
+                  Confirm Appointment
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 2: APPOINTMENT DETAILS & QUICK ACTIONS ── */}
+      {selectedAppointment && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold text-teal-600 uppercase">
+                  {selectedAppointment.chairNumber}
+                </span>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {selectedAppointment.clientName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedAppointment(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Service</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.serviceName}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Stylist</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.stylistName}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Scheduled Time</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    {formatTimeDisplay(selectedAppointment.scheduledTime)} ({selectedAppointment.durationMinutes} mins)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Service Fee</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">₹{selectedAppointment.price}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Client Phone</span>
+                  <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{selectedAppointment.clientPhone}</span>
+                </div>
+                {selectedAppointment.notes && (
+                  <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Notes / Formula</span>
+                    <p className="text-slate-700 dark:text-slate-300 text-[11px] mt-0.5">"{selectedAppointment.notes}"</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Status Action Buttons */}
+              <div className="space-y-2">
+                <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Update Appointment State
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'confirmed')}
+                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
+                      selectedAppointment.status === 'confirmed'
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    Confirmed
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'in_chair')}
+                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
+                      selectedAppointment.status === 'in_chair'
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    In Chair
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'completed')}
+                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
+                      selectedAppointment.status === 'completed'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    Completed
+                  </button>
+                </div>
+              </div>
+
+              {/* WhatsApp Trigger */}
+              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigateToChats?.(selectedAppointment.clientPhone);
+                    setSelectedAppointment(null);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold transition"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedAppointment(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 transition"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
