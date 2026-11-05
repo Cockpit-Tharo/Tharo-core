@@ -77,8 +77,8 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
   };
 
   return (
-    <div className="w-full bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-800/80 px-4 sm:px-6 py-2.5 transition-all select-none font-sans shrink-0">
-      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+    <div className="w-full bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-800/80 px-3 sm:px-4 lg:pr-3 lg:pl-0 py-2.5 transition-all select-none font-sans shrink-0">
+      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         {/* Left: Icon + Title + Plain Explanation */}
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           <div className="p-1 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5 sm:mt-0">

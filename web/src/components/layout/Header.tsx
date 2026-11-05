@@ -177,9 +177,9 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       {/* ── TOP NAVIGATION WRAPPER: RECTANGULAR FLOATING TRANSLUCENT TOOLBAR (MACOS DOCK INSPIRED) ── */}
-      <div className="w-full pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-1.5 sm:pb-2 px-2 sm:px-4 md:px-6 select-none shrink-0 z-30 flex items-center justify-center transition-all duration-300">
-        {/* The Floating Toolbar Rectangular Shell — Minimal curved corners, NOT pill-shaped */}
-        <header className="w-full max-w-7xl h-[52px] sm:h-[58px] px-2 sm:px-3 md:px-4 flex items-center justify-between gap-1 sm:gap-2.5 rounded-xl sm:rounded-2xl bg-white/85 dark:bg-[#0f172a]/85 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] transition-all duration-300 motion-reduce:transition-none">
+      <div className="w-full pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-1.5 sm:pb-2 px-2 sm:px-3 lg:px-0 lg:pr-3 select-none shrink-0 z-30 transition-all duration-300">
+        {/* The Floating Toolbar Rectangular Shell — Minimal curved corners, aligned symmetrically with main content container */}
+        <header className="w-full h-[52px] sm:h-[58px] px-2 sm:px-3 md:px-4 flex items-center justify-between gap-1 sm:gap-2.5 rounded-xl sm:rounded-2xl bg-white/85 dark:bg-[#0f172a]/85 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] transition-all duration-300 motion-reduce:transition-none">
           
           {/* Left Section: Back Button (desktop) + Mobile Drawer Trigger + Mobile Home + Primary Tabs */}
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden h-full">
