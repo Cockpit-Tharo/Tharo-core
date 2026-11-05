@@ -609,7 +609,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
               {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
               {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-              {currentSubTab === 'schedule' && 'Stations & Booking Grid'}
+              {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
               {currentSubTab === 'staff' && 'Attendance & Commissions'}
               {currentSubTab === 'pos' && 'Point of Sale (POS)'}
               {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
