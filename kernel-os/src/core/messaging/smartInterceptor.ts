@@ -155,7 +155,23 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   };
 
   if (replyToMessageId) {
-    payload.context = { message_id: replyToMessageId };
+    let targetWamid: string | undefined;
+    if (replyToMessageId.startsWith('wamid.')) {
+      targetWamid = replyToMessageId;
+    } else {
+      try {
+        const parentDoc = await Message.findById(replyToMessageId);
+        if (parentDoc?.whatsappMessageId && parentDoc.whatsappMessageId.startsWith('wamid.')) {
+          targetWamid = parentDoc.whatsappMessageId;
+        }
+      } catch {
+        // Not a valid ObjectId or not found
+      }
+    }
+    // Meta Cloud API strictly requires a valid wamid in context.message_id
+    if (targetWamid) {
+      payload.context = { message_id: targetWamid };
+    }
   }
 
   let finalContent = customText || '';

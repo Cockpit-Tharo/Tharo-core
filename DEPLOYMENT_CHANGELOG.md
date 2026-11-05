@@ -816,6 +816,38 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 44. Mobile Reaction UX Polish, Bidirectional Swipe-to-Reply & WhatsApp Cloud API Reaction/Reply Compliance
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Mobile Reaction UX Polish (`ChatsView.tsx`)**:
+    * Relocated floating 6-reaction bar directly into the message bubble container (`-top-11 z-50`), eliminating mobile screen clipping and overflow issues previously caused by nesting within outer side-button margins.
+    * Added native 420ms touch-and-hold (long-press) gesture with haptic feedback (`navigator.vibrate`) to trigger the reaction bar on phones without needing hover states.
+    * Added explicit close button (`X`) and active reaction indicator ring to the floating bar.
+    * Ensured top-right chevron dropdown arrow is always visible on touch screens (`opacity-70 md:opacity-0`) so mobile users can effortlessly access message actions.
+  * **Bidirectional Touch Swipe-to-Reply (`ChatsView.tsx`)**:
+    * Added `touch-pan-y` CSS property to message bubbles to prevent mobile browser horizontal gesture conflicts and history navigation swipes.
+    * Implemented directional swipe logic: inbound messages swipe right (`deltaX > 0`), while outbound messages swipe left toward center (`deltaX < 0`), matching native WhatsApp ergonomics.
+    * Reduced activation threshold from 45px to 35px for responsive touch trigger, added visual curved reply arrow indicator anchored dynamically to swipe origin, and added `onTouchCancel` cleanup.
+  * **WhatsApp Cloud API Reaction Dispatch (`customerRouter.ts`)**:
+    * Integrated outbound Graph API reaction dispatch to `POST /v22.0/{phoneNumberId}/messages` with `type: 'reaction'` and target `whatsappMessageId` (`wamid`).
+    * Mapped reaction identifiers to standard unicode escape sequences (`\u{1F44D}`, `\u{2764}\u{FE0F}`, `\u{1F602}`, `\u{1F62E}`, `\u{1F622}`, `\u{1F64F}`) and handled reaction removal with empty string `""` per Meta specification.
+  * **WhatsApp Cloud API Contextual Reply Resolution (`smartInterceptor.ts`)**:
+    * Added pre-flight resolution of `replyToMessageId`: if an internal MongoDB ObjectId is provided, resolves the underlying `whatsappMessageId` before setting `payload.context = { message_id: wamid }`, preventing Meta HTTP 400 parameter invalid errors.
+  * **Inbound Webhook Reaction & Reply Ingestion (`webhookRouter.ts`)**:
+    * Added webhook handler for `messageObj.type === 'reaction'`, updating `customerReaction` on target message and broadcasting `message:reaction` via Pusher.
+    * Added quoted context resolution: if `messageObj.context?.id` is present, queries the parent message and populates `replyTo` metadata on the incoming message document.
+  * **Silent Catch-up Sync Polling Polish (`ChatsView.tsx`)**:
+    * Updated background polling comparator to detect reaction changes (`agentReaction`, `customerReaction`) and delivery status updates, ensuring active threads reflect remote updates without full reloads.
+* **Why it was added**:
+  * Fixed incomplete reaction button rendering and unresponsive swipe gestures on mobile viewports.
+  * Ensures full two-way compliance with Meta WhatsApp Cloud API specifications for message reactions and contextual replies.
+* **Decision Rationale**:
+  * Using unicode escape sequences in source code ensures strict zero-literal-emoji compliance across codebases while transmitting valid emoji characters to Meta Graph API.
+  * Anchoring reaction bars to message bubbles prevents horizontal viewport overflow on narrow mobile screens (down to 320px).
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

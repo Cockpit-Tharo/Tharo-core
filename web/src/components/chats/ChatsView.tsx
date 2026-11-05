@@ -203,10 +203,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isForwardingLoading, setIsForwardingLoading] = useState<boolean>(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
-  // Touch Swipe State (Mobile phone browser swipe-to-reply)
+  // Touch Swipe & Long-Press State (Mobile phone browser swipe-to-reply & touch-and-hold reaction)
   const [swipingMessageId, setSwipingMessageId] = useState<string | null>(null);
   const [swipeDistance, setSwipeDistance] = useState<number>(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Close menus/pickers when clicking outside
   useEffect(() => {
@@ -377,31 +378,73 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   const handleTouchStart = (e: React.TouchEvent, msgId: string) => {
     if (isSelectionMode) return;
+    const touch = e.touches[0];
     touchStartRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY
+      x: touch.clientX,
+      y: touch.clientY
     };
     setSwipingMessageId(msgId);
     setSwipeDistance(0);
+
+    // Long-press timer (420ms): native mobile WhatsApp gesture to react
+    if (longPressTimeoutRef.current) clearTimeout(longPressTimeoutRef.current);
+    longPressTimeoutRef.current = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(20); } catch {}
+      }
+      setReactionPickerMessageId(msgId);
+      setBubbleMenuMessageId(null);
+      setSwipingMessageId(null);
+      setSwipeDistance(0);
+    }, 420);
   };
 
-  const handleTouchMove = (e: React.TouchEvent, msgId: string) => {
+  const handleTouchMove = (e: React.TouchEvent, msgId: string, isOutbound: boolean) => {
     if (!touchStartRef.current || swipingMessageId !== msgId || isSelectionMode) return;
-    const deltaX = e.touches[0].clientX - touchStartRef.current.x;
-    const deltaY = e.touches[0].clientY - touchStartRef.current.y;
+    const touch = e.touches[0];
+    const deltaX = touch.clientX - touchStartRef.current.x;
+    const deltaY = touch.clientY - touchStartRef.current.y;
 
-    if (Math.abs(deltaX) > Math.abs(deltaY) && deltaX > 0) {
-      const distance = Math.min(deltaX * 0.7, 75);
-      setSwipeDistance(distance);
+    // Movement beyond small deadzone cancels long-press
+    if (Math.abs(deltaX) > 8 || Math.abs(deltaY) > 8) {
+      if (longPressTimeoutRef.current) {
+        clearTimeout(longPressTimeoutRef.current);
+        longPressTimeoutRef.current = null;
+      }
+    }
+
+    // Horizontal swipe-to-reply detection
+    if (Math.abs(deltaX) > Math.abs(deltaY)) {
+      // For inbound: swipe right (deltaX > 0). For outbound: swipe left (-deltaX > 0)
+      const effectiveDelta = isOutbound ? -deltaX : deltaX;
+      if (effectiveDelta > 0) {
+        const distance = Math.min(effectiveDelta * 0.75, 70);
+        setSwipeDistance(distance);
+      }
     }
   };
 
   const handleTouchEnd = (m: Message) => {
-    if (swipeDistance > 45 && !isSelectionMode) {
+    if (longPressTimeoutRef.current) {
+      clearTimeout(longPressTimeoutRef.current);
+      longPressTimeoutRef.current = null;
+    }
+    // 35px threshold for reliable swipe-to-reply on mobile touchscreens
+    if (swipeDistance > 35 && !isSelectionMode) {
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try { navigator.vibrate(15); } catch {}
       }
       handleSetReply(m);
+    }
+    setSwipingMessageId(null);
+    setSwipeDistance(0);
+    touchStartRef.current = null;
+  };
+
+  const handleTouchCancel = () => {
+    if (longPressTimeoutRef.current) {
+      clearTimeout(longPressTimeoutRef.current);
+      longPressTimeoutRef.current = null;
     }
     setSwipingMessageId(null);
     setSwipeDistance(0);
@@ -573,7 +616,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             setMessages(prev => {
               const existingIds = new Set(prev.map(m => m._id));
               const hasNew = res.messages.some((m: Message) => !existingIds.has(m._id));
-              if (!hasNew && prev.length === res.messages.length) return prev;
+              const hasChanges = res.messages.some((m: Message) => {
+                const existing = prev.find(p => p._id === m._id);
+                if (!existing) return true;
+                return (
+                  existing.agentReaction !== m.agentReaction ||
+                  existing.customerReaction !== m.customerReaction ||
+                  existing.status !== m.status ||
+                  existing.isDeleted !== m.isDeleted
+                );
+              });
+              if (!hasNew && !hasChanges && prev.length === res.messages.length) return prev;
               return [...res.messages].sort(
                 (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
               );
@@ -1182,44 +1235,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setReactionPickerMessageId(reactionPickerMessageId === m._id ? null : m._id);
                               }}
                               className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${
-                                reactionPickerMessageId === m._id ? 'opacity-100 ring-2 ring-[#008069]' : 'opacity-0 group-hover:opacity-100'
+                                reactionPickerMessageId === m._id
+                                  ? 'opacity-100 ring-2 ring-[#008069]'
+                                  : 'opacity-0 md:opacity-0 group-hover:opacity-100'
                               }`}
                               title="React to message"
                             >
                               <Smile className="w-4 h-4" />
                             </button>
-
-                            {/* Floating Reaction Bar (Quick 6 WhatsApp Reactions) */}
-                            {reactionPickerMessageId === m._id && (
-                              <div
-                                className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200 dark:border-[#374248] flex items-center gap-1.5 animate-in fade-in zoom-in-95 -top-10 ${
-                                  isOutbound ? 'right-0' : 'left-0'
-                                }`}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
-                                  <button
-                                    key={id}
-                                    type="button"
-                                    onClick={() => handleSendReaction(m._id, id)}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] hover:scale-125 transition-transform cursor-pointer"
-                                    title={label}
-                                  >
-                                    <Icon className={`w-4 h-4 ${color}`} />
-                                  </button>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         )}
 
                         {/* Swipe Reply Gesture Visual Curve Icon (Mobile touch) */}
                         {swipingMessageId === m._id && swipeDistance > 0 && (
                           <div
-                            className="absolute left-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-10"
+                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${
+                              isOutbound ? 'right-1' : 'left-1'
+                            }`}
                             style={{
-                              opacity: Math.min(swipeDistance / 40, 1),
-                              transform: `translateY(-50%) scale(${Math.min(0.6 + (swipeDistance / 90), 1)})`
+                              opacity: Math.min(swipeDistance / 30, 1),
+                              transform: `translateY(-50%) scale(${Math.min(0.6 + (swipeDistance / 60), 1)})`
                             }}
                           >
                             <CornerUpLeft className="w-4 h-4" />
@@ -1229,14 +1264,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         {/* Message Bubble */}
                         <div
                           onTouchStart={(e) => handleTouchStart(e, m._id)}
-                          onTouchMove={(e) => handleTouchMove(e, m._id)}
+                          onTouchMove={(e) => handleTouchMove(e, m._id, isOutbound)}
                           onTouchEnd={() => handleTouchEnd(m)}
+                          onTouchCancel={handleTouchCancel}
                           style={
                             swipingMessageId === m._id && swipeDistance > 0
-                              ? { transform: `translateX(${swipeDistance}px)` }
+                              ? { transform: `translateX(${isOutbound ? -swipeDistance : swipeDistance}px)` }
                               : undefined
                           }
-                          className={`max-w-[80%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${
+                          className={`touch-pan-y max-w-[82%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${
                             isOutbound
                               ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
                               : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
@@ -1246,6 +1282,37 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               : ''
                           }`}
                         >
+                          {/* Floating Reaction Bar (Quick 6 WhatsApp Reactions) */}
+                          {reactionPickerMessageId === m._id && (
+                            <div
+                              className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200/90 dark:border-[#374248] flex items-center gap-1 -top-11 animate-in fade-in zoom-in-95 select-none ${
+                                isOutbound ? 'right-0' : 'left-0'
+                              }`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => handleSendReaction(m._id, id)}
+                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] active:scale-95 transition-all cursor-pointer ${
+                                    m.agentReaction === id ? 'bg-slate-100 dark:bg-[#182229] ring-2 ring-[#008069]' : ''
+                                  }`}
+                                  title={label}
+                                >
+                                  <Icon className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${color}`} />
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setReactionPickerMessageId(null)}
+                                className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 ml-0.5 cursor-pointer"
+                                title="Close"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
                           {/* Quoted Message (if this message is a reply) */}
                           {m.replyTo && (
                             <div
@@ -1280,7 +1347,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               className={`message-menu-trigger absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 ${
                                 bubbleMenuMessageId === m._id
                                   ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                  : 'opacity-0 group-hover/bubble:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+                                  : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
                               }`}
                               title="Message options"
                             >

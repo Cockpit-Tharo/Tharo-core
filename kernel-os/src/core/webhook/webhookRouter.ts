@@ -288,6 +288,42 @@ export async function processWebhookPayload(payload: any) {
           continue;
         }
 
+        // 3.5 PROCESS INBOUND MESSAGE REACTIONS (WhatsApp Cloud API)
+        if (messageObj.type === 'reaction') {
+          const targetWamid = messageObj.reaction?.message_id;
+          const rawEmoji = messageObj.reaction?.emoji;
+
+          console.log(`[Webhook] Inbound reaction from ${fromPhone} on message ${targetWamid}: "${rawEmoji}"`);
+
+          if (targetWamid) {
+            let mappedReaction: string | null = null;
+            if (rawEmoji && rawEmoji.length > 0) {
+              if (rawEmoji.includes('\u{1F44D}')) mappedReaction = 'thumbs_up';
+              else if (rawEmoji.includes('\u{2764}')) mappedReaction = 'heart';
+              else if (rawEmoji.includes('\u{1F602}') || rawEmoji.includes('\u{1F600}') || rawEmoji.includes('\u{1F604}')) mappedReaction = 'laugh';
+              else if (rawEmoji.includes('\u{1F62E}') || rawEmoji.includes('\u{1F632}')) mappedReaction = 'surprised';
+              else if (rawEmoji.includes('\u{1F622}') || rawEmoji.includes('\u{1F62D}')) mappedReaction = 'sad';
+              else if (rawEmoji.includes('\u{1F64F}')) mappedReaction = 'praying';
+              else mappedReaction = 'thumbs_up';
+            }
+
+            const updated = await Message.findOneAndUpdate(
+              { tenantId: tenant._id, whatsappMessageId: targetWamid },
+              { $set: { customerReaction: mappedReaction } },
+              { new: true }
+            );
+
+            if (updated) {
+              await broadcastRealtimeEvent(tenant._id.toString(), 'message:reaction', {
+                customerId: customer._id,
+                messageId: updated._id,
+                customerReaction: updated.customerReaction
+              });
+            }
+          }
+          continue;
+        }
+
         // 4. PROCESS MESSAGE CONTENT & MEDIA PRESERVATION (Cloudflare R2)
         let content = '';
         let mediaUrl: string | undefined;
@@ -380,6 +416,23 @@ export async function processWebhookPayload(payload: any) {
           }
         }
 
+        // 4.5 RESOLVE QUOTED REPLY CONTEXT (WhatsApp Cloud API)
+        let replyToData: any = undefined;
+        if (messageObj.context?.id) {
+          const parentMsg = await Message.findOne({
+            tenantId: tenant._id,
+            whatsappMessageId: messageObj.context.id
+          });
+          if (parentMsg) {
+            replyToData = {
+              messageId: parentMsg._id.toString(),
+              content: parentMsg.content,
+              senderName: parentMsg.senderName || (parentMsg.direction === 'outbound' ? 'You' : customer.name),
+              direction: parentMsg.direction
+            };
+          }
+        }
+
         // 5. SAVE MESSAGE RECORD
         const savedMsg = await Message.create({
           tenantId: tenant._id,
@@ -403,7 +456,8 @@ export async function processWebhookPayload(payload: any) {
             priority: intentResult.priority
           },
           whatsappMessageId: messageObj.id,
-          contextMessageId: messageObj.context?.id
+          contextMessageId: messageObj.context?.id,
+          replyTo: replyToData
         });
 
         // 6. BROADCAST REAL-TIME EVENT TO UI

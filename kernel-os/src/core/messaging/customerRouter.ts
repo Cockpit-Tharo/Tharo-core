@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import axios from 'axios';
 import { z } from 'zod';
 import mongoose from 'mongoose';
 import { parse as csvParse } from 'csv-parse/sync';
@@ -523,6 +524,61 @@ router.post('/:id/messages/:messageId/react', async (req: Request, res: Response
     );
 
     if (!updated) return res.status(404).json({ error: 'Message not found.' });
+
+    // WhatsApp Cloud API Outbound Reaction Dispatch
+    const targetWamid = updated.whatsappMessageId;
+    if (targetWamid) {
+      try {
+        const tenantDoc = await Tenant.findById(tenantId);
+        if (tenantDoc && tenantDoc.channels && tenantDoc.channels.length > 0) {
+          const channel = tenantDoc.channels.find(c => c.phoneNumberId === updated.phoneNumberId)
+            || tenantDoc.channels.find(c => c.isDefault)
+            || tenantDoc.channels[0];
+
+          if (channel && channel.accessToken) {
+            const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
+            const REACTION_EMOJI_MAP: Record<string, string> = {
+              thumbs_up: '\u{1F44D}',
+              heart: '\u{2764}\u{FE0F}',
+              laugh: '\u{1F602}',
+              surprised: '\u{1F62E}',
+              sad: '\u{1F622}',
+              praying: '\u{1F64F}'
+            };
+            const emojiToSend = reaction ? (REACTION_EMOJI_MAP[reaction] || '') : '';
+
+            if (channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) {
+              console.log(`[Reaction Simulated] Dispatched reaction "${reaction}" (emoji: "${emojiToSend}") for wamid: ${targetWamid}`);
+            } else {
+              const url = `https://graph.facebook.com/v22.0/${channel.phoneNumberId}/messages`;
+              await axios.post(
+                url,
+                {
+                  messaging_product: 'whatsapp',
+                  recipient_type: 'individual',
+                  to: cleanPhone,
+                  type: 'reaction',
+                  reaction: {
+                    message_id: targetWamid,
+                    emoji: emojiToSend
+                  }
+                },
+                {
+                  headers: {
+                    Authorization: `Bearer ${channel.accessToken}`,
+                    'Content-Type': 'application/json'
+                  },
+                  timeout: 8000
+                }
+              );
+              console.log(`[Reaction Sent] Dispatched reaction "${reaction}" to Meta for wamid: ${targetWamid}`);
+            }
+          }
+        }
+      } catch (metaErr: any) {
+        console.error('[WhatsApp Cloud API Reaction Error]:', metaErr.response?.data?.error || metaErr.message);
+      }
+    }
 
     await broadcastRealtimeEvent(tenantId, 'message:reaction', {
       customerId: customer._id,

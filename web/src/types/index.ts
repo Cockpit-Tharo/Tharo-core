@@ -74,6 +74,7 @@ export interface Message {
   };
   customerReaction?: string;
   agentReaction?: string;
+  isDeleted?: boolean;
   intentData?: IntentData;
   createdAt: string;
 }
