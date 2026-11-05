@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { DentalPrescription, DentalPrescriptionItem, DentalPatientEMR } from '@/types/dental';
+import { apiClient } from '@/lib/api';
 import {
   FileText,
   Plus,
@@ -205,6 +206,63 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
     p.patientPhone.includes(searchQuery)
   );
 
+  // Batch Multi-Select & Delete State
+  const [selectedRxIds, setSelectedRxIds] = useState<string[]>([]);
+  const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
+  const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
+
+  const toggleSelectRx = (id: string) => {
+    setSelectedRxIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllRxSelected = filteredPrescriptions.length > 0 && filteredPrescriptions.every(rx => rx._id && selectedRxIds.includes(rx._id));
+  const isSomeRxSelected = selectedRxIds.length > 0 && !isAllRxSelected;
+
+  const toggleSelectAllRx = () => {
+    const allIds = filteredPrescriptions.map(rx => rx._id).filter(Boolean) as string[];
+    if (isAllRxSelected) {
+      setSelectedRxIds(prev => prev.filter(id => !allIds.includes(id)));
+    } else {
+      setSelectedRxIds(prev => Array.from(new Set([...prev, ...allIds])));
+    }
+  };
+
+  const handleDeleteSingleRx = async (rx: DentalPrescription) => {
+    if (!rx._id) return;
+    if (!confirm(`Delete prescription for ${rx.patientName}?`)) return;
+    try {
+      await apiClient(`/api/dental/prescriptions/${rx._id}`, { method: 'DELETE' });
+      setSelectedRxIds(prev => prev.filter(id => id !== rx._id));
+      if (viewingRx?._id === rx._id) setViewingRx(null);
+      onRefresh?.();
+    } catch (err: any) {
+      alert(`Could not delete prescription: ${err.message || 'Error'}`);
+    }
+  };
+
+  const handleBatchDeleteRx = async () => {
+    if (selectedRxIds.length === 0) return;
+    setIsSubmittingBatchDelete(true);
+    try {
+      await apiClient('/api/dental/prescriptions/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedRxIds })
+      });
+      if (viewingRx && viewingRx._id && selectedRxIds.includes(viewingRx._id)) {
+        setViewingRx(null);
+      }
+      setSelectedRxIds([]);
+      setIsBatchDeleteModalOpen(false);
+      onRefresh?.();
+    } catch (err: any) {
+      alert(`Could not delete prescriptions: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDelete(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* ── HEADER STRIP ── */}
@@ -256,80 +314,158 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
         </div>
       </div>
 
+      {/* Batch Selection Action Bar */}
+      {selectedRxIds.length > 0 && (
+        <div className="p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+          <div className="flex items-center gap-3">
+            <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+              {selectedRxIds.length} Selected
+            </span>
+            <span className="text-xs text-slate-300 hidden sm:inline">
+              {selectedRxIds.length} of {filteredPrescriptions.length} prescriptions selected
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllRx}
+              className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+            >
+              {isAllRxSelected ? 'Deselect All' : `Select All (${filteredPrescriptions.length})`}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedRxIds([])}
+              className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+            >
+              Clear Selection
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsBatchDeleteModalOpen(true)}
+              className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Selected ({selectedRxIds.length})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── PRESCRIPTIONS TABLE ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
-                <th className="py-3 px-4">Date & Time</th>
-                <th className="py-3 px-4">Patient Name & Phone</th>
-                <th className="py-3 px-4">Consultant Doctor</th>
-                <th className="py-3 px-4">Diagnosis & Chief Complaint</th>
-                <th className="py-3 px-4">Prescribed Medicines</th>
-                <th className="py-3 px-4 text-center">Actions</th>
+                <th className="py-3 pl-4 pr-1 w-10">
+                  <input
+                    type="checkbox"
+                    checked={isAllRxSelected}
+                    ref={el => {
+                      if (el) el.indeterminate = isSomeRxSelected;
+                    }}
+                    onChange={toggleSelectAllRx}
+                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                    title={isAllRxSelected ? 'Deselect all' : 'Select all'}
+                  />
+                </th>
+                <th className="py-3 px-3">Date & Time</th>
+                <th className="py-3 px-3">Patient Name & Phone</th>
+                <th className="py-3 px-3">Consultant Doctor</th>
+                <th className="py-3 px-3">Diagnosis & Chief Complaint</th>
+                <th className="py-3 px-3">Prescribed Medicines</th>
+                <th className="py-3 px-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredPrescriptions.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     No prescriptions found. Click "+ Write New Rx" to create one.
                   </td>
                 </tr>
               ) : (
-                filteredPrescriptions.map(rx => (
-                  <tr
-                    key={rx._id || `${rx.customerId}-${rx.date}`}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition"
-                  >
-                    <td className="py-3 px-4 font-mono text-slate-500 text-[11px] whitespace-nowrap">
-                      {new Date(rx.date).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric'
-                      })}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{rx.patientName}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{rx.patientPhone}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">{rx.doctorName}</div>
-                      <div className="text-[10px] text-teal-600 font-mono">Reg: {rx.doctorRegNo}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900 dark:text-white">{rx.diagnosis}</div>
-                      {rx.clinicalFindings && (
-                        <div className="text-[11px] text-slate-400 truncate max-w-xs">{rx.clinicalFindings}</div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex flex-wrap gap-1">
-                        {rx.items.map((item, idx) => (
-                          <span
-                            key={idx}
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                filteredPrescriptions.map(rx => {
+                  const rxId = rx._id || '';
+                  const isSelected = !!rxId && selectedRxIds.includes(rxId);
+                  return (
+                    <tr
+                      key={rxId || `${rx.customerId}-${rx.date}`}
+                      className={`transition ${
+                        isSelected
+                          ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-900/40'
+                      }`}
+                    >
+                      <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          disabled={!rxId}
+                          checked={isSelected}
+                          onChange={() => rxId && toggleSelectRx(rxId)}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer disabled:opacity-30"
+                        />
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-500 text-[11px] whitespace-nowrap">
+                        {new Date(rx.date).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric'
+                        })}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900 dark:text-white">{rx.patientName}</div>
+                        <div className="text-[11px] font-mono text-slate-400">{rx.patientPhone}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">{rx.doctorName}</div>
+                        <div className="text-[10px] text-teal-600 font-mono">Reg: {rx.doctorRegNo}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-900 dark:text-white">{rx.diagnosis}</div>
+                        {rx.clinicalFindings && (
+                          <div className="text-[11px] text-slate-400 truncate max-w-xs">{rx.clinicalFindings}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-wrap gap-1">
+                          {rx.items.map((item, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                            >
+                              {item.medicineName.split(' ')[0]} ({item.dosage})
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewingRx(rx)}
+                            className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900 text-teal-700 dark:text-teal-300 font-bold text-[10.5px] border border-teal-200 dark:border-teal-800 flex items-center gap-1 cursor-pointer"
                           >
-                            {item.medicineName.split(' ')[0]} ({item.dosage})
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setViewingRx(rx)}
-                          className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900 text-teal-700 dark:text-teal-300 font-bold text-[10.5px] border border-teal-200 dark:border-teal-800 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Printer className="w-3 h-3" />
-                          <span>View & Print</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                            <Printer className="w-3 h-3" />
+                            <span>View & Print</span>
+                          </button>
+                          {rx._id && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSingleRx(rx)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                              title="Delete Prescription"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -728,6 +864,58 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                 <div className="font-bold text-slate-800">{viewingRx.doctorName.split(' ')[0]} {viewingRx.doctorName.split(' ')[1]}</div>
                 <div className="text-[10px] text-slate-500">Authorized Signature & Seal</div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Confirmation Modal */}
+      {isBatchDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Delete {selectedRxIds.length} Selected Prescriptions?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Are you sure you want to permanently delete these prescription records? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+              <p className="font-semibold">Selected Prescriptions: {selectedRxIds.length}</p>
+              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
+                Deleted Rx slips will be unrecoverable from the clinic portal and print archives.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={() => setIsBatchDeleteModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={handleBatchDeleteRx}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingBatchDelete ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDelete ? 'Deleting...' : `Confirm Delete (${selectedRxIds.length})`}</span>
+              </button>
             </div>
           </div>
         </div>

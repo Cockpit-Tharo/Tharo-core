@@ -180,6 +180,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
       if (selectedPatientModal?._id === p._id || selectedPatientModal?.customerId === p.customerId) {
         setSelectedPatientModal(null);
       }
+      setSelectedPatientIds(prev => prev.filter(id => id !== (p._id || p.customerId)));
       onRefresh?.();
     } catch (err: any) {
       alert(`Could not delete patient: ${err.message}`);
@@ -208,6 +209,50 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
       return true;
     });
   }, [patients, searchQuery, selectedFilter]);
+
+  // Batch Multi-Select & Delete State
+  const [selectedPatientIds, setSelectedPatientIds] = useState<string[]>([]);
+  const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
+  const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
+
+  const toggleSelectPatient = (id: string) => {
+    setSelectedPatientIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllPatientsSelected = filteredPatients.length > 0 && filteredPatients.every(p => selectedPatientIds.includes(p._id || p.customerId));
+  const isSomePatientsSelected = selectedPatientIds.length > 0 && !isAllPatientsSelected;
+
+  const toggleSelectAllPatients = () => {
+    const allIds = filteredPatients.map(p => p._id || p.customerId);
+    if (isAllPatientsSelected) {
+      setSelectedPatientIds(prev => prev.filter(id => !allIds.includes(id)));
+    } else {
+      setSelectedPatientIds(prev => Array.from(new Set([...prev, ...allIds])));
+    }
+  };
+
+  const handleBatchDeletePatients = async () => {
+    if (selectedPatientIds.length === 0) return;
+    setIsSubmittingBatchDelete(true);
+    try {
+      await apiClient('/api/dental/patients/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedPatientIds })
+      });
+      if (selectedPatientModal && selectedPatientIds.includes(selectedPatientModal._id || selectedPatientModal.customerId)) {
+        setSelectedPatientModal(null);
+      }
+      setSelectedPatientIds([]);
+      setIsBatchDeleteModalOpen(false);
+      onRefresh?.();
+    } catch (err: any) {
+      alert(`Could not delete patients: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDelete(false);
+    }
+  };
 
   // Aggregate stats
   const stats = useMemo(() => {
@@ -317,21 +362,73 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
         </div>
       </div>
 
+      {/* Batch Selection Action Bar */}
+      {selectedPatientIds.length > 0 && (
+        <div className="p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+          <div className="flex items-center gap-3">
+            <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+              {selectedPatientIds.length} Selected
+            </span>
+            <span className="text-xs text-slate-300 hidden sm:inline">
+              {selectedPatientIds.length} of {filteredPatients.length} visible patients selected
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllPatients}
+              className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+            >
+              {isAllPatientsSelected ? 'Deselect All' : `Select All (${filteredPatients.length})`}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedPatientIds([])}
+              className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+            >
+              Clear Selection
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsBatchDeleteModalOpen(true)}
+              className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Selected ({selectedPatientIds.length})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── PATIENTS LISTING (Zero horizontal scroll, 100% viewport fit) ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
         {/* Desktop Fixed Table (Strictly 100% width, no horizontal scroll) */}
         <div className="hidden md:block w-full overflow-hidden">
           <table className="w-full table-fixed text-left text-xs border-collapse">
             <colgroup>
-              <col className="w-[22%]" />
-              <col className="w-[13%]" />
+              <col className="w-[4%]" />
               <col className="w-[20%]" />
-              <col className="w-[18%]" />
+              <col className="w-[13%]" />
+              <col className="w-[19%]" />
+              <col className="w-[17%]" />
               <col className="w-[9%]" />
               <col className="w-[18%]" />
             </colgroup>
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                <th className="py-2.5 pl-3 pr-1 w-8">
+                  <input
+                    type="checkbox"
+                    checked={isAllPatientsSelected}
+                    ref={el => {
+                      if (el) el.indeterminate = isSomePatientsSelected;
+                    }}
+                    onChange={toggleSelectAllPatients}
+                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                    title={isAllPatientsSelected ? 'Deselect all' : 'Select all'}
+                  />
+                </th>
                 <th className="py-2.5 px-3">Patient</th>
                 <th className="py-2.5 px-3">Phone</th>
                 <th className="py-2.5 px-3">Alerts</th>
@@ -343,18 +440,35 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredPatients.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     No matching patients found.
                   </td>
                 </tr>
               ) : (
-                filteredPatients.map(patient => (
-                  <tr
-                    key={patient._id || patient.customerId}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition"
-                  >
-                    {/* Patient Name */}
-                    <td className="py-2.5 px-3 truncate">
+                filteredPatients.map(patient => {
+                  const patientId = patient._id || patient.customerId;
+                  const isSelected = selectedPatientIds.includes(patientId);
+                  return (
+                    <tr
+                      key={patientId}
+                      className={`transition ${
+                        isSelected
+                          ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-900/40'
+                      }`}
+                    >
+                      {/* Checkbox */}
+                      <td className="py-2.5 pl-3 pr-1 w-8" onClick={e => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectPatient(patientId)}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        />
+                      </td>
+
+                      {/* Patient Name */}
+                      <td className="py-2.5 px-3 truncate">
                       <button
                         type="button"
                         onClick={() => setSelectedPatientModal(patient)}
@@ -492,9 +606,10 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
+                );
+              })
+            )}
+          </tbody>
           </table>
         </div>
 
@@ -503,24 +618,40 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           {filteredPatients.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">No matching patients found.</div>
           ) : (
-            filteredPatients.map(patient => (
-              <div key={patient._id || patient.customerId} className="p-3.5 space-y-2 hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPatientModal(patient)}
-                      className="font-bold text-sm text-slate-900 dark:text-white hover:text-teal-600 transition text-left cursor-pointer truncate max-w-full block"
-                    >
-                      {patient.name}
-                    </button>
-                    <div className="text-xs text-slate-400 mt-0.5 font-mono">
-                      {patient.phone}
-                      {(patient.gender || patient.age) && (
-                        <span> • {patient.gender ? patient.gender.toUpperCase().charAt(0) : ''}{patient.age ? `${patient.age}y` : ''}</span>
-                      )}
+            filteredPatients.map(patient => {
+              const patientId = patient._id || patient.customerId;
+              const isSelected = selectedPatientIds.includes(patientId);
+              return (
+                <div
+                  key={patientId}
+                  className={`p-3.5 space-y-2 transition ${
+                    isSelected ? 'bg-teal-50/60 dark:bg-teal-950/30' : 'hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectPatient(patientId)}
+                        className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPatientModal(patient)}
+                          className="font-bold text-sm text-slate-900 dark:text-white hover:text-teal-600 transition text-left cursor-pointer truncate max-w-full block"
+                        >
+                          {patient.name}
+                        </button>
+                        <div className="text-xs text-slate-400 mt-0.5 font-mono">
+                          {patient.phone}
+                          {(patient.gender || patient.age) && (
+                            <span> • {patient.gender ? patient.gender.toUpperCase().charAt(0) : ''}{patient.age ? `${patient.age}y` : ''}</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
                   <div className="shrink-0">
                     {patient.pendingDue > 0 ? (
                       <span className="font-mono font-bold text-xs text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
@@ -621,7 +752,8 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                   </button>
                 </div>
               </div>
-            ))
+            );
+          })
           )}
         </div>
       </div>
@@ -1078,6 +1210,58 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Confirmation Modal */}
+      {isBatchDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Delete {selectedPatientIds.length} Selected Patients?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Are you sure you want to remove these patient records from your clinic directory? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+              <p className="font-semibold">Selected Patients: {selectedPatientIds.length}</p>
+              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
+                Archived patients will no longer appear in search, smart appointment booking, or active rosters.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={() => setIsBatchDeleteModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={handleBatchDeletePatients}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingBatchDelete ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDelete ? 'Deleting...' : `Confirm Delete (${selectedPatientIds.length})`}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

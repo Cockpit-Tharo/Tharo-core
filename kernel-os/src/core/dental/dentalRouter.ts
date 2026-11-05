@@ -1685,6 +1685,51 @@ ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${cl
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 9c. DELETE /api/dental/invoices/:id
+// Hard delete dental invoice
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/invoices/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const invoice = await DentalInvoice.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Invoice deleted successfully' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9d. POST /api/dental/invoices/batch-delete
+// Batch delete dental invoices
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/invoices/batch-delete', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required and must not be empty' });
+    }
+
+    const objectIds = ids
+      .filter((id: any) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))
+      .map((id: string) => new mongoose.Types.ObjectId(id));
+
+    const result = await DentalInvoice.deleteMany({ _id: { $in: objectIds }, tenantId });
+    return res.status(200).json({ success: true, count: result.deletedCount, message: `Successfully deleted ${result.deletedCount} invoices` });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 10. GET /api/dental/insurance-claims
 // List corporate & TPA insurance claims with aging analysis
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2099,6 +2144,53 @@ router.delete('/patients/:id', async (req: Request, res: Response) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 12E. POST /api/dental/patients/batch-delete
+// Remove multiple patients from dental directory (soft-delete / archive)
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/patients/batch-delete', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required and must not be empty' });
+    }
+
+    const objectIds = ids
+      .filter((id: any) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))
+      .map((id: string) => new mongoose.Types.ObjectId(id));
+
+    if (objectIds.length === 0) {
+      return res.status(400).json({ error: 'No valid patient IDs provided' });
+    }
+
+    await Customer.updateMany(
+      { _id: { $in: objectIds }, tenantId },
+      {
+        $set: { isDeleted: true },
+        $pull: { tags: { $in: ['dental_patient', 'penicillin_allergy', 'diabetic', 'hypertension', 'latex_allergy'] } }
+      }
+    );
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'CLINICAL',
+      vertical: 'dental',
+      action: 'PATIENTS_BATCH_DELETED',
+      summary: `Batch removed ${objectIds.length} patients from directory.`,
+      tenantId,
+      req,
+      details: { count: objectIds.length, ids }
+    });
+
+    return res.status(200).json({ success: true, count: objectIds.length, message: `Successfully removed ${objectIds.length} patients` });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 13. GET /api/dental/prescriptions & POST /api/dental/prescriptions
 // Dental E-Prescriptions (Rx) with Drug Presets & Penicillin Allergy Cross-Check Guard
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2211,6 +2303,55 @@ router.post('/prescriptions', async (req: Request, res: Response) => {
     });
 
     return res.status(201).json({ prescription });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13b. DELETE /api/dental/prescriptions/:id
+// Hard delete dental prescription
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/prescriptions/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const prescription = await DentalPrescription.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!prescription) {
+      return res.status(404).json({ error: 'Prescription not found' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Prescription deleted successfully' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13c. POST /api/dental/prescriptions/batch-delete
+// Batch delete dental prescriptions
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/prescriptions/batch-delete', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required and must not be empty' });
+    }
+
+    const objectIds = ids
+      .filter((id: any) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))
+      .map((id: string) => new mongoose.Types.ObjectId(id));
+
+    const result = await DentalPrescription.deleteMany({ _id: { $in: objectIds }, tenantId });
+    return res.status(200).json({
+      success: true,
+      count: result.deletedCount,
+      message: `Successfully deleted ${result.deletedCount} prescriptions`
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2375,6 +2516,55 @@ router.patch('/lab-orders/:id/status', async (req: Request, res: Response) => {
 
     if (!order) return res.status(404).json({ error: 'Lab order not found' });
     return res.status(200).json({ labOrder: order });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14b. DELETE /api/dental/lab-orders/:id
+// Hard delete dental lab order
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/lab-orders/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const order = await DentalLabOrder.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!order) {
+      return res.status(404).json({ error: 'Lab order not found' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Lab order deleted successfully' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14c. POST /api/dental/lab-orders/batch-delete
+// Batch delete dental lab orders
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/lab-orders/batch-delete', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required and must not be empty' });
+    }
+
+    const objectIds = ids
+      .filter((id: any) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))
+      .map((id: string) => new mongoose.Types.ObjectId(id));
+
+    const result = await DentalLabOrder.deleteMany({ _id: { $in: objectIds }, tenantId });
+    return res.status(200).json({
+      success: true,
+      count: result.deletedCount,
+      message: `Successfully deleted ${result.deletedCount} lab orders`
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
