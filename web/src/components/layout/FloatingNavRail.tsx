@@ -163,7 +163,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
+        className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 mr-3 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
           isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
         } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative overflow-hidden`}
       >
