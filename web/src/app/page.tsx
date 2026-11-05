@@ -26,6 +26,7 @@ import { ClientResolutionAlertBanner } from '@/components/notifications/ClientRe
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { BranchProvider, useBranch } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
+import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { getVerticalConfig } from '@/config/verticals';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import {
@@ -317,7 +318,7 @@ function HomeContent() {
     }
   }, []);
 
-  // 45° Diagonal Slide Transition with W3C View Transitions API
+  // Theme Switcher: Instantaneous zero-lag toggle on mobile, smooth transition on desktop
   const handleToggleTheme = () => {
     const willBeDark = !isDarkMode;
 
@@ -336,16 +337,19 @@ function HomeContent() {
     };
 
     const doc = document as any;
-    // Fallback if browser doesn't support View Transitions or user prefers reduced motion
-    if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const isMobile = typeof window !== 'undefined' && (
+      window.innerWidth < 1024 ||
+      window.matchMedia('(pointer: coarse)').matches
+    );
+
+    // Bypass View Transitions on mobile touch screens to eliminate dropped frames & lag
+    if (isMobile || !doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       applyTheme();
       return;
     }
 
     doc.startViewTransition(() => {
-      flushSync(() => {
-        applyTheme();
-      });
+      applyTheme();
     });
   };
 
@@ -509,7 +513,10 @@ function HomeContent() {
       isDarkMode 
         ? 'dark bg-[#090d16] text-slate-100' 
         : 'bg-[#f8fafc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-50 via-[#f8fafc] to-[#eef2f7] text-[#111b21]'
-    } font-sans antialiased transition-colors duration-300 relative`}>
+    } font-sans antialiased transition-colors duration-150 relative`}>
+      {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
+      <MobilePullToRefresh onRefresh={() => fetchTenantData(true)} />
+
       {/* Subtle Studio UI Ambient Diffusion Lighting (Tactile Clean / Studio UI) */}
       <div className="pointer-events-none absolute -top-32 left-1/4 w-[500px] h-[250px] rounded-full bg-emerald-500/4 dark:bg-emerald-500/8 blur-[100px]" />
       <div className="pointer-events-none absolute -bottom-32 right-1/4 w-[500px] h-[250px] rounded-full bg-indigo-500/4 dark:bg-indigo-500/8 blur-[100px]" />

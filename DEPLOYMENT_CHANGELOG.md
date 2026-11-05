@@ -865,6 +865,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 46. Mobile Browser Pull-Down Refresh & Zero-Lag Theme Switcher
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Mobile Browser Pull-to-Refresh & In-App Pull Controller (`globals.css`, `MobilePullToRefresh.tsx`, `page.tsx`)**:
+    * Enabled `overflow-y: auto; overscroll-behavior-y: auto;` on mobile `<1024px` viewports in `globals.css` (retaining desktop window lock), allowing Chromium/Brave Android and Safari iOS to trigger native pull-to-refresh.
+    * Created `MobilePullToRefresh.tsx` controller with progressive elastic damping curve, rotating refresh indicator, and haptic feedback (`navigator.vibrate`). Dragging down from the top of the chat list or dashboard refreshes tenant data and chat feeds, while pulling firmly triggers a full browser reload.
+  * **Instantaneous Zero-Lag Theme Toggle on Mobile (`globals.css`, `page.tsx`)**:
+    * Eliminated main-thread blocking by removing `flushSync` and bypassing heavy full-viewport `clip-path` polygon View Transitions on mobile viewports (`isMobile || window.matchMedia('(pointer: coarse)').matches`).
+    * Disabled CSS `::view-transition` clip-path keyframe animations on mobile touch screens, allowing the theme to switch in a single 16ms frame with zero stutter, frame drops, or GPU throttling.
+* **Why it was added**:
+  * Fixed unresponsiveness when trying to refresh on mobile phone browsers by swiping down.
+  * Eliminated noticeable jank and lag when toggling light/dark mode on mobile phones.
+* **Decision Rationale**:
+  * Mobile phone GPUs struggle with full-screen polygon clip-path transitions during concurrent React DOM re-renders; bypassing them on mobile produces a clean, instant, native-app feel.
+  * Combining native browser overscroll enablement with an in-app pull-to-refresh controller ensures pull-to-refresh works across all mobile browsers and installed PWAs.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
