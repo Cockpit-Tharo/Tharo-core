@@ -31,7 +31,16 @@ import {
   Trash2,
   UserX,
   Ban,
-  ShieldCheck
+  ShieldCheck,
+  CornerUpLeft,
+  Copy,
+  Forward,
+  CheckSquare,
+  Smile,
+  ThumbsUp,
+  Heart,
+  Frown,
+  Hand
 } from 'lucide-react';
 import { SnippetsModal } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -41,7 +50,24 @@ import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 import { CallCustomerModal } from './CallCustomerModal';
 import { EditProfileModal } from './EditProfileModal';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { ForwardMessageModal } from './ForwardMessageModal';
 import { RoleGuard } from '../auth/RoleGuard';
+
+const REACTION_OPTIONS = [
+  { id: 'like', label: 'Like', Icon: ThumbsUp, color: 'text-amber-500 fill-amber-500' },
+  { id: 'love', label: 'Love', Icon: Heart, color: 'text-rose-500 fill-rose-500' },
+  { id: 'laugh', label: 'Laugh', Icon: Smile, color: 'text-amber-500' },
+  { id: 'wow', label: 'Surprised', Icon: Sparkles, color: 'text-amber-500' },
+  { id: 'sad', label: 'Sad', Icon: Frown, color: 'text-blue-500' },
+  { id: 'pray', label: 'Thanks', Icon: Hand, color: 'text-amber-500' },
+];
+
+const renderReactionIcon = (reactionId: string, className = 'w-3 h-3') => {
+  const opt = REACTION_OPTIONS.find(o => o.id === reactionId);
+  if (!opt) return null;
+  const { Icon, color } = opt;
+  return <Icon className={`${className} ${color}`} />;
+};
 
 interface ChatsViewProps {
   tenant: Tenant | null;
@@ -165,6 +191,221 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     } finally {
       setIsActionLoading(false);
     }
+  };
+
+  // Message Interactive Features (Reactions, Reply, Multi-Select, Forward, Touch Swipe)
+  const [bubbleMenuMessageId, setBubbleMenuMessageId] = useState<string | null>(null);
+  const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
+  const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
+  const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
+  const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
+  const [isForwardingLoading, setIsForwardingLoading] = useState<boolean>(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+
+  // Touch Swipe State (Mobile phone browser swipe-to-reply)
+  const [swipingMessageId, setSwipingMessageId] = useState<string | null>(null);
+  const [swipeDistance, setSwipeDistance] = useState<number>(0);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Close menus/pickers when clicking outside
+  useEffect(() => {
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        !target.closest('.message-bubble-menu') &&
+        !target.closest('.message-reaction-picker') &&
+        !target.closest('.message-menu-trigger') &&
+        !target.closest('.message-reaction-trigger')
+      ) {
+        setBubbleMenuMessageId(null);
+        setReactionPickerMessageId(null);
+      }
+    };
+    document.addEventListener('click', handleDocumentClick);
+    return () => document.removeEventListener('click', handleDocumentClick);
+  }, []);
+
+  // Reset interactive states when active customer changes
+  useEffect(() => {
+    setReplyingToMessage(null);
+    setIsSelectionMode(false);
+    setSelectedMessageIds([]);
+    setBubbleMenuMessageId(null);
+    setReactionPickerMessageId(null);
+  }, [activeCustomer?._id]);
+
+  const handleSetReply = (m: Message) => {
+    setReplyingToMessage(m);
+    setTimeout(() => {
+      const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
+      if (textarea) textarea.focus();
+    }, 100);
+  };
+
+  const scrollToQuotedMessage = (messageId?: string) => {
+    if (!messageId) return;
+    const el = document.getElementById(`msg-${messageId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMessageId(messageId);
+      setTimeout(() => {
+        setHighlightedMessageId(null);
+      }, 1800);
+    } else {
+      showToast('Original quoted message is further up in history.');
+    }
+  };
+
+  const handleSendReaction = async (messageId: string, reactionId: string) => {
+    const currentStatus = get24HourStatus();
+    if (!currentStatus.isOpen) {
+      showToast('Reactions can only be sent when the 24-hour customer window is active.', 'error');
+      setReactionPickerMessageId(null);
+      return;
+    }
+    if (!activeCustomer || !tenant) return;
+
+    const msg = messages.find(item => item._id === messageId);
+    const currentReaction = msg?.agentReaction;
+    const newReaction = currentReaction === reactionId ? '' : reactionId;
+
+    // Optimistic update
+    setMessages(prev => prev.map(item => item._id === messageId ? { ...item, agentReaction: newReaction || undefined } : item));
+    setReactionPickerMessageId(null);
+
+    try {
+      const url = tenant
+        ? `/api/customers/${activeCustomer._id}/messages/${messageId}/react?tenantId=${tenant.id}`
+        : `/api/customers/${activeCustomer._id}/messages/${messageId}/react`;
+      await apiClient(url, {
+        method: 'POST',
+        body: JSON.stringify({ reaction: newReaction })
+      });
+      showToast(newReaction ? 'Reaction sent.' : 'Reaction removed.');
+    } catch (err: any) {
+      // Revert optimistic update
+      setMessages(prev => prev.map(item => item._id === messageId ? { ...item, agentReaction: currentReaction } : item));
+      showToast(err.message || 'Failed to send reaction.', 'error');
+    }
+  };
+
+  const handleDeleteSingleMessage = async (messageId: string) => {
+    if (!activeCustomer || !tenant) return;
+    try {
+      const url = tenant
+        ? `/api/customers/${activeCustomer._id}/messages/${messageId}?tenantId=${tenant.id}`
+        : `/api/customers/${activeCustomer._id}/messages/${messageId}`;
+      await apiClient(url, { method: 'DELETE' });
+      setMessages(prev => prev.filter(item => item._id !== messageId));
+      showToast('Message deleted.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete message.', 'error');
+    }
+  };
+
+  const handleCopyMessage = (text: string) => {
+    navigator.clipboard.writeText(text);
+    showToast('Copied to clipboard.');
+  };
+
+  const toggleSelectMessage = (msgId: string) => {
+    setSelectedMessageIds(prev => 
+      prev.includes(msgId) ? prev.filter(id => id !== msgId) : [...prev, msgId]
+    );
+  };
+
+  const handleCopySelectedMessages = () => {
+    const selectedMsgs = messages.filter(item => selectedMessageIds.includes(item._id));
+    const fullText = selectedMsgs.map(m => {
+      const time = new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const sender = m.direction === 'outbound' ? 'You' : (activeCustomer?.name || 'Customer');
+      return `[${time}] ${sender}: ${m.content}`;
+    }).join('\n\n');
+
+    navigator.clipboard.writeText(fullText);
+    showToast(`${selectedMsgs.length} message(s) copied.`);
+    setIsSelectionMode(false);
+    setSelectedMessageIds([]);
+  };
+
+  const handleDeleteSelectedMessages = async () => {
+    if (selectedMessageIds.length === 0 || !activeCustomer || !tenant) return;
+    if (!confirm(`Delete ${selectedMessageIds.length} selected message(s)?`)) return;
+
+    try {
+      for (const msgId of selectedMessageIds) {
+        const url = tenant
+          ? `/api/customers/${activeCustomer._id}/messages/${msgId}?tenantId=${tenant.id}`
+          : `/api/customers/${activeCustomer._id}/messages/${msgId}`;
+        await apiClient(url, { method: 'DELETE' });
+      }
+      setMessages(prev => prev.filter(item => !selectedMessageIds.includes(item._id)));
+      showToast(`${selectedMessageIds.length} message(s) deleted.`);
+      setIsSelectionMode(false);
+      setSelectedMessageIds([]);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete messages.', 'error');
+    }
+  };
+
+  const handleForwardToCustomer = async (targetCustomer: Customer) => {
+    if (!forwardingMessages || forwardingMessages.length === 0 || !tenant) return;
+    setIsForwardingLoading(true);
+    try {
+      for (const msg of forwardingMessages) {
+        await apiClient('/api/messages/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            tenantId: tenant.id,
+            customerId: targetCustomer._id,
+            to: targetCustomer.phone,
+            customText: msg.content
+          })
+        });
+      }
+      showToast(`Forwarded to ${targetCustomer.name || targetCustomer.phone}.`);
+      setForwardingMessages(null);
+      setIsSelectionMode(false);
+      setSelectedMessageIds([]);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to forward message.', 'error');
+    } finally {
+      setIsForwardingLoading(false);
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent, msgId: string) => {
+    if (isSelectionMode) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY
+    };
+    setSwipingMessageId(msgId);
+    setSwipeDistance(0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent, msgId: string) => {
+    if (!touchStartRef.current || swipingMessageId !== msgId || isSelectionMode) return;
+    const deltaX = e.touches[0].clientX - touchStartRef.current.x;
+    const deltaY = e.touches[0].clientY - touchStartRef.current.y;
+
+    if (Math.abs(deltaX) > Math.abs(deltaY) && deltaX > 0) {
+      const distance = Math.min(deltaX * 0.7, 75);
+      setSwipeDistance(distance);
+    }
+  };
+
+  const handleTouchEnd = (m: Message) => {
+    if (swipeDistance > 45 && !isSelectionMode) {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(15); } catch {}
+      }
+      handleSetReply(m);
+    }
+    setSwipingMessageId(null);
+    setSwipeDistance(0);
+    touchStartRef.current = null;
   };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -448,14 +689,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     setIsSending(true);
     setSendError(null);
     const content = inputText.trim();
+    const currentReply = replyingToMessage;
     setInputText('');
+    setReplyingToMessage(null);
+
+    const replyPayload = currentReply ? {
+      messageId: currentReply._id,
+      content: currentReply.content,
+      senderName: currentReply.direction === 'outbound' ? 'You' : (activeCustomer.name || activeCustomer.phone),
+      direction: currentReply.direction
+    } : undefined;
 
     try {
       if (isInternalNote) {
         // Post internal note
         await apiClient(`/api/customers/${activeCustomer._id}/notes?tenantId=${tenant.id}`, {
           method: 'POST',
-          body: JSON.stringify({ content, note: content, tenantId: tenant.id }),
+          body: JSON.stringify({
+            content,
+            note: content,
+            tenantId: tenant.id,
+            replyTo: replyPayload
+          }),
         });
       } else {
         // Send WhatsApp outbound message
@@ -466,6 +721,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             customerId: activeCustomer._id,
             to: activeCustomer.phone,
             customText: content,
+            replyTo: replyPayload,
+            replyToMessageId: currentReply?._id
           }),
         });
         onRefreshWallet();
@@ -850,6 +1107,22 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
                     {isInternal ? (
                       <div className="max-w-md mx-auto p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 rounded-xl shadow-xs text-xs">
+                        {m.replyTo && (
+                          <div
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              scrollToQuotedMessage(m.replyTo!.messageId);
+                            }}
+                            className="mb-1.5 p-1.5 rounded-lg border-l-4 border-amber-600 bg-amber-100/70 dark:bg-amber-900/40 text-[11px] leading-tight cursor-pointer"
+                          >
+                            <div className="font-bold text-amber-800 dark:text-amber-200">
+                              {m.replyTo.senderName || 'Staff Agent'}
+                            </div>
+                            <div className="truncate text-amber-900/80 dark:text-amber-300">
+                              {m.replyTo.content}
+                            </div>
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
                           <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                           <span>Internal Note (Team only)</span>
@@ -860,20 +1133,249 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap">{m.content}</p>
                       </div>
                     ) : (
-                      <div className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}>
+                      <div
+                        id={`msg-${m._id}`}
+                        className={`flex items-center gap-1.5 group relative transition-all duration-150 ${
+                          isOutbound ? 'justify-end' : 'justify-start'
+                        } ${
+                          selectedMessageIds.includes(m._id)
+                            ? 'bg-[#008069]/10 dark:bg-emerald-500/15 -mx-4 px-4 py-1.5 rounded-xl'
+                            : ''
+                        }`}
+                        onClick={() => {
+                          if (isSelectionMode) {
+                            toggleSelectMessage(m._id);
+                          }
+                        }}
+                      >
+                        {/* Selection Checkbox */}
+                        {isSelectionMode && (
+                          <div
+                            className={`shrink-0 cursor-pointer ${isOutbound ? 'order-last pl-1' : 'order-first pr-1'}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectMessage(m._id);
+                            }}
+                          >
+                            <div
+                              className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${
+                                selectedMessageIds.includes(m._id)
+                                  ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                                  : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#202c33]'
+                              }`}
+                            >
+                              {selectedMessageIds.includes(m._id) && (
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Reaction Picker Button (Smile Icon on Hover, WhatsApp Web Style) */}
+                        {!isSelectionMode && (
+                          <div className={`relative flex items-center shrink-0 ${isOutbound ? 'order-first' : 'order-last'}`}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBubbleMenuMessageId(null);
+                                setReactionPickerMessageId(reactionPickerMessageId === m._id ? null : m._id);
+                              }}
+                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${
+                                reactionPickerMessageId === m._id ? 'opacity-100 ring-2 ring-[#008069]' : 'opacity-0 group-hover:opacity-100'
+                              }`}
+                              title="React to message"
+                            >
+                              <Smile className="w-4 h-4" />
+                            </button>
+
+                            {/* Floating Reaction Bar (Quick 6 WhatsApp Reactions) */}
+                            {reactionPickerMessageId === m._id && (
+                              <div
+                                className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200 dark:border-[#374248] flex items-center gap-1.5 animate-in fade-in zoom-in-95 -top-10 ${
+                                  isOutbound ? 'right-0' : 'left-0'
+                                }`}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => handleSendReaction(m._id, id)}
+                                    className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] hover:scale-125 transition-transform cursor-pointer"
+                                    title={label}
+                                  >
+                                    <Icon className={`w-4 h-4 ${color}`} />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Swipe Reply Gesture Visual Curve Icon (Mobile touch) */}
+                        {swipingMessageId === m._id && swipeDistance > 0 && (
+                          <div
+                            className="absolute left-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-10"
+                            style={{
+                              opacity: Math.min(swipeDistance / 40, 1),
+                              transform: `translateY(-50%) scale(${Math.min(0.6 + (swipeDistance / 90), 1)})`
+                            }}
+                          >
+                            <CornerUpLeft className="w-4 h-4" />
+                          </div>
+                        )}
+
+                        {/* Message Bubble */}
                         <div
-                          className={`max-w-[70%] p-2.5 rounded-lg shadow-xs text-xs leading-relaxed relative ${
+                          onTouchStart={(e) => handleTouchStart(e, m._id)}
+                          onTouchMove={(e) => handleTouchMove(e, m._id)}
+                          onTouchEnd={() => handleTouchEnd(m)}
+                          style={
+                            swipingMessageId === m._id && swipeDistance > 0
+                              ? { transform: `translateX(${swipeDistance}px)` }
+                              : undefined
+                          }
+                          className={`max-w-[80%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${
                             isOutbound
                               ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
                               : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
+                          } ${
+                            highlightedMessageId === m._id
+                              ? 'ring-2 ring-[#008069] ring-offset-2 animate-pulse'
+                              : ''
                           }`}
                         >
+                          {/* Quoted Message (if this message is a reply) */}
+                          {m.replyTo && (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                scrollToQuotedMessage(m.replyTo!.messageId);
+                              }}
+                              className={`mb-2 p-1.5 rounded-lg border-l-4 text-[11px] leading-snug cursor-pointer select-none transition ${
+                                isOutbound
+                                  ? 'bg-black/5 dark:bg-black/25 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-black/10'
+                                  : 'bg-slate-100 dark:bg-[#182229] border-teal-600 dark:border-teal-400 text-slate-800 dark:text-slate-200 hover:bg-slate-200/70'
+                              }`}
+                            >
+                              <div className="font-bold text-[10.5px] text-[#008069] dark:text-emerald-400 truncate mb-0.5">
+                                {m.replyTo.senderName || (m.replyTo.direction === 'outbound' ? 'You' : activeCustomer.name || activeCustomer.phone)}
+                              </div>
+                              <div className="truncate text-slate-600 dark:text-slate-300 text-[10.5px]">
+                                {m.replyTo.content}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Top-Right Dropdown Arrow Button (WhatsApp Web Style) */}
+                          {!isSelectionMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactionPickerMessageId(null);
+                                setBubbleMenuMessageId(bubbleMenuMessageId === m._id ? null : m._id);
+                              }}
+                              className={`message-menu-trigger absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 ${
+                                bubbleMenuMessageId === m._id
+                                  ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
+                                  : 'opacity-0 group-hover/bubble:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+                              }`}
+                              title="Message options"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
+                          {/* Top-Right Dropdown Menu */}
+                          {bubbleMenuMessageId === m._id && (
+                            <div
+                              className="message-bubble-menu absolute right-1 top-6 w-44 bg-white dark:bg-[#202c33] border border-slate-200 dark:border-[#374248] rounded-xl shadow-2xl py-1 z-40 text-xs animate-in fade-in zoom-in-95 overflow-hidden"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  handleSetReply(m);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                              >
+                                <CornerUpLeft className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
+                                <span>Reply</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  setReactionPickerMessageId(m._id);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                              >
+                                <Smile className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
+                                <span>React to message</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  setForwardingMessages([m]);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                              >
+                                <Forward className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
+                                <span>Forward</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  handleCopyMessage(m.content);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
+                                <span>Copy</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  setIsSelectionMode(true);
+                                  setSelectedMessageIds([m._id]);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                              >
+                                <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
+                                <span>Select message</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBubbleMenuMessageId(null);
+                                  handleDeleteSingleMessage(m._id);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer text-left border-t border-slate-100 dark:border-[#374248]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          )}
+
                           {!isOutbound && m.senderType && m.senderType !== 'customer' && (
                             <div className="text-[10px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
                               {m.senderType.toUpperCase()}
                             </div>
                           )}
-                          <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                          <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>
+
                           <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] dark:text-[#8696a0] font-mono select-none">
                             <span>
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -890,6 +1392,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               </span>
                             )}
                           </div>
+
+                          {/* Reaction Badge on Bottom Corner (WhatsApp Style) */}
+                          {(m.agentReaction || m.customerReaction) && (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (m.agentReaction) handleSendReaction(m._id, m.agentReaction);
+                              }}
+                              className="absolute -bottom-2.5 right-2 bg-white dark:bg-[#202c33] border border-slate-200 dark:border-[#374248] rounded-full px-1.5 py-0.5 shadow-2xs flex items-center gap-1 cursor-pointer select-none hover:scale-105 transition"
+                              title={m.agentReaction ? 'Click to remove reaction' : 'Reaction'}
+                            >
+                              {m.customerReaction && renderReactionIcon(m.customerReaction, 'w-3 h-3')}
+                              {m.agentReaction && renderReactionIcon(m.agentReaction, 'w-3 h-3')}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1032,7 +1549,32 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </button>
                 </div>
               </div>
-            ) : isInternalNote ? (
+            ) : (
+              <>
+                {/* ── Docked WhatsApp Reply Preview Banner ── */}
+                {replyingToMessage && (
+                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-[#1f2c34] border-l-4 border-[#008069] rounded-t-xl border-t border-r border-[#d1d7db] dark:border-[#2a3942] shadow-xs mb-1 animate-in slide-in-from-bottom-2">
+                    <div className="min-w-0 flex-1 pr-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#008069] dark:text-emerald-400">
+                        <CornerUpLeft className="w-3.5 h-3.5" />
+                        <span>{replyingToMessage.direction === 'outbound' ? 'You' : (activeCustomer.name || activeCustomer.phone)}</span>
+                      </div>
+                      <p className="text-xs text-[#54656f] dark:text-[#aebac1] truncate mt-0.5">
+                        {replyingToMessage.content}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingToMessage(null)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#2a3942] transition cursor-pointer"
+                      title="Cancel reply"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {isInternalNote ? (
               /* ── Case 2: Private Internal Team Note Composer ── */
               <div className="space-y-2 animate-in fade-in duration-200">
                 <div className="flex items-center justify-between px-1 text-xs">
@@ -1143,6 +1685,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 </form>
               </div>
             )}
+          </>
+        )}
 
             {/* Native WhatsApp Mobile Bottom Bezel Chin */}
             <div className="h-5 sm:h-6 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />
@@ -1332,6 +1876,76 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           }
         />
       )}
+
+      {/* ── Selection Mode Action Bar (WhatsApp Web Style) ── */}
+      {isSelectionMode && (
+        <div className="fixed sm:absolute inset-x-0 bottom-0 bg-white/95 dark:bg-[#202c33]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#374248] p-3 flex items-center justify-between z-40 shadow-2xl animate-in slide-in-from-bottom duration-150">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSelectionMode(false);
+                setSelectedMessageIds([]);
+              }}
+              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-500 dark:text-slate-400 transition cursor-pointer"
+              title="Cancel selection"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#e9edef]">
+              {selectedMessageIds.length} selected
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={selectedMessageIds.length === 0}
+              onClick={handleCopySelectedMessages}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#374248] hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              title="Copy selected"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={selectedMessageIds.length === 0}
+              onClick={() => {
+                const selectedMsgs = messages.filter(item => selectedMessageIds.includes(item._id));
+                setForwardingMessages(selectedMsgs);
+              }}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#374248] hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              title="Forward selected"
+            >
+              <Forward className="w-3.5 h-3.5" />
+              <span>Forward</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={selectedMessageIds.length === 0}
+              onClick={handleDeleteSelectedMessages}
+              className="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              title="Delete selected"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Forward Message Modal ── */}
+      <ForwardMessageModal
+        isOpen={forwardingMessages !== null}
+        messages={forwardingMessages || []}
+        customers={customers}
+        onClose={() => setForwardingMessages(null)}
+        onForward={handleForwardToCustomer}
+        isLoading={isForwardingLoading}
+      />
 
       {/* ── Toast Floating Notice ── */}
       {toastNotice && (

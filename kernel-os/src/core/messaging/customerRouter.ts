@@ -481,6 +481,89 @@ router.delete('/:id/messages', async (req: Request, res: Response) => {
   }
 });
 
+// ── 5b. POST /api/customers/:id/messages/:messageId/react : Message Reaction ─
+router.post('/:id/messages/:messageId/react', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true }
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    // Validate 24-hour customer window
+    const lastInboundMsg = await Message.findOne({
+      tenantId,
+      customerId: customer._id,
+      direction: 'inbound',
+      isDeleted: { $ne: true }
+    }).sort({ createdAt: -1 });
+
+    const lastInboundTime = lastInboundMsg ? new Date(lastInboundMsg.createdAt).getTime() : 0;
+    const isWindowOpen = Date.now() - lastInboundTime < 24 * 60 * 60 * 1000;
+
+    if (!isWindowOpen) {
+      return res.status(400).json({
+        error: 'Customer 24-hour service window is closed. Reactions can only be dispatched during an active 24h window.',
+        code: 'WINDOW_CLOSED'
+      });
+    }
+
+    const { reaction } = req.body;
+    const updated = await Message.findOneAndUpdate(
+      { _id: req.params.messageId, customerId: customer._id, tenantId },
+      { $set: { agentReaction: reaction || null } },
+      { new: true }
+    );
+
+    if (!updated) return res.status(404).json({ error: 'Message not found.' });
+
+    await broadcastRealtimeEvent(tenantId, 'message:reaction', {
+      customerId: customer._id,
+      messageId: updated._id,
+      agentReaction: updated.agentReaction
+    });
+
+    return res.status(200).json({ success: true, message: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 5c. DELETE /api/customers/:id/messages/:messageId : Delete Single Message ─
+router.delete('/:id/messages/:messageId', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const deleted = await Message.findOneAndUpdate(
+      { _id: req.params.messageId, customerId: req.params.id, tenantId },
+      { $set: { isDeleted: true, deletedAt: new Date() } },
+      { new: true }
+    );
+
+    if (!deleted) return res.status(404).json({ error: 'Message not found.' });
+
+    await broadcastRealtimeEvent(tenantId, 'message:deleted', {
+      customerId: req.params.id,
+      messageId: deleted._id
+    });
+
+    return res.status(200).json({ success: true, messageId: deleted._id });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 5b. PUT /api/customers/:id/block : Toggle Block / Unblock ────────────────
 router.put('/:id/block', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
@@ -692,7 +775,9 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
       isInternalNote: true,
       messageType: 'text',
       status: 'sent',
-      content: content.trim()
+      content: content.trim(),
+      contextMessageId: req.body.replyTo?.messageId,
+      replyTo: req.body.replyTo
     });
 
     await broadcastRealtimeEvent(tenantId, 'message:new', {

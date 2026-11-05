@@ -778,6 +778,44 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 43. WhatsApp-Native Message Reactions (24h Window Guard), Top-Right Chevron Contextual Menu, Swipe-to-Reply, Quoted Message Threading, Multi-Select & Forwarding
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Top-Right Bubble Chevron Contextual Menu (`ChatsView.tsx`)**:
+    * Integrated a circular down chevron button into the top-right corner of every message bubble (hover on desktop, always accessible on touch).
+    * Clicking the chevron opens an authentic WhatsApp Web contextual action menu:
+      1. *Reply*: Activates quoted reply composer mode for the selected message.
+      2. *React to message*: Opens the 6-reaction floating emoji bar.
+      3. *Forward*: Opens contact picker to forward the message to any contact.
+      4. *Copy*: Copies message content to clipboard with instant toast notification.
+      5. *Select message*: Activates multi-message selection mode with checkboxes.
+      6. *Delete*: Deletes message from conversation with soft-delete backend persistence.
+  * **Message Reactions Engine with 24-Hour Window Enforcement (`Message.ts`, `customerRouter.ts`, `ChatsView.tsx`)**:
+    * Implemented floating quick reaction picker featuring 6 standard reactions (Like, Love, Laugh, Surprised, Sad, Thanks) positioned above the bubble.
+    * Added REST endpoint `POST /api/customers/:id/messages/:messageId/react` with strict 24-hour customer care window verification (`WINDOW_CLOSED`). Reactions are only dispatched when the customer session window is active.
+    * Added interactive reaction badges anchored to the bottom-right corner of message bubbles with count and toggle/remove capability.
+  * **Quoted Message Threading & Smooth Scroll (`Message.ts`, `smartInterceptor.ts`, `ChatsView.tsx`)**:
+    * Added `replyTo` schema metadata (`messageId`, `content`, `senderName`, `direction`) stored on `Message` documents.
+    * Created docked reply preview banner above the composer input bar with sender attribution, message snippet, and dismiss button.
+    * Outbound replies display a styled quote box at the top of the bubble with a left accent bar. Clicking the quote box smoothly scrolls to the original message and triggers a highlight ring pulse.
+  * **Phone Browser Swipe-to-Reply Gesture (`ChatsView.tsx`)**:
+    * Implemented touch gesture handlers (`onTouchStart`, `onTouchMove`, `onTouchEnd`) on mobile and touch browser viewports.
+    * Swiping a message bubble horizontally translates the bubble and reveals an animated curved reply arrow with haptic vibration feedback (`navigator.vibrate`) upon passing the 45px threshold, automatically focusing the composer.
+  * **Multi-Message Selection Mode & Bottom Action Bar (`ChatsView.tsx`)**:
+    * Added selection checkboxes beside each message bubble when selection mode is active.
+    * Added floating WhatsApp-style bottom action toolbar showing selected count, batch copy (formatted with timestamps), batch forward, and batch delete with confirmation dialog.
+  * **Forward Message Modal (`ForwardMessageModal.tsx`)**:
+    * Created dedicated forward modal with contact search, snippet preview, and direct WhatsApp dispatch to selected recipient.
+* **Why it was added**:
+  * Delivers 1:1 parity with the authentic WhatsApp Web and mobile interaction model, eliminating staff training friction and allowing seamless message quoting, reactions, and forward workflows.
+  * Enforces Meta WhatsApp Business API compliance by restricting outbound reactions to open 24-hour customer windows.
+* **Decision Rationale**:
+  * Vector SVG icons for reactions ensure crisp rendering on all retina displays while strictly adhering to system zero-emoji guidelines.
+  * Client-side swipe gesture tracking with CSS hardware-accelerated transforms guarantees smooth 60fps gesture response without third-party gesture libraries.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -63,6 +63,12 @@ export interface ISendMessageOptions {
   mediaType?: 'image' | 'video' | 'document';
   interactive?: IInteractivePayload;
   replyToMessageId?: string;
+  replyTo?: {
+    messageId?: string;
+    content?: string;
+    senderName?: string;
+    direction?: 'inbound' | 'outbound';
+  };
   senderRole?: string;
   userRole?: string;
 }
@@ -402,7 +408,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     status: 'sent',
     content: finalContent,
     mediaUrl,
-    whatsappMessageId: wamid
+    whatsappMessageId: wamid,
+    contextMessageId: options.replyToMessageId || options.replyTo?.messageId,
+    replyTo: options.replyTo
   });
 
   // 6. Atomically deduct Wallet Balance with ACID ledger entry if sent as paid template

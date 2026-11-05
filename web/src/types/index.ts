@@ -65,6 +65,15 @@ export interface Message {
   status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
   content: string;
   whatsappMessageId?: string;
+  contextMessageId?: string;
+  replyTo?: {
+    messageId: string;
+    content: string;
+    senderName?: string;
+    direction?: 'inbound' | 'outbound';
+  };
+  customerReaction?: string;
+  agentReaction?: string;
   intentData?: IntentData;
   createdAt: string;
 }
