@@ -719,7 +719,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <span className="hidden sm:inline">Call</span>
               </button>
 
-              {/* 3-Dot Options Dropdown (Edit Profile, Delete Contact, Delete Chat, Block) */}
+              {/* 3-Dot Options Dropdown (WhatsApp-Inspired Clean Geometry) */}
               <div className="relative">
                 <button
                   type="button"
@@ -729,7 +729,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       ? 'bg-slate-100 dark:bg-[#2a3942] text-[#111b21] dark:text-white border-[#d1d7db] dark:border-[#374248]'
                       : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
                   }`}
-                  title="More conversation options"
+                  title="More options"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -740,92 +740,84 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       className="fixed inset-0 z-40"
                       onClick={() => setIsActionMenuOpen(false)}
                     />
-                    <div className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-[#374248] rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                      {/* 1. Edit Profile */}
+                    <div className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-[#202c33] border border-slate-200/80 dark:border-[#374248] rounded-2xl shadow-2xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 overflow-hidden">
+                      {/* 1. Contact info (Toggle Profile Drawer) */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionMenuOpen(false);
+                          setIsDrawerOpen(prev => !prev);
+                        }}
+                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
+                      >
+                        <Info className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                        <span>Contact info</span>
+                      </button>
+
+                      {/* 2. Edit profile */}
                       <button
                         type="button"
                         onClick={() => {
                           setIsActionMenuOpen(false);
                           setIsEditProfileOpen(true);
                         }}
-                        className="w-full px-3 py-2 text-xs font-medium text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#111b21] flex items-center gap-2.5 transition text-left cursor-pointer"
+                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
                       >
-                        <Pencil className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Edit Profile</span>
+                        <Pencil className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                        <span>Edit profile</span>
                       </button>
 
-                      <div className="h-px bg-slate-100 dark:bg-[#374248] my-1" />
-
-                      {/* 2. Delete Chat */}
+                      {/* 3. Delete chat */}
                       <button
                         type="button"
                         onClick={() => {
                           setIsActionMenuOpen(false);
                           setIsDeleteChatOpen(true);
                         }}
-                        className="w-full px-3 py-2 text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 flex items-center gap-2.5 transition text-left cursor-pointer"
+                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Chat</span>
+                        <Trash2 className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                        <span>Delete chat</span>
                       </button>
 
-                      {/* 3. Block / Unblock Contact */}
+                      {/* 4. Block / Unblock Contact */}
                       <button
                         type="button"
                         onClick={() => {
                           setIsActionMenuOpen(false);
                           setIsBlockModalOpen(true);
                         }}
-                        className={`w-full px-3 py-2 text-xs font-medium flex items-center gap-2.5 transition text-left cursor-pointer ${
-                          activeCustomer.optOut
-                            ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                            : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                        }`}
+                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
                       >
                         {activeCustomer.optOut ? (
                           <>
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Unblock Contact</span>
+                            <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                            <span>Unblock</span>
                           </>
                         ) : (
                           <>
-                            <Ban className="w-3.5 h-3.5" />
-                            <span>Block Contact</span>
+                            <Ban className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                            <span>Block</span>
                           </>
                         )}
                       </button>
 
-                      <div className="h-px bg-slate-100 dark:bg-[#374248] my-1" />
-
-                      {/* 4. Delete Contact */}
+                      {/* 5. Delete Contact */}
                       <button
                         type="button"
                         onClick={() => {
                           setIsActionMenuOpen(false);
                           setIsDeleteContactOpen(true);
                         }}
-                        className="w-full px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2.5 transition text-left cursor-pointer"
+                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
                       >
-                        <UserX className="w-3.5 h-3.5" />
-                        <span>Delete Contact</span>
+                        <UserX className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
+                        <span>Delete contact</span>
                       </button>
                     </div>
                   </>
                 )}
               </div>
-
-              {/* CRM Contact Profile Toggle Button */}
-              <button
-                onClick={() => setIsDrawerOpen(!isDrawerOpen)}
-                className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${
-                  isDrawerOpen
-                    ? 'bg-white dark:bg-[#2a3942] text-[#008069] dark:text-emerald-400 border-[#d1d7db] dark:border-[#374248]'
-                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
-                }`}
-                title="Toggle Contact Profile"
-              >
-                <Info className="w-4 h-4" />
-              </button>
             </div>
           </div>
 
