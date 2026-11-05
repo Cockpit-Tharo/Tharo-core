@@ -626,6 +626,45 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 38. Dental Practice ERP Expansion (Services Catalog, Inventory, Expenses, Attendance, Payroll, Digital Forms), Batch Deletion, and Mobile-Optimized Follow-Up Scheduling
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Services & Treatment Catalog with Dynamic Booking Integration (`DentalServicesView.tsx`, `DentalService.ts`, `dentalRouter.ts`, `AppointmentsSplitView.tsx`, `PublicBookingPage.tsx`)**:
+    * Created full CRUD management for clinical treatments and procedure codes, category grouping (Endodontics, Restorative, Oral Surgery, Prosthodontics, Hygiene, Orthodontics, General), standard durations (mins), pricing (INR), and doctor commission percentages.
+    * Dynamically integrated configured services into the internal appointment booking and edit dialogs in `AppointmentsSplitView.tsx`, automatically setting chair duration based on the selected procedure.
+    * Dynamically wired live clinic services and starting fees into the public booking engine at `/book/[slug]` (`PublicBookingPage.tsx`).
+  * **Dental Inventory & Consumables Tracking (`DentalInventoryView.tsx`, `DentalInventoryItem.ts`, `dentalRouter.ts`)**:
+    * Implemented inventory ledger tracking dental consumables, restorative composites, endodontic files, impression materials, anesthetics, and surgical disposables.
+    * Added low-stock alert thresholds, expiration warnings for batches expiring within 30 days, batch numbers, storage bin locations, and inline increment/decrement stock adjustments.
+  * **Clinic Expense Management (`DentalExpensesView.tsx`, `DentalExpense.ts`, `dentalRouter.ts`)**:
+    * Built expense tracking ledger for dental lab bills, equipment maintenance, facility rent, utilities, and material restocking.
+    * Added category breakdown metrics, vendor attribution, payment modes (UPI, Net Banking, Cash, Cheque), and invoice reference attachments.
+  * **Staff & Doctor Attendance Management (`DentalStaffAttendanceView.tsx`, `DentalAttendance.ts`, `dentalRouter.ts`)**:
+    * Implemented daily staff attendance roster recording check-in and check-out timestamps, shift hours, and presence statuses (Present, Late, Half Day, Absent, On Leave).
+    * Built timecard adjustment modal allowing clinic administrators to update shifts and punch records.
+  * **Staff Payroll & Doctor Commissions (`DentalPayrollView.tsx`, `DentalPayroll.ts`, `dentalRouter.ts`)**:
+    * Built monthly payroll ledger calculating base compensation, procedure commission percentages, performance bonuses, and deductions.
+    * Added real-time net payout computations, disbursal status workflow (Draft, Approved, Paid), and printable payslip modals.
+  * **Digital Consent Forms & E-Signatures (`DentalDigitalFormsView.tsx`, `DentalConsentForm.ts`, `dentalRouter.ts`)**:
+    * Created paperless informed consent form engine for Single-Sitting RCT, Wisdom Tooth Surgical Disimpaction, Titanium Implant Placement, Clear Aligner Agreements, and General Medical Intake.
+    * Embedded HTML5 canvas signature pad allowing digital patient signatures on desktop and touch tablets with WhatsApp dispatch capability.
+  * **Multi-Select Batch Deletion Across Dental Modules (`AppointmentsSplitView.tsx`, `DentalHubView.tsx`)**:
+    * Added multi-select checkboxes and master select-all toggles to appointments table and cards, patient directory, prescriptions, invoices, lab orders, and insurance claims with confirmation dialogs and count indicators.
+  * **Granular Patient Deletion Scope (`DentalHubView.tsx`)**:
+    * Upgraded patient deletion into a structured scope selection modal, allowing clinic staff to select whether to purge or preserve financial ledgers, odontograms, consultation visits, prescriptions, and lab orders.
+  * **Mobile-Optimized Follow-Up Scheduling in Visit Completion Modal (`AppointmentsSplitView.tsx`)**:
+    * Streamlined the Complete Dental Visit modal with a single-tier option selector, integrated patient and doctor header info, and 1-Month, 3-Month, and 6-Month quick follow-up presets.
+    * Converted follow-up reasons into a contextual dropdown with custom procedure entry support, optimizing mobile screen vertical height.
+* **Why it was added**:
+  * Transforms the platform into a comprehensive, paperless Dental Clinic ERP capable of handling clinical operations, inventory supply chains, staff payroll, and legal compliance.
+  * Addresses receptionist and dentist operational feedback regarding clutter on mobile displays and provides full control over patient record retention during directory cleanups.
+* **Decision Rationale**:
+  * Unified navigation via the floating nav rail and vertical config keeps all 15 operational sub-modules discoverable without duplicate header tab sprawl.
+  * Multi-tenant scoping and zero-trust validation are enforced across all new Mongoose models and Express router endpoints.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
