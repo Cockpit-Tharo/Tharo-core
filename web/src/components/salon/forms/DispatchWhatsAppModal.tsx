@@ -262,3 +262,4 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
     </div>
   );
 };
+

@@ -684,3 +684,4 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     </div>
   );
 };
+

@@ -129,3 +129,4 @@ export const SalonFormTemplate =
 export const SalonFormSubmission =
   mongoose.models.SalonFormSubmission ||
   mongoose.model<ISalonFormSubmission>('SalonFormSubmission', SalonFormSubmissionSchema);
+
