@@ -66,12 +66,14 @@ async function getTenantId(req: Request, res?: Response): Promise<string | null>
 // ── Validation Schemas ──────────────────────────────────────────────────────
 const UpdateCustomerSchema = z.object({
   name: z.string().min(1).max(100).optional(),
+  phone: z.string().min(5).max(25).optional(),
   email: z.string().email().optional().or(z.literal('')),
   tags: z.array(z.string()).optional(),
   chatStatus: z.enum(['open', 'awaiting_reply', 'resolved', 'expired']).optional(),
   leadStage: z.string().optional(),
   chatQueue: z.string().optional(),
-  customFields: z.record(z.any()).optional()
+  customFields: z.record(z.any()).optional(),
+  optOut: z.boolean().optional()
 });
 
 const AssignAgentSchema = z.object({
@@ -339,11 +341,13 @@ router.put('/:id', async (req: Request, res: Response) => {
 
     const data = parse.data;
     if (data.name !== undefined) customer.name = data.name;
+    if (data.phone !== undefined) customer.phone = data.phone;
     if (data.email !== undefined) customer.email = data.email || undefined;
     if (data.tags !== undefined) customer.tags = data.tags;
     if (data.chatStatus !== undefined) customer.chatStatus = data.chatStatus;
     if (data.leadStage !== undefined) customer.leadStage = data.leadStage;
     if (data.chatQueue !== undefined) customer.chatQueue = data.chatQueue;
+    if (data.optOut !== undefined) customer.optOut = data.optOut;
 
     // Update dynamic custom fields map
     if (data.customFields) {
@@ -442,6 +446,70 @@ router.delete('/:id', async (req: Request, res: Response) => {
     await broadcastRealtimeEvent(tenantId, 'customer:deleted', { customerId: customer._id });
 
     return res.status(200).json({ message: `Customer ${customer.phone} soft deleted.` });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 5a. DELETE /api/customers/:id/messages : Delete/Clear Chat Messages ──────
+router.delete('/:id/messages', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true }
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    // Mark messages as soft-deleted
+    await Message.updateMany(
+      { customerId: customer._id, tenantId, isDeleted: { $ne: true } },
+      { $set: { isDeleted: true, deletedAt: new Date() } }
+    );
+
+    await broadcastRealtimeEvent(tenantId, 'chat:cleared', { customerId: customer._id });
+
+    return res.status(200).json({ message: 'Chat history cleared successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 5b. PUT /api/customers/:id/block : Toggle Block / Unblock ────────────────
+router.put('/:id/block', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true }
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const shouldBlock = req.body.blocked !== undefined ? Boolean(req.body.blocked) : !customer.optOut;
+    customer.optOut = shouldBlock;
+    await customer.save();
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      customer
+    });
+
+    return res.status(200).json({
+      message: shouldBlock ? `Customer ${customer.phone} blocked.` : `Customer ${customer.phone} unblocked.`,
+      customer
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

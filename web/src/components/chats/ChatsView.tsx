@@ -25,7 +25,13 @@ import {
   ArrowLeft,
   Plus,
   X,
-  Calendar
+  Calendar,
+  MoreVertical,
+  Pencil,
+  Trash2,
+  UserX,
+  Ban,
+  ShieldCheck
 } from 'lucide-react';
 import { SnippetsModal } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -33,6 +39,8 @@ import { PdfModal } from './PdfModal';
 import { CustomerDrawer } from './CustomerDrawer';
 import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 import { CallCustomerModal } from './CallCustomerModal';
+import { EditProfileModal } from './EditProfileModal';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { RoleGuard } from '../auth/RoleGuard';
 
 interface ChatsViewProps {
@@ -78,6 +86,86 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
   const [selectedCallCustomer, setSelectedCallCustomer] = useState<Customer | null>(null);
+
+  // 3-Dot Conversation Options Menu & Modals State
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [isDeleteContactOpen, setIsDeleteContactOpen] = useState(false);
+  const [isDeleteChatOpen, setIsDeleteChatOpen] = useState(false);
+  const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+  const [isActionLoading, setIsActionLoading] = useState(false);
+  const [toastNotice, setToastNotice] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToastNotice({ message, type });
+    setTimeout(() => {
+      setToastNotice(null);
+    }, 3500);
+  };
+
+  const handleDeleteContact = async () => {
+    if (!activeCustomer) return;
+    setIsActionLoading(true);
+    try {
+      const url = tenant
+        ? `/api/customers/${activeCustomer._id}?tenantId=${tenant.id}`
+        : `/api/customers/${activeCustomer._id}`;
+      await apiClient(url, { method: 'DELETE' });
+      setCustomers(prev => prev.filter(c => c._id !== activeCustomer._id));
+      onSelectCustomer(null);
+      setIsDeleteContactOpen(false);
+      showToast('Contact deleted successfully.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete contact.', 'error');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleDeleteChat = async () => {
+    if (!activeCustomer) return;
+    setIsActionLoading(true);
+    try {
+      const url = tenant
+        ? `/api/customers/${activeCustomer._id}/messages?tenantId=${tenant.id}`
+        : `/api/customers/${activeCustomer._id}/messages`;
+      await apiClient(url, { method: 'DELETE' });
+      setMessages([]);
+      const updated = { ...activeCustomer, lastMessagePreview: null };
+      onSelectCustomer(updated);
+      setCustomers(prev => prev.map(c => c._id === activeCustomer._id ? updated : c));
+      setIsDeleteChatOpen(false);
+      showToast('Chat history cleared successfully.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to clear chat.', 'error');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleToggleBlock = async () => {
+    if (!activeCustomer) return;
+    setIsActionLoading(true);
+    try {
+      const shouldBlock = !activeCustomer.optOut;
+      const url = tenant
+        ? `/api/customers/${activeCustomer._id}/block?tenantId=${tenant.id}`
+        : `/api/customers/${activeCustomer._id}/block`;
+      const res = await apiClient(url, {
+        method: 'PUT',
+        body: JSON.stringify({ blocked: shouldBlock, tenantId: tenant?.id })
+      });
+      const updated = res.customer || { ...activeCustomer, optOut: shouldBlock };
+      onSelectCustomer(updated);
+      setCustomers(prev => prev.map(c => c._id === activeCustomer._id ? updated : c));
+      setIsBlockModalOpen(false);
+      showToast(shouldBlock ? 'Contact blocked.' : 'Contact unblocked.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update contact block status.', 'error');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -606,8 +694,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       {activeCustomer.phone}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#54656f] dark:text-[#8696a0] font-medium truncate">
-                    {windowStatus.text}
+                  <div className="text-[11px] text-[#54656f] dark:text-[#8696a0] font-medium truncate flex items-center gap-1.5">
+                    <span>{windowStatus.text}</span>
+                    {activeCustomer.optOut && (
+                      <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                        <Ban className="w-2.5 h-2.5" />
+                        <span>Blocked</span>
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -624,6 +718,101 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span className="hidden sm:inline">Call</span>
               </button>
+
+              {/* 3-Dot Options Dropdown (Edit Profile, Delete Contact, Delete Chat, Block) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                  className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${
+                    isActionMenuOpen
+                      ? 'bg-slate-100 dark:bg-[#2a3942] text-[#111b21] dark:text-white border-[#d1d7db] dark:border-[#374248]'
+                      : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
+                  }`}
+                  title="More conversation options"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+
+                {isActionMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsActionMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-[#374248] rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+                      {/* 1. Edit Profile */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionMenuOpen(false);
+                          setIsEditProfileOpen(true);
+                        }}
+                        className="w-full px-3 py-2 text-xs font-medium text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#111b21] flex items-center gap-2.5 transition text-left cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Edit Profile</span>
+                      </button>
+
+                      <div className="h-px bg-slate-100 dark:bg-[#374248] my-1" />
+
+                      {/* 2. Delete Chat */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionMenuOpen(false);
+                          setIsDeleteChatOpen(true);
+                        }}
+                        className="w-full px-3 py-2 text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 flex items-center gap-2.5 transition text-left cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Chat</span>
+                      </button>
+
+                      {/* 3. Block / Unblock Contact */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionMenuOpen(false);
+                          setIsBlockModalOpen(true);
+                        }}
+                        className={`w-full px-3 py-2 text-xs font-medium flex items-center gap-2.5 transition text-left cursor-pointer ${
+                          activeCustomer.optOut
+                            ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                            : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                        }`}
+                      >
+                        {activeCustomer.optOut ? (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Unblock Contact</span>
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Block Contact</span>
+                          </>
+                        )}
+                      </button>
+
+                      <div className="h-px bg-slate-100 dark:bg-[#374248] my-1" />
+
+                      {/* 4. Delete Contact */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionMenuOpen(false);
+                          setIsDeleteContactOpen(true);
+                        }}
+                        className="w-full px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2.5 transition text-left cursor-pointer"
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                        <span>Delete Contact</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
 
               {/* CRM Contact Profile Toggle Button */}
               <button
@@ -802,8 +991,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            {/* ── Case 1: 24h Customer Window Closed (Native WhatsApp Business Re-engagement UX) ── */}
-            {!windowStatus.isOpen && !isInternalNote ? (
+            {/* ── Case 0: Contact is Blocked / Opted Out ── */}
+            {activeCustomer.optOut ? (
+              <div className="bg-rose-50/90 dark:bg-rose-950/60 backdrop-blur-xs p-3.5 sm:p-4 rounded-2xl border border-rose-200 dark:border-rose-800 text-center space-y-2 shadow-2xs animate-in fade-in duration-200">
+                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  <Ban className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>Contact is Blocked / Opted Out</span>
+                </div>
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 max-w-sm mx-auto leading-relaxed">
+                  WhatsApp messaging and notifications are suspended for this contact.
+                </p>
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsBlockModalOpen(true)}
+                    className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-900/40 transition cursor-pointer shadow-2xs"
+                  >
+                    Unblock Contact
+                  </button>
+                </div>
+              </div>
+            ) : !windowStatus.isOpen && !isInternalNote ? (
+              /* ── Case 1: 24h Customer Window Closed (Native WhatsApp Business Re-engagement UX) ── */
               <div className="bg-white/90 dark:bg-[#111b21]/90 backdrop-blur-xs p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center space-y-2.5 shadow-2xs animate-in fade-in duration-200">
                 <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
                   <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -1033,6 +1242,115 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             onRefreshWallet();
           }}
         />
+      )}
+
+      {/* ── Edit Profile Modal ── */}
+      {activeCustomer && isEditProfileOpen && (
+        <EditProfileModal
+          customer={activeCustomer}
+          tenant={tenant}
+          onClose={() => setIsEditProfileOpen(false)}
+          onSuccess={(updated) => {
+            onSelectCustomer(updated);
+            setCustomers(prev => prev.map(c => c._id === updated._id ? { ...c, ...updated } : c));
+            showToast('Contact profile updated successfully.');
+          }}
+        />
+      )}
+
+      {/* ── Delete Contact Modal ── */}
+      {activeCustomer && (
+        <ConfirmActionModal
+          isOpen={isDeleteContactOpen}
+          title="Delete Contact"
+          confirmLabel="Delete Contact"
+          confirmVariant="danger"
+          icon={<UserX className="w-5 h-5" />}
+          isLoading={isActionLoading}
+          onClose={() => setIsDeleteContactOpen(false)}
+          onConfirm={handleDeleteContact}
+          description={
+            <div className="space-y-1.5">
+              <p>
+                Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white">{activeCustomer.name || activeCustomer.phone}</strong>?
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                This will remove the contact from your address book, and soft-delete all conversation messages and notes. This action cannot be undone.
+              </p>
+            </div>
+          }
+        />
+      )}
+
+      {/* ── Delete Chat Modal ── */}
+      {activeCustomer && (
+        <ConfirmActionModal
+          isOpen={isDeleteChatOpen}
+          title="Delete Chat History"
+          confirmLabel="Delete Chat"
+          confirmVariant="warning"
+          icon={<Trash2 className="w-5 h-5" />}
+          isLoading={isActionLoading}
+          onClose={() => setIsDeleteChatOpen(false)}
+          onConfirm={handleDeleteChat}
+          description={
+            <div className="space-y-1.5">
+              <p>
+                Are you sure you want to delete all messages with <strong className="text-slate-900 dark:text-white">{activeCustomer.name || activeCustomer.phone}</strong>?
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                All messages in this conversation thread will be cleared. The contact details, tags, and profile will be kept.
+              </p>
+            </div>
+          }
+        />
+      )}
+
+      {/* ── Block / Unblock Modal ── */}
+      {activeCustomer && (
+        <ConfirmActionModal
+          isOpen={isBlockModalOpen}
+          title={activeCustomer.optOut ? "Unblock Contact" : "Block Contact"}
+          confirmLabel={activeCustomer.optOut ? "Unblock Contact" : "Block Contact"}
+          confirmVariant={activeCustomer.optOut ? "success" : "danger"}
+          icon={activeCustomer.optOut ? <ShieldCheck className="w-5 h-5" /> : <Ban className="w-5 h-5" />}
+          isLoading={isActionLoading}
+          onClose={() => setIsBlockModalOpen(false)}
+          onConfirm={handleToggleBlock}
+          description={
+            activeCustomer.optOut ? (
+              <div className="space-y-1.5">
+                <p>
+                  Unblock <strong className="text-slate-900 dark:text-white">{activeCustomer.name || activeCustomer.phone}</strong>?
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  This will restore WhatsApp communication and allow sending messages and templates to this customer.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <p>
+                  Block <strong className="text-slate-900 dark:text-white">{activeCustomer.name || activeCustomer.phone}</strong>?
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  When blocked, incoming messages will be stopped and you will not be able to dispatch WhatsApp messages or automated campaigns to this contact.
+                </p>
+              </div>
+            )
+          }
+        />
+      )}
+
+      {/* ── Toast Floating Notice ── */}
+      {toastNotice && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xl text-xs font-semibold animate-in fade-in slide-in-from-bottom-3 duration-200">
+          {toastNotice.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-400 dark:text-rose-600 shrink-0" />
+          )}
+          <span>{toastNotice.message}</span>
+        </div>
       )}
     </div>
   );

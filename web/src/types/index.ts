@@ -33,6 +33,7 @@ export interface Customer {
   name: string;
   whatsappName?: string;
   phone: string;
+  email?: string;
   tags: string[];
   chatStatus: 'open' | 'awaiting_reply' | 'resolved' | 'expired';
   leadStage: string;
