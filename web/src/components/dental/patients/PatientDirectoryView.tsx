@@ -23,6 +23,10 @@ import {
   Stethoscope,
   Edit2,
   Trash2,
+  Receipt,
+  Pill,
+  Truck,
+  ChevronDown,
   X
 } from 'lucide-react';
 
@@ -171,20 +175,37 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
     }
   };
 
-  const handleDeletePatient = async (p: DentalPatientEMR) => {
-    if (!confirm(`Are you sure you want to remove patient "${p.name}" from the directory?`)) return;
-    try {
-      await apiClient(`/api/dental/patients/${p._id || p.customerId}`, {
-        method: 'DELETE'
-      });
-      if (selectedPatientModal?._id === p._id || selectedPatientModal?.customerId === p.customerId) {
-        setSelectedPatientModal(null);
-      }
-      setSelectedPatientIds(prev => prev.filter(id => id !== (p._id || p.customerId)));
-      onRefresh?.();
-    } catch (err: any) {
-      alert(`Could not delete patient: ${err.message}`);
-    }
+  // Granular Patient Deletion State (Single & Batch)
+  type DeletePreset =
+    | 'profile_only'
+    | 'profile_and_clinical'
+    | 'profile_and_financial'
+    | 'full_wipeout'
+    | 'custom';
+
+  const [patientsToDelete, setPatientsToDelete] = useState<DentalPatientEMR[]>([]);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
+  const [deletePreset, setDeletePreset] = useState<DeletePreset>('profile_only');
+  const [deleteOptions, setDeleteOptions] = useState({
+    deleteBilling: false,
+    deleteConditions: false,
+    deleteAppointments: false,
+    deletePrescriptions: false,
+    deleteLabOrders: false
+  });
+
+  const handleOpenDeleteSingle = (p: DentalPatientEMR) => {
+    setPatientsToDelete([p]);
+    setDeletePreset('profile_only');
+    setDeleteOptions({
+      deleteBilling: false,
+      deleteConditions: false,
+      deleteAppointments: false,
+      deletePrescriptions: false,
+      deleteLabOrders: false
+    });
+    setIsDeleteModalOpen(true);
   };
 
   // Filtered patients
@@ -212,8 +233,6 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
   // Batch Multi-Select & Delete State
   const [selectedPatientIds, setSelectedPatientIds] = useState<string[]>([]);
-  const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
-  const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
 
   const toggleSelectPatient = (id: string) => {
     setSelectedPatientIds(prev =>
@@ -233,24 +252,93 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
     }
   };
 
-  const handleBatchDeletePatients = async () => {
-    if (selectedPatientIds.length === 0) return;
-    setIsSubmittingBatchDelete(true);
+  const handleOpenDeleteBatch = () => {
+    const selected = filteredPatients.filter(p => selectedPatientIds.includes(p._id || p.customerId));
+    if (selected.length === 0) return;
+    setPatientsToDelete(selected);
+    setDeletePreset('profile_only');
+    setDeleteOptions({
+      deleteBilling: false,
+      deleteConditions: false,
+      deleteAppointments: false,
+      deletePrescriptions: false,
+      deleteLabOrders: false
+    });
+    setIsDeleteModalOpen(true);
+  };
+
+  const handlePresetChange = (preset: DeletePreset) => {
+    setDeletePreset(preset);
+    if (preset === 'profile_only') {
+      setDeleteOptions({
+        deleteBilling: false,
+        deleteConditions: false,
+        deleteAppointments: false,
+        deletePrescriptions: false,
+        deleteLabOrders: false
+      });
+    } else if (preset === 'profile_and_clinical') {
+      setDeleteOptions({
+        deleteBilling: false,
+        deleteConditions: true,
+        deleteAppointments: false,
+        deletePrescriptions: true,
+        deleteLabOrders: false
+      });
+    } else if (preset === 'profile_and_financial') {
+      setDeleteOptions({
+        deleteBilling: true,
+        deleteConditions: false,
+        deleteAppointments: false,
+        deletePrescriptions: false,
+        deleteLabOrders: false
+      });
+    } else if (preset === 'full_wipeout') {
+      setDeleteOptions({
+        deleteBilling: true,
+        deleteConditions: true,
+        deleteAppointments: true,
+        deletePrescriptions: true,
+        deleteLabOrders: true
+      });
+    }
+  };
+
+  const handleToggleOption = (key: keyof typeof deleteOptions) => {
+    setDeletePreset('custom');
+    setDeleteOptions(prev => ({
+      ...prev,
+      [key]: !prev[key]
+    }));
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!patientsToDelete || patientsToDelete.length === 0) return;
+    setIsSubmittingDelete(true);
     try {
+      const ids = patientsToDelete.map(p => p._id || p.customerId).filter(Boolean) as string[];
       await apiClient('/api/dental/patients/batch-delete', {
         method: 'POST',
-        body: JSON.stringify({ ids: selectedPatientIds })
+        body: JSON.stringify({
+          ids,
+          ...deleteOptions
+        })
       });
-      if (selectedPatientModal && selectedPatientIds.includes(selectedPatientModal._id || selectedPatientModal.customerId)) {
+
+      setSelectedPatientIds(prev => prev.filter(id => !ids.includes(id)));
+      if (selectedPatientModal && ids.includes(selectedPatientModal._id || selectedPatientModal.customerId)) {
         setSelectedPatientModal(null);
       }
-      setSelectedPatientIds([]);
-      setIsBatchDeleteModalOpen(false);
+      if (editingPatient && ids.includes(editingPatient._id || editingPatient.customerId)) {
+        setEditingPatient(null);
+      }
+      setIsDeleteModalOpen(false);
+      setPatientsToDelete([]);
       onRefresh?.();
     } catch (err: any) {
-      alert(`Could not delete patients: ${err.message || 'Error'}`);
+      alert(`Could not delete patient data: ${err.message || 'Error'}`);
     } finally {
-      setIsSubmittingBatchDelete(false);
+      setIsSubmittingDelete(false);
     }
   };
 
@@ -391,7 +479,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setIsBatchDeleteModalOpen(true)}
+              onClick={handleOpenDeleteBatch}
               className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -597,7 +685,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => handleDeletePatient(patient)}
+                          onClick={() => handleOpenDeleteSingle(patient)}
                           className="p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer"
                           title="Delete Patient"
                         >
@@ -736,7 +824,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeletePatient(patient)}
+                    onClick={() => handleOpenDeleteSingle(patient)}
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                     title="Delete Patient"
                   >
@@ -838,7 +926,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => handleDeletePatient(selectedPatientModal)}
+                onClick={() => handleOpenDeleteSingle(selectedPatientModal)}
                 className="px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-semibold text-xs cursor-pointer flex items-center gap-1.5 transition"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1183,7 +1271,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => handleDeletePatient(editingPatient)}
+                  onClick={() => handleOpenDeleteSingle(editingPatient)}
                   className="px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 font-semibold text-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1214,52 +1302,272 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
         </div>
       )}
 
-      {/* Batch Delete Confirmation Modal */}
-      {isBatchDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
-                <Trash2 className="w-5 h-5" />
+      {/* ── GRANULAR PATIENT DELETION MODAL WITH SCOPE DROPDOWN & CHECKBOXES ── */}
+      {isDeleteModalOpen && patientsToDelete.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                    {patientsToDelete.length === 1
+                      ? `Delete Patient: ${patientsToDelete[0].name}`
+                      : `Delete ${patientsToDelete.length} Selected Patients`}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Select which patient-related records you wish to purge.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                  Delete {selectedPatientIds.length} Selected Patients?
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Are you sure you want to remove these patient records from your clinic directory? This action cannot be undone.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
-              <p className="font-semibold">Selected Patients: {selectedPatientIds.length}</p>
-              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
-                Archived patients will no longer appear in search, smart appointment booking, or active rosters.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={isSubmittingBatchDelete}
-                onClick={() => setIsBatchDeleteModalOpen(false)}
+                onClick={() => setIsDeleteModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Patient(s) Summary Card */}
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-xs space-y-1">
+              <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
+                <span>Target:</span>
+                <span className="font-mono text-slate-500">
+                  {patientsToDelete.length === 1
+                    ? `${patientsToDelete[0].phone} • Due: ₹${patientsToDelete[0].pendingDue.toLocaleString('en-IN')}`
+                    : `${patientsToDelete.length} patients in queue`}
+                </span>
+              </div>
+              {patientsToDelete.length > 1 && (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {patientsToDelete.slice(0, 4).map(p => p.name).join(', ')}
+                  {patientsToDelete.length > 4 ? ` and ${patientsToDelete.length - 4} others` : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Scope Selection Dropdown */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                <span>Deletion Scope Preset</span>
+                <span className="text-[10px] text-slate-400 font-normal">Choose preset or customize below</span>
+              </label>
+              <div className="relative">
+                <select
+                  value={deletePreset}
+                  onChange={e => handlePresetChange(e.target.value as DeletePreset)}
+                  className="w-full pl-3 pr-8 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-medium focus:outline-none focus:border-teal-500 cursor-pointer appearance-none"
+                >
+                  <option value="profile_only">Directory Profile Only (Retain Billing, Charting & Appointments)</option>
+                  <option value="profile_and_clinical">Profile + Clinical Data (Conditions, Odontogram & Rx)</option>
+                  <option value="profile_and_financial">Profile + Financial Data (Invoices, Receipts & Dues)</option>
+                  <option value="full_wipeout">Full Wipeout (Permanently Delete EVERYTHING)</option>
+                  <option value="custom">Custom Selection (Manual Checkboxes)</option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Granular Selection Checkboxes */}
+            <div className="space-y-2 pt-1">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                Select Patient-Related Information to Delete:
+              </label>
+
+              {/* Option 1: Profile (Mandatory) */}
+              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={true}
+                  disabled={true}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 text-teal-600 opacity-60 cursor-not-allowed"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Patient Profile & Directory Listing</span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                      Required
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Removes contact from active patient directory, roster, and search index.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 2: Billing & Invoices */}
+              <div
+                onClick={() => handleToggleOption('deleteBilling')}
+                className={`p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-3 ${
+                  deleteOptions.deleteBilling
+                    ? 'border-rose-300 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={deleteOptions.deleteBilling}
+                  onChange={() => {}}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Receipt className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Billing, Invoices & Ledger</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Permanently deletes invoices, outstanding treatment dues, and payment records.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 3: Conditions & Odontogram */}
+              <div
+                onClick={() => handleToggleOption('deleteConditions')}
+                className={`p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-3 ${
+                  deleteOptions.deleteConditions
+                    ? 'border-rose-300 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={deleteOptions.deleteConditions}
+                  onChange={() => {}}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Medical Conditions & Tooth Chart (Odontogram)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Clears charted FDI tooth pathology, caries, restorations, and active medical alerts.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 4: Appointments */}
+              <div
+                onClick={() => handleToggleOption('deleteAppointments')}
+                className={`p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-3 ${
+                  deleteOptions.deleteAppointments
+                    ? 'border-rose-300 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={deleteOptions.deleteAppointments}
+                  onChange={() => {}}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Appointments & Clinic Visits</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Permanently cancels upcoming slots and purges past consultation history.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 5: Prescriptions */}
+              <div
+                onClick={() => handleToggleOption('deletePrescriptions')}
+                className={`p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-3 ${
+                  deleteOptions.deletePrescriptions
+                    ? 'border-rose-300 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={deleteOptions.deletePrescriptions}
+                  onChange={() => {}}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Pill className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Dental Prescriptions (Rx)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Purges digital prescription slips, pharmacopeia orders, and printable archives.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 6: Dental Lab Orders */}
+              <div
+                onClick={() => handleToggleOption('deleteLabOrders')}
+                className={`p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-3 ${
+                  deleteOptions.deleteLabOrders
+                    ? 'border-rose-300 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-900/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={deleteOptions.deleteLabOrders}
+                  onChange={() => {}}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Dental Lab & Prosthetics Orders</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Removes custom crown, aligner, and bridge fabrication records from tracker.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Warning Info */}
+            <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-[11px] leading-relaxed">
+                {deleteOptions.deleteBilling || deleteOptions.deleteConditions || deleteOptions.deleteAppointments || deleteOptions.deletePrescriptions || deleteOptions.deleteLabOrders ? (
+                  <span>Selected clinical or billing records will be permanently erased. Make sure you do not require these for accounting or statutory patient history.</span>
+                ) : (
+                  <span>Standard directory archiving selected. Financial ledgers, past visits, and prescription history will be safely preserved in your clinic database.</span>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={isSubmittingDelete}
+                onClick={() => setIsDeleteModalOpen(false)}
                 className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={isSubmittingBatchDelete}
-                onClick={handleBatchDeletePatients}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+                disabled={isSubmittingDelete}
+                onClick={handleConfirmDelete}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
-                {isSubmittingBatchDelete ? (
+                {isSubmittingDelete ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Trash2 className="w-3.5 h-3.5" />
                 )}
-                <span>{isSubmittingBatchDelete ? 'Deleting...' : `Confirm Delete (${selectedPatientIds.length})`}</span>
+                <span>
+                  {isSubmittingDelete
+                    ? 'Deleting...'
+                    : `Confirm Delete (${patientsToDelete.length})`}
+                </span>
               </button>
             </div>
           </div>

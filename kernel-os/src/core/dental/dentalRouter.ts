@@ -2114,7 +2114,7 @@ router.put('/patients/:id', async (req: Request, res: Response) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 12D. DELETE /api/dental/patients/:id
-// Remove patient from dental directory (soft-delete / archive)
+// Remove patient from dental directory with selectable related data cleanup
 // ─────────────────────────────────────────────────────────────────────────────
 router.delete('/patients/:id', async (req: Request, res: Response) => {
   try {
@@ -2122,14 +2122,24 @@ router.delete('/patients/:id', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const patientId = req.params.id;
-    const customer = await Customer.findOne({
-      _id: patientId,
-      tenantId
-    });
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ error: 'Invalid patient ID format' });
+    }
 
+    const objectId = new mongoose.Types.ObjectId(patientId);
+    const deleteBilling = req.body?.deleteBilling === true || req.query?.deleteBilling === 'true';
+    const deleteConditions = req.body?.deleteConditions === true || req.query?.deleteConditions === 'true';
+    const deleteAppointments = req.body?.deleteAppointments === true || req.query?.deleteAppointments === 'true';
+    const deletePrescriptions = req.body?.deletePrescriptions === true || req.query?.deletePrescriptions === 'true';
+    const deleteLabOrders = req.body?.deleteLabOrders === true || req.query?.deleteLabOrders === 'true';
+
+    const customer = await Customer.findOne({ _id: objectId, tenantId });
     if (!customer) {
       return res.status(404).json({ error: 'Patient record not found' });
     }
+
+    const customerIdStr = customer._id.toString();
+    const customerPhone = customer.phone;
 
     customer.isDeleted = true;
     customer.tags = (customer.tags || []).filter(
@@ -2137,7 +2147,53 @@ router.delete('/patients/:id', async (req: Request, res: Response) => {
     );
     await customer.save();
 
-    return res.status(200).json({ success: true, message: 'Patient removed from directory' });
+    const counts: Record<string, number> = { patients: 1 };
+
+    if (deleteConditions) {
+      const resCond = await DentalToothRecord.deleteMany({ tenantId, customerId: customerIdStr });
+      counts.conditions = resCond.deletedCount || 0;
+    }
+
+    if (deleteBilling) {
+      const orFilters: any[] = [{ customerId: customerIdStr }];
+      if (customerPhone) orFilters.push({ patientPhone: customerPhone });
+      const resInv = await DentalInvoice.deleteMany({ tenantId, $or: orFilters });
+      counts.invoices = resInv.deletedCount || 0;
+    }
+
+    if (deleteAppointments) {
+      const orFilters: any[] = [{ customerId: customerIdStr }];
+      if (customerPhone) orFilters.push({ patientPhone: customerPhone });
+      const resAppt = await DentalAppointment.deleteMany({ tenantId, $or: orFilters });
+      counts.appointments = resAppt.deletedCount || 0;
+    }
+
+    if (deletePrescriptions) {
+      const orFilters: any[] = [{ customerId: customerIdStr }];
+      if (customerPhone) orFilters.push({ patientPhone: customerPhone });
+      const resRx = await DentalPrescription.deleteMany({ tenantId, $or: orFilters });
+      counts.prescriptions = resRx.deletedCount || 0;
+    }
+
+    if (deleteLabOrders) {
+      const orFilters: any[] = [{ customerId: customerIdStr }];
+      if (customerPhone) orFilters.push({ patientPhone: customerPhone });
+      const resLab = await DentalLabOrder.deleteMany({ tenantId, $or: orFilters });
+      counts.labOrders = resLab.deletedCount || 0;
+    }
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'CLINICAL',
+      vertical: 'dental',
+      action: 'PATIENT_DELETED_WITH_OPTIONS',
+      summary: `Removed patient ${customer.name || customerIdStr} from directory.`,
+      tenantId,
+      req,
+      details: { patientId: customerIdStr, counts, options: { deleteBilling, deleteConditions, deleteAppointments, deletePrescriptions, deleteLabOrders } }
+    });
+
+    return res.status(200).json({ success: true, message: 'Patient removed from directory', counts });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2145,14 +2201,14 @@ router.delete('/patients/:id', async (req: Request, res: Response) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 12E. POST /api/dental/patients/batch-delete
-// Remove multiple patients from dental directory (soft-delete / archive)
+// Remove multiple patients from dental directory with selectable related data cleanup
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/patients/batch-delete', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { ids } = req.body;
+    const { ids, deleteBilling, deleteConditions, deleteAppointments, deletePrescriptions, deleteLabOrders } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ error: 'ids array is required and must not be empty' });
     }
@@ -2165,6 +2221,10 @@ router.post('/patients/batch-delete', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'No valid patient IDs provided' });
     }
 
+    const customers = await Customer.find({ _id: { $in: objectIds }, tenantId });
+    const idStrings = customers.map(c => c._id.toString());
+    const phoneStrings = customers.map(c => c.phone).filter(Boolean);
+
     await Customer.updateMany(
       { _id: { $in: objectIds }, tenantId },
       {
@@ -2173,18 +2233,65 @@ router.post('/patients/batch-delete', async (req: Request, res: Response) => {
       }
     );
 
+    const counts: Record<string, number> = { patients: objectIds.length };
+
+    if (deleteConditions && idStrings.length > 0) {
+      const resCond = await DentalToothRecord.deleteMany({ tenantId, customerId: { $in: idStrings } });
+      counts.conditions = resCond.deletedCount || 0;
+    }
+
+    if (deleteBilling) {
+      const orFilters: any[] = [];
+      if (idStrings.length > 0) orFilters.push({ customerId: { $in: idStrings } });
+      if (phoneStrings.length > 0) orFilters.push({ patientPhone: { $in: phoneStrings } });
+      if (orFilters.length > 0) {
+        const resInv = await DentalInvoice.deleteMany({ tenantId, $or: orFilters });
+        counts.invoices = resInv.deletedCount || 0;
+      }
+    }
+
+    if (deleteAppointments) {
+      const orFilters: any[] = [];
+      if (idStrings.length > 0) orFilters.push({ customerId: { $in: idStrings } });
+      if (phoneStrings.length > 0) orFilters.push({ patientPhone: { $in: phoneStrings } });
+      if (orFilters.length > 0) {
+        const resAppt = await DentalAppointment.deleteMany({ tenantId, $or: orFilters });
+        counts.appointments = resAppt.deletedCount || 0;
+      }
+    }
+
+    if (deletePrescriptions) {
+      const orFilters: any[] = [];
+      if (idStrings.length > 0) orFilters.push({ customerId: { $in: idStrings } });
+      if (phoneStrings.length > 0) orFilters.push({ patientPhone: { $in: phoneStrings } });
+      if (orFilters.length > 0) {
+        const resRx = await DentalPrescription.deleteMany({ tenantId, $or: orFilters });
+        counts.prescriptions = resRx.deletedCount || 0;
+      }
+    }
+
+    if (deleteLabOrders) {
+      const orFilters: any[] = [];
+      if (idStrings.length > 0) orFilters.push({ customerId: { $in: idStrings } });
+      if (phoneStrings.length > 0) orFilters.push({ patientPhone: { $in: phoneStrings } });
+      if (orFilters.length > 0) {
+        const resLab = await DentalLabOrder.deleteMany({ tenantId, $or: orFilters });
+        counts.labOrders = resLab.deletedCount || 0;
+      }
+    }
+
     systemLogService.logMajorEvent({
       level: 'WARN',
       category: 'CLINICAL',
       vertical: 'dental',
       action: 'PATIENTS_BATCH_DELETED',
-      summary: `Batch removed ${objectIds.length} patients from directory.`,
+      summary: `Batch removed ${objectIds.length} patients from directory with options.`,
       tenantId,
       req,
-      details: { count: objectIds.length, ids }
+      details: { count: objectIds.length, ids, counts, options: { deleteBilling, deleteConditions, deleteAppointments, deletePrescriptions, deleteLabOrders } }
     });
 
-    return res.status(200).json({ success: true, count: objectIds.length, message: `Successfully removed ${objectIds.length} patients` });
+    return res.status(200).json({ success: true, count: objectIds.length, counts, message: `Successfully removed ${objectIds.length} patients` });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
