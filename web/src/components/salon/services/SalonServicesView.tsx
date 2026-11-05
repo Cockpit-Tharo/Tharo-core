@@ -2,8 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { Tenant } from '@/types';
-import { SalonService } from '@/types/salon';
+import { SalonService, SalonAppointment } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import {
+  SALON_STYLISTS,
+  ALL_SALON_SERVICES,
+  SERVICE_GROUPS,
+  OPERATING_HOURS,
+  getDemoAppointments
+} from '../schedule/SalonScheduleView';
 import {
   Scissors,
   Plus,
@@ -29,7 +36,6 @@ import {
   Check,
   User,
   Phone,
-  Armchair,
   FileText
 } from 'lucide-react';
 
@@ -41,25 +47,7 @@ interface SalonServicesViewProps {
   onBack?: () => void;
 }
 
-export const STYLIST_OPTIONS = [
-  { id: 'any', name: 'Any Available Stylist (First Free)', role: 'Auto-assign on arrival' },
-  { id: 'sty_1', name: 'Rahul M.', role: 'Senior Stylist • Hair & Precision Cuts' },
-  { id: 'sty_2', name: 'Simran K.', role: 'Color Specialist • French Balayage & Tones' },
-  { id: 'sty_3', name: 'Arjun P.', role: 'Stylist & Grooming • Beard & Scissor Cuts' },
-  { id: 'sty_4', name: 'Meera T.', role: 'Blowout Artist • Keratin & Smoothing' },
-  { id: 'sty_5', name: 'Priya N.', role: 'Skin Aesthetician • Facials & Glow Spa' },
-  { id: 'sty_6', name: 'Ananya S.', role: 'Nail Artist • Gel Polish & Manicure' }
-];
-
-export const CHAIR_OPTIONS = [
-  { id: 'First Free Chair', name: 'First Free Chair on Floor (Flexible)', desc: 'Auto-route to whichever station is free' },
-  { id: 'Station 1', name: 'Station 1 (Hair & Cuts)', desc: 'Styling mirror + shear workstation' },
-  { id: 'Station 2', name: 'Station 2 (Color Studio)', desc: 'Foil station + color bar' },
-  { id: 'Station 3', name: 'Station 3 (Styling & Spa)', desc: 'Hydra recliner chair' },
-  { id: 'Station 4', name: 'Station 4 (Keratin & Blowout)', desc: 'Fume ventilation hood' },
-  { id: 'Spa Room 1', name: 'Spa Room 1 (Skin & Glow)', desc: 'Private facial suite' },
-  { id: 'Nail Bar', name: 'Nail Bar (Gel & Care)', desc: 'UV LED curing tables' }
-];
+export const STYLIST_OPTIONS = SALON_STYLISTS;
 
 const DEFAULT_CATEGORIES = [
   'All',
@@ -72,6 +60,18 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const INITIAL_DEMO_SERVICES: SalonService[] = [
+  {
+    _id: 'srv_basic_cut',
+    tenantId: 'tharo-demo',
+    name: 'Basic Haircut & Wash',
+    category: 'Haircuts & Styling',
+    description: 'Quick trim, precision edge styling, wash, and blow dry finish.',
+    durationMinutes: 30,
+    price: 550,
+    costPrice: 40,
+    commissionRate: 20,
+    isActive: true
+  },
   {
     _id: 'srv_1',
     tenantId: 'tharo-demo',
@@ -242,12 +242,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     phone?: string;
   } | null>(null);
 
+  const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
+    return getDemoAppointments();
+  });
+
   const [directBookForm, setDirectBookForm] = useState({
     clientName: '',
     clientPhone: '+91 ',
-    stylistName: 'Any Available Stylist (First Free)',
-    stylistId: 'any',
-    chairNumber: 'First Free Chair',
+    stylistName: 'Rahul M.',
+    stylistId: 'Rahul M.',
+    chairNumber: 'Floor Chair',
     date: new Date().toISOString().split('T')[0],
     timeStr: '10:00',
     notes: ''
@@ -285,9 +289,41 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     }
   };
 
+  const fetchAppointments = async () => {
+    try {
+      const res = await apiClient<{ appointments: SalonAppointment[] }>('/api/salon/appointments');
+      if (res && res.appointments && res.appointments.length > 0) {
+        setAppointments(res.appointments);
+      }
+    } catch {
+      // Keep demo appointments
+    }
+  };
+
   useEffect(() => {
     fetchServices();
+    fetchAppointments();
   }, []);
+
+  // Live schedule check: is stylist busy at the given hour?
+  const checkSlotBusy = (hour: number, stylistName: string, dateStr: string): boolean => {
+    const slotStartMin = hour * 60;
+    const slotEndMin = slotStartMin + 60;
+
+    return appointments.some(appt => {
+      if (appt.status === 'cancelled' || appt.status === 'no_show') return false;
+      if (appt.stylistName !== stylistName) return false;
+
+      const apptDate = new Date(appt.scheduledTime);
+      const apptDateStr = apptDate.toISOString().split('T')[0];
+      if (apptDateStr !== dateStr) return false;
+
+      const apptStartMin = apptDate.getHours() * 60 + apptDate.getMinutes();
+      const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
+
+      return slotStartMin < apptEndMin && slotEndMin > apptStartMin;
+    });
+  };
 
   const handleOpenAdd = () => {
     setEditingService(null);
@@ -321,30 +357,27 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const handleOpenDirectBook = (srv: SalonService) => {
     setSelectedServiceForBooking(srv);
 
-    // Auto-select specialized stylist based on treatment category if applicable
-    let suggestedStylist = STYLIST_OPTIONS[0]; // Any Available
-    let suggestedChair = 'First Free Chair';
-
-    if (srv.category.includes('Color')) {
-      suggestedStylist = STYLIST_OPTIONS.find(s => s.id === 'sty_2') || suggestedStylist;
-      suggestedChair = 'Station 2';
-    } else if (srv.category.includes('Facial') || srv.category.includes('Skin')) {
-      suggestedStylist = STYLIST_OPTIONS.find(s => s.id === 'sty_5') || suggestedStylist;
-      suggestedChair = 'Spa Room 1';
-    } else if (srv.category.includes('Nail')) {
-      suggestedStylist = STYLIST_OPTIONS.find(s => s.id === 'sty_6') || suggestedStylist;
-      suggestedChair = 'Nail Bar';
-    } else if (srv.category.includes('Keratin')) {
-      suggestedStylist = STYLIST_OPTIONS.find(s => s.id === 'sty_4') || suggestedStylist;
-      suggestedChair = 'Station 4';
+    // Auto-select specialized stylist based on treatment category
+    let suggestedStylist = 'Rahul M.';
+    const cat = srv.category.toLowerCase();
+    if (cat.includes('color') || cat.includes('balayage')) {
+      suggestedStylist = 'Simran K.';
+    } else if (cat.includes('facial') || cat.includes('skin')) {
+      suggestedStylist = 'Priya N.';
+    } else if (cat.includes('nail') || cat.includes('manicure') || cat.includes('pedicure')) {
+      suggestedStylist = 'Ananya S.';
+    } else if (cat.includes('spa') || cat.includes('keratin')) {
+      suggestedStylist = 'Meera T.';
+    } else if (cat.includes('grooming') || cat.includes('beard')) {
+      suggestedStylist = 'Arjun P.';
     }
 
     setDirectBookForm({
       clientName: '',
       clientPhone: '+91 ',
-      stylistName: suggestedStylist.name,
-      stylistId: suggestedStylist.id,
-      chairNumber: suggestedChair,
+      stylistName: suggestedStylist,
+      stylistId: suggestedStylist,
+      chairNumber: 'Floor Chair',
       date: new Date().toISOString().split('T')[0],
       timeStr: '10:00',
       notes: ''
@@ -390,9 +423,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         clientPhone: directBookForm.clientPhone.trim(),
         serviceId: selectedServiceForBooking._id,
         serviceName: selectedServiceForBooking.name,
-        stylistId: directBookForm.stylistId,
+        stylistId: directBookForm.stylistId || directBookForm.stylistName,
         stylistName: directBookForm.stylistName,
-        chairNumber: directBookForm.chairNumber,
+        chairNumber: 'Floor Chair',
         scheduledTime: scheduledDateTime,
         durationMinutes: selectedServiceForBooking.durationMinutes,
         price: selectedServiceForBooking.price,
@@ -404,14 +437,50 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         body: JSON.stringify(bookingPayload)
       });
 
+      const newAppt: SalonAppointment = {
+        _id: `appt_${Date.now()}`,
+        tenantId: bookingPayload.tenantId,
+        clientName: bookingPayload.clientName,
+        clientPhone: bookingPayload.clientPhone,
+        serviceId: bookingPayload.serviceId,
+        serviceName: bookingPayload.serviceName,
+        stylistId: bookingPayload.stylistId,
+        stylistName: bookingPayload.stylistName,
+        chairNumber: bookingPayload.chairNumber,
+        scheduledTime: bookingPayload.scheduledTime,
+        durationMinutes: bookingPayload.durationMinutes,
+        price: bookingPayload.price,
+        status: 'confirmed',
+        notes: bookingPayload.notes
+      };
+      setAppointments(prev => [newAppt, ...prev]);
+
       setIsDirectBookOpen(false);
       showToast(
         `Appointment confirmed for ${directBookForm.clientName} (${selectedServiceForBooking.name})!`,
         true,
         directBookForm.clientPhone
       );
-    } catch (err: any) {
-      // In case of network/offline fallback, confirm locally with feedback
+    } catch {
+      // In case of network/offline fallback, record in local state and confirm
+      const fallbackAppt: SalonAppointment = {
+        _id: `appt_${Date.now()}`,
+        tenantId: tenant?.id || 'tharo-demo',
+        clientName: directBookForm.clientName.trim(),
+        clientPhone: directBookForm.clientPhone.trim(),
+        serviceId: selectedServiceForBooking._id,
+        serviceName: selectedServiceForBooking.name,
+        stylistId: directBookForm.stylistId || directBookForm.stylistName,
+        stylistName: directBookForm.stylistName,
+        chairNumber: 'Floor Chair',
+        scheduledTime: new Date(`${directBookForm.date}T${directBookForm.timeStr}:00`).toISOString(),
+        durationMinutes: selectedServiceForBooking.durationMinutes,
+        price: selectedServiceForBooking.price,
+        status: 'confirmed',
+        notes: directBookForm.notes.trim()
+      };
+      setAppointments(prev => [fallbackAppt, ...prev]);
+
       setIsDirectBookOpen(false);
       showToast(
         `Appointment scheduled for ${directBookForm.clientName} (${selectedServiceForBooking.name})!`,
@@ -726,230 +795,279 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
-      {/* ── DIRECT BOOKING MODAL (1-Click Booking for Selected Treatment) ── */}
+      {/* ── DIRECT BOOKING MODAL (Monochrome, All Services Visible, Live Availability Grid) ── */}
       {isDirectBookOpen && selectedServiceForBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0f172a] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center font-bold">
-                  <Calendar className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">
-                    Direct Service Booking
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Schedule client directly for this treatment
-                  </p>
-                </div>
+            {/* Modal Header (Clean, professional, zero emojis) */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Book Appointment
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Select service, stylist, and an available time slot.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsDirectBookOpen(false)}
-                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition"
+                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Selected Treatment Banner Card */}
-            <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200/70 dark:border-teal-900/60 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <span className="text-[9.5px] font-bold text-teal-700 dark:text-teal-300 uppercase tracking-wider">
-                  {selectedServiceForBooking.category}
-                </span>
-                <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                  {selectedServiceForBooking.name}
-                </h4>
-                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-600 dark:text-slate-400">
-                  <span className="flex items-center gap-1 font-medium">
-                    <Clock className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                    {selectedServiceForBooking.durationMinutes} mins
-                  </span>
-                  <span>•</span>
-                  <span>Full treatment & blowout</span>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <span className="text-[10px] text-slate-400 block font-medium">Price</span>
-                <span className="text-lg font-black text-teal-700 dark:text-teal-300 font-mono">
-                  ₹{selectedServiceForBooking.price}
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleConfirmDirectBooking} className="space-y-3.5 text-xs">
+            <form onSubmit={handleConfirmDirectBooking} className="space-y-4 text-xs">
               {/* Row 1: Client Name & WhatsApp Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Client Name *
                   </label>
-                  <div className="relative">
-                    <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Priya Sharma"
-                      value={directBookForm.clientName}
-                      onChange={e => setDirectBookForm({ ...directBookForm, clientName: e.target.value })}
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white font-medium"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Priya Sharma"
+                    value={directBookForm.clientName}
+                    onChange={e => setDirectBookForm({ ...directBookForm, clientName: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 text-slate-900 dark:text-white"
+                  />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     WhatsApp Phone *
                   </label>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      required
-                      placeholder="+91 98765 43210"
-                      value={directBookForm.clientPhone}
-                      onChange={e => setDirectBookForm({ ...directBookForm, clientPhone: e.target.value })}
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white font-mono"
-                    />
-                  </div>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="+91 98765 43210"
+                    value={directBookForm.clientPhone}
+                    onChange={e => setDirectBookForm({ ...directBookForm, clientPhone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 font-mono text-slate-900 dark:text-white"
+                  />
                 </div>
               </div>
 
-              {/* Assigned Stylist (Auto-suggested for this service) */}
+              {/* FIELD: Services (Every service visible from basic haircutting onward) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                    Assigned Stylist
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Services *
                   </label>
-                  <span className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
-                    Auto-suggested for {selectedServiceForBooking.category}
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Duration: {selectedServiceForBooking.durationMinutes} mins
+                  </span>
+                </div>
+                <select
+                  value={selectedServiceForBooking._id}
+                  onChange={e => {
+                    const foundDemo = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
+                    if (foundDemo) {
+                      const newSrv: SalonService = {
+                        _id: foundDemo.id,
+                        tenantId: tenant?.id || 'tharo-demo',
+                        name: foundDemo.name,
+                        category: foundDemo.category,
+                        description: '',
+                        durationMinutes: foundDemo.durationMinutes,
+                        price: foundDemo.price,
+                        costPrice: 50,
+                        commissionRate: 20,
+                        isActive: true
+                      };
+                      setSelectedServiceForBooking(newSrv);
+                      setDirectBookForm(prev => ({
+                        ...prev,
+                        stylistName: foundDemo.recommendedStylist,
+                        stylistId: foundDemo.recommendedStylist
+                      }));
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                >
+                  {SERVICE_GROUPS.map(group => (
+                    <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                      {ALL_SALON_SERVICES.filter(s => s.category === group).map(s => (
+                        <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
+                          {s.name} - ₹{s.price} ({s.durationMinutes} mins)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              {/* FIELD: Stylist (Named stylists only) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Stylist *
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    Matches service specialty
                   </span>
                 </div>
                 <select
                   value={directBookForm.stylistName}
                   onChange={e => {
-                    const selected = STYLIST_OPTIONS.find(s => s.name === e.target.value);
                     setDirectBookForm({
                       ...directBookForm,
                       stylistName: e.target.value,
-                      stylistId: selected ? selected.id : 'any'
+                      stylistId: e.target.value
                     });
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
                 >
-                  {STYLIST_OPTIONS.map(stylist => (
-                    <option key={stylist.id} value={stylist.name}>
-                      {stylist.name}
+                  {SALON_STYLISTS.map(s => (
+                    <option key={s.id} value={s.name}>
+                      {s.name} ({s.specialty})
                     </option>
                   ))}
                 </select>
-                <span className="text-[10px] text-slate-400 mt-1 block">
-                  Select preferred specialist or pick Any Available for walk-ins
-                </span>
               </div>
 
-              {/* Row 3: Date & Time Picker */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                      Date *
-                    </label>
-                    <div className="flex items-center gap-1 text-[10px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const today = new Date().toISOString().split('T')[0];
-                          setDirectBookForm({ ...directBookForm, date: today });
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 text-slate-600 dark:text-slate-300"
-                      >
-                        Today
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const tomorrow = new Date();
-                          tomorrow.setDate(tomorrow.getDate() + 1);
-                          setDirectBookForm({ ...directBookForm, date: tomorrow.toISOString().split('T')[0] });
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 text-slate-600 dark:text-slate-300"
-                      >
-                        Tomorrow
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="date"
-                    required
-                    value={directBookForm.date}
-                    onChange={e => setDirectBookForm({ ...directBookForm, date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                      Time Slot *
-                    </label>
-                    <span className="text-[10px] text-slate-400">
-                      Duration: {selectedServiceForBooking.durationMinutes}m
-                    </span>
-                  </div>
-                  <input
-                    type="time"
-                    required
-                    value={directBookForm.timeStr}
-                    onChange={e => setDirectBookForm({ ...directBookForm, timeStr: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-medium"
-                  />
-                </div>
-              </div>
-
-              {/* Row 4: Client Requests & Styling Notes */}
+              {/* Row 3: Date & Quick Switchers */}
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Styling Notes / Client Preferences
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Date *
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = new Date().toISOString().split('T')[0];
+                        setDirectBookForm({ ...directBookForm, date: today });
+                      }}
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tomorrow = new Date();
+                        tomorrow.setDate(tomorrow.getDate() + 1);
+                        setDirectBookForm({ ...directBookForm, date: tomorrow.toISOString().split('T')[0] });
+                      }}
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    >
+                      Tomorrow
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="date"
+                  required
+                  value={directBookForm.date}
+                  onChange={e => setDirectBookForm({ ...directBookForm, date: e.target.value })}
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
+                />
+              </div>
+
+              {/* LIVE TIME SLOT AVAILABILITY: Available slots normal, busy slots in low colour */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Time Slot *
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    Busy slots shown in low colour
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  {OPERATING_HOURS.map(hour => {
+                    const timeStr = `${String(hour).padStart(2, '0')}:00`;
+                    const isBusy = checkSlotBusy(hour, directBookForm.stylistName, directBookForm.date);
+                    const isSelected = directBookForm.timeStr === timeStr;
+
+                    if (isBusy) {
+                      return (
+                        <div
+                          key={hour}
+                          title={`${directBookForm.stylistName} is already booked at ${timeStr}`}
+                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed"
+                        >
+                          {timeStr}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <button
+                        key={hour}
+                        type="button"
+                        onClick={() => setDirectBookForm({ ...directBookForm, timeStr })}
+                        className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono font-semibold transition cursor-pointer border ${
+                          isSelected
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-2xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        {timeStr}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[10px] text-slate-400 mt-1.5">
+                  Selected: <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{directBookForm.timeStr}</span> with {directBookForm.stylistName} on {directBookForm.date}
+                </p>
+              </div>
+
+              {/* Styling Notes */}
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Styling Notes / Preferences
                 </label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Sensitive scalp, cold water wash, preferred beverage..."
+                <input
+                  type="text"
+                  placeholder="Notes, formula, scalp sensitivity..."
                   value={directBookForm.notes}
                   onChange={e => setDirectBookForm({ ...directBookForm, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsDirectBookOpen(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isBookingSubmitting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
-                >
-                  {isBookingSubmitting ? (
-                    <>
-                      <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Confirming...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Confirm Appointment (₹{selectedServiceForBooking.price})</span>
-                    </>
-                  )}
-                </button>
+              <div className="pt-2 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
+                <div className="text-xs">
+                  <span className="text-slate-400">Total: </span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    ₹{selectedServiceForBooking.price}
+                  </span>
+                  <span className="text-slate-400 text-[10px]"> ({selectedServiceForBooking.durationMinutes} mins)</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsDirectBookOpen(false)}
+                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isBookingSubmitting}
+                    className="px-4 py-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isBookingSubmitting ? (
+                      <>
+                        <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Confirming...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Confirm Appointment</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
