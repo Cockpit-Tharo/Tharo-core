@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { DentalAppointment, DentalAppointmentStatus } from '@/types/dental';
+import { DentalAppointment, DentalAppointmentStatus, DentalService } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import {
   Table as TableIcon,
@@ -38,6 +38,7 @@ import {
 
 interface AppointmentsViewProps {
   appointments: DentalAppointment[];
+  services?: DentalService[];
   onRefresh: () => void;
   onUpdateStatus: (
     id: string, 
@@ -91,6 +92,7 @@ const OPERATORY_CHAIRS = [
 
 export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   appointments,
+  services = [],
   onRefresh,
   onUpdateStatus,
   onSelectPatientChart,
@@ -101,6 +103,22 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   branches = [],
   onBranchChange
 }) => {
+  const [clinicServices, setClinicServices] = useState<DentalService[]>(services);
+
+  useEffect(() => {
+    if (services && services.length > 0) {
+      setClinicServices(services);
+    } else {
+      apiClient('/api/dental/services')
+        .then(res => {
+          if (res?.services && res.services.length > 0) {
+            setClinicServices(res.services);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [services]);
+
   // Main View Mode Toggle: 'table' (default) vs 'calendar', retained across browser refreshes
   const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table');
 
@@ -3199,11 +3217,21 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 dark:text-slate-300">Service / Treatment *</label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
-                  {COMMON_SERVICES.slice(0, 6).map(s => (
+                  {(clinicServices && clinicServices.length > 0
+                    ? clinicServices.filter(s => s.isActive).map(s => s.name)
+                    : COMMON_SERVICES
+                  ).slice(0, 8).map(s => (
                     <button
                       key={s}
                       type="button"
-                      onClick={() => setBookingForm({ ...bookingForm, service: s })}
+                      onClick={() => {
+                        const matched = clinicServices.find(srv => srv.name === s);
+                        setBookingForm({
+                          ...bookingForm,
+                          service: s,
+                          durationMinutes: matched?.durationMinutes || bookingForm.durationMinutes || 30
+                        });
+                      }}
                       className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium transition cursor-pointer ${
                         bookingForm.service === s
                           ? 'bg-[#111827] text-white'
@@ -3413,11 +3441,21 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 dark:text-slate-300">Service / Treatment *</label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
-                  {COMMON_SERVICES.slice(0, 6).map(s => (
+                  {(clinicServices && clinicServices.length > 0
+                    ? clinicServices.filter(s => s.isActive).map(s => s.name)
+                    : COMMON_SERVICES
+                  ).slice(0, 8).map(s => (
                     <button
                       key={s}
                       type="button"
-                      onClick={() => setEditForm({ ...editForm, service: s })}
+                      onClick={() => {
+                        const matched = clinicServices.find(srv => srv.name === s);
+                        setEditForm({
+                          ...editForm,
+                          service: s,
+                          durationMinutes: matched?.durationMinutes || editForm.durationMinutes || 30
+                        });
+                      }}
                       className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium transition cursor-pointer ${
                         editForm.service === s
                           ? 'bg-[#111827] text-white'

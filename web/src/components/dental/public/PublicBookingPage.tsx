@@ -48,6 +48,14 @@ interface ClinicInfo {
   doctors: ClinicDoctor[];
   availableSlots: SlotDefinition[];
   commonServices: string[];
+  services?: Array<{
+    _id?: string;
+    name: string;
+    category?: string;
+    price: number;
+    durationMinutes?: number;
+    description?: string;
+  }>;
 }
 
 const DEFAULT_CLINIC_INFO: ClinicInfo = {
@@ -129,6 +137,9 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
           const data = await res.json();
           if (isMounted && data.clinic) {
             setClinic(data.clinic);
+            if (data.clinic.commonServices && data.clinic.commonServices.length > 0) {
+              setSelectedService(data.clinic.commonServices[0]);
+            }
           }
         }
       } catch (err) {
@@ -659,6 +670,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                   <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
                     {clinic.commonServices.map((srv) => {
                       const isSelected = !isOtherService && selectedService === srv;
+                      const srvDetail = clinic.services?.find(s => s.name === srv);
                       return (
                         <button
                           key={srv}
@@ -673,7 +685,14 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                               : 'border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          <span className="truncate">{srv}</span>
+                          <div className="min-w-0 pr-1">
+                            <span className="truncate block font-medium">{srv}</span>
+                            {srvDetail && srvDetail.price > 0 && (
+                              <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono block mt-0.5">
+                                From ₹{srvDetail.price.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
                           {isSelected ? (
                             <div className="w-4 h-4 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0 ml-1">
                               <Check className="w-2.5 h-2.5" />

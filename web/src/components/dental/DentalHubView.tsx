@@ -14,7 +14,8 @@ import {
   DentalAppointmentStatus,
   DentalPatientEMR,
   DentalPrescription,
-  DentalVendor
+  DentalVendor,
+  DentalService
 } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
@@ -27,6 +28,12 @@ import { PrescriptionManagerView } from './prescriptions/PrescriptionManagerView
 import { AppointmentsSplitView } from './appointments/AppointmentsSplitView';
 import { PointOfSaleView } from './pos/PointOfSaleView';
 import { DentalDashboardView } from './dashboard/DentalDashboardView';
+import { DentalServicesView } from './services/DentalServicesView';
+import { DentalInventoryView } from './inventory/DentalInventoryView';
+import { DentalExpensesView } from './expenses/DentalExpensesView';
+import { DentalStaffAttendanceView } from './staff/DentalStaffAttendanceView';
+import { DentalPayrollView } from './payroll/DentalPayrollView';
+import { DentalDigitalFormsView } from './forms/DentalDigitalFormsView';
 import {
   Calendar,
   Clock,
@@ -64,7 +71,11 @@ import {
   ShieldCheck,
   Pill,
   Trash2,
-  X
+  X,
+  Package,
+  Banknote,
+  UserCheck,
+  FileSignature
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -80,10 +91,16 @@ type DentalSubTab =
   | 'dashboard' 
   | 'appointments' 
   | 'patients'
+  | 'services'
   | 'odontogram' 
   | 'prescriptions'
   | 'pos'
   | 'invoices' 
+  | 'inventory'
+  | 'expenses'
+  | 'staff'
+  | 'payroll'
+  | 'forms'
   | 'free_invoice' 
   | 'insurance' 
   | 'lab_tracker';
@@ -140,6 +157,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   const [patients, setPatients] = useState<DentalPatientEMR[]>([]);
   const [prescriptions, setPrescriptions] = useState<DentalPrescription[]>([]);
   const [vendors, setVendors] = useState<DentalVendor[]>([]);
+  const [dentalServices, setDentalServices] = useState<DentalService[]>([]);
   const [activeChartPatient, setActiveChartPatient] = useState<{
     customerId: string;
     patientName: string;
@@ -342,6 +360,14 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         if (venRes?.vendors) setVendors(venRes.vendors);
       } catch (e) {
         console.warn('Could not load vendors from backend:', e);
+      }
+
+      // 8.5. Fetch Dental Services
+      try {
+        const srvRes = await apiClient('/api/dental/services');
+        if (srvRes?.services) setDentalServices(srvRes.services);
+      } catch (e) {
+        console.warn('Could not load dental services from backend:', e);
       }
 
       // 9. Fetch Odontogram Records for current active patient
@@ -858,6 +884,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
       <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
         <AppointmentsSplitView
           appointments={allAppointments.length > 0 ? allAppointments : liveQueue}
+          services={dentalServices}
           onRefresh={fetchDashboardData}
           onUpdateStatus={handleUpdateStatus}
           onSelectPatientChart={(patient) => {
@@ -887,10 +914,16 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
             {activeSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
             {activeSubTab === 'patients' && <Users className="w-4 h-4" />}
+            {activeSubTab === 'services' && <Sparkles className="w-4 h-4" />}
             {activeSubTab === 'odontogram' && <Layers className="w-4 h-4" />}
             {activeSubTab === 'prescriptions' && <Pill className="w-4 h-4" />}
             {activeSubTab === 'pos' && <CreditCard className="w-4 h-4" />}
             {activeSubTab === 'invoices' && <FileText className="w-4 h-4" />}
+            {activeSubTab === 'inventory' && <Package className="w-4 h-4" />}
+            {activeSubTab === 'expenses' && <Receipt className="w-4 h-4" />}
+            {activeSubTab === 'staff' && <UserCheck className="w-4 h-4" />}
+            {activeSubTab === 'payroll' && <Banknote className="w-4 h-4" />}
+            {activeSubTab === 'forms' && <FileSignature className="w-4 h-4" />}
             {activeSubTab === 'free_invoice' && <Receipt className="w-4 h-4" />}
             {activeSubTab === 'insurance' && <ShieldCheck className="w-4 h-4" />}
             {activeSubTab === 'lab_tracker' && <Truck className="w-4 h-4" />}
@@ -899,10 +932,16 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {activeSubTab === 'dashboard' && 'Dashboard'}
               {activeSubTab === 'patients' && 'Patients'}
+              {activeSubTab === 'services' && 'Services & Treatment Catalog'}
               {activeSubTab === 'odontogram' && 'Odontogram'}
               {activeSubTab === 'prescriptions' && 'Prescriptions'}
               {activeSubTab === 'pos' && 'Point of Sale'}
               {activeSubTab === 'invoices' && 'Invoices'}
+              {activeSubTab === 'inventory' && 'Dental Inventory & Stock'}
+              {activeSubTab === 'expenses' && 'Clinic Expenses & Outflows'}
+              {activeSubTab === 'staff' && 'Staff & Attendance Timecards'}
+              {activeSubTab === 'payroll' && 'Staff Payroll & Commissions'}
+              {activeSubTab === 'forms' && 'Digital Consent Forms & Intake'}
               {activeSubTab === 'free_invoice' && 'Invoice Generator'}
               {activeSubTab === 'insurance' && 'Insurance Claims'}
               {activeSubTab === 'lab_tracker' && 'Lab Orders'}
@@ -1632,6 +1671,67 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 10: SERVICES & PROCEDURES CATALOG */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'services' && (
+          <DentalServicesView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            onServicesChanged={setDentalServices}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 11: DENTAL INVENTORY & CONSUMABLES */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'inventory' && (
+          <DentalInventoryView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 12: EXPENSES & CLINIC OVERHEADS */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'expenses' && (
+          <DentalExpensesView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 13: STAFF & ATTENDANCE ROSTER */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'staff' && (
+          <DentalStaffAttendanceView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 14: PAYROLL & DOCTOR COMMISSIONS */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'payroll' && (
+          <DentalPayrollView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 15: DIGITAL CONSENT FORMS & E-SIGNATURES */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'forms' && (
+          <DentalDigitalFormsView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
         )}
       </div>
 

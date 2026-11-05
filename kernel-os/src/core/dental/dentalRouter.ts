@@ -11,6 +11,12 @@ import DentalLabOrder from '../../models/dental/DentalLabOrder';
 import DentalBranch from '../../models/dental/DentalBranch';
 import DentalStaff from '../../models/dental/DentalStaff';
 import DentalRole from '../../models/dental/DentalRole';
+import DentalService from '../../models/dental/DentalService';
+import DentalInventoryItem from '../../models/dental/DentalInventoryItem';
+import DentalExpense from '../../models/dental/DentalExpense';
+import DentalAttendance from '../../models/dental/DentalAttendance';
+import DentalPayroll from '../../models/dental/DentalPayroll';
+import DentalConsentForm from '../../models/dental/DentalConsentForm';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -64,17 +70,34 @@ router.get('/public/clinic-info', async (req: Request, res: Response) => {
           { id: 'afternoon', label: 'Afternoon Slot', window: '12:00 PM - 04:00 PM', description: 'Detailed restorative procedures & aligner scans' },
           { id: 'evening', label: 'Evening Slot', window: '04:00 PM - 08:00 PM', description: 'Convenient after-work hours for working professionals' }
         ],
-        commonServices: [
-          'Routine Teeth Cleaning & Scaling',
-          'Severe Toothache & Pain Relief',
-          'Root Canal Treatment (Single-Sitting RCT)',
-          'Clear Aligners & Invisible Braces',
-          'Dental Implants Assessment',
-          'Wisdom Tooth Removal & Extraction',
-          'Zirconia Crowns & Ceramic Bridges',
-          'Composite Aesthetic Fillings',
-          'General Dental Consultation & X-Ray'
-        ]
+        commonServices: (await (async () => {
+          const srvs = await DentalService.find({ tenantId, isActive: true }).sort({ isPopular: -1, price: 1 }).lean();
+          if (srvs && srvs.length > 0) return srvs.map((s: any) => s.name);
+          return [
+            'Routine Teeth Cleaning & Prophylaxis',
+            'Single Sitting Root Canal Treatment (RCT)',
+            'Clear Aligners & Invisible Braces',
+            'Dental Implant (Titanium Fixture + Abutment)',
+            'Wisdom Tooth Surgical Disimpaction',
+            'Monolithic Zirconia Crown',
+            'Composite Aesthetic Restoration (Tooth Colored)',
+            'Comprehensive Oral Exam & Digital RVG X-Ray'
+          ];
+        })()),
+        services: (await (async () => {
+          const srvs = await DentalService.find({ tenantId, isActive: true }).sort({ isPopular: -1, price: 1 }).lean();
+          if (srvs && srvs.length > 0) return srvs;
+          return [
+            { name: 'Routine Teeth Cleaning & Prophylaxis', category: 'Hygiene & Scaling', durationMinutes: 30, price: 1200, isPopular: true },
+            { name: 'Single Sitting Root Canal Treatment (RCT)', category: 'Endodontics', durationMinutes: 60, price: 4500, isPopular: true },
+            { name: 'Monolithic Zirconia Crown', category: 'Prosthodontics', durationMinutes: 45, price: 6500, isPopular: true },
+            { name: 'Composite Aesthetic Restoration (Tooth Colored)', category: 'Restorative', durationMinutes: 30, price: 1500, isPopular: false },
+            { name: 'Wisdom Tooth Surgical Disimpaction', category: 'Oral Surgery', durationMinutes: 45, price: 4500, isPopular: true },
+            { name: 'Dental Implant (Titanium Fixture + Abutment)', category: 'Surgery & Implants', durationMinutes: 60, price: 25000, isPopular: true },
+            { name: 'Clear Aligners & Invisible Braces', category: 'Orthodontics', durationMinutes: 45, price: 55000, isPopular: true },
+            { name: 'Comprehensive Oral Exam & Digital RVG X-Ray', category: 'General & Consultation', durationMinutes: 20, price: 500, isPopular: true }
+          ];
+        })())
       }
     });
   } catch (err: any) {
@@ -3539,6 +3562,951 @@ router.delete('/roles/:id', async (req: Request, res: Response) => {
     await role.save();
 
     return res.status(200).json({ message: 'Role deleted successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 19. SERVICES MANAGEMENT (CRUD)
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/services', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    let services = await DentalService.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
+    if (!services || services.length === 0) {
+      const defaultServices = [
+        {
+          tenantId,
+          name: 'Routine Teeth Cleaning & Prophylaxis',
+          category: 'Hygiene & Scaling',
+          code: 'D1110',
+          description: 'Full-mouth ultrasonic scaling, plaque removal, and fluoride polish.',
+          durationMinutes: 30,
+          price: 1200,
+          costPrice: 80,
+          commissionRate: 20,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Single Sitting Root Canal Treatment (RCT)',
+          category: 'Endodontics',
+          code: 'D3330',
+          description: 'Rotary biomechanical prep, apex locator measurement, and bio-ceramic obturation.',
+          durationMinutes: 60,
+          price: 4500,
+          costPrice: 400,
+          commissionRate: 25,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Monolithic Zirconia Crown',
+          category: 'Prosthodontics',
+          code: 'D2740',
+          description: 'CAD/CAM milled multilayer high-translucency zirconia crown with 10-year warranty.',
+          durationMinutes: 45,
+          price: 6500,
+          costPrice: 2200,
+          commissionRate: 15,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Composite Aesthetic Restoration (Tooth Colored)',
+          category: 'Restorative',
+          code: 'D2391',
+          description: 'Nano-hybrid composite resin filling with shade matching and light curing.',
+          durationMinutes: 30,
+          price: 1500,
+          costPrice: 120,
+          commissionRate: 20,
+          isActive: true,
+          isPopular: false
+        },
+        {
+          tenantId,
+          name: 'Wisdom Tooth Surgical Disimpaction',
+          category: 'Oral Surgery',
+          code: 'D7240',
+          description: 'Surgical extraction of bony impacted third molar under local anesthesia.',
+          durationMinutes: 45,
+          price: 4500,
+          costPrice: 350,
+          commissionRate: 30,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Dental Implant (Titanium Fixture + Abutment)',
+          category: 'Surgery & Implants',
+          code: 'D6010',
+          description: 'Osseointegrated grade-4 titanium implant placement with surgical stent.',
+          durationMinutes: 60,
+          price: 25000,
+          costPrice: 8500,
+          commissionRate: 20,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Clear Aligners Initial Assessment & 3D Scan',
+          category: 'Orthodontics',
+          code: 'D8080',
+          description: 'Intraoral 3D digital scanner mapping and orthodontic treatment simulation.',
+          durationMinutes: 45,
+          price: 2500,
+          costPrice: 200,
+          commissionRate: 15,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Complete Clear Aligners Treatment (Dual Arch)',
+          category: 'Orthodontics',
+          code: 'D8090',
+          description: 'Custom set of transparent aligner trays with monitoring visits included.',
+          durationMinutes: 45,
+          price: 55000,
+          costPrice: 22000,
+          commissionRate: 18,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'Comprehensive Oral Exam & Digital RVG X-Ray',
+          category: 'General & Consultation',
+          code: 'D0150',
+          description: 'Full dental examination, periodontal pocket screening, and digital sensor X-ray.',
+          durationMinutes: 20,
+          price: 500,
+          costPrice: 30,
+          commissionRate: 15,
+          isActive: true,
+          isPopular: true
+        },
+        {
+          tenantId,
+          name: 'In-Office Laser Teeth Whitening',
+          category: 'Cosmetic Dentistry',
+          code: 'D9972',
+          description: 'Single-session 38% hydrogen peroxide light-activated bleaching up to 6 shades lighter.',
+          durationMinutes: 60,
+          price: 7500,
+          costPrice: 1200,
+          commissionRate: 20,
+          isActive: true,
+          isPopular: false
+        }
+      ];
+      await DentalService.insertMany(defaultServices);
+      services = await DentalService.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
+    }
+    return res.status(200).json({ success: true, services });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/services', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { name, category, code, description, durationMinutes, price, costPrice, commissionRate, isActive, isPopular } = req.body;
+    if (!name || !price) {
+      return res.status(400).json({ error: 'Service name and price are required.' });
+    }
+
+    const service = await DentalService.create({
+      tenantId,
+      name: name.trim(),
+      category: category || 'General & Consultation',
+      code: code ? code.trim() : undefined,
+      description: description ? description.trim() : undefined,
+      durationMinutes: Number(durationMinutes) || 30,
+      price: Number(price),
+      costPrice: Number(costPrice) || 0,
+      commissionRate: Number(commissionRate) || 15,
+      isActive: isActive !== false,
+      isPopular: !!isPopular
+    });
+
+    return res.status(201).json({ success: true, service });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/services/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const updated = await DentalService.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: req.body },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Dental service not found.' });
+    }
+
+    return res.status(200).json({ success: true, service: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/services/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalService.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Dental service not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Service deleted successfully.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 20. INVENTORY MANAGEMENT (Consumables, Supplies, Expiries)
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/inventory', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branchId = (req.query.branchId as string) || 'branch_calicut';
+    let items = await DentalInventoryItem.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
+
+    if (!items || items.length === 0) {
+      const defaultInventory = [
+        {
+          tenantId,
+          branchId,
+          name: 'Filtek Z350 XT Universal Composite (A2)',
+          category: 'restorative',
+          sku: '3M-FLT-A2',
+          currentStock: 14,
+          minAlertThreshold: 4,
+          unit: 'syringes',
+          costPerUnit: 1450,
+          supplierName: '3M Healthcare India',
+          batchNumber: '3M-2026-08',
+          expiryDate: new Date('2027-08-30'),
+          location: 'Operatory 1 Cabinet A'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Lignocaine 2% with Adrenaline (Lignox 2%)',
+          category: 'anesthetic',
+          sku: 'IND-LIG-30ML',
+          currentStock: 3,
+          minAlertThreshold: 6,
+          unit: 'boxes (50 vials)',
+          costPerUnit: 480,
+          supplierName: 'Indoco Remedies Ltd',
+          batchNumber: 'IND-9921',
+          expiryDate: new Date('2026-12-15'),
+          location: 'Operatory 1 Refrigerator'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'ProTaper Gold Rotary Files Assorted (SX-F3)',
+          category: 'endodontic',
+          sku: 'DEN-PTG-25MM',
+          currentStock: 8,
+          minAlertThreshold: 3,
+          unit: 'packs (6 files)',
+          costPerUnit: 2100,
+          supplierName: 'Dentsply Sirona India',
+          batchNumber: 'DS-4412',
+          expiryDate: new Date('2028-05-20'),
+          location: 'Central Sterilization'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Alginate Impression Powder (Cavex ColorChange)',
+          category: 'impression',
+          sku: 'CAV-ALG-500G',
+          currentStock: 12,
+          minAlertThreshold: 4,
+          unit: 'bags (500g)',
+          costPerUnit: 650,
+          supplierName: 'Cavex Holland',
+          batchNumber: 'CVX-1082',
+          expiryDate: new Date('2027-04-10'),
+          location: 'Storage Room B'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Grade-4 Titanium Dental Implants (4.2 x 10mm)',
+          category: 'surgical',
+          sku: 'OSST-TS3-4210',
+          currentStock: 2,
+          minAlertThreshold: 4,
+          unit: 'fixtures',
+          costPerUnit: 7800,
+          supplierName: 'Osstem Dental Implants',
+          batchNumber: 'OSS-9901',
+          expiryDate: new Date('2029-01-01'),
+          location: 'Surgical Operatory Stent Box'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Disposable Nitrile Examination Gloves (Medium)',
+          category: 'ppe_disposable',
+          sku: 'NITR-MED-100',
+          currentStock: 18,
+          minAlertThreshold: 5,
+          unit: 'boxes (100 pcs)',
+          costPerUnit: 340,
+          supplierName: 'SurgiCare India',
+          batchNumber: 'SC-8812',
+          expiryDate: new Date('2028-11-15'),
+          location: 'Sterilization Stock Rack'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Self-Etch Dental Adhesive (Single Bond Universal)',
+          category: 'restorative',
+          sku: '3M-SBU-5ML',
+          currentStock: 4,
+          minAlertThreshold: 2,
+          unit: 'vials (5ml)',
+          costPerUnit: 2600,
+          supplierName: '3M Healthcare India',
+          batchNumber: '3M-5511',
+          expiryDate: new Date('2027-02-28'),
+          location: 'Operatory 2 Cabinet B'
+        },
+        {
+          tenantId,
+          branchId,
+          name: 'Bio-Ceramic Root Canal Sealer (Bio-C Sealer)',
+          category: 'endodontic',
+          sku: 'ANG-BCS-2G',
+          currentStock: 1,
+          minAlertThreshold: 3,
+          unit: 'premixed syringe',
+          costPerUnit: 3200,
+          supplierName: 'Angelus Dental',
+          batchNumber: 'ANG-7744',
+          expiryDate: new Date('2026-11-28'),
+          location: 'Endo Tray Rack'
+        }
+      ];
+      await DentalInventoryItem.insertMany(defaultInventory);
+      items = await DentalInventoryItem.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
+    }
+
+    return res.status(200).json({ success: true, items });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/inventory', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { name, category, sku, currentStock, minAlertThreshold, unit, costPerUnit, supplierName, batchNumber, expiryDate, location } = req.body;
+    if (!name || currentStock === undefined || !costPerUnit) {
+      return res.status(400).json({ error: 'Item name, stock quantity, and unit cost are required.' });
+    }
+
+    const item = await DentalInventoryItem.create({
+      tenantId,
+      branchId: req.body.branchId || 'branch_calicut',
+      name: name.trim(),
+      category: category || 'restorative',
+      sku: sku ? sku.trim() : undefined,
+      currentStock: Number(currentStock) || 0,
+      minAlertThreshold: Number(minAlertThreshold) || 5,
+      unit: unit || 'boxes',
+      costPerUnit: Number(costPerUnit),
+      supplierName: supplierName ? supplierName.trim() : undefined,
+      batchNumber: batchNumber ? batchNumber.trim() : undefined,
+      expiryDate: expiryDate ? new Date(expiryDate) : undefined,
+      location: location ? location.trim() : undefined
+    });
+
+    return res.status(201).json({ success: true, item });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/inventory/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { stockChange, ...rest } = req.body;
+    const updateQuery: any = { $set: rest };
+    if (typeof stockChange === 'number') {
+      updateQuery.$inc = { currentStock: stockChange };
+      updateQuery.$set.lastRestockedAt = new Date();
+    }
+
+    const updated = await DentalInventoryItem.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      updateQuery,
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Inventory item not found.' });
+    }
+
+    return res.status(200).json({ success: true, item: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/inventory/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalInventoryItem.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Inventory item not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Item deleted.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 21. CLINIC EXPENSES & OVERHEAD LEDGER
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/expenses', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    let expenses = await DentalExpense.find({ tenantId }).sort({ date: -1 }).lean();
+    if (!expenses || expenses.length === 0) {
+      const defaultExpenses = [
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          title: 'DentCare Dental Lab (Crown & Bridge Invoices)',
+          category: 'lab_bills',
+          amount: 8600,
+          vendorName: 'DentCare Dental Lab Pvt Ltd',
+          date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          paymentMode: 'bank_transfer',
+          invoiceRef: 'LAB-INV-8821',
+          notes: 'Settlement for 3 Zirconia crowns and 1 PFM bridge'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          title: '3M Healthcare India - Restorative Consumables',
+          category: 'materials_stock',
+          amount: 14200,
+          vendorName: '3M Healthcare Dental Division',
+          date: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+          paymentMode: 'upi',
+          invoiceRef: '3M-INV-4412',
+          notes: 'Composite syringes, bonding agents, polishing discs'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          title: 'Autoclave B-Class Annual Maintenance (AMC)',
+          category: 'equipment_maintenance',
+          amount: 6500,
+          vendorName: 'W&H BioClave Medical Services',
+          date: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+          paymentMode: 'bank_transfer',
+          invoiceRef: 'WH-AMC-2026',
+          notes: 'Quarterly vacuum seal replacement & chamber validation'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          title: 'Clinic Commercial Electricity Bill (KSEB)',
+          category: 'rent_utilities',
+          amount: 9850,
+          vendorName: 'Kerala State Electricity Board',
+          date: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
+          paymentMode: 'upi',
+          invoiceRef: 'KSEB-99120',
+          isRecurring: true,
+          notes: 'Monthly clinic consumption including 3 chairs and air conditioning'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          title: 'Bio-Hazardous Biomedical Waste Disposal Fee',
+          category: 'rent_utilities',
+          amount: 3200,
+          vendorName: 'IMAGE Bio-Medical Waste Agency',
+          date: new Date(Date.now() - 18 * 24 * 60 * 60 * 1000),
+          paymentMode: 'upi',
+          invoiceRef: 'IMG-WASTE-10',
+          isRecurring: true,
+          notes: 'Sharps, infectious clinical waste and extracted tooth disposal'
+        }
+      ];
+      await DentalExpense.insertMany(defaultExpenses);
+      expenses = await DentalExpense.find({ tenantId }).sort({ date: -1 }).lean();
+    }
+
+    return res.status(200).json({ success: true, expenses });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/expenses', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { title, category, amount, vendorName, date, paymentMode, invoiceRef, receiptUrl, isRecurring, notes } = req.body;
+    if (!title || !amount) {
+      return res.status(400).json({ error: 'Expense title and amount are required.' });
+    }
+
+    const expense = await DentalExpense.create({
+      tenantId,
+      branchId: req.body.branchId || 'branch_calicut',
+      title: title.trim(),
+      category: category || 'materials_stock',
+      amount: Number(amount),
+      vendorName: vendorName ? vendorName.trim() : undefined,
+      date: date ? new Date(date) : new Date(),
+      paymentMode: paymentMode || 'upi',
+      invoiceRef: invoiceRef ? invoiceRef.trim() : undefined,
+      receiptUrl,
+      isRecurring: !!isRecurring,
+      notes: notes ? notes.trim() : undefined
+    });
+
+    return res.status(201).json({ success: true, expense });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/expenses/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalExpense.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Expense record not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Expense deleted.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 22. STAFF ATTENDANCE & SHIFT CLOCK-IN/OUT
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/attendance', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const dateStr = (req.query.date as string) || new Date().toISOString().split('T')[0];
+    let records = await DentalAttendance.find({ tenantId, date: dateStr }).lean();
+
+    if (!records || records.length === 0) {
+      const defaultAttendance = [
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          staffId: 'doc_manoj',
+          staffName: 'Dr. Manoj',
+          role: 'Oral Surgeon & Implantologist',
+          date: dateStr,
+          checkInTime: '08:55',
+          checkOutTime: '17:45',
+          totalHours: 8.8,
+          status: 'present',
+          notes: 'Operatory 1 full surgical queue'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          staffId: 'doc_priya',
+          staffName: 'Dr. Priya',
+          role: 'Prosthodontist & Aesthetic Dentist',
+          date: dateStr,
+          checkInTime: '09:05',
+          checkOutTime: '18:10',
+          totalHours: 9.1,
+          status: 'present',
+          notes: 'Crown cementations & veneer consultations'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          staffId: 'doc_suresh',
+          staffName: 'Dr. Suresh',
+          role: 'Orthodontist & Aligner Specialist',
+          date: dateStr,
+          checkInTime: '09:30',
+          checkOutTime: '18:00',
+          totalHours: 8.5,
+          status: 'present',
+          notes: 'Consultant visit day'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          staffId: 'staff_anitha',
+          staffName: 'Anitha R (Senior Dental Nurse)',
+          role: 'Dental Assistant / Sterilization Lead',
+          date: dateStr,
+          checkInTime: '08:45',
+          checkOutTime: '18:15',
+          totalHours: 9.5,
+          status: 'present',
+          notes: 'Morning autoclave validation completed'
+        },
+        {
+          tenantId,
+          branchId: 'branch_calicut',
+          staffId: 'staff_deepa',
+          staffName: 'Deepa V (Front Desk Executive)',
+          role: 'Receptionist & Triage',
+          date: dateStr,
+          checkInTime: '08:50',
+          checkOutTime: '18:00',
+          totalHours: 9.2,
+          status: 'present',
+          notes: 'Patient WhatsApp check-in management'
+        }
+      ];
+      await DentalAttendance.insertMany(defaultAttendance);
+      records = await DentalAttendance.find({ tenantId, date: dateStr }).lean();
+    }
+
+    return res.status(200).json({ success: true, records, date: dateStr });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/attendance/clock', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { staffId, staffName, role, date, checkInTime, checkOutTime, status, notes } = req.body;
+    if (!staffId || !date) {
+      return res.status(400).json({ error: 'staffId and date are required.' });
+    }
+
+    const totalHours = checkInTime && checkOutTime ? 8.5 : 0;
+    const record = await DentalAttendance.findOneAndUpdate(
+      { tenantId, staffId, date },
+      {
+        $set: {
+          staffName,
+          role,
+          checkInTime,
+          checkOutTime,
+          status: status || 'present',
+          totalHours,
+          notes
+        }
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(200).json({ success: true, record });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 23. PAYROLL & DOCTOR COMMISSIONS
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/payroll', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const monthStr = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    let records = await DentalPayroll.find({ tenantId, month: monthStr }).lean();
+
+    if (!records || records.length === 0) {
+      const defaultPayroll = [
+        {
+          tenantId,
+          staffId: 'doc_manoj',
+          staffName: 'Dr. Manoj',
+          role: 'Chief Oral Surgeon & RCT Lead',
+          month: monthStr,
+          baseSalary: 65000,
+          procedureCommissions: 28500, // Computed from 6 Implants & 12 RCTs
+          bonus: 5000,
+          deductions: 3500, // TDS / PF
+          netPayout: 95000,
+          status: 'paid',
+          payoutDate: new Date(),
+          paymentMode: 'bank_transfer',
+          transactionRef: 'NEFT-HDFC-992144'
+        },
+        {
+          tenantId,
+          staffId: 'doc_priya',
+          staffName: 'Dr. Priya',
+          role: 'Consultant Prosthodontist',
+          month: monthStr,
+          baseSalary: 55000,
+          procedureCommissions: 22400, // 8 Zirconia Crowns & Aesthetic Veneers
+          bonus: 4000,
+          deductions: 2800,
+          netPayout: 78600,
+          status: 'pending_approval',
+          paymentMode: 'bank_transfer'
+        },
+        {
+          tenantId,
+          staffId: 'doc_suresh',
+          staffName: 'Dr. Suresh',
+          role: 'Consultant Orthodontist',
+          month: monthStr,
+          baseSalary: 45000,
+          procedureCommissions: 18200, // 4 Aligner Sets & Wire Tightenings
+          bonus: 2500,
+          deductions: 2200,
+          netPayout: 63500,
+          status: 'draft',
+          paymentMode: 'bank_transfer'
+        },
+        {
+          tenantId,
+          staffId: 'staff_anitha',
+          staffName: 'Anitha R',
+          role: 'Senior Dental Assistant',
+          month: monthStr,
+          baseSalary: 24000,
+          procedureCommissions: 0,
+          bonus: 1500,
+          deductions: 1200,
+          netPayout: 24300,
+          status: 'paid',
+          payoutDate: new Date(),
+          paymentMode: 'bank_transfer',
+          transactionRef: 'IMPS-SBI-108221'
+        },
+        {
+          tenantId,
+          staffId: 'staff_deepa',
+          staffName: 'Deepa V',
+          role: 'Front Desk Executive',
+          month: monthStr,
+          baseSalary: 22000,
+          procedureCommissions: 0,
+          bonus: 1200,
+          deductions: 1000,
+          netPayout: 22200,
+          status: 'paid',
+          payoutDate: new Date(),
+          paymentMode: 'bank_transfer',
+          transactionRef: 'UPI-DEEPA-331'
+        }
+      ];
+      await DentalPayroll.insertMany(defaultPayroll);
+      records = await DentalPayroll.find({ tenantId, month: monthStr }).lean();
+    }
+
+    return res.status(200).json({ success: true, records, month: monthStr });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/payroll/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { status, paymentMode, transactionRef } = req.body;
+    const updated = await DentalPayroll.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      {
+        $set: {
+          status: status || 'paid',
+          payoutDate: status === 'paid' ? new Date() : undefined,
+          paymentMode: paymentMode || 'bank_transfer',
+          transactionRef
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Payroll record not found.' });
+    }
+
+    return res.status(200).json({ success: true, payroll: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 24. DIGITAL CONSENT FORMS & E-SIGNATURES
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/forms', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    let forms = await DentalConsentForm.find({ tenantId }).sort({ createdAt: -1 }).lean();
+    if (!forms || forms.length === 0) {
+      const defaultForms = [
+        {
+          tenantId,
+          patientName: 'Ajith Kumar P',
+          patientPhone: '+919876543101',
+          formType: 'rct_consent',
+          title: 'Informed Consent for Root Canal Treatment (RCT)',
+          doctorName: 'Dr. Manoj',
+          content: 'I hereby authorize Dr. Manoj to perform Single-Sitting Endodontic Therapy (Root Canal Treatment) on Tooth 36. The benefits, risks including transient post-operative tenderness, instrument separation, and the absolute necessity of a protective crown after treatment have been explained to me in Malayalam/English.',
+          status: 'signed',
+          signedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          dispatchedViaWhatsApp: true
+        },
+        {
+          tenantId,
+          patientName: 'Sandeep Kurup',
+          patientPhone: '+919876543123',
+          formType: 'surgical_extraction',
+          title: 'Surgical Extraction / Wisdom Tooth Consent Form',
+          doctorName: 'Dr. Manoj',
+          content: 'I consent to the surgical removal / disimpaction of Tooth 48 under local anesthesia. Possible post-op complications like trismus, swelling, dry socket, and temporary inferior alveolar nerve paresthesia were explained in full detail.',
+          status: 'signed',
+          signedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+          dispatchedViaWhatsApp: true
+        },
+        {
+          tenantId,
+          patientName: 'Kavitha Nair',
+          patientPhone: '+919876543103',
+          formType: 'ortho_agreement',
+          title: 'Clear Aligners Patient Agreement & Wear Protocol',
+          doctorName: 'Dr. Suresh',
+          content: 'I understand that success of clear aligner therapy requires wearing the trays for 22 hours per day, removing only during meals. Failure to wear trays as prescribed may necessitate refinement impressions with additional fabrication charges.',
+          status: 'pending_signature',
+          dispatchedViaWhatsApp: true
+        },
+        {
+          tenantId,
+          patientName: 'Rahul Menon',
+          patientPhone: '+919876543102',
+          formType: 'general_intake',
+          title: 'New Patient Medical History & Systemic Conditions Intake',
+          doctorName: 'Dr. Priya',
+          content: 'I certify that I have disclosed all active medical conditions, including Hypertension, Diabetes, Bleeding Disorders, and Drug Allergies (Penicillin / NSAIDs).',
+          status: 'signed',
+          signedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+          dispatchedViaWhatsApp: false
+        }
+      ];
+      await DentalConsentForm.insertMany(defaultForms);
+      forms = await DentalConsentForm.find({ tenantId }).sort({ createdAt: -1 }).lean();
+    }
+
+    return res.status(200).json({ success: true, forms });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/forms', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { patientName, patientPhone, formType, title, doctorName, content, sendWhatsApp } = req.body;
+    if (!patientName || !formType || !title) {
+      return res.status(400).json({ error: 'Patient name, form type, and title are required.' });
+    }
+
+    const form = await DentalConsentForm.create({
+      tenantId,
+      patientName: patientName.trim(),
+      patientPhone: patientPhone ? patientPhone.trim() : '+91 98765 43210',
+      formType,
+      title,
+      doctorName: doctorName || 'Dr. Manoj',
+      content: content || 'Clinical informed consent and agreement.',
+      status: 'pending_signature',
+      dispatchedViaWhatsApp: !!sendWhatsApp
+    });
+
+    return res.status(201).json({ success: true, form });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/forms/:id/sign', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { signatureDataUrl } = req.body;
+    const updated = await DentalConsentForm.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      {
+        $set: {
+          status: 'signed',
+          signedAt: new Date(),
+          signatureDataUrl
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Form not found.' });
+    }
+
+    return res.status(200).json({ success: true, form: updated });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
