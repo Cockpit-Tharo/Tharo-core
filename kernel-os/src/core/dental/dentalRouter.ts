@@ -1230,6 +1230,69 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 4d. POST /api/dental/appointments/batch-delete
+// Batch delete multiple appointments and cancel associated pending reminders
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/appointments/batch-delete', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required and must not be empty' });
+    }
+
+    const objectIds = ids
+      .filter((id: any) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id))
+      .map((id: string) => new mongoose.Types.ObjectId(id));
+
+    if (objectIds.length === 0) {
+      return res.status(400).json({ error: 'No valid appointment IDs provided' });
+    }
+
+    const appointments = await DentalAppointment.find({ _id: { $in: objectIds }, tenantId });
+    const customerIds = appointments.map(a => a.customerId).filter(Boolean);
+
+    // Cancel pending reminders
+    try {
+      if (customerIds.length > 0) {
+        await ScheduledMessage.updateMany(
+          { customerId: { $in: customerIds }, jobType: 'appointment_reminder', status: 'pending' },
+          { $set: { status: 'cancelled' } }
+        );
+      }
+    } catch (schedErr) {
+      console.warn('[DentalRouter] Warning cancelling reminders on batch delete:', schedErr);
+    }
+
+    const result = await DentalAppointment.deleteMany({ _id: { $in: objectIds }, tenantId });
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'CLINICAL',
+      vertical: 'dental',
+      action: 'APPOINTMENTS_BATCH_DELETED',
+      summary: `Batch permanently deleted ${result.deletedCount} appointments.`,
+      tenantId,
+      req,
+      details: {
+        count: result.deletedCount,
+        ids
+      }
+    });
+
+    return res.status(200).json({
+      success: true,
+      deletedCount: result.deletedCount,
+      message: `Successfully deleted ${result.deletedCount} appointments`
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 5. GET /api/dental/chart/:customerId
 // FDI Odontogram Records (Permanent 11-48, Pediatric 51-85)
 // ─────────────────────────────────────────────────────────────────────────────

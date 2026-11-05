@@ -249,10 +249,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   const handleOpenCompleteVisit = (appt: DentalAppointment) => {
     const docName = appt.doctorName || 'Dr. Manoj';
+    const docLabel = docName.startsWith('Dr.') ? docName : `Dr. ${docName}`;
     setCompletingAppointment(appt);
     setCompletionOption('review_and_thank_you');
     setCustomCompletionMessage(
-      `Dear ${appt.patientName}, thank you for visiting our dental clinic today! Dr. ${docName} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
+      `Dear ${appt.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
     );
     if (selectedAppointment?._id === appt._id) {
       setSelectedAppointment(null);
@@ -473,9 +474,43 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       if (selectedAppointment?._id === appt._id) {
         setSelectedAppointment(null);
       }
+      setSelectedApptIds(prev => prev.filter(id => id !== appt._id));
       onRefresh();
     } catch (err: any) {
       alert(`Could not delete appointment: ${err.message}`);
+    }
+  };
+
+  // Batch Multi-Select & Delete State
+  const [selectedApptIds, setSelectedApptIds] = useState<string[]>([]);
+  const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
+  const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
+
+  const toggleSelectAppt = (id: string) => {
+    setSelectedApptIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBatchDeleteSubmit = async () => {
+    if (selectedApptIds.length === 0) return;
+    setIsSubmittingBatchDelete(true);
+    try {
+      await apiClient('/api/dental/appointments/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedApptIds })
+      });
+      showToast(`Successfully deleted ${selectedApptIds.length} appointment${selectedApptIds.length > 1 ? 's' : ''}.`);
+      if (selectedAppointment && selectedApptIds.includes(selectedAppointment._id)) {
+        setSelectedAppointment(null);
+      }
+      setSelectedApptIds([]);
+      setIsBatchDeleteModalOpen(false);
+      onRefresh();
+    } catch (err: any) {
+      alert(`Could not delete appointments: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDelete(false);
     }
   };
 
@@ -648,6 +683,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     });
   }, [uniqueAppointments, searchTerm, statusFilter, selectedDateFilter, doctorFilter, viewMode]);
 
+  // Multi-Select Computed Helpers
+  const isAllFilteredSelected = filteredAppointments.length > 0 && filteredAppointments.every(a => selectedApptIds.includes(a._id));
+  const isSomeFilteredSelected = selectedApptIds.length > 0 && !isAllFilteredSelected;
+
+  const toggleSelectAllFiltered = () => {
+    const allFilteredIds = filteredAppointments.map(a => a._id);
+    if (isAllFilteredSelected) {
+      setSelectedApptIds(prev => prev.filter(id => !allFilteredIds.includes(id)));
+    } else {
+      setSelectedApptIds(prev => Array.from(new Set([...prev, ...allFilteredIds])));
+    }
+  };
+
   // Calendar Helpers (Day View)
   const dayHeadingLabel = useMemo(() => {
     const todayIso = new Date().toISOString().split('T')[0];
@@ -815,25 +863,41 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     const isSlotRequest = appt.status === 'requested' || !appt.slotAssigned;
     const isConfirmed = appt.status === 'confirmed';
 
+    const isSelected = selectedApptIds.includes(appt._id);
+
     if (isCompact) {
       return (
         <div
           key={appt._id}
           onClick={() => setSelectedAppointment(appt)}
-          className="bg-white dark:bg-[#0f172a] rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 flex items-center justify-between gap-2 shadow-2xs transition active:bg-slate-50 dark:active:bg-slate-800 cursor-pointer"
+          className={`rounded-xl border p-3 flex items-center justify-between gap-2 shadow-2xs transition active:bg-slate-50 dark:active:bg-slate-800 cursor-pointer ${
+            isSelected
+              ? 'border-teal-500 bg-teal-50/60 dark:bg-teal-950/30 ring-1 ring-teal-500'
+              : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800'
+          }`}
         >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotColor(appt.status)}`} />
-              <span className="font-bold text-slate-900 dark:text-white text-xs truncate">
-                {appt.patientName}
-              </span>
-              <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded shrink-0">
-                {isSlotRequest && appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : formatTimeDisplay(appt.scheduledTime)}
-              </span>
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div onClick={e => e.stopPropagation()} className="shrink-0 flex items-center">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => toggleSelectAppt(appt._id)}
+                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+              />
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
-              {appt.reasonForVisit || 'Consultation'} • {appt.doctorName || 'Dr. Manoj'}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotColor(appt.status)}`} />
+                <span className="font-bold text-slate-900 dark:text-white text-xs truncate">
+                  {appt.patientName}
+                </span>
+                <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded shrink-0">
+                  {isSlotRequest && appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : formatTimeDisplay(appt.scheduledTime)}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
+                {appt.reasonForVisit || 'Consultation'} • {appt.doctorName || 'Dr. Manoj'}
+              </div>
             </div>
           </div>
 
@@ -904,20 +968,34 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     return (
       <div
         key={appt._id}
-        className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-3.5 space-y-2.5 transition"
+        className={`rounded-2xl border shadow-2xs p-3.5 space-y-2.5 transition ${
+          isSelected
+            ? 'border-teal-500 bg-teal-50/60 dark:bg-teal-950/30 ring-1 ring-teal-500'
+            : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800'
+        }`}
       >
-        {/* Top: Patient & Status Pill */}
+        {/* Top: Checkbox + Patient & Status Pill */}
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div
-              onClick={() => setSelectedAppointment(appt)}
-              className="font-bold text-slate-900 dark:text-white text-sm truncate cursor-pointer hover:text-teal-600 transition"
-            >
-              {appt.patientName}
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="pt-0.5 shrink-0" onClick={e => e.stopPropagation()}>
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => toggleSelectAppt(appt._id)}
+                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+              />
             </div>
-            <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-              <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-              <span>{appt.patientPhone}</span>
+            <div className="min-w-0">
+              <div
+                onClick={() => setSelectedAppointment(appt)}
+                className="font-bold text-slate-900 dark:text-white text-sm truncate cursor-pointer hover:text-teal-600 transition"
+              >
+                {appt.patientName}
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
+                <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                <span>{appt.patientPhone}</span>
+              </div>
             </div>
           </div>
 
@@ -1580,13 +1658,64 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       {/* ── WORKSPACE VIEW 1: NORMAL FULL-WIDTH TABLE OR MOBILE SINGLE BLOCKS ── */}
       {viewMode === 'table' && (
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6">
+          {/* Batch Selection Action Bar */}
+          {selectedApptIds.length > 0 && (
+            <div className="mb-3.5 p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+              <div className="flex items-center gap-3">
+                <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+                  {selectedApptIds.length} Selected
+                </span>
+                <span className="text-xs text-slate-300 hidden sm:inline">
+                  {selectedApptIds.length} of {filteredAppointments.length} visible appointments selected
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFiltered}
+                  className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+                >
+                  {isAllFilteredSelected ? 'Deselect All' : `Select All (${filteredAppointments.length})`}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedApptIds([])}
+                  className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+                >
+                  Clear Selection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsBatchDeleteModalOpen(true)}
+                  className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({selectedApptIds.length})</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Desktop Table View (Hidden on mobile) */}
           <div className="hidden md:block bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800/80 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">
-                    <th className="py-3.5 px-6">PATIENT</th>
+                    <th className="py-3.5 pl-6 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={isAllFilteredSelected}
+                        ref={el => {
+                          if (el) el.indeterminate = isSomeFilteredSelected;
+                        }}
+                        onChange={toggleSelectAllFiltered}
+                        className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
+                      />
+                    </th>
+                    <th className="py-3.5 px-4">PATIENT</th>
                     <th className="py-3.5 px-4">DATE & TIME</th>
                     <th className="py-3.5 px-4">SLOT</th>
                     <th className="py-3.5 px-4">SERVICE</th>
@@ -1597,7 +1726,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                   {filteredAppointments.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-14 text-center text-slate-400">
+                      <td colSpan={7} className="py-14 text-center text-slate-400">
                         <div className="flex flex-col items-center justify-center gap-2">
                           <CalendarIcon className="w-8 h-8 text-slate-300 dark:text-slate-700 stroke-1" />
                           <span className="font-medium text-xs">No clinic appointments match your filter criteria.</span>
@@ -1622,14 +1751,29 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       const isCheckedIn = appt.status === 'checked_in';
                       const isSlotRequest = appt.status === 'requested' || !appt.slotAssigned;
                       const isConfirmed = appt.status === 'confirmed';
+                      const isSelected = selectedApptIds.includes(appt._id);
 
                       return (
                         <tr
                           key={appt._id}
-                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition group"
+                          className={`transition group ${
+                            isSelected
+                              ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                          }`}
                         >
+                          {/* Selection Checkbox */}
+                          <td className="py-3.5 pl-6 pr-2 w-10" onClick={e => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectAppt(appt._id)}
+                              className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                            />
+                          </td>
+
                           {/* 1. PATIENT */}
-                          <td className="py-3.5 px-6">
+                          <td className="py-3.5 px-4">
                             <div 
                               onClick={() => setSelectedAppointment(appt)}
                               className="font-bold text-slate-900 dark:text-white text-xs cursor-pointer hover:text-teal-600 transition"
@@ -3633,8 +3777,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <div
                 onClick={() => {
                   setCompletionOption('review_and_thank_you');
+                  const doc = completingAppointment.doctorName || 'Dr. Manoj';
+                  const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
                   setCustomCompletionMessage(
-                    `Dear ${completingAppointment.patientName}, thank you for visiting our dental clinic today! Dr. ${completingAppointment.doctorName || 'Dr. Manoj'} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
+                    `Dear ${completingAppointment.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
                   );
                 }}
                 className={`p-3.5 rounded-2xl border text-left transition cursor-pointer relative ${
@@ -3665,8 +3811,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <div
                 onClick={() => {
                   setCompletionOption('thank_you_only');
+                  const doc = completingAppointment.doctorName || 'Dr. Manoj';
+                  const docLabel = doc.startsWith('Dr.') ? doc : `Dr. ${doc}`;
                   setCustomCompletionMessage(
-                    `Dear ${completingAppointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by Dr. ${completingAppointment.doctorName || 'Dr. Manoj'}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
+                    `Dear ${completingAppointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${docLabel}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
                   );
                 }}
                 className={`p-3.5 rounded-2xl border text-left transition cursor-pointer relative ${
@@ -3748,6 +3896,70 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <span>{isSubmittingCompletion ? 'Completing...' : 'Confirm & Complete Visit'}</span>
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── BATCH DELETE APPOINTMENTS CONFIRMATION MODAL ── */}
+      {isBatchDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                  Delete {selectedApptIds.length} Appointment{selectedApptIds.length > 1 ? 's' : ''}?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  This action permanently removes the selected records and cancels pending reminders.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs space-y-1.5 max-h-40 overflow-y-auto">
+              {filteredAppointments
+                .filter(a => selectedApptIds.includes(a._id))
+                .slice(0, 5)
+                .map(a => (
+                  <div key={a._id} className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                    <span className="font-medium truncate">{a.patientName}</span>
+                    <span className="text-[11px] text-slate-400 font-mono shrink-0 ml-2">
+                      {formatDateDisplay(a.scheduledTime)}
+                    </span>
+                  </div>
+                ))}
+              {selectedApptIds.length > 5 && (
+                <div className="text-[11px] text-slate-400 text-center pt-1 italic">
+                  + {selectedApptIds.length - 5} more appointment{selectedApptIds.length - 5 > 1 ? 's' : ''}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsBatchDeleteModalOpen(false)}
+                disabled={isSubmittingBatchDelete}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleBatchDeleteSubmit}
+                disabled={isSubmittingBatchDelete}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40"
+              >
+                {isSubmittingBatchDelete ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDelete ? 'Deleting...' : `Delete ${selectedApptIds.length} Appointments`}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
