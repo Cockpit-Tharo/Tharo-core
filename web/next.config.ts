@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   devIndicators: false,
   allowedDevOrigins: [
+    "192.168.0.96",
+    "192.168.0.96:3000",
     "192.168.0.42",
     "192.168.0.42:3000",
     "localhost",
