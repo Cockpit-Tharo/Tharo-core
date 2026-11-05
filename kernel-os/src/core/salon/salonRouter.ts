@@ -1693,11 +1693,17 @@ router.post('/appointments', async (req: Request, res: Response) => {
 router.patch('/appointments/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const { status } = req.body;
+    const { status, stylistName, stylistId, chairNumber } = req.body;
+
+    const updateFields: any = {};
+    if (status) updateFields.status = status;
+    if (stylistName) updateFields.stylistName = stylistName;
+    if (stylistId) updateFields.stylistId = stylistId;
+    if (chairNumber) updateFields.chairNumber = chairNumber;
 
     const appointment = await SalonAppointment.findOneAndUpdate(
       { _id: req.params.id, tenantId },
-      { $set: { status } },
+      { $set: updateFields },
       { new: true }
     );
 

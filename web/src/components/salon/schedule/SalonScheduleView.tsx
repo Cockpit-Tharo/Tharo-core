@@ -288,6 +288,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
+  // Stylist Hand-off & Reassignment in Modal
+  const [assignStylistVal, setAssignStylistVal] = useState<string>('');
+  const [assignChairVal, setAssignChairVal] = useState<string>('');
+
+  useEffect(() => {
+    if (selectedAppointment) {
+      const isUnassigned =
+        selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+        !selectedAppointment.stylistName;
+      setAssignStylistVal(isUnassigned ? '' : selectedAppointment.stylistName);
+      setAssignChairVal(selectedAppointment.chairNumber || 'First Free Chair');
+    }
+  }, [selectedAppointment]);
+
   // Form State for Booking
   const [bookingForm, setBookingForm] = useState({
     clientName: '',
@@ -572,23 +586,94 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
+  // Reassign Stylist / Chair (Hand-off Walk-in to specific stylist for commission & history)
+  const handleReassignStylist = async (apptId: string, newStylist: string, newChair?: string) => {
+    if (!newStylist) return;
+    const chair = newChair || 'First Free Chair';
+
+    setAppointments(prev =>
+      prev.map(a =>
+        a._id === apptId ? { ...a, stylistName: newStylist, chairNumber: chair } : a
+      )
+    );
+
+    if (selectedAppointment?._id === apptId) {
+      setSelectedAppointment(prev =>
+        prev ? { ...prev, stylistName: newStylist, chairNumber: chair } : null
+      );
+    }
+
+    showToast(`Assigned to ${newStylist} at ${chair}! Commission and client history credited.`);
+
+    try {
+      await apiClient(`/api/salon/appointments/${apptId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          stylistName: newStylist,
+          chairNumber: chair
+        })
+      });
+    } catch {
+      // Updated locally
+    }
+  };
+
   // Update Status
   const handleUpdateStatus = async (
     apptId: string,
     newStatus: 'confirmed' | 'in_chair' | 'completed' | 'cancelled'
   ) => {
+    const effectiveStylist =
+      assignStylistVal && !assignStylistVal.toLowerCase().includes('any')
+        ? assignStylistVal
+        : selectedAppointment?._id === apptId
+        ? selectedAppointment.stylistName
+        : undefined;
+
+    const effectiveChair =
+      assignChairVal ||
+      (selectedAppointment?._id === apptId ? selectedAppointment.chairNumber : undefined);
+
     setAppointments(prev =>
-      prev.map(a => (a._id === apptId ? { ...a, status: newStatus } : a))
+      prev.map(a =>
+        a._id === apptId
+          ? {
+              ...a,
+              status: newStatus,
+              ...(effectiveStylist ? { stylistName: effectiveStylist } : {}),
+              ...(effectiveChair ? { chairNumber: effectiveChair } : {})
+            }
+          : a
+      )
     );
     if (selectedAppointment?._id === apptId) {
-      setSelectedAppointment(prev => prev ? { ...prev, status: newStatus } : null);
+      setSelectedAppointment(prev =>
+        prev
+          ? {
+              ...prev,
+              status: newStatus,
+              ...(effectiveStylist ? { stylistName: effectiveStylist } : {}),
+              ...(effectiveChair ? { chairNumber: effectiveChair } : {})
+            }
+          : null
+      );
     }
-    showToast(`Status updated to ${newStatus.replace('_', ' ').toUpperCase()}`);
+    showToast(
+      `Status updated to ${newStatus.replace('_', ' ').toUpperCase()}${
+        effectiveStylist && !effectiveStylist.toLowerCase().includes('any')
+          ? ` • Stylist: ${effectiveStylist}`
+          : ''
+      }`
+    );
 
     try {
       await apiClient(`/api/salon/appointments/${apptId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify({
+          status: newStatus,
+          stylistName: effectiveStylist,
+          chairNumber: effectiveChair
+        })
       });
     } catch {
       // State updated
@@ -1680,6 +1765,113 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
 
             <div className="p-4 space-y-3">
+              {/* Stylist Hand-off & Assignment Box (Resolves Any Available Stylist attribution for commission & history) */}
+              <div
+                className={`p-3 rounded-2xl border space-y-2 text-xs ${
+                  selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                  !selectedAppointment.stylistName
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                    : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <UserCheck
+                      className={`w-4 h-4 ${
+                        selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                        !selectedAppointment.stylistName
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-teal-600 dark:text-teal-400'
+                      }`}
+                    />
+                    <span
+                      className={
+                        selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                        !selectedAppointment.stylistName
+                          ? 'text-amber-900 dark:text-amber-200 font-bold'
+                          : 'text-slate-900 dark:text-white'
+                      }
+                    >
+                      {selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                      !selectedAppointment.stylistName
+                        ? '⚡ Assign Performing Stylist (Walk-in)'
+                        : 'Stylist & Station Hand-off'}
+                    </span>
+                  </div>
+                  {(selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                    !selectedAppointment.stylistName) && (
+                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
+                      Required for Commission
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                  !selectedAppointment.stylistName
+                    ? 'Client booked with Any Available. Select the stylist who performed this cut to record their commission & visit history:'
+                    : 'Change assigned stylist or chair for this appointment:'}
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
+                      Performing Stylist
+                    </label>
+                    <select
+                      value={assignStylistVal}
+                      onChange={e => setAssignStylistVal(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
+                    >
+                      <option value="">-- Choose Stylist --</option>
+                      <option value="Rahul M.">Rahul M. (Senior Stylist • Haircuts)</option>
+                      <option value="Simran K.">Simran K. (Color Specialist • Balayage)</option>
+                      <option value="Arjun P.">Arjun P. (Stylist & Grooming • Men)</option>
+                      <option value="Meera T.">Meera T. (Blowout Artist • Keratin)</option>
+                      <option value="Priya N.">Priya N. (Skin Aesthetician • Facials)</option>
+                      <option value="Ananya S.">Ananya S. (Nail Artist • Manicure)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
+                      Assigned Chair
+                    </label>
+                    <select
+                      value={assignChairVal}
+                      onChange={e => setAssignChairVal(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
+                    >
+                      {SALON_CHAIR_CHOICES.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {assignStylistVal &&
+                  assignStylistVal !== selectedAppointment.stylistName && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleReassignStylist(
+                          selectedAppointment._id,
+                          assignStylistVal,
+                          assignChairVal
+                        )
+                      }
+                      className="w-full mt-1.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>
+                        Assign to {assignStylistVal} (Move to Stylist Column & Credit)
+                      </span>
+                    </button>
+                  )}
+              </div>
+
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-medium">Service</span>
