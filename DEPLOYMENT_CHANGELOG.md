@@ -884,6 +884,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 47. Mobile Safe-Area Inset, Reaction Button Touch Visibility & Dental Subtab Alignment
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Bottom Navigation Safe-Area Inset (`page.tsx`)**:
+    * Changed bottom nav margin from fixed `mb-3` to `mb-[max(0.75rem,env(safe-area-inset-bottom))]`, ensuring the dock lifts correctly above iPhone gesture bars and Android navigation panes on real devices with `viewport-fit: cover` active.
+    * Added `pb-safe` and `mb-safe` CSS utility classes in `globals.css` backed by `@supports (padding-bottom: env(safe-area-inset-bottom))` for use across other components.
+  * **Reaction Smiley Button Always Visible on Touch Screens (`ChatsView.tsx`)**:
+    * Fixed the reaction picker trigger button being completely invisible on mobile. Previously styled `opacity-0 group-hover:opacity-100`, which never fires on touch devices (no hover state). Changed to `opacity-55 md:opacity-0 md:group-hover:opacity-100`: always faintly visible on mobile, desktop-hover-only on wide screens. This matches WhatsApp Web's behaviour where the smiley appears at reduced opacity alongside every bubble on mobile.
+  * **Reaction Bar Top-Clipping Fix (`ChatsView.tsx`)**:
+    * Added `pt-14` to the message stream scroll container so the reaction picker panel (positioned at `-top-11` above the bubble) always has 56px of headroom at the top of the scroll area and cannot be clipped by the container's overflow boundary.
+  * **Dental ERP Default Subtab Alignment (`page.tsx`, `layout.tsx`)**:
+    * Changed the dental vertical fallback subtab from `dashboard` to `appointments` so a fresh phone browser session (empty localStorage) opens directly on the Appointments list, identical to the desktop simulator state.
+    * Added `viewportFit: "cover"` to `layout.tsx` Viewport config so the app occupies the full iPhone notch and Android edge-to-edge viewport when accessed via the LAN dev server.
+* **Why it was added**:
+  * Real-phone testing via LAN revealed the bottom dock floated inside the browser gesture bar, the reaction smiley button was completely invisible (hover-only opacity), and the app defaulted to the KPI Dashboard instead of Appointments on a fresh device — making the phone look entirely different from the desktop mobile simulator.
+  * The reaction picker bar was clipped/cut off at the top of the message thread on the first few messages.
+* **Decision Rationale**:
+  * `env(safe-area-inset-bottom)` via CSS `max()` is the W3C-standard method for respecting iPhone gesture strips and Android three-button nav bars without hard-coding pixel offsets per device.
+  * Lowering reaction button opacity to 0.55 (not 0) on mobile follows WhatsApp's own UX pattern: visible but non-intrusive, tap to activate.
+  * Top padding on the scroll container is cheaper and less fragile than attempting `overflow: visible` on a scroll-able flex child, which breaks in all mobile browsers.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
