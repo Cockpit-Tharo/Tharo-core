@@ -418,9 +418,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
       </div>
 
-      {/* ── MODE 1: STATIONS COLUMNS GRID VIEW ── */}
+      {/* ── MODE 1: STATIONS COLUMNS GRID VIEW (Responsive Non-Sliding Grid) ── */}
       {viewMode === 'stations' && (
-        <div className="flex gap-4 overflow-x-auto scrollbar-none pb-4 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pb-4 pt-1">
           {STATIONS.map(station => {
             const stationAppts = filteredAppointments.filter(
               a => a.chairNumber === station.id
@@ -430,17 +430,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             return (
               <div
                 key={station.id}
-                className="w-[85vw] sm:w-80 shrink-0 flex flex-col justify-between rounded-2xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 min-h-[460px]"
+                className="w-full flex flex-col justify-between rounded-2xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 min-h-[340px]"
               >
                 {/* Station Column Header */}
                 <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
-                  <div className="min-w-0">
-                    <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {station.id}
+                  <div className="min-w-0 pr-2">
+                    <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate" title={station.name}>
+                      {station.name}
                     </h3>
                     <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                      <UserCheck className="w-3 h-3 text-teal-600" />
-                      <span className="truncate">{station.defaultStylist}</span>
+                      <UserCheck className="w-3 h-3 text-teal-600 shrink-0" />
+                      <span className="truncate">{station.defaultStylist} • {station.role}</span>
                     </div>
                   </div>
 
@@ -456,8 +456,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
 
                 {/* Appointment Slots in Station */}
-                <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[420px] scrollbar-none pr-0.5">
-                  {stationAppts.map(appt => {
+                <div className="flex-1 flex flex-col justify-between space-y-2.5 overflow-y-auto max-h-[420px] scrollbar-none pr-0.5">
+                  <div className="space-y-2.5">
+                    {stationAppts.length === 0 && (
+                      <div className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
+                        <p className="font-medium">No bookings today</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">Station is available</p>
+                      </div>
+                    )}
+                    {stationAppts.map(appt => {
                     const isCompleted = appt.status === 'completed';
                     const isInChair = appt.status === 'in_chair';
 
@@ -546,15 +553,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       </div>
                     );
                   })}
+                  </div>
 
                   {/* Empty Slot Placeholder to book appointment */}
                   <button
                     type="button"
                     onClick={() => handleOpenBooking(station.id)}
-                    className="w-full p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 dark:hover:border-teal-500 text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer"
+                    className="w-full p-2.5 mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 dark:hover:border-teal-500 text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Book on {station.id.split(' ')[0]}</span>
+                    <span>Book on {station.id}</span>
                   </button>
                 </div>
               </div>
