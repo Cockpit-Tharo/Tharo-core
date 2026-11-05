@@ -67,6 +67,20 @@ const COMMON_SERVICES = [
   'Composite Filling'
 ];
 
+const DENTAL_FOLLOWUP_REASONS = [
+  'Routine Checkup & Prophylaxis',
+  'Post-Op Healing Assessment & Suture Removal',
+  'Crown / Bridge Polish & Occlusion Check',
+  'Permanent Crown Cementation',
+  'Orthodontic / Aligner Progress Review',
+  'Root Canal Post-Obturation Review',
+  'Dental Implant Osseointegration Check',
+  'Periodontal Maintenance & Deep Cleaning',
+  'Cavity Prevention & Fluoride Check',
+  'Bite Adjustment & TMJ Evaluation',
+  'General Follow-up Consultation'
+];
+
 const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 
 const OPERATORY_CHAIRS = [
@@ -253,6 +267,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const [followUpDate, setFollowUpDate] = useState<string>('');
   const [followUpTime, setFollowUpTime] = useState<string>('11:00');
   const [followUpReason, setFollowUpReason] = useState<string>('Routine Checkup & Prophylaxis');
+  const [isCustomReason, setIsCustomReason] = useState<boolean>(false);
 
   const getPresetDate = (preset: '1m' | '3m' | '6m') => {
     const d = new Date();
@@ -291,6 +306,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     setFollowUpDate(defaultDate);
     setFollowUpTime('11:00');
     setFollowUpReason(defaultReason);
+    setIsCustomReason(false);
     setCustomCompletionMessage(
       `Dear ${appt.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
     );
@@ -3912,7 +3928,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         <CalendarDays className="w-4 h-4" />
                       </div>
                       <span className="font-bold text-xs text-slate-900 dark:text-white">
-                        Schedule Follow-Up Visit (1M / 3M / 6M / Calendar)
+                        Schedule Follow-Up Visit (1M / 3M / 6M)
                       </span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border border-teal-300 dark:border-teal-700">
@@ -3937,8 +3953,8 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       </span>
                     </div>
 
-                    {/* Quick Presets: 1 Month, 3 Month, 6 Month, Calendar */}
-                    <div className="grid grid-cols-4 gap-1.5">
+                    {/* Quick Presets: 1 Month, 3 Month, 6 Month */}
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => handleSelectFollowUpPreset('1m')}
@@ -3972,17 +3988,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       >
                         6 Months
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFollowUpPreset('custom')}
-                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
-                          followUpPreset === 'custom'
-                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
-                            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
-                        }`}
-                      >
-                        Calendar
-                      </button>
                     </div>
 
                     {/* Follow-up Date, Time, and Service Form */}
@@ -4015,13 +4020,45 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                           Reason / Procedure
                         </label>
-                        <input
-                          type="text"
-                          value={followUpReason}
-                          onChange={e => handleFollowUpReasonChange(e.target.value)}
-                          placeholder="e.g. Routine Cleaning, Suture Removal, Crown Trial"
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-                        />
+                        <select
+                          value={isCustomReason ? '__custom__' : followUpReason}
+                          onChange={e => {
+                            const val = e.target.value;
+                            if (val === '__custom__') {
+                              setIsCustomReason(true);
+                              handleFollowUpReasonChange('');
+                            } else {
+                              setIsCustomReason(false);
+                              handleFollowUpReasonChange(val);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 cursor-pointer"
+                        >
+                          {completingAppointment.reasonForVisit && (
+                            <option value={`Follow-up: ${completingAppointment.reasonForVisit}`}>
+                              Follow-up: {completingAppointment.reasonForVisit}
+                            </option>
+                          )}
+                          {DENTAL_FOLLOWUP_REASONS.filter(
+                            r => r !== `Follow-up: ${completingAppointment.reasonForVisit}`
+                          ).map(reason => (
+                            <option key={reason} value={reason}>
+                              {reason}
+                            </option>
+                          ))}
+                          <option value="__custom__">Other (Enter custom reason...)</option>
+                        </select>
+
+                        {isCustomReason && (
+                          <input
+                            type="text"
+                            value={followUpReason}
+                            onChange={e => handleFollowUpReasonChange(e.target.value)}
+                            placeholder="Type custom follow-up procedure..."
+                            className="w-full mt-2 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 animate-in fade-in"
+                            autoFocus
+                          />
+                        )}
                       </div>
                     </div>
                   </div>
