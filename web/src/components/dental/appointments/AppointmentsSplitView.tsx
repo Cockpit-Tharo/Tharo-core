@@ -3835,45 +3835,51 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       {/* ── COMPLETE DENTAL VISIT MODAL (4 Options with Follow-up Scheduler) ── */}
       {completingAppointment && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            {/* Header (Fixed) */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-between bg-white dark:bg-[#0f172a]">
-              <div>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-emerald-600" />
-                  <span>Complete Dental Visit</span>
-                </h3>
-                <p className="text-xs text-emerald-600 font-medium">
-                  Post-care follow-up & completion options for {completingAppointment.patientName}
-                </p>
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Header (Fixed & Compact) */}
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-between bg-white dark:bg-[#0f172a]">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-tight">
+                    Complete Dental Visit
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Post-care options for <span className="font-medium text-slate-700 dark:text-slate-300">{completingAppointment.patientName}</span>
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setCompletingAppointment(null)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Scrollable Modal Body */}
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
+            {/* Scrollable Modal Body (Compact spacing) */}
+            <div className="p-3.5 overflow-y-auto space-y-2.5 flex-1">
               {/* Summary Row */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">{completingAppointment.patientName}</div>
-                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">{completingAppointment.patientPhone}</div>
+              <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white text-xs">{completingAppointment.patientName}</span>
+                  <span className="text-[10.5px] text-slate-400 font-mono">{completingAppointment.patientPhone}</span>
                 </div>
-                <div className="text-right">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">{completingAppointment.doctorName || 'Dr. Manoj'}</div>
-                  <div className="text-[11px] text-teal-600 font-medium">{completingAppointment.reasonForVisit || 'Consultation'}</div>
+                <div className="flex items-center gap-1.5 text-right">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 text-xs">{completingAppointment.doctorName || 'Dr. Manoj'}</span>
+                  <span className="text-[10px] text-teal-600 font-medium bg-teal-50 dark:bg-teal-950/60 px-1.5 py-0.5 rounded-md">
+                    {completingAppointment.reasonForVisit || 'Consultation'}
+                  </span>
                 </div>
               </div>
 
               {/* 4 Selectable Post-Visit Options */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                  Select Completion & Follow-up Action:
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  Select Completion Action:
                 </label>
 
                 {/* Option 1: Send Review Request & Thank You */}
@@ -3886,27 +3892,27 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       `Dear ${completingAppointment.patientName}, thank you for visiting our dental clinic today! ${docLabel} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
                     );
                   }}
-                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                  className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer relative ${
                     completionOption === 'review_and_thank_you'
-                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-2xs'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                        <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
+                      <div className="w-5 h-5 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                        <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                       </div>
-                      <span className="font-bold text-xs text-slate-900 dark:text-white">
+                      <span className="font-semibold text-xs text-slate-900 dark:text-white">
                         Send Review Request & Thank You
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                       Recommended
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                    Sends an automated WhatsApp thank-you message with your clinic's Google 5-star review link.
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 pl-7 truncate">
+                    Automated WhatsApp thank-you with clinic Google 5-star review link.
                   </p>
                 </div>
 
@@ -3916,49 +3922,49 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     setCompletionOption('schedule_followup');
                     updateFollowUpMessage(completingAppointment, followUpDate, followUpTime, followUpReason);
                   }}
-                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                  className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer relative ${
                     completionOption === 'schedule_followup'
-                      ? 'border-teal-500 bg-teal-50/80 dark:bg-teal-950/50 ring-1 ring-teal-500 shadow-xs'
+                      ? 'border-teal-500 bg-teal-50/80 dark:bg-teal-950/50 ring-1 ring-teal-500 shadow-2xs'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                        <CalendarDays className="w-4 h-4" />
+                      <div className="w-5 h-5 rounded-md bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                        <CalendarDays className="w-3 h-3" />
                       </div>
-                      <span className="font-bold text-xs text-slate-900 dark:text-white">
+                      <span className="font-semibold text-xs text-slate-900 dark:text-white">
                         Schedule Follow-Up Visit (1M / 3M / 6M)
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border border-teal-300 dark:border-teal-700">
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border border-teal-300 dark:border-teal-700">
                       Next Booking
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                    Schedules patient's next visit directly after 1, 3, or 6 months (or custom date) and sends confirmation.
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 pl-7 truncate">
+                    Schedules patient's next visit directly after 1, 3, or 6 months with WhatsApp confirmation.
                   </p>
                 </div>
 
                 {/* Follow-up Scheduler Configuration Card (Expanded when schedule_followup active) */}
                 {completionOption === 'schedule_followup' && (
-                  <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 space-y-3 animate-in fade-in">
+                  <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 space-y-2 animate-in fade-in">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-teal-950 dark:text-teal-200 flex items-center gap-1.5">
-                        <CalendarDays className="w-3.5 h-3.5 text-teal-600" />
+                      <span className="text-[11px] font-bold text-teal-950 dark:text-teal-200 flex items-center gap-1.5">
+                        <CalendarDays className="w-3 h-3 text-teal-600" />
                         <span>Select Follow-Up Window</span>
                       </span>
-                      <span className="text-[10px] font-mono font-bold text-teal-700 dark:text-teal-300 bg-teal-100 dark:bg-teal-900/60 px-2 py-0.5 rounded-md">
+                      <span className="text-[9.5px] font-mono font-bold text-teal-700 dark:text-teal-300 bg-teal-100 dark:bg-teal-900/60 px-2 py-0.5 rounded-md">
                         Date: {followUpDate}
                       </span>
                     </div>
 
                     {/* Quick Presets: 1 Month, 3 Month, 6 Month */}
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleSelectFollowUpPreset('1m')}
-                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                        className={`py-1 px-2 rounded-lg text-xs font-bold border transition cursor-pointer text-center ${
                           followUpPreset === '1m'
                             ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
                             : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
@@ -3969,7 +3975,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelectFollowUpPreset('3m')}
-                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                        className={`py-1 px-2 rounded-lg text-xs font-bold border transition cursor-pointer text-center ${
                           followUpPreset === '3m'
                             ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
                             : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
@@ -3980,7 +3986,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelectFollowUpPreset('6m')}
-                        className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                        className={`py-1 px-2 rounded-lg text-xs font-bold border transition cursor-pointer text-center ${
                           followUpPreset === '6m'
                             ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
                             : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-300'
@@ -3991,33 +3997,33 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     </div>
 
                     {/* Follow-up Date, Time, and Service Form */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
                       <div>
-                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 block mb-0.5">
                           Follow-up Date
                         </label>
                         <input
                           type="date"
                           value={followUpDate}
                           onChange={e => handleCustomFollowUpDateChange(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
                         />
                       </div>
 
                       <div>
-                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 block mb-0.5">
                           Preferred Time
                         </label>
                         <input
                           type="time"
                           value={followUpTime}
                           onChange={e => handleFollowUpTimeChange(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:border-teal-500"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 block mb-0.5">
                           Reason / Procedure
                         </label>
                         <select
@@ -4032,7 +4038,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                               handleFollowUpReasonChange(val);
                             }
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 cursor-pointer"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 cursor-pointer"
                         >
                           {completingAppointment.reasonForVisit && (
                             <option value={`Follow-up: ${completingAppointment.reasonForVisit}`}>
@@ -4055,7 +4061,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             value={followUpReason}
                             onChange={e => handleFollowUpReasonChange(e.target.value)}
                             placeholder="Type custom follow-up procedure..."
-                            className="w-full mt-2 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 animate-in fade-in"
+                            className="w-full mt-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 animate-in fade-in"
                             autoFocus
                           />
                         )}
@@ -4074,81 +4080,81 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       `Dear ${completingAppointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${docLabel}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
                     );
                   }}
-                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                  className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer relative ${
                     completionOption === 'thank_you_only'
-                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-2xs'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                      <MessageCircle className="w-4 h-4" />
+                    <div className="w-5 h-5 rounded-md bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-3 h-3" />
                     </div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
+                    <span className="font-semibold text-xs text-slate-900 dark:text-white">
                       Send Thank You Only
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                    Sends post-treatment care instructions and a warm thank-you message without asking for a review.
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 pl-7 truncate">
+                    Sends post-treatment care instructions without review prompt.
                   </p>
                 </div>
 
                 {/* Option 4: Complete Only (No Message) */}
                 <div
                   onClick={() => setCompletionOption('complete_only')}
-                  className={`p-3 rounded-2xl border text-left transition cursor-pointer relative ${
+                  className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer relative ${
                     completionOption === 'complete_only'
-                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-xs'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500 shadow-2xs'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-4 h-4" />
+                    <div className="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-3 h-3" />
                     </div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
+                    <span className="font-semibold text-xs text-slate-900 dark:text-white">
                       Complete Only (No Message)
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-9">
-                    Marks the appointment as completed in the queue and records without dispatching any WhatsApp message.
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 pl-7 truncate">
+                    Marks appointment as completed in queue without sending WhatsApp message.
                   </p>
                 </div>
               </div>
 
               {/* Message Preview & Customization (for Options 1, 2, and 3) */}
               {completionOption !== 'complete_only' && (
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1 pt-0.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>WhatsApp Message Preview & Customization</span>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <MessageCircle className="w-3 h-3 text-emerald-600" />
+                      <span>WhatsApp Message Preview</span>
                     </label>
-                    <span className="text-[10px] text-slate-400">Editable</span>
+                    <span className="text-[9.5px] text-slate-400">Editable</span>
                   </div>
                   <textarea
-                    rows={3}
+                    rows={2}
                     value={customCompletionMessage}
                     onChange={e => setCustomCompletionMessage(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-500 leading-relaxed font-sans"
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-500 leading-relaxed font-sans"
                   />
                 </div>
               )}
             </div>
 
             {/* Action Buttons (Fixed Footer) */}
-            <form onSubmit={handleCompleteVisitSubmit} className="p-4 border-t border-slate-100 dark:border-slate-800 shrink-0 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-end gap-2">
+            <form onSubmit={handleCompleteVisitSubmit} className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 shrink-0 bg-slate-50/60 dark:bg-slate-900/60 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCompletingAppointment(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 font-semibold cursor-pointer text-xs transition"
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer text-xs transition"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingCompletion}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40"
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40"
               >
                 {isSubmittingCompletion ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 <span>
