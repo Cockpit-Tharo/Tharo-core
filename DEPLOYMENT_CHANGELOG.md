@@ -750,6 +750,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 42. Salon Digital Forms & Consultation Consent Engine, Chat 3-Dot Dropdown Actions & Queue Alignment
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Salon Digital Forms & Consultation Consent Architecture (`SalonDigitalForm.ts`, `salonRouter.ts`, `SalonFormsView.tsx`)**:
+    * Implemented Mongoose schemas `SalonFormTemplate` and `SalonFormSubmission` supporting service-specific intake, chemical waivers, allergy flags, 48h patch tests, and touch e-signatures.
+    * Added REST endpoints `GET /api/salon/forms/templates`, `GET /api/salon/forms/submissions`, `POST /api/salon/forms/submit`, `POST /api/salon/forms/send-whatsapp`, `PATCH /api/salon/forms/submissions/:id/status`, and `DELETE /api/salon/forms/submissions/:id`.
+    * Auto-seeded 5 standard salon templates: Chemical Color & Bleach Waiver, Hydra-Facial & Derma Consultation, Keratin / Hair Botox Consent, Nail Extensions & Lash Lift Intake, and Spa Aromatherapy & Body Massage Form.
+    * Designed tablet/desktop consultation modal (`FillFormModal.tsx`) with HTML5 touch/stylus signature canvas, live submission preview modal (`ViewSubmissionModal.tsx`) with printable layout, WhatsApp dispatch modal (`DispatchWhatsAppModal.tsx`), and station QR intake modal (`FormQrModal.tsx`).
+    * Built full `SalonFormsView.tsx` with 5 KPI summary metric cards, Submissions Log, Templates Library, and Allergy Watchlist.
+  * **WhatsApp Web Chat 3-Dot Options Dropdown & Profile Actions (`ChatsView.tsx`, `EditProfileModal.tsx`, `ConfirmActionModal.tsx`)**:
+    * Added WhatsApp-style 3-dot vertical dropdown button beside the call button in the chat header.
+    * Relocated "Contact Info" toggle into the 3-dot dropdown with neutral WhatsApp styling.
+    * Added Edit Profile modal (`EditProfileModal.tsx`) allowing inline edits for customer name, phone number, email, and tags.
+    * Added confirmation dialogs (`ConfirmActionModal.tsx`) for Delete Contact, Delete Chat, and Block Contact with zero UI disruption.
+  * **Queue & Layout Alignment Polish (`SalonHubView.tsx`, `FloatingNavRail.tsx`, `Header.tsx`)**:
+    * Standardized queue action buttons (`Bill at POS`, `Seat in Chair`, `Check In`, `Settled`) with uniform sizing and aligned typography.
+    * Removed redundant treatment catalog button from dashboard header.
+    * Balanced horizontal margins and padding between the sidebar and main navigation/dashboard container for symmetrical alignment.
+* **Why it was added**:
+  * Delivers a paperless, legally compliant consultation and chemical consent workflow for salons to prevent client allergic reactions and liability risks.
+  * Aligns chat header ergonomics with familiar WhatsApp Web patterns and eliminates dashboard clutter.
+* **Decision Rationale**:
+  * Canvas-based e-signature capture stores vector/raster signature data directly inside submissions without third-party signing dependencies.
+  * Modular modals maintain separation between in-salon walk-in intake, remote WhatsApp links, and physical QR codes.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
