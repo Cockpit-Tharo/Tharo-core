@@ -55,7 +55,7 @@ function GlobalUpgradePlanModal() {
 
 function HomeContent() {
   const { activeVertical, setActiveVertical } = useBranch();
-  const [activeTab, setActiveTab] = useState<TabType>('dental');
+  const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
   const [tenant, setTenant] = useState<Tenant | null>(null);
@@ -271,8 +271,8 @@ function HomeContent() {
 
         setActiveVertical(effectiveVertical);
 
-        // Determine effective active tab: URL tab > stored tab > effectiveVertical
-        let effectiveTab: TabType = effectiveVertical;
+        // Determine effective active tab: URL tab > stored tab > URL vertical > default ('chats')
+        let effectiveTab: TabType = 'chats';
         if (urlTab) {
           effectiveTab = urlTab;
         } else if (storedTab) {
@@ -281,8 +281,10 @@ function HomeContent() {
           } else {
             effectiveTab = storedTab;
           }
+        } else if (urlVertical) {
+          effectiveTab = urlVertical === 'salon' ? 'salon' : (urlVertical === 'dental' ? 'dental' : 'real_estate');
         } else {
-          effectiveTab = effectiveVertical;
+          effectiveTab = 'chats';
         }
 
         setActiveTab(effectiveTab);
@@ -698,224 +700,75 @@ function HomeContent() {
         {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
           <nav className="lg:hidden mx-3 mb-3 h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
-            {activeTab === 'salon' ? (
-              /* ── SALON & WELLNESS DEDICATED MOBILE DOCK ── */
-              <>
-                <button
-                  onClick={() => handleNavigateSalonSubTab('dashboard')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    salonSubTab === 'dashboard'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Salon</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('chats')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Chats</span>
+            </button>
 
-                <button
-                  onClick={() => handleNavigateSalonSubTab('schedule')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    salonSubTab === 'schedule'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Schedule</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('automation')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Workflow className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Studio</span>
+            </button>
 
-                <button
-                  onClick={() => handleNavigateSalonSubTab('pos')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    salonSubTab === 'pos'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">POS</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('segments')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'segments' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Audience</span>
+            </button>
 
-                <button
-                  onClick={() => handleNavigateSalonSubTab('clients')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    salonSubTab === 'clients'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Clients</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('templates')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Templates</span>
+            </button>
 
-                <button
-                  onClick={() => handleNavigateSalonSubTab('invoices')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    salonSubTab === 'invoices' || salonSubTab === 'expenses'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Billing</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('broadcast')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Campaigns</span>
+            </button>
 
-                <button
-                  onClick={() => setIsWorkspaceOpen(true)}
-                  className="flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 text-slate-500 hover:text-slate-900 dark:hover:text-white"
-                  title="More salon operations"
-                >
-                  <Menu className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Menu</span>
-                </button>
-              </>
-            ) : activeTab === 'dental' ? (
-              /* ── DENTAL CLINIC ERP DEDICATED MOBILE DOCK ── */
-              <>
-                <button
-                  onClick={() => handleNavigateDentalSubTab('dashboard')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    dentalSubTab === 'dashboard'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <Stethoscope className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Clinic</span>
-                </button>
+            <button
+              onClick={() => handleNavigateTab('connectors')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Plug className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[9px] truncate">Connect</span>
+            </button>
 
-                <button
-                  onClick={() => handleNavigateDentalSubTab('appointments')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    dentalSubTab === 'appointments'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Schedule</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateDentalSubTab('patients')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    dentalSubTab === 'patients'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Patients</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateDentalSubTab('treatments')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    dentalSubTab === 'treatments'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Treatments</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateDentalSubTab('invoices')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 ${
-                    dentalSubTab === 'invoices'
-                      ? 'text-white bg-teal-600 px-3 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-teal-600 dark:hover:text-white'
-                  }`}
-                >
-                  <Receipt className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Billing</span>
-                </button>
-
-                <button
-                  onClick={() => setIsWorkspaceOpen(true)}
-                  className="flex flex-col items-center justify-center gap-0.5 transition py-1 px-2 rounded-full min-w-0 text-slate-500 hover:text-slate-900 dark:hover:text-white"
-                  title="More clinic operations"
-                >
-                  <Menu className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Menu</span>
-                </button>
-              </>
-            ) : (
-              /* ── WHATSAPP MARKETING & CAMPAIGNS MOBILE DOCK ── */
-              <>
-                <button
-                  onClick={() => handleNavigateTab('chats')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Chats</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('automation')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <Workflow className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Studio</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('segments')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'segments' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Audience</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('templates')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Templates</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('broadcast')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Campaigns</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('connectors')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <Plug className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[9px] truncate">Connect</span>
-                </button>
-
-                <button
-                  onClick={() => handleNavigateTab('suggestions')}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                    activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                  <span className="text-[9px] truncate">Tips</span>
-                </button>
-              </>
-            )}
+            <button
+              onClick={() => handleNavigateTab('suggestions')}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
+                activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="text-[9px] truncate">Tips</span>
+            </button>
           </nav>
         )}
 
