@@ -675,6 +675,40 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 40. Salon Cockpit Dashboard Revamp: Time Horizon Analytics, Comparative Telemetry & Minimalist Design Architecture
+* **Author / Contributor**: Khush Jain (KhushJ-17)
+* **Date**: 04 November 2026 20:15 IST
+* **What was added**:
+  * **Removal of Redundant Action Button Strip (`web/src/components/salon/SalonHubView.tsx`)**:
+    * Deprecated the quick-action button strip (`[+ New Booking]`, `[Fast POS Sale]`, `[Add Walk-In to Waitlist]`, `[Invoices & GST Billing]`, `[Products & Stock]`, `[Treatment Menu]`) from the cockpit header to eliminate UI duplication, as all operational workflows are directly accessible from the primary sidebar navigation rail.
+  * **Dynamic Salon Time Horizon Switcher (`SalonHubView.tsx`)**:
+    * Implemented a segmented horizon switcher (`day`, `week`, `month`, `quarter`, `year`) at the top of the Salon Dashboard cockpit.
+    * Dynamically computes and updates revenue, operating expenses, profitability, booking volume, and client wait times based on the selected timeframe.
+  * **5-Point Focused Business Metric Bento Grid (`SalonHubView.tsx`)**:
+    * **Gross Earnings**: Real-time gross sales split across Treatment Services and Retail Products, with period-over-period growth indicators.
+    * **Operating Expenses**: Salon consumables (color tubes, developer, laundry, utilities, power, overheads) with expense-to-gross ratio.
+    * **Net Profit & Margin**: Net cash yield (`Earnings - Expenses`) and net margin percentage (e.g. 76.8% – 78.2%).
+    * **Total Bookings**: Scheduled, completed, and in-chair appointments with show-rate fulfillment percentage.
+    * **Average Waiting Time**: Elapsed time from client reception check-in to chair seating, with live queue buffer status.
+  * **Relocation of Chair Occupancy to Live Floor Queue (`SalonHubView.tsx`)**:
+    * Removed chair occupancy from the multi-month aggregate time horizons (where static percentages over quarters/years were operationally incongruent) and integrated it as a live real-time badge directly inside the **Live Station & Chair Queue** header (`6 of 8 Chairs Active (75% Live Occupancy)`).
+  * **Comparative Revenue vs. Expenses Analytics Visualizer (`SalonHubView.tsx`)**:
+    * Added an interactive multi-series bar chart immediately below the metrics grid.
+    * Compares **Gross Earnings (Teal)** vs. **Operating Expenses (Neutral Slate)** across timeframe-specific intervals (Hourly for Day, Mon–Sun for Week, 4-Week blocks for Month, Quarterly seasonal months for Quarter, and 12-Month fiscal progression for Year).
+    * Includes an alternate view toggle for **Bookings Volume** vs. **Average Waiting Time**.
+    * Interactive column drilldown: clicking any column opens focused telemetry (Revenue, Expenses, Net Profit, Avg Wait) for that interval.
+  * **Minimalist Neutral Design Architecture ("Keep Simple")**:
+    * Replaced multi-colored neon styling (rose, purple, bright amber, indigo) across cards and charts with an executive neutral slate aesthetic (`text-slate-900 dark:text-white`, `text-slate-500`, and subtle teal accents).
+    * Streamlined the "Take Idea" recommendation banner into a clean, neutral insight box with a soft teal accent.
+* **Why it was added**:
+  * Eliminates dashboard button clutter and provides salon owners with immediate financial clarity (Revenue vs. Expenses) and customer flow insight across daily, weekly, monthly, quarterly, and annual horizons.
+  * Replaces distracting multi-colored cards with a calm, executive SaaS design language.
+* **Decision Rationale**:
+  * Isolating live physical floor status (Chair Occupancy) from historical financial aggregations maintains logical domain boundaries.
+  * A two-tone comparison (Teal for revenue, Muted Slate for expenses) eliminates visual fatigue while maintaining fast legibility.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
