@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Tenant } from '@/types';
-import { SalonAppointment, SalonStylist, SalonService } from '@/types/salon';
+import { SalonAppointment } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import {
   Table as TableIcon,
@@ -13,25 +13,21 @@ import {
   RefreshCw,
   Plus,
   CheckCircle2,
-  FileText,
-  XCircle,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
   X,
   User,
   Phone,
-  Building,
-  Sparkles,
   Scissors,
   Check,
   Send,
   UserCheck,
-  Edit2,
-  Trash2,
   Eye,
-  Filter,
-  Armchair
+  Sparkles,
+  Smile,
+  Palette,
+  HeartHandshake
 } from 'lucide-react';
 
 interface SalonScheduleViewProps {
@@ -41,64 +37,174 @@ interface SalonScheduleViewProps {
   onBack?: () => void;
 }
 
-export interface SalonStationConfig {
-  id: string;
-  name: string;
-  specialty: string;
-  defaultStylist: string;
-  stylistId: string;
-  role: string;
-}
-
-export const SALON_STATIONS: SalonStationConfig[] = [
-  { id: 'Station 1', name: 'Station 1', specialty: 'Hair & Cuts', defaultStylist: 'Rahul M.', stylistId: 'sty_1', role: 'Senior Stylist' },
-  { id: 'Station 2', name: 'Station 2', specialty: 'Color Studio', defaultStylist: 'Simran K.', stylistId: 'sty_2', role: 'Color Specialist' },
-  { id: 'Station 3', name: 'Station 3', specialty: 'Styling & Spa', defaultStylist: 'Arjun P.', stylistId: 'sty_3', role: 'Stylist & Grooming' },
-  { id: 'Station 4', name: 'Station 4', specialty: 'Keratin & Blowout', defaultStylist: 'Meera T.', stylistId: 'sty_4', role: 'Blowout Artist' },
-  { id: 'Spa Room 1', name: 'Spa Room 1', specialty: 'Skin & Glow', defaultStylist: 'Priya N.', stylistId: 'sty_5', role: 'Skin Aesthetician' },
-  { id: 'Nail Bar', name: 'Nail Bar', specialty: 'Gel & Care', defaultStylist: 'Ananya S.', stylistId: 'sty_6', role: 'Nail Artist' }
-];
-
 export interface SalonStylistConfig {
   id: string;
   name: string;
   role: string;
   specialty: string;
-  defaultChair: string;
+  category: 'Haircut' | 'Color' | 'Grooming' | 'Spa' | 'Facial' | 'Nails' | 'All';
 }
 
 export const SALON_STYLISTS: SalonStylistConfig[] = [
-  { id: 'Rahul M.', name: 'Rahul M.', role: 'Senior Stylist', specialty: 'Precision Haircuts', defaultChair: 'Station 1' },
-  { id: 'Simran K.', name: 'Simran K.', role: 'Color Specialist', specialty: 'French Balayage', defaultChair: 'Station 2' },
-  { id: 'Arjun P.', name: 'Arjun P.', role: 'Stylist & Grooming', specialty: 'Beard & Scissor', defaultChair: 'Station 3' },
-  { id: 'Meera T.', name: 'Meera T.', role: 'Blowout Artist', specialty: 'Keratin & Frizz', defaultChair: 'Station 4' },
-  { id: 'Priya N.', name: 'Priya N.', role: 'Skin Aesthetician', specialty: 'Facials & Glow', defaultChair: 'Spa Room 1' },
-  { id: 'Ananya S.', name: 'Ananya S.', role: 'Nail Artist', specialty: 'Gel & Russian', defaultChair: 'Nail Bar' },
-  { id: 'Any Available Stylist', name: 'Any Available (Queue)', role: 'First Free Stylist', specialty: 'Walk-ins & Flex', defaultChair: 'First Free Chair' }
+  { id: 'Rahul M.', name: 'Rahul M.', role: 'Senior Stylist', specialty: 'Haircuts & Precision', category: 'Haircut' },
+  { id: 'Simran K.', name: 'Simran K.', role: 'Color Specialist', specialty: 'Balayage & Hair Color', category: 'Color' },
+  { id: 'Arjun P.', name: 'Arjun P.', role: 'Stylist & Grooming', specialty: 'Beard & Men’s Cuts', category: 'Grooming' },
+  { id: 'Meera T.', name: 'Meera T.', role: 'Blowout Artist', specialty: 'Keratin & Hair Spa', category: 'Spa' },
+  { id: 'Priya N.', name: 'Priya N.', role: 'Skin Aesthetician', specialty: 'Facials & Glow Skin', category: 'Facial' },
+  { id: 'Ananya S.', name: 'Ananya S.', role: 'Nail Artist', specialty: 'Gel Polish & Nails', category: 'Nails' },
+  { id: 'Any Available Stylist', name: 'Any Available (Queue)', role: 'First Free Stylist', specialty: 'Walk-ins & Flexible', category: 'All' }
 ];
 
-export const SALON_CHAIR_CHOICES = [
-  { id: 'First Free Chair', name: 'First Free Chair on Floor (Flexible)', desc: 'Auto-route to any available station' },
-  { id: 'Station 1', name: 'Station 1 (Hair & Cuts)', desc: 'Styling mirror + scissors' },
-  { id: 'Station 2', name: 'Station 2 (Color Studio)', desc: 'Color bar + foil cart' },
-  { id: 'Station 3', name: 'Station 3 (Styling & Spa)', desc: 'Hydra recliner chair' },
-  { id: 'Station 4', name: 'Station 4 (Keratin & Blowout)', desc: 'Fume ventilation hood' },
-  { id: 'Spa Room 1', name: 'Spa Room 1 (Skin & Glow)', desc: 'Private facial room' },
-  { id: 'Nail Bar', name: 'Nail Bar (Gel & Care)', desc: 'UV LED curing desk' }
+export interface SalonTreatmentOption {
+  id: string;
+  name: string;
+  category: 'Haircut' | 'Grooming' | 'Color' | 'Spa' | 'Facial' | 'Nails';
+  categoryLabel: string;
+  price: number;
+  durationMinutes: number;
+  recommendedStylist: string;
+  eligibleStylists: string[];
+}
+
+export const SALON_TREATMENTS: SalonTreatmentOption[] = [
+  // Haircuts
+  {
+    id: 'srv_1',
+    name: 'Precision Layer Cut & Blow Dry',
+    category: 'Haircut',
+    categoryLabel: '✂️ Haircuts',
+    price: 950,
+    durationMinutes: 45,
+    recommendedStylist: 'Rahul M.',
+    eligibleStylists: ['Rahul M.', 'Arjun P.']
+  },
+  {
+    id: 'srv_2',
+    name: 'Classic Scissor Cut & Styling',
+    category: 'Haircut',
+    categoryLabel: '✂️ Haircuts',
+    price: 750,
+    durationMinutes: 40,
+    recommendedStylist: 'Rahul M.',
+    eligibleStylists: ['Rahul M.', 'Arjun P.']
+  },
+  // Grooming & Beard
+  {
+    id: 'srv_3',
+    name: 'Beard Sculpt & Charcoal Steam',
+    category: 'Grooming',
+    categoryLabel: '🧔 Beard & Grooming',
+    price: 650,
+    durationMinutes: 30,
+    recommendedStylist: 'Arjun P.',
+    eligibleStylists: ['Arjun P.', 'Rahul M.']
+  },
+  {
+    id: 'srv_4',
+    name: 'Classic Beard Trim & Shave',
+    category: 'Grooming',
+    categoryLabel: '🧔 Beard & Grooming',
+    price: 450,
+    durationMinutes: 25,
+    recommendedStylist: 'Arjun P.',
+    eligibleStylists: ['Arjun P.', 'Rahul M.']
+  },
+  // Color & Balayage
+  {
+    id: 'srv_5',
+    name: 'French Balayage & Gloss Toner',
+    category: 'Color',
+    categoryLabel: '🎨 Hair Color',
+    price: 4500,
+    durationMinutes: 120,
+    recommendedStylist: 'Simran K.',
+    eligibleStylists: ['Simran K.', 'Rahul M.']
+  },
+  {
+    id: 'srv_6',
+    name: 'Express Root Touch-Up & Color Lock',
+    category: 'Color',
+    categoryLabel: '🎨 Hair Color',
+    price: 1650,
+    durationMinutes: 45,
+    recommendedStylist: 'Simran K.',
+    eligibleStylists: ['Simran K.']
+  },
+  // Spa & Keratin
+  {
+    id: 'srv_7',
+    name: 'Moroccan Oil Hydrating Hair Spa',
+    category: 'Spa',
+    categoryLabel: '💆 Hair Spa & Keratin',
+    price: 1800,
+    durationMinutes: 60,
+    recommendedStylist: 'Meera T.',
+    eligibleStylists: ['Meera T.', 'Rahul M.']
+  },
+  {
+    id: 'srv_8',
+    name: 'Hydra-Gloss Keratin Spa & Smoothing',
+    category: 'Spa',
+    categoryLabel: '💆 Hair Spa & Keratin',
+    price: 3800,
+    durationMinutes: 90,
+    recommendedStylist: 'Meera T.',
+    eligibleStylists: ['Meera T.']
+  },
+  // Facials & Skin
+  {
+    id: 'srv_9',
+    name: 'Hydra-Oxygen Glow Facial',
+    category: 'Facial',
+    categoryLabel: '✨ Facial & Skin',
+    price: 2800,
+    durationMinutes: 75,
+    recommendedStylist: 'Priya N.',
+    eligibleStylists: ['Priya N.']
+  },
+  {
+    id: 'srv_10',
+    name: 'O3+ Vitamin-C Radiance Brightening Peel',
+    category: 'Facial',
+    categoryLabel: '✨ Facial & Skin',
+    price: 2200,
+    durationMinutes: 60,
+    recommendedStylist: 'Priya N.',
+    eligibleStylists: ['Priya N.']
+  },
+  // Nails & Manicure
+  {
+    id: 'srv_11',
+    name: 'Gel Polish & Russian Manicure',
+    category: 'Nails',
+    categoryLabel: '💅 Nails & Care',
+    price: 1200,
+    durationMinutes: 50,
+    recommendedStylist: 'Ananya S.',
+    eligibleStylists: ['Ananya S.']
+  },
+  {
+    id: 'srv_12',
+    name: 'Aroma Spa Pedicure & Reflexology',
+    category: 'Nails',
+    categoryLabel: '💅 Nails & Care',
+    price: 1100,
+    durationMinutes: 55,
+    recommendedStylist: 'Ananya S.',
+    eligibleStylists: ['Ananya S.']
+  }
+];
+
+export const SERVICE_CATEGORIES = [
+  { id: 'Haircut', label: '✂️ Haircuts', desc: 'Layers, trims, fades' },
+  { id: 'Grooming', label: '🧔 Beard', desc: 'Razor sculpt & steam' },
+  { id: 'Color', label: '🎨 Color', desc: 'Balayage & root touch' },
+  { id: 'Spa', label: '💆 Hair Spa', desc: 'Moroccan & keratin' },
+  { id: 'Facial', label: '✨ Facials', desc: 'Oxygen glow & peels' },
+  { id: 'Nails', label: '💅 Nails', desc: 'Russian gel & pedis' }
 ];
 
 const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
-
-const COMMON_SALON_SERVICES = [
-  { id: 'srv_1', name: 'Precision Layer Cut & Blow Dry', price: 950, duration: 45 },
-  { id: 'srv_2', name: 'French Balayage & Gloss Toner', price: 4500, duration: 120 },
-  { id: 'srv_3', name: 'Moroccan Oil Hydrating Hair Spa', price: 1800, duration: 60 },
-  { id: 'srv_4', name: 'Hydra-Oxygen Glow Facial', price: 2800, duration: 75 },
-  { id: 'srv_5', name: 'Gel Polish & Russian Manicure', price: 1200, duration: 50 },
-  { id: 'srv_6', name: 'Beard Sculpt & Charcoal Steam', price: 650, duration: 30 },
-  { id: 'srv_7', name: 'Brazilian Keratin Blowout Treatment', price: 5500, duration: 150 },
-  { id: 'srv_8', name: 'Root Touch-Up & Ammonia-Free Gloss', price: 2200, duration: 90 }
-];
 
 export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   tenant,
@@ -108,9 +214,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 }) => {
   // Main View Mode Toggle: 'calendar' (default) vs 'table'
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
-
-  // Perspective Mode: 'stylist' (Default: Stylist-First) vs 'station' (Chair-First)
-  const [schedulePerspective, setSchedulePerspective] = useState<'stylist' | 'station'>('stylist');
 
   // Calendar Scale: 'day' (default) vs 'week' vs 'month'
   const [calendarScale, setCalendarScale] = useState<'day' | 'week' | 'month'>('day');
@@ -123,12 +226,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return currentCalendarDate.toISOString().split('T')[0];
   }, [currentCalendarDate]);
 
-  // Selected clusters
-  const [stylistGroup, setStylistGroup] = useState<'hair' | 'spa' | 'all'>('hair');
-  const [stationGroup, setStationGroup] = useState<'hair' | 'spa' | 'all'>('hair');
+  // Stylist Group Filter for Matrix Columns: 'all' | 'hair' | 'color_spa' | 'skin_nails'
+  const [stylistCluster, setStylistCluster] = useState<'all' | 'hair' | 'color_spa' | 'skin_nails'>('hair');
 
-  // Filters
-  const [stationFilter, setStationFilter] = useState<string>('all');
+  // Single Stylist Filter Dropdown
   const [stylistFilter, setStylistFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -159,7 +260,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         serviceName: 'Precision Cut & Styling',
         stylistId: 'sty_1',
         stylistName: 'Rahul M.',
-        chairNumber: 'Station 1',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(9, 30),
         durationMinutes: 45,
         price: 950,
@@ -171,11 +272,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         tenantId: 'tharo-demo',
         clientName: 'Vishnu Vardhan',
         clientPhone: '+91 91987 65431',
-        serviceId: 'srv_6',
+        serviceId: 'srv_3',
         serviceName: 'Beard Sculpt & Charcoal Steam',
-        stylistId: 'sty_2',
-        stylistName: 'Simran K.',
-        chairNumber: 'Station 2',
+        stylistId: 'sty_3',
+        stylistName: 'Arjun P.',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(10, 45),
         durationMinutes: 30,
         price: 650,
@@ -187,11 +288,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         tenantId: 'tharo-demo',
         clientName: 'Pooja Hegde',
         clientPhone: '+91 98765 43124',
-        serviceId: 'srv_2',
+        serviceId: 'srv_5',
         serviceName: 'French Balayage & Gloss Toner',
-        stylistId: 'sty_3',
-        stylistName: 'Arjun P.',
-        chairNumber: 'Station 3',
+        stylistId: 'sty_2',
+        stylistName: 'Simran K.',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(11, 45),
         durationMinutes: 120,
         price: 4500,
@@ -203,11 +304,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         tenantId: 'tharo-demo',
         clientName: 'Kavita Sundaram',
         clientPhone: '+91 98201 11223',
-        serviceId: 'srv_3',
+        serviceId: 'srv_7',
         serviceName: 'Moroccan Oil Hydrating Hair Spa',
-        stylistId: 'sty_1',
-        stylistName: 'Rahul M.',
-        chairNumber: 'Station 1',
+        stylistId: 'sty_4',
+        stylistName: 'Meera T.',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(12, 15),
         durationMinutes: 60,
         price: 1800,
@@ -221,9 +322,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         clientPhone: '+91 98192 33445',
         serviceId: 'srv_1',
         serviceName: 'Precision Layer Cut & Blow Dry',
-        stylistId: 'sty_2',
-        stylistName: 'Simran K.',
-        chairNumber: 'Station 2',
+        stylistId: 'sty_1',
+        stylistName: 'Rahul M.',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(14, 0),
         durationMinutes: 45,
         price: 950,
@@ -235,11 +336,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         tenantId: 'tharo-demo',
         clientName: 'Ananya Sharma',
         clientPhone: '+91 98334 55667',
-        serviceId: 'srv_4',
+        serviceId: 'srv_9',
         serviceName: 'Hydra-Oxygen Glow Facial',
         stylistId: 'sty_5',
         stylistName: 'Priya N.',
-        chairNumber: 'Spa Room 1',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(12, 30),
         durationMinutes: 75,
         price: 2800,
@@ -251,27 +352,27 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         tenantId: 'tharo-demo',
         clientName: 'Meera Patel',
         clientPhone: '+91 98765 88990',
-        serviceId: 'srv_3',
-        serviceName: 'Moroccan Oil Hydrating Hair Spa',
-        stylistId: 'sty_3',
-        stylistName: 'Arjun P.',
-        chairNumber: 'Station 3',
+        serviceId: 'srv_5',
+        serviceName: 'French Balayage & Gloss Toner',
+        stylistId: 'sty_2',
+        stylistName: 'Simran K.',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(15, 30),
-        durationMinutes: 60,
-        price: 1800,
+        durationMinutes: 120,
+        price: 4500,
         status: 'confirmed',
-        notes: '30-day win-back recall promo applied.'
+        notes: 'Face-framing highlights.'
       },
       {
         _id: 'appt_8',
         tenantId: 'tharo-demo',
         clientName: 'Dr. Sneha Nair',
         clientPhone: '+91 98450 77889',
-        serviceId: 'srv_5',
+        serviceId: 'srv_11',
         serviceName: 'Gel Polish & Russian Manicure',
         stylistId: 'sty_6',
         stylistName: 'Ananya S.',
-        chairNumber: 'Nail Bar',
+        chairNumber: 'Floor Chair',
         scheduledTime: makeDate(16, 30),
         durationMinutes: 50,
         price: 1200,
@@ -288,9 +389,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
-  // Stylist Hand-off & Reassignment in Modal
+  // New Booking State - Categorized, Zero Stations!
+  const [bookingCategory, setBookingCategory] = useState<string>('Haircut');
+  const [bookingForm, setBookingForm] = useState({
+    clientName: '',
+    clientPhone: '+91 ',
+    serviceId: SALON_TREATMENTS[0].id,
+    serviceName: SALON_TREATMENTS[0].name,
+    price: SALON_TREATMENTS[0].price,
+    durationMinutes: SALON_TREATMENTS[0].durationMinutes,
+    stylistName: SALON_TREATMENTS[0].recommendedStylist,
+    date: new Date().toISOString().split('T')[0],
+    timeStr: '10:00',
+    notes: ''
+  });
+
+  // Reassignment inside Details Modal
   const [assignStylistVal, setAssignStylistVal] = useState<string>('');
-  const [assignChairVal, setAssignChairVal] = useState<string>('');
 
   useEffect(() => {
     if (selectedAppointment) {
@@ -298,24 +413,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         selectedAppointment.stylistName?.toLowerCase().includes('any') ||
         !selectedAppointment.stylistName;
       setAssignStylistVal(isUnassigned ? '' : selectedAppointment.stylistName);
-      setAssignChairVal(selectedAppointment.chairNumber || 'First Free Chair');
     }
   }, [selectedAppointment]);
-
-  // Form State for Booking
-  const [bookingForm, setBookingForm] = useState({
-    clientName: '',
-    clientPhone: '+91 ',
-    serviceName: 'Precision Layer Cut & Blow Dry',
-    serviceId: 'srv_1',
-    chairNumber: 'First Free Chair',
-    stylistName: 'Rahul M.',
-    date: new Date().toISOString().split('T')[0],
-    timeStr: '10:00',
-    durationMinutes: 45,
-    price: 950,
-    notes: ''
-  });
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -333,7 +432,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         setAppointments(res.appointments);
       }
     } catch {
-      // Keep demo data on offline / fallback
+      // Fallback
     } finally {
       setIsLoading(false);
     }
@@ -343,7 +442,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     fetchAppointments();
   }, [selectedDayIso]);
 
-  // Calendar Day Label (e.g., "Thu, Nov 5, 2026 (Today)")
+  // Calendar Day Label
   const dayHeadingLabel = useMemo(() => {
     const todayIso = new Date().toISOString().split('T')[0];
     const isToday = selectedDayIso === todayIso;
@@ -359,7 +458,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   // Calendar Week Days
   const weekDays = useMemo(() => {
     const d = new Date(currentCalendarDate);
-    const day = d.getDay(); // 0 is Sun, 1 is Mon
+    const day = d.getDay();
     const diff = d.getDate() - day + (day === 0 ? -6 : 1);
     const monday = new Date(d.setDate(diff));
 
@@ -390,7 +489,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return currentCalendarDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   }, [currentCalendarDate]);
 
-  // Shifts calendar date
   const handleShiftCalendar = (direction: 'prev' | 'next') => {
     const factor = direction === 'prev' ? -1 : 1;
     const newDate = new Date(currentCalendarDate);
@@ -408,40 +506,27 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setCurrentCalendarDate(new Date());
   };
 
-  // Determine stylists to display in Stylist-First Matrix Mode
+  // Determine Stylists columns to display in Matrix View
   const displayedStylists = useMemo(() => {
     if (stylistFilter !== 'all') {
       const single = SALON_STYLISTS.find(s => s.name === stylistFilter || s.id === stylistFilter);
       return single ? [single] : SALON_STYLISTS.slice(0, 3);
     }
-    if (stylistGroup === 'hair') {
-      return SALON_STYLISTS.slice(0, 3); // Rahul, Simran, Arjun (Matches 3-column reference!)
+    if (stylistCluster === 'hair') {
+      return SALON_STYLISTS.filter(s => s.id === 'Rahul M.' || s.id === 'Arjun P.' || s.id === 'Simran K.');
     }
-    if (stylistGroup === 'spa') {
-      return SALON_STYLISTS.slice(3, 6); // Meera, Priya, Ananya
+    if (stylistCluster === 'color_spa') {
+      return SALON_STYLISTS.filter(s => s.id === 'Simran K.' || s.id === 'Meera T.' || s.id === 'Rahul M.');
     }
-    return SALON_STYLISTS; // All 6 + Any Available
-  }, [stylistGroup, stylistFilter]);
-
-  // Determine stations to display in Station-First Matrix Mode
-  const displayedStations = useMemo(() => {
-    if (stationFilter !== 'all') {
-      const single = SALON_STATIONS.find(s => s.id === stationFilter);
-      return single ? [single] : SALON_STATIONS;
+    if (stylistCluster === 'skin_nails') {
+      return SALON_STYLISTS.filter(s => s.id === 'Priya N.' || s.id === 'Ananya S.' || s.id === 'Meera T.');
     }
-    if (stationGroup === 'hair') {
-      return SALON_STATIONS.slice(0, 3); // Station 1, 2, 3
-    }
-    if (stationGroup === 'spa') {
-      return SALON_STATIONS.slice(3, 6); // Station 4, Spa Room 1, Nail Bar
-    }
-    return SALON_STATIONS; // All 6
-  }, [stationGroup, stationFilter]);
+    return SALON_STYLISTS; // All
+  }, [stylistCluster, stylistFilter]);
 
   // Filtered Appointments
   const filteredAppointments = useMemo(() => {
     return appointments.filter(appt => {
-      // Search Term
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase();
         const matchesClient = appt.clientName.toLowerCase().includes(query);
@@ -450,17 +535,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         if (!matchesClient && !matchesPhone && !matchesService) return false;
       }
 
-      // Status Filter
       if (statusFilter !== 'all' && appt.status !== statusFilter) {
         return false;
       }
 
-      // Stylist Filter
       if (stylistFilter !== 'all' && appt.stylistName !== stylistFilter) {
         return false;
       }
 
-      // Date Filter (Table view specific)
       if (selectedDateFilter) {
         const aIso = new Date(appt.scheduledTime).toISOString().split('T')[0];
         if (aIso !== selectedDateFilter) return false;
@@ -470,13 +552,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     });
   }, [appointments, searchTerm, statusFilter, stylistFilter, selectedDateFilter]);
 
-  // Format time display (e.g. "09:30 AM")
   const formatTimeDisplay = (dateInput: string | Date) => {
     const d = new Date(dateInput);
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  // Event Card Style matching reference screenshot
   const getEventCardStyles = (status: string) => {
     switch (status) {
       case 'completed':
@@ -507,46 +587,43 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Open Booking Modal
-  const handleOpenBooking = (targetId?: string, hour?: number) => {
+  // Open Booking Modal: Pre-fills stylist and recommended treatment
+  const handleOpenBooking = (targetStylistName?: string, hour?: number) => {
     const hourStr = hour ? `${String(hour).padStart(2, '0')}:00` : '10:00';
 
-    if (schedulePerspective === 'stylist') {
-      const targetStylist = SALON_STYLISTS.find(s => s.name === targetId || s.id === targetId) || SALON_STYLISTS[0];
-      setBookingForm({
-        clientName: '',
-        clientPhone: '+91 ',
-        serviceName: 'Precision Layer Cut & Blow Dry',
-        serviceId: 'srv_1',
-        chairNumber: targetStylist.defaultChair || 'First Free Chair',
-        stylistName: targetStylist.name,
-        date: selectedDayIso,
-        timeStr: hourStr,
-        durationMinutes: 45,
-        price: 950,
-        notes: ''
-      });
-    } else {
-      const targetStation = SALON_STATIONS.find(s => s.id === targetId) || SALON_STATIONS[0];
-      setBookingForm({
-        clientName: '',
-        clientPhone: '+91 ',
-        serviceName: 'Precision Layer Cut & Blow Dry',
-        serviceId: 'srv_1',
-        chairNumber: targetStation.id,
-        stylistName: targetStation.defaultStylist,
-        date: selectedDayIso,
-        timeStr: hourStr,
-        durationMinutes: 45,
-        price: 950,
-        notes: ''
-      });
+    let defaultCategory = 'Haircut';
+    let defaultTreatment = SALON_TREATMENTS[0];
+    let defaultStylist = targetStylistName || 'Rahul M.';
+
+    if (targetStylistName) {
+      const matchStylist = SALON_STYLISTS.find(s => s.name === targetStylistName || s.id === targetStylistName);
+      if (matchStylist && matchStylist.category !== 'All') {
+        defaultCategory = matchStylist.category;
+        const matchingTreatment = SALON_TREATMENTS.find(t => t.category === matchStylist.category);
+        if (matchingTreatment) {
+          defaultTreatment = matchingTreatment;
+        }
+      }
     }
+
+    setBookingCategory(defaultCategory);
+    setBookingForm({
+      clientName: '',
+      clientPhone: '+91 ',
+      serviceId: defaultTreatment.id,
+      serviceName: defaultTreatment.name,
+      price: defaultTreatment.price,
+      durationMinutes: defaultTreatment.durationMinutes,
+      stylistName: defaultStylist,
+      date: selectedDayIso,
+      timeStr: hourStr,
+      notes: ''
+    });
 
     setIsBookingModalOpen(true);
   };
 
-  // Save New Booking
+  // Save New Booking (No Station input needed!)
   const handleSaveBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingForm.clientName.trim() || !bookingForm.clientPhone.trim()) return;
@@ -564,7 +641,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       serviceName: bookingForm.serviceName,
       stylistId: `sty_${Date.now()}`,
       stylistName: bookingForm.stylistName,
-      chairNumber: bookingForm.chairNumber,
+      chairNumber: 'Floor Chair',
       scheduledTime: scheduledDateTime.toISOString(),
       durationMinutes: bookingForm.durationMinutes,
       price: bookingForm.price,
@@ -574,7 +651,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
     setAppointments(prev => [...prev, newAppt]);
     setIsBookingModalOpen(false);
-    showToast(`Appointment booked for ${newAppt.clientName} at ${bookingForm.timeStr}!`);
+    showToast(`Booked ${newAppt.serviceName} for ${newAppt.clientName} with ${newAppt.stylistName}!`);
 
     try {
       await apiClient('/api/salon/appointments', {
@@ -586,31 +663,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Reassign Stylist / Chair (Hand-off Walk-in to specific stylist for commission & history)
-  const handleReassignStylist = async (apptId: string, newStylist: string, newChair?: string) => {
+  // Reassign Stylist (when walk-in was booked with Any Available)
+  const handleReassignStylist = async (apptId: string, newStylist: string) => {
     if (!newStylist) return;
-    const chair = newChair || 'First Free Chair';
 
     setAppointments(prev =>
       prev.map(a =>
-        a._id === apptId ? { ...a, stylistName: newStylist, chairNumber: chair } : a
+        a._id === apptId ? { ...a, stylistName: newStylist } : a
       )
     );
 
     if (selectedAppointment?._id === apptId) {
       setSelectedAppointment(prev =>
-        prev ? { ...prev, stylistName: newStylist, chairNumber: chair } : null
+        prev ? { ...prev, stylistName: newStylist } : null
       );
     }
 
-    showToast(`Assigned to ${newStylist} at ${chair}! Commission and client history credited.`);
+    showToast(`Assigned to ${newStylist}! Commission and client history credited.`);
 
     try {
       await apiClient(`/api/salon/appointments/${apptId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({
-          stylistName: newStylist,
-          chairNumber: chair
+          stylistName: newStylist
         })
       });
     } catch {
@@ -630,34 +705,30 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         ? selectedAppointment.stylistName
         : undefined;
 
-    const effectiveChair =
-      assignChairVal ||
-      (selectedAppointment?._id === apptId ? selectedAppointment.chairNumber : undefined);
-
     setAppointments(prev =>
       prev.map(a =>
         a._id === apptId
           ? {
               ...a,
               status: newStatus,
-              ...(effectiveStylist ? { stylistName: effectiveStylist } : {}),
-              ...(effectiveChair ? { chairNumber: effectiveChair } : {})
+              ...(effectiveStylist ? { stylistName: effectiveStylist } : {})
             }
           : a
       )
     );
+
     if (selectedAppointment?._id === apptId) {
       setSelectedAppointment(prev =>
         prev
           ? {
               ...prev,
               status: newStatus,
-              ...(effectiveStylist ? { stylistName: effectiveStylist } : {}),
-              ...(effectiveChair ? { chairNumber: effectiveChair } : {})
+              ...(effectiveStylist ? { stylistName: effectiveStylist } : {})
             }
           : null
       );
     }
+
     showToast(
       `Status updated to ${newStatus.replace('_', ' ').toUpperCase()}${
         effectiveStylist && !effectiveStylist.toLowerCase().includes('any')
@@ -671,8 +742,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         method: 'PATCH',
         body: JSON.stringify({
           status: newStatus,
-          stylistName: effectiveStylist,
-          chairNumber: effectiveChair
+          stylistName: effectiveStylist
         })
       });
     } catch {
@@ -680,7 +750,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Quick WhatsApp Booking Dispatch
+  // Send WhatsApp Link
   const handleSendBookingLink = async () => {
     if (!quickClientName.trim() || !quickClientPhone.trim()) {
       showToast('Please enter client name and WhatsApp phone number');
@@ -701,6 +771,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }, 700);
   };
 
+  // Current category's treatments in modal
+  const modalTreatments = useMemo(() => {
+    return SALON_TREATMENTS.filter(t => t.category === bookingCategory);
+  }, [bookingCategory]);
+
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
       {/* ── TOAST NOTIFICATION ── */}
@@ -719,42 +794,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <span>Salon Schedule & Stylist Grid</span>
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Stylist-first scheduling matrix with floating chairs & walk-in queue support.
+              Organized directly by stylists and treatments. Zero station confusion.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* View Perspective Toggle: [By Stylist] (Default) vs [By Chair] */}
-            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setSchedulePerspective('stylist')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  schedulePerspective === 'stylist'
-                    ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-                title="View columns grouped by Stylists with flexible floating chairs"
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>By Stylist</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSchedulePerspective('station')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  schedulePerspective === 'station'
-                    ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-                title="View columns grouped by Station / Chair"
-              >
-                <Armchair className="w-3.5 h-3.5" />
-                <span>By Chair</span>
-              </button>
-            </div>
-
             {/* View Mode Toggle: [Table] vs [Calendar] */}
             <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
               <button
@@ -791,12 +835,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>+ Booking</span>
+              <span>+ Book Appointment</span>
             </button>
           </div>
         </div>
 
-        {/* ── SECONDARY TOOLBAR BAR (Date Nav, Quick Dispatch, Scale, Filters) ── */}
+        {/* ── SECONDARY TOOLBAR BAR (Date Nav, Quick Dispatch, Scale, Stylist Clusters) ── */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
           {/* Left: Today button + Date Navigator */}
           <div className="flex items-center gap-1.5">
@@ -863,9 +907,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
 
-          {/* Right: Scale (Day/Week/Month) + Stylist Filter + Group Toggle */}
+          {/* Right: Scale + Stylist Category Clusters */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Scale Switcher: Day vs Week vs Month */}
+            {/* Scale: Day vs Week vs Month */}
             <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
               <button
                 type="button"
@@ -902,96 +946,53 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             </div>
 
-            {/* Stylists Filter Dropdown */}
-            <select
-              value={stylistFilter}
-              onChange={e => setStylistFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer shadow-2xs"
-            >
-              <option value="all">All Stylists</option>
-              <option value="Rahul M.">Rahul M.</option>
-              <option value="Simran K.">Simran K.</option>
-              <option value="Arjun P.">Arjun P.</option>
-              <option value="Meera T.">Meera T.</option>
-              <option value="Priya N.">Priya N.</option>
-              <option value="Ananya S.">Ananya S.</option>
-              <option value="Any Available Stylist">Any Available (Queue)</option>
-            </select>
-
-            {/* Perspective Cluster Toggle (3-Column Groups matching Dental Layout) */}
-            {schedulePerspective === 'stylist' ? (
-              <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => { setStylistGroup('hair'); setStylistFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stylistGroup === 'hair' && stylistFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Hair Stylists
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setStylistGroup('spa'); setStylistFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stylistGroup === 'spa' && stylistFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Spa Specialists
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setStylistGroup('all'); setStylistFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stylistGroup === 'all' && stylistFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  All Stylists
-                </button>
-              </div>
-            ) : (
-              <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => { setStationGroup('hair'); setStationFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stationGroup === 'hair' && stationFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Stations 1–3
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setStationGroup('spa'); setStationFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stationGroup === 'spa' && stationFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Stations 4–6
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setStationGroup('all'); setStationFilter('all'); }}
-                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                    stationGroup === 'all' && stationFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  All 6
-                </button>
-              </div>
-            )}
+            {/* Stylists Cluster Pills (Quickly switches view between Hair, Color/Spa, Skin/Nails) */}
+            <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => { setStylistCluster('hair'); setStylistFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stylistCluster === 'hair' && stylistFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                ✂️ Haircuts
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStylistCluster('color_spa'); setStylistFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stylistCluster === 'color_spa' && stylistFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                🎨 Color & Spa
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStylistCluster('skin_nails'); setStylistFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stylistCluster === 'skin_nails' && stylistFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                ✨ Skin & Nails
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStylistCluster('all'); setStylistFilter('all'); }}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  stylistCluster === 'all' && stylistFilter === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                All Team
+              </button>
+            </div>
 
             {/* Refresh */}
             <button
@@ -1006,214 +1007,67 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
       </div>
 
-      {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
+      {/* ── WORKSPACE VIEW 1: CALENDAR VIEW (Pure Stylist Columns) ── */}
       {viewMode === 'calendar' && (
         <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-          {/* ========================================================================= */}
-          {/* SCALE 1: DAY VIEW (Exact Reference Hourly Matrix as in Dental Image)      */}
-          {/* ========================================================================= */}
+          {/* SCALE 1: DAY VIEW */}
           {calendarScale === 'day' && (
             <div className="flex flex-col overflow-x-auto scrollbar-none">
-              {/* Day Columns Header Row (Pinned) */}
-              {schedulePerspective === 'stylist' ? (
-                /* STYLIST-FIRST COLUMNS HEADER */
-                <div
-                  className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 shrink-0 select-none shadow-2xs grid"
-                  style={{
-                    gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
-                  }}
-                >
-                  <div className="p-3.5 text-[10.5px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
-                    Time (IST)
-                  </div>
+              {/* Stylists Header Row (Pinned) */}
+              <div
+                className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 shrink-0 select-none shadow-2xs grid"
+                style={{
+                  gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
+                }}
+              >
+                <div className="p-3.5 text-[10.5px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
+                  Time (IST)
+                </div>
 
-                  {displayedStylists.map(stylist => {
-                    const stylistApptsCount = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
-                      if (aIso !== selectedDayIso) return false;
-                      if (stylist.id === 'Any Available Stylist') {
-                        return (
-                          a.stylistName?.toLowerCase().includes('any') ||
-                          a.stylistName === 'Any Available Stylist' ||
-                          !a.stylistName
-                        );
-                      }
-                      return a.stylistName === stylist.name;
-                    }).length;
+                {displayedStylists.map(stylist => {
+                  const stylistApptsCount = filteredAppointments.filter(a => {
+                    const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                    if (aIso !== selectedDayIso) return false;
+                    if (stylist.id === 'Any Available Stylist') {
+                      return (
+                        a.stylistName?.toLowerCase().includes('any') ||
+                        a.stylistName === 'Any Available Stylist' ||
+                        !a.stylistName
+                      );
+                    }
+                    return a.stylistName === stylist.name;
+                  }).length;
 
-                    return (
-                      <div
-                        key={stylist.id}
-                        className="p-3 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">
-                            {stylist.name}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
-                            {stylistApptsCount} Booked
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 mt-0.5">
-                          {stylist.specialty} • Flexible Floor
+                  return (
+                    <div
+                      key={stylist.id}
+                      className="p-3 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {stylist.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
+                          {stylistApptsCount} Booked
                         </span>
                       </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                /* CHAIR-FIRST COLUMNS HEADER */
-                <div
-                  className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 shrink-0 select-none shadow-2xs grid"
-                  style={{
-                    gridTemplateColumns: `90px repeat(${displayedStations.length}, minmax(260px, 1fr))`
-                  }}
-                >
-                  <div className="p-3.5 text-[10.5px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
-                    Time (IST)
-                  </div>
-
-                  {displayedStations.map(station => {
-                    const stationApptsCount = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
-                      return aIso === selectedDayIso && a.chairNumber === station.id;
-                    }).length;
-
-                    return (
-                      <div
-                        key={station.id}
-                        className="p-3 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">
-                            {station.name}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
-                            {stationApptsCount} Booked
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 mt-0.5">
-                          {station.specialty} - {station.defaultStylist}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                      <span className="text-[11px] text-slate-400 mt-0.5">
+                        {stylist.specialty}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
 
               {/* Scrollable Hourly Day Grid */}
               <div className="divide-y divide-slate-150 dark:divide-slate-800">
                 {OPERATING_HOURS.map(hour => {
-                  if (schedulePerspective === 'stylist') {
-                    return (
-                      <div
-                        key={hour}
-                        className="min-h-[110px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-slate-900/10 transition grid"
-                        style={{
-                          gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
-                        }}
-                      >
-                        {/* Column 1: Time Label */}
-                        <div className="p-3 border-r border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20 text-right select-none flex items-start justify-end">
-                          <span className="text-[11px] font-mono font-bold text-slate-400">
-                            {String(hour).padStart(2, '0')}:00
-                          </span>
-                        </div>
-
-                        {/* Stylist Columns */}
-                        {displayedStylists.map(stylist => {
-                          const cellAppts = filteredAppointments.filter(appt => {
-                            try {
-                              const apptDate = new Date(appt.scheduledTime);
-                              const apptIso = apptDate.toISOString().split('T')[0];
-                              const matchesHour = apptIso === selectedDayIso && apptDate.getHours() === hour;
-                              if (!matchesHour) return false;
-
-                              if (stylist.id === 'Any Available Stylist') {
-                                return (
-                                  appt.stylistName?.toLowerCase().includes('any') ||
-                                  appt.stylistName === 'Any Available Stylist' ||
-                                  !appt.stylistName
-                                );
-                              }
-                              return appt.stylistName === stylist.name;
-                            } catch {
-                              return false;
-                            }
-                          });
-
-                          return (
-                            <div
-                              key={stylist.id}
-                              className="p-2 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col justify-center gap-2"
-                            >
-                              {cellAppts.length === 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenBooking(stylist.name, hour)}
-                                  className="w-full h-full min-h-[76px] rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 bg-slate-50/40 dark:bg-slate-900/20 hover:bg-teal-50/40 dark:hover:bg-teal-950/20 text-slate-400 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                  title={`Book ${stylist.name} at ${hour}:00`}
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>+ Book Slot ({String(hour).padStart(2, '0')}:00)</span>
-                                </button>
-                              ) : (
-                                cellAppts.map(appt => (
-                                  <div
-                                    key={appt._id}
-                                    onClick={() => setSelectedAppointment(appt)}
-                                    className={`p-3 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] ${getEventCardStyles(appt.status)}`}
-                                  >
-                                    {/* Row 1: Client Name & Time Badge */}
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                                        {appt.clientName}
-                                      </span>
-                                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-700 dark:text-slate-300 shrink-0">
-                                        {formatTimeDisplay(appt.scheduledTime)}
-                                      </span>
-                                    </div>
-
-                                    {/* Row 2: Service & Client Phone */}
-                                    <div className="mt-1 flex items-center justify-between text-[11px] gap-2">
-                                      <span className="truncate font-medium text-slate-600 dark:text-slate-300">
-                                        {appt.serviceName}
-                                      </span>
-                                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                                        {appt.clientPhone}
-                                      </span>
-                                    </div>
-
-                                    {/* Row 3: Assigned Chair & Status Dot Badge */}
-                                    <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10.5px]">
-                                      <span className="text-slate-500 font-medium truncate flex items-center gap-1">
-                                        <Armchair className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                                        <span>{appt.chairNumber || 'Floating Chair'}</span>
-                                      </span>
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
-                                        <span className="font-semibold capitalize text-slate-700 dark:text-slate-300 text-[10px]">
-                                          {appt.status.replace('_', ' ')}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  }
-
-                  // Perspective: Station / Chair Columns
                   return (
                     <div
                       key={hour}
-                      className="min-h-[110px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-slate-900/10 transition grid"
+                      className="min-h-[105px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-slate-900/10 transition grid"
                       style={{
-                        gridTemplateColumns: `90px repeat(${displayedStations.length}, minmax(260px, 1fr))`
+                        gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
                       }}
                     >
                       {/* Column 1: Time Label */}
@@ -1223,17 +1077,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         </span>
                       </div>
 
-                      {/* Station Columns */}
-                      {displayedStations.map(station => {
+                      {/* Stylist Columns */}
+                      {displayedStylists.map(stylist => {
                         const cellAppts = filteredAppointments.filter(appt => {
                           try {
                             const apptDate = new Date(appt.scheduledTime);
                             const apptIso = apptDate.toISOString().split('T')[0];
-                            return (
-                              apptIso === selectedDayIso &&
-                              apptDate.getHours() === hour &&
-                              appt.chairNumber === station.id
-                            );
+                            const matchesHour = apptIso === selectedDayIso && apptDate.getHours() === hour;
+                            if (!matchesHour) return false;
+
+                            if (stylist.id === 'Any Available Stylist') {
+                              return (
+                                appt.stylistName?.toLowerCase().includes('any') ||
+                                appt.stylistName === 'Any Available Stylist' ||
+                                !appt.stylistName
+                              );
+                            }
+                            return appt.stylistName === stylist.name;
                           } catch {
                             return false;
                           }
@@ -1241,15 +1101,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
                         return (
                           <div
-                            key={station.id}
+                            key={stylist.id}
                             className="p-2 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col justify-center gap-2"
                           >
                             {cellAppts.length === 0 ? (
                               <button
                                 type="button"
-                                onClick={() => handleOpenBooking(station.id, hour)}
-                                className="w-full h-full min-h-[76px] rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 bg-slate-50/40 dark:bg-slate-900/20 hover:bg-teal-50/40 dark:hover:bg-teal-950/20 text-slate-400 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                title={`Book ${station.name} at ${hour}:00`}
+                                onClick={() => handleOpenBooking(stylist.name, hour)}
+                                className="w-full h-full min-h-[72px] rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 bg-slate-50/40 dark:bg-slate-900/20 hover:bg-teal-50/40 dark:hover:bg-teal-950/20 text-slate-400 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                title={`Book ${stylist.name} at ${hour}:00`}
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>+ Book Slot ({String(hour).padStart(2, '0')}:00)</span>
@@ -1273,7 +1133,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
                                   {/* Row 2: Service & Client Phone */}
                                   <div className="mt-1 flex items-center justify-between text-[11px] gap-2">
-                                    <span className="truncate font-medium text-slate-600 dark:text-slate-300">
+                                    <span className="truncate font-medium text-slate-700 dark:text-slate-200">
                                       {appt.serviceName}
                                     </span>
                                     <span className="text-[10px] font-mono text-slate-400 shrink-0">
@@ -1281,12 +1141,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                     </span>
                                   </div>
 
-                                  {/* Row 3: Stylist & Status Dot Badge */}
+                                  {/* Row 3: Stylist Attribution / Status */}
                                   <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10.5px]">
-                                    <span className="text-slate-500 font-medium truncate flex items-center gap-1">
-                                      <User className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                                      <span>{appt.stylistName || 'Any Available'}</span>
-                                    </span>
+                                    {appt.stylistName?.toLowerCase().includes('any') || !appt.stylistName ? (
+                                      <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1 text-[10px]">
+                                        <Sparkles className="w-3 h-3" />
+                                        <span>Tap to Assign Stylist</span>
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-500 font-medium truncate flex items-center gap-1">
+                                        <User className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+                                        <span>{appt.stylistName}</span>
+                                      </span>
+                                    )}
+
                                     <div className="flex items-center gap-1.5 shrink-0">
                                       <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
                                       <span className="font-semibold capitalize text-slate-700 dark:text-slate-300 text-[10px]">
@@ -1307,9 +1175,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           )}
 
-          {/* ========================================================================= */}
-          {/* SCALE 2: WEEK VIEW (7-Day Overview)                                       */}
-          {/* ========================================================================= */}
+          {/* SCALE 2: WEEK VIEW */}
           {calendarScale === 'week' && (
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-7 gap-2">
@@ -1360,12 +1226,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 <span className="truncate">{a.clientName}</span>
                                 <span className="text-[10px] font-mono">{formatTimeDisplay(a.scheduledTime)}</span>
                               </div>
-                              <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                              <div className="text-[10px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
                                 {a.serviceName}
                               </div>
-                              <div className="text-[9.5px] text-teal-600 dark:text-teal-400 font-semibold mt-1 flex items-center justify-between">
-                                <span>{a.stylistName}</span>
-                                <span>{a.chairNumber}</span>
+                              <div className="text-[9.5px] text-teal-600 dark:text-teal-400 font-semibold mt-1">
+                                {a.stylistName}
                               </div>
                             </div>
                           ))
@@ -1378,18 +1243,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           )}
 
-          {/* ========================================================================= */}
-          {/* SCALE 3: MONTH VIEW (Summary Overview)                                    */}
-          {/* ========================================================================= */}
+          {/* SCALE 3: MONTH VIEW */}
           {calendarScale === 'month' && (
             <div className="p-6 text-center space-y-4">
               <div className="max-w-md mx-auto p-6 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                 <CalendarDays className="w-10 h-10 text-teal-600 mx-auto mb-2" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Monthly Schedule Pulse: {monthHeadingLabel}
+                  Monthly Schedule: {monthHeadingLabel}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Total of {filteredAppointments.length} bookings scheduled across all styling stations and team members.
+                  Total of {filteredAppointments.length} bookings scheduled with your styling team.
                 </p>
                 <div className="mt-4 flex items-center justify-center gap-2">
                   <button
@@ -1397,7 +1260,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     onClick={() => setCalendarScale('day')}
                     className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                   >
-                    Switch to Day Matrix View
+                    Switch to Day Grid
                   </button>
                 </div>
               </div>
@@ -1409,7 +1272,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       {/* ── WORKSPACE VIEW 2: TABLE VIEW ── */}
       {viewMode === 'table' && (
         <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 p-4">
-          {/* Search & Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800/80">
             <div className="relative flex-1 sm:w-64 min-w-[160px]">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -1444,16 +1306,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           </div>
 
-          {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">
                   <th className="py-3 px-4">CLIENT</th>
                   <th className="py-3 px-4">DATE & TIME</th>
-                  <th className="py-3 px-4">STYLIST</th>
-                  <th className="py-3 px-4">CHAIR / STATION</th>
                   <th className="py-3 px-4">SERVICE</th>
+                  <th className="py-3 px-4">STYLIST</th>
                   <th className="py-3 px-4">PRICE</th>
                   <th className="py-3 px-4">STATUS</th>
                   <th className="py-3 px-4 text-right">ACTIONS</th>
@@ -1462,8 +1322,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {filteredAppointments.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400">
-                      No salon appointments match your criteria.
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
+                      No appointments match your criteria.
                     </td>
                   </tr>
                 ) : (
@@ -1485,16 +1345,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           {new Date(appt.scheduledTime).toLocaleDateString()}
                         </div>
                       </td>
+                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300 font-medium">
+                        {appt.serviceName}
+                      </td>
                       <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
                         {appt.stylistName || 'Any Available'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
-                          {appt.chairNumber || 'First Free Chair'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
-                        {appt.serviceName}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
                         ₹{appt.price}
@@ -1544,10 +1399,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
       )}
 
-      {/* ── MODAL 1: NEW SALON APPOINTMENT (Supports Floating Chairs & Stylist Priority) ── */}
+      {/* ── MODAL 1: NEW SALON APPOINTMENT (Dead Simple: Pick Category -> Service -> Stylist -> Book!) ── */}
       {isBookingModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center font-bold">
@@ -1555,10 +1411,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    New Salon Appointment
+                    Book Salon Appointment
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Book client with preferred stylist & flexible station
+                    Select treatment category, service & stylist
                   </p>
                 </div>
               </div>
@@ -1571,7 +1427,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveBooking} className="p-4 space-y-3.5 text-xs">
+            <form onSubmit={handleSaveBooking} className="p-4 space-y-4 text-xs">
+              {/* Client Info */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1583,7 +1440,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     placeholder="e.g. Priya Sharma"
                     value={bookingForm.clientName}
                     onChange={e => setBookingForm({ ...bookingForm, clientName: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 font-medium"
                   />
                 </div>
 
@@ -1594,82 +1451,149 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <input
                     type="tel"
                     required
-                    placeholder="+91 "
+                    placeholder="+91 98765 43210"
                     value={bookingForm.clientPhone}
                     onChange={e => setBookingForm({ ...bookingForm, clientPhone: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 font-mono"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 font-mono"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Treatment / Service
+              {/* STEP 1: What does the client want? Quick Category Selection */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  1. What does the client want? (Select Category)
+                </label>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {SERVICE_CATEGORIES.map(cat => {
+                    const isSelected = bookingCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setBookingCategory(cat.id);
+                          const firstInCat = SALON_TREATMENTS.find(t => t.category === cat.id);
+                          if (firstInCat) {
+                            setBookingForm({
+                              ...bookingForm,
+                              serviceId: firstInCat.id,
+                              serviceName: firstInCat.name,
+                              price: firstInCat.price,
+                              durationMinutes: firstInCat.durationMinutes,
+                              stylistName: firstInCat.recommendedStylist
+                            });
+                          }
+                        }}
+                        className={`py-2 px-1 rounded-xl text-center text-xs font-bold transition cursor-pointer border ${
+                          isSelected
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-2xs'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="truncate">{cat.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* STEP 2: Exact Treatment in this category */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  2. Select Treatment / Service
                 </label>
                 <select
                   value={bookingForm.serviceId}
                   onChange={e => {
-                    const srv = COMMON_SALON_SERVICES.find(s => s.id === e.target.value);
+                    const srv = SALON_TREATMENTS.find(s => s.id === e.target.value);
                     if (srv) {
                       setBookingForm({
                         ...bookingForm,
                         serviceId: srv.id,
                         serviceName: srv.name,
                         price: srv.price,
-                        durationMinutes: srv.duration
+                        durationMinutes: srv.durationMinutes,
+                        stylistName: srv.recommendedStylist
                       });
                     }
                   }}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
                 >
-                  {COMMON_SALON_SERVICES.map(s => (
+                  {modalTreatments.map(s => (
                     <option key={s.id} value={s.id}>
-                      {s.name} (₹{s.price} • {s.duration} mins)
+                      {s.name} • ₹{s.price} ({s.durationMinutes} mins)
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Stylist & Flexible Chair Dropdowns */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    Assigned Stylist
+              {/* STEP 3: Assigned Stylist (Smartly pre-selected based on treatment!) */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    3. Assigned Stylist
                   </label>
-                  <select
-                    value={bookingForm.stylistName}
-                    onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none cursor-pointer"
-                  >
-                    <option value="Any Available Stylist (First Free)">Any Available Stylist (First Free)</option>
-                    <option value="Rahul M.">Rahul M. (Senior Stylist • Hair & Precision)</option>
-                    <option value="Simran K.">Simran K. (Color Specialist • French Balayage)</option>
-                    <option value="Arjun P.">Arjun P. (Stylist & Grooming • Men)</option>
-                    <option value="Meera T.">Meera T. (Blowout Artist • Keratin & Smoothing)</option>
-                    <option value="Priya N.">Priya N. (Skin Aesthetician • Facials & Glow)</option>
-                    <option value="Ananya S.">Ananya S. (Nail Artist • Gel & Manicure)</option>
-                  </select>
+                  <span className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
+                    Auto-suggested for this service
+                  </span>
                 </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    Station / Chair
-                  </label>
-                  <select
-                    value={bookingForm.chairNumber}
-                    onChange={e => setBookingForm({ ...bookingForm, chairNumber: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none cursor-pointer"
-                  >
-                    {SALON_CHAIR_CHOICES.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={bookingForm.stylistName}
+                  onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
+                >
+                  <option value="Any Available Stylist (First Free)">
+                    ⚡ Any Available Stylist (First Free)
+                  </option>
+                  {/* Primary Specialist */}
+                  {bookingCategory === 'Haircut' && (
+                    <>
+                      <option value="Rahul M.">Rahul M. (Senior Stylist • Hair & Precision)</option>
+                      <option value="Arjun P.">Arjun P. (Stylist & Grooming)</option>
+                    </>
+                  )}
+                  {bookingCategory === 'Grooming' && (
+                    <>
+                      <option value="Arjun P.">Arjun P. (Specialist • Beard & Shaves)</option>
+                      <option value="Rahul M.">Rahul M. (Senior Stylist)</option>
+                    </>
+                  )}
+                  {bookingCategory === 'Color' && (
+                    <>
+                      <option value="Simran K.">Simran K. (Color Specialist • French Balayage)</option>
+                      <option value="Rahul M.">Rahul M. (Senior Stylist)</option>
+                    </>
+                  )}
+                  {bookingCategory === 'Spa' && (
+                    <>
+                      <option value="Meera T.">Meera T. (Specialist • Keratin & Hair Spa)</option>
+                      <option value="Rahul M.">Rahul M. (Senior Stylist)</option>
+                    </>
+                  )}
+                  {bookingCategory === 'Facial' && (
+                    <>
+                      <option value="Priya N.">Priya N. (Skin Aesthetician • Facials & Glow)</option>
+                    </>
+                  )}
+                  {bookingCategory === 'Nails' && (
+                    <>
+                      <option value="Ananya S.">Ananya S. (Nail Artist • Russian Gel & Care)</option>
+                    </>
+                  )}
+                  {/* Other stylists fallback */}
+                  <option disabled>────────── Other Stylists ──────────</option>
+                  <option value="Rahul M.">Rahul M.</option>
+                  <option value="Simran K.">Simran K.</option>
+                  <option value="Arjun P.">Arjun P.</option>
+                  <option value="Meera T.">Meera T.</option>
+                  <option value="Priya N.">Priya N.</option>
+                  <option value="Ananya S.">Ananya S.</option>
+                </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     Date
@@ -1695,47 +1619,46 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none font-mono"
                   />
                 </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    Duration (Mins)
-                  </label>
-                  <input
-                    type="number"
-                    value={bookingForm.durationMinutes}
-                    onChange={e => setBookingForm({ ...bookingForm, durationMinutes: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none font-mono"
-                  />
-                </div>
               </div>
 
               <div>
                 <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Styling Notes / Client Preference
+                  Styling Notes / Preferences
                 </label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Scalp sensitivity, beverage preference, hair wash..."
+                <input
+                  type="text"
+                  placeholder="e.g. Scalp sensitivity, beverage request, short fade..."
                   value={bookingForm.notes}
                   onChange={e => setBookingForm({ ...bookingForm, notes: e.target.value })}
                   className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none"
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsBookingModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-                >
-                  Confirm Appointment
-                </button>
+              {/* Modal Footer */}
+              <div className="pt-2 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
+                <div className="text-xs">
+                  <span className="text-slate-400">Total: </span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    ₹{bookingForm.price}
+                  </span>
+                  <span className="text-slate-400 text-[10px]"> ({bookingForm.durationMinutes} mins)</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsBookingModalOpen(false)}
+                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                  >
+                    Confirm Appointment
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1749,7 +1672,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-mono font-bold text-teal-600 uppercase">
-                  {selectedAppointment.chairNumber || 'First Free Chair'}
+                  Salon Booking
                 </span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   {selectedAppointment.clientName}
@@ -1765,113 +1688,50 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
 
             <div className="p-4 space-y-3">
-              {/* Stylist Hand-off & Assignment Box (Resolves Any Available Stylist attribution for commission & history) */}
-              <div
-                className={`p-3 rounded-2xl border space-y-2 text-xs ${
-                  selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                  !selectedAppointment.stylistName
-                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
-                    : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <UserCheck
-                      className={`w-4 h-4 ${
-                        selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                        !selectedAppointment.stylistName
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-teal-600 dark:text-teal-400'
-                      }`}
-                    />
-                    <span
-                      className={
-                        selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                        !selectedAppointment.stylistName
-                          ? 'text-amber-900 dark:text-amber-200 font-bold'
-                          : 'text-slate-900 dark:text-white'
-                      }
-                    >
-                      {selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                      !selectedAppointment.stylistName
-                        ? '⚡ Assign Performing Stylist (Walk-in)'
-                        : 'Stylist & Station Hand-off'}
+              {/* If booked as Any Available, show quick assign selector */}
+              {(selectedAppointment.stylistName?.toLowerCase().includes('any') ||
+                !selectedAppointment.stylistName) && (
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Assign Stylist Who Did The Cut</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
+                      For Commission
                     </span>
                   </div>
-                  {(selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                    !selectedAppointment.stylistName) && (
-                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
-                      Required for Commission
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {selectedAppointment.stylistName?.toLowerCase().includes('any') ||
-                  !selectedAppointment.stylistName
-                    ? 'Client booked with Any Available. Select the stylist who performed this cut to record their commission & visit history:'
-                    : 'Change assigned stylist or chair for this appointment:'}
-                </p>
-
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
-                      Performing Stylist
-                    </label>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Select the stylist who served this client so their commission & client history are credited:
+                  </p>
+                  <div className="flex items-center gap-2 pt-1">
                     <select
                       value={assignStylistVal}
                       onChange={e => setAssignStylistVal(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
+                      className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none"
                     >
                       <option value="">-- Choose Stylist --</option>
-                      <option value="Rahul M.">Rahul M. (Senior Stylist • Haircuts)</option>
-                      <option value="Simran K.">Simran K. (Color Specialist • Balayage)</option>
-                      <option value="Arjun P.">Arjun P. (Stylist & Grooming • Men)</option>
-                      <option value="Meera T.">Meera T. (Blowout Artist • Keratin)</option>
-                      <option value="Priya N.">Priya N. (Skin Aesthetician • Facials)</option>
-                      <option value="Ananya S.">Ananya S. (Nail Artist • Manicure)</option>
+                      <option value="Rahul M.">Rahul M. (Haircuts)</option>
+                      <option value="Simran K.">Simran K. (Color)</option>
+                      <option value="Arjun P.">Arjun P. (Grooming)</option>
+                      <option value="Meera T.">Meera T. (Spa)</option>
+                      <option value="Priya N.">Priya N. (Facial)</option>
+                      <option value="Ananya S.">Ananya S. (Nails)</option>
                     </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
-                      Assigned Chair
-                    </label>
-                    <select
-                      value={assignChairVal}
-                      onChange={e => setAssignChairVal(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none cursor-pointer"
-                    >
-                      {SALON_CHAIR_CHOICES.map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                    {assignStylistVal && (
+                      <button
+                        type="button"
+                        onClick={() => handleReassignStylist(selectedAppointment._id, assignStylistVal)}
+                        className="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs"
+                      >
+                        Assign
+                      </button>
+                    )}
                   </div>
                 </div>
+              )}
 
-                {assignStylistVal &&
-                  assignStylistVal !== selectedAppointment.stylistName && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleReassignStylist(
-                          selectedAppointment._id,
-                          assignStylistVal,
-                          assignChairVal
-                        )
-                      }
-                      className="w-full mt-1.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>
-                        Assign to {assignStylistVal} (Move to Stylist Column & Credit)
-                      </span>
-                    </button>
-                  )}
-              </div>
-
+              {/* Service Info Card */}
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-medium">Service</span>
@@ -1880,10 +1740,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-medium">Stylist</span>
                   <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.stylistName || 'Any Available'}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Station / Chair</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.chairNumber || 'First Free Chair'}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-medium">Scheduled Time</span>
@@ -1901,7 +1757,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
                 {selectedAppointment.notes && (
                   <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Notes / Formula</span>
+                    <span className="text-[10px] text-slate-400 block">Notes</span>
                     <p className="text-slate-700 dark:text-slate-300 text-[11px] mt-0.5">"{selectedAppointment.notes}"</p>
                   </div>
                 )}

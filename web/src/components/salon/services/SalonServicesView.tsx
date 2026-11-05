@@ -818,54 +818,37 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: Stylist & Chair (Flexible Floating Chair System) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {/* Assigned Stylist (Auto-suggested for this service) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
                     Assigned Stylist
                   </label>
-                  <select
-                    value={directBookForm.stylistName}
-                    onChange={e => {
-                      const selected = STYLIST_OPTIONS.find(s => s.name === e.target.value);
-                      setDirectBookForm({
-                        ...directBookForm,
-                        stylistName: e.target.value,
-                        stylistId: selected ? selected.id : 'any'
-                      });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium cursor-pointer"
-                  >
-                    {STYLIST_OPTIONS.map(stylist => (
-                      <option key={stylist.id} value={stylist.name}>
-                        {stylist.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Clients can pick preferred stylist or first available
+                  <span className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
+                    Auto-suggested for {selectedServiceForBooking.category}
                   </span>
                 </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Station / Chair
-                  </label>
-                  <select
-                    value={directBookForm.chairNumber}
-                    onChange={e => setDirectBookForm({ ...directBookForm, chairNumber: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium cursor-pointer"
-                  >
-                    {CHAIR_OPTIONS.map(chair => (
-                      <option key={chair.id} value={chair.id}>
-                        {chair.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Flexible floor: seats at any available chair on arrival
-                  </span>
-                </div>
+                <select
+                  value={directBookForm.stylistName}
+                  onChange={e => {
+                    const selected = STYLIST_OPTIONS.find(s => s.name === e.target.value);
+                    setDirectBookForm({
+                      ...directBookForm,
+                      stylistName: e.target.value,
+                      stylistId: selected ? selected.id : 'any'
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium cursor-pointer"
+                >
+                  {STYLIST_OPTIONS.map(stylist => (
+                    <option key={stylist.id} value={stylist.name}>
+                      {stylist.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  Select preferred specialist or pick Any Available for walk-ins
+                </span>
               </div>
 
               {/* Row 3: Date & Time Picker */}
