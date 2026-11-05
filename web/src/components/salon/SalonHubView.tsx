@@ -1990,6 +1990,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonServicesView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+            onNavigateToChats={onNavigateToChats}
           />
         )}
 
