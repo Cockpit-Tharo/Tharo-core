@@ -369,6 +369,64 @@ export interface SalonReviewFeedback {
   divertedFromGoogle: boolean;
 }
 
+export interface SalonFormField {
+  id: string;
+  label: string;
+  type: 'text' | 'select' | 'checkbox' | 'radio' | 'textarea' | 'boolean';
+  options?: string[];
+  required: boolean;
+  isAllergyTrigger?: boolean;
+  helpText?: string;
+}
+
+export interface SalonFormTemplate {
+  _id: string;
+  tenantId?: string;
+  title: string;
+  category: 'Hair' | 'Chemical & Color' | 'Skin & Spa' | 'Nails & Lashes' | 'Body & Massage';
+  description: string;
+  estimatedMinutes: number;
+  requiresPatchTest: boolean;
+  requiredForServices: string[];
+  fields: SalonFormField[];
+  activeSubmissionsCount: number;
+  isPopular?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonFormSubmission {
+  _id: string;
+  tenantId?: string;
+  templateId: string;
+  formTitle: string;
+  category: 'Hair' | 'Chemical & Color' | 'Skin & Spa' | 'Nails & Lashes' | 'Body & Massage';
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  stylistName: string;
+  status: 'signed' | 'pending' | 'flagged';
+  submittedAt?: string;
+  expiresAt?: string;
+  hasAllergies: boolean;
+  allergyDetails: string[];
+  signatureData?: string;
+  notes?: string;
+  patchTestDate?: string;
+  answers: Record<string, any>;
+  ipAddress?: string;
+  device?: string;
+}
+
+export interface SalonFormsStats {
+  totalTemplates: number;
+  totalSubmissions: number;
+  signedToday: number;
+  pendingSignature: number;
+  flaggedAllergies: number;
+}
+
+
 
 
 

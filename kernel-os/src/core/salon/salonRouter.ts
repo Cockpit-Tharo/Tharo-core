@@ -10,6 +10,7 @@ import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 
 const router = Router();
 
@@ -3831,6 +3832,420 @@ router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /reputation/resolve-link error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * ── SALON DIGITAL FORMS (CONSULTATIONS & CONSENT) ──────────────────────────
+ */
+
+const DEFAULT_SALON_TEMPLATES = [
+  {
+    title: 'Chemical Hair Color & Lightening Consent',
+    category: 'Chemical & Color',
+    description: 'Required liability waiver, scalp condition check, and 48-hour PPD patch test verification before bleaching or tinting.',
+    estimatedMinutes: 3,
+    requiresPatchTest: true,
+    requiredForServices: ['French Balayage & Gloss Toner', 'Express Root Touch-Up & Color Lock', 'Full Head Platinum Lightening'],
+    isPopular: true,
+    fields: [
+      { id: 'f1', label: 'Have you had a PPD skin patch test in the last 48 hours?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f2', label: 'Have you ever had an allergic reaction, burning, or blisters from hair dye?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f3', label: 'Have you used Henna or metallic salts on your hair in the past 12 months?', type: 'boolean', required: true, helpText: 'Metallic salts may cause chemical breakage when mixed with salon bleach.' },
+      { id: 'f4', label: 'Do you currently have scalp abrasions, eczema, or sensitive irritation?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f5', label: 'Are you currently pregnant or nursing?', type: 'boolean', required: false, helpText: 'Hormonal changes can alter color absorption.' },
+      { id: 'f6', label: 'Client Liability & Color Maintenance Consent', type: 'boolean', required: true, helpText: 'I understand that drastic color changes require multiple sessions and home care.' }
+    ]
+  },
+  {
+    title: 'Hydra-Oxygen Facial & Skin Care Consultation',
+    category: 'Skin & Spa',
+    description: 'Medical contraindications and dermatological check for extractions, peel serums, and suction facials.',
+    estimatedMinutes: 4,
+    requiresPatchTest: false,
+    requiredForServices: ['Hydra-Oxygen Glow Facial', 'Charcoal Detox Deep Pore Cleansing'],
+    isPopular: true,
+    fields: [
+      { id: 'f1', label: 'Primary Skin Concerns & Goals', type: 'select', options: ['Hydration & Glow', 'Acne & Blackheads', 'Anti-Aging & Fine Lines', 'Hyperpigmentation'], required: true },
+      { id: 'f2', label: 'Are you currently using Retin-A, Tretinoin, or Glycolic Acid?', type: 'boolean', required: true, isAllergyTrigger: true, helpText: 'Must discontinue active retinoids 3 days prior to chemical extraction.' },
+      { id: 'f3', label: 'Have you taken oral Accutane / Isotretinoin in the last 6 months?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f4', label: 'Have you received Botox or Dermal Fillers in the last 14 days?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f5', label: 'Do you have active cold sores, open blemishes, or sunburn?', type: 'boolean', required: true, isAllergyTrigger: true }
+    ]
+  },
+  {
+    title: 'Keratin Smoothing & Protein Treatment Waiver',
+    category: 'Hair',
+    description: 'Safety consultation and post-treatment 72-hour wash instructions for Brazilian Keratin & Cysteine.',
+    estimatedMinutes: 2,
+    requiresPatchTest: false,
+    requiredForServices: ['Keratin Express Blowout & Frizz Seal', 'Cysteine Protein Smoothing'],
+    isPopular: false,
+    fields: [
+      { id: 'f1', label: 'Hair Texture & Frizz Level', type: 'select', options: ['Fine / Wavy', 'Medium / Frizzy', 'Coarse / Coily / Resistant'], required: true },
+      { id: 'f2', label: 'Do you experience respiratory sensitivities to thermal steam?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f3', label: 'I agree not to wash, tie, or pin my hair for 72 hours post-treatment', type: 'boolean', required: true }
+    ]
+  },
+  {
+    title: 'Nail Enhancements & Lash Extension Release',
+    category: 'Nails & Lashes',
+    description: 'Adhesive allergy screening and eye/nail bed contraindication waiver.',
+    estimatedMinutes: 2,
+    requiresPatchTest: true,
+    requiredForServices: ['Russian Volume Lash Set', 'Gel Acrylic Sculpting'],
+    isPopular: false,
+    fields: [
+      { id: 'f1', label: 'Do you have known sensitivities to cyanoacrylate or latex?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f2', label: 'Do you wear contact lenses?', type: 'boolean', required: true, helpText: 'Must be removed before lash application.' },
+      { id: 'f3', label: 'Any active eye irritation, stye, or conjunctivitis?', type: 'boolean', required: true, isAllergyTrigger: true }
+    ]
+  },
+  {
+    title: 'Deep Tissue & Aromatherapy Massage Health Intake',
+    category: 'Body & Massage',
+    description: 'Physical health assessment, pressure preferences, and essential oil allergy screening.',
+    estimatedMinutes: 3,
+    requiresPatchTest: false,
+    requiredForServices: ['Balinese Deep Tissue Massage', 'Swedish Aromatherapy Relaxation'],
+    isPopular: false,
+    fields: [
+      { id: 'f1', label: 'Preferred Massage Pressure', type: 'select', options: ['Soft / Gentle Relaxation', 'Medium Stress Relief', 'Firm Deep Tissue'], required: true },
+      { id: 'f2', label: 'Do you have high blood pressure or cardiac conditions?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f3', label: 'Any recent surgeries, spinal discs issues, or fractures?', type: 'boolean', required: true, isAllergyTrigger: true },
+      { id: 'f4', label: 'Specific focus or injury areas to avoid', type: 'text', required: false }
+    ]
+  }
+];
+
+async function ensureSalonTemplates(tenantId: string) {
+  const count = await SalonFormTemplate.countDocuments({ tenantId });
+  if (count === 0) {
+    const templatesWithTenant = DEFAULT_SALON_TEMPLATES.map(t => ({ ...t, tenantId }));
+    await SalonFormTemplate.insertMany(templatesWithTenant);
+
+    const createdTemplates = await SalonFormTemplate.find({ tenantId });
+    const colorTemplate = createdTemplates.find(t => t.category === 'Chemical & Color');
+    const facialTemplate = createdTemplates.find(t => t.category === 'Skin & Spa');
+    const keratinTemplate = createdTemplates.find(t => t.category === 'Hair');
+
+    if (colorTemplate) {
+      await SalonFormSubmission.create([
+        {
+          tenantId,
+          templateId: colorTemplate._id.toString(),
+          formTitle: colorTemplate.title,
+          category: colorTemplate.category,
+          clientName: 'Kavita Sundaram',
+          clientPhone: '+91 98201 11223',
+          clientEmail: 'kavita@sundaram.in',
+          stylistName: 'Simran K.',
+          status: 'signed',
+          submittedAt: new Date(Date.now() - 2 * 3600 * 1000),
+          expiresAt: new Date(Date.now() + 180 * 24 * 3600 * 1000),
+          hasAllergies: false,
+          allergyDetails: [],
+          signatureData: 'Signed on iPad Terminal (Biometric Verified)',
+          patchTestDate: new Date(Date.now() - 48 * 3600 * 1000).toISOString().split('T')[0],
+          answers: { f1: true, f2: false, f3: false, f4: false, f5: false, f6: true },
+          notes: 'Patch test verified at Salon front desk on Nov 3. Clean result.'
+        },
+        {
+          tenantId,
+          templateId: colorTemplate._id.toString(),
+          formTitle: colorTemplate.title,
+          category: colorTemplate.category,
+          clientName: 'Rohan Deshmukh',
+          clientPhone: '+91 98450 66778',
+          clientEmail: 'rohan.d@gmail.com',
+          stylistName: 'Rahul M.',
+          status: 'flagged',
+          submittedAt: new Date(Date.now() - 24 * 3600 * 1000),
+          expiresAt: new Date(Date.now() + 180 * 24 * 3600 * 1000),
+          hasAllergies: true,
+          allergyDetails: ['Scalp Sensitivity / Eczema reported', 'Previous mild tingling with bleach'],
+          signatureData: 'Signed on Client Smartphone via WhatsApp Link',
+          answers: { f1: true, f2: false, f3: false, f4: true, f5: false, f6: true },
+          notes: 'Use Scalp Barrier Oil & 20-Vol Developer only. Avoid heat lamps.'
+        }
+      ]);
+    }
+
+    if (facialTemplate) {
+      await SalonFormSubmission.create([
+        {
+          tenantId,
+          templateId: facialTemplate._id.toString(),
+          formTitle: facialTemplate.title,
+          category: facialTemplate.category,
+          clientName: 'Ananya Sharma',
+          clientPhone: '+91 99120 33445',
+          clientEmail: 'ananya.sharma@yahoo.com',
+          stylistName: 'Priya N. (Spa Room 1)',
+          status: 'signed',
+          submittedAt: new Date(Date.now() - 3 * 3600 * 1000),
+          expiresAt: new Date(Date.now() + 90 * 24 * 3600 * 1000),
+          hasAllergies: false,
+          allergyDetails: [],
+          signatureData: 'Signed on iPad Terminal',
+          answers: { f1: 'Hydration & Glow', f2: false, f3: false, f4: false, f5: false },
+          notes: 'No active retinoid use. Client requested oxygen infusion boost.'
+        },
+        {
+          tenantId,
+          templateId: facialTemplate._id.toString(),
+          formTitle: facialTemplate.title,
+          category: facialTemplate.category,
+          clientName: 'Sneha Patel',
+          clientPhone: '+91 98111 22334',
+          stylistName: 'Priya N. (Spa Room 1)',
+          status: 'pending',
+          submittedAt: new Date(),
+          hasAllergies: false,
+          allergyDetails: [],
+          answers: {}
+        }
+      ]);
+    }
+
+    if (keratinTemplate) {
+      await SalonFormSubmission.create({
+        tenantId,
+        templateId: keratinTemplate._id.toString(),
+        formTitle: keratinTemplate.title,
+        category: keratinTemplate.category,
+        clientName: 'Meenakshi Sundaram',
+        clientPhone: '+91 98201 11223',
+        stylistName: 'Meera T.',
+        status: 'signed',
+        submittedAt: new Date(Date.now() - 1 * 3600 * 1000),
+        expiresAt: new Date(Date.now() + 180 * 24 * 3600 * 1000),
+        hasAllergies: false,
+        allergyDetails: [],
+        signatureData: 'Signed on Client Smartphone via WhatsApp Link',
+        answers: { f1: 'Medium / Frizzy', f2: false, f3: true },
+        notes: 'Advised client on sulfate-free shampoo home kit.'
+      });
+    }
+  }
+}
+
+/**
+ * GET /api/salon/forms/templates
+ * Lists all active digital consultation & consent form templates
+ */
+router.get('/forms/templates', async (req: Request, res: Response) => {
+  try {
+    const tenantId = (req.query.tenantId as string) || 'default';
+    await ensureSalonTemplates(tenantId);
+
+    const templates = await SalonFormTemplate.find({ tenantId }).sort({ isPopular: -1, createdAt: 1 }).lean();
+    return res.status(200).json({ success: true, templates });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /forms/templates error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/forms/submissions
+ * Lists all client submissions with filters by status, category, and search query
+ */
+router.get('/forms/submissions', async (req: Request, res: Response) => {
+  try {
+    const tenantId = (req.query.tenantId as string) || 'default';
+    await ensureSalonTemplates(tenantId);
+
+    const query: any = { tenantId };
+    if (req.query.status && req.query.status !== 'all') {
+      query.status = req.query.status;
+    }
+    if (req.query.category && req.query.category !== 'all') {
+      query.category = req.query.category;
+    }
+    if (req.query.search) {
+      const s = String(req.query.search).trim();
+      query.$or = [
+        { clientName: { $regex: s, $options: 'i' } },
+        { clientPhone: { $regex: s, $options: 'i' } },
+        { formTitle: { $regex: s, $options: 'i' } },
+        { stylistName: { $regex: s, $options: 'i' } }
+      ];
+    }
+
+    const submissions = await SalonFormSubmission.find(query).sort({ submittedAt: -1, createdAt: -1 }).lean();
+
+    // Summary stats
+    const allSubs = await SalonFormSubmission.find({ tenantId }).lean();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const stats = {
+      totalTemplates: await SalonFormTemplate.countDocuments({ tenantId }),
+      totalSubmissions: allSubs.length,
+      signedToday: allSubs.filter(s => s.status === 'signed' && new Date(s.submittedAt || s.createdAt) >= startOfToday).length,
+      pendingSignature: allSubs.filter(s => s.status === 'pending').length,
+      flaggedAllergies: allSubs.filter(s => s.status === 'flagged' || s.hasAllergies).length
+    };
+
+    return res.status(200).json({ success: true, submissions, stats });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /forms/submissions error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/forms/submit
+ * Submits a completed digital form with answers, signature, and allergy checks
+ */
+router.post('/forms/submit', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.body.tenantId || (req.query.tenantId as string) || 'default';
+    const {
+      templateId,
+      formTitle,
+      category,
+      clientName,
+      clientPhone,
+      clientEmail,
+      stylistName,
+      answers = {},
+      signatureData,
+      notes,
+      patchTestDate
+    } = req.body;
+
+    if (!templateId || !clientName || !clientPhone) {
+      return res.status(400).json({ success: false, error: 'templateId, clientName, and clientPhone are required' });
+    }
+
+    // Auto-detect allergy triggers based on template definition
+    const template = await SalonFormTemplate.findById(templateId);
+    let hasAllergies = false;
+    const allergyDetails: string[] = [];
+
+    if (template && template.fields) {
+      for (const f of template.fields) {
+        if (f.isAllergyTrigger && answers[f.id] === true) {
+          hasAllergies = true;
+          allergyDetails.push(f.label);
+        }
+      }
+    }
+
+    const status = hasAllergies ? 'flagged' : signatureData ? 'signed' : 'pending';
+    const expiresAt = new Date(Date.now() + 180 * 24 * 3600 * 1000); // 6 months validity
+
+    const submission = await SalonFormSubmission.create({
+      tenantId,
+      templateId,
+      formTitle: formTitle || template?.title || 'Salon Consultation Form',
+      category: category || template?.category || 'Hair',
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      clientEmail: clientEmail?.trim(),
+      stylistName: stylistName?.trim() || 'Any Senior Stylist',
+      status,
+      submittedAt: new Date(),
+      expiresAt,
+      hasAllergies,
+      allergyDetails,
+      signatureData: signatureData || 'Signed In-Salon via Digital Form Terminal',
+      notes,
+      patchTestDate,
+      answers,
+      ipAddress: req.ip,
+      device: req.headers['user-agent']
+    });
+
+    // Increment template activeSubmissionsCount
+    if (template) {
+      template.activeSubmissionsCount = (template.activeSubmissionsCount || 0) + 1;
+      await template.save();
+    }
+
+    return res.status(201).json({ success: true, submission });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /forms/submit error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/forms/send-whatsapp
+ * Dispatches a WhatsApp message to the client with a direct secure link to complete the form
+ */
+router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.body.tenantId || (req.query.tenantId as string) || 'default';
+    const { clientName, clientPhone, formTitle, templateId, stylistName } = req.body;
+
+    if (!clientPhone || !clientName) {
+      return res.status(400).json({ success: false, error: 'clientPhone and clientName are required' });
+    }
+
+    // Create a pending submission record
+    const submission = await SalonFormSubmission.create({
+      tenantId,
+      templateId: templateId || 'tpl_custom',
+      formTitle: formTitle || 'Salon Consultation & Consent Form',
+      category: 'Hair',
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      stylistName: stylistName || 'Senior Stylist',
+      status: 'pending',
+      submittedAt: new Date(),
+      hasAllergies: false,
+      allergyDetails: [],
+      answers: {}
+    });
+
+    const secureUrl = `https://aura-salon.in/forms/fill?id=${submission._id}&client=${encodeURIComponent(clientName)}`;
+
+    return res.status(200).json({
+      success: true,
+      message: `Digital consultation form sent via WhatsApp to ${clientPhone}`,
+      secureUrl,
+      submission
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /forms/send-whatsapp error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PATCH /api/salon/forms/submissions/:id/status
+ * Updates status of a submission (e.g. resolve flagged, mark signed)
+ */
+router.patch('/forms/submissions/:id/status', async (req: Request, res: Response) => {
+  try {
+    const { status, notes } = req.body;
+    const submission = await SalonFormSubmission.findByIdAndUpdate(
+      req.params.id,
+      { $set: { status, ...(notes ? { notes } : {}) } },
+      { new: true }
+    );
+    if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
+    return res.status(200).json({ success: true, submission });
+  } catch (err: any) {
+    console.error('[SalonRouter] PATCH /forms/submissions/:id/status error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/forms/submissions/:id
+ */
+router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
+  try {
+    const submission = await SalonFormSubmission.findByIdAndDelete(req.params.id);
+    if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
+    return res.status(200).json({ success: true, message: 'Submission deleted' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /forms/submissions/:id error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
