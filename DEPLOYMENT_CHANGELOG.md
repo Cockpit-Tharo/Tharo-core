@@ -848,6 +848,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 45. Mobile Bottom Dock Unification & Default Chats Viewport
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 November 2026
+* **What was added**:
+  * **Default Landing Viewport Alignment (`page.tsx`)**:
+    * Changed default initial tab from `dental` to `chats` across state initialization and mount hydration (`urlTab || storedTab || 'chats'`).
+    * Opening the platform on any mobile phone or fresh browser immediately opens the WhatsApp Chat Inbox rather than routing to the Dental Clinic dashboard.
+  * **Unified Mobile Navigation Dock (`page.tsx`)**:
+    * Unified the mobile bottom dock to always display the core WhatsApp CRM & Marketing tabs (`Chats`, `Studio`, `Audience`, `Templates`, `Campaigns`, `Connect`, `Tips`).
+    * Eliminated vertical sub-dock overrides that were replacing the mobile dock with ERP-specific sub-buttons and hiding access to the WhatsApp inbox on phone screens.
+* **Why it was added**:
+  * Resolves discrepancies between desktop mobile simulator and physical phone browsers, ensuring mobile devices always present the WhatsApp navigation dock.
+* **Decision Rationale**:
+  * Keeps the mobile navigation dock consistent across all vertical contexts, allowing instant one-tap access to WhatsApp chat triage while retaining vertical controls inside the header and drawer.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
