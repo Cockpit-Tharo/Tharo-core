@@ -803,8 +803,741 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </div>
             </div>
 
-            {/* ── COMPARATIVE REVENUE & EXPENSE GRAPH ── */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+            {/* ── 1. REAL-TIME FLOOR & RECEPTION OPERATIONS ── */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Floor Operations & Live Stations
+                  </h3>
+                </div>
+                <span className="text-[10.5px] font-semibold text-slate-400">
+                  Real-time floor telemetry & reception queue
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                {/* Left Column (2/3 width): Live Queue & Active Walk-in Waitlist */}
+                <div className="lg:col-span-2 space-y-5">
+                  {/* 1. Live Station & Chair Floor Queue */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Station & Chair Queue</h3>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1 shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
+                          Live Floor
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        6 of 8 Chairs Active (75% Occupancy) • Stylist assignments & quick checkouts
+                      </p>
+                    </div>
+
+                    {/* Segmented Filter Control — Clean single-line layout without awkward line breaks */}
+                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0 self-start md:self-auto overflow-x-auto max-w-full">
+                      {([
+                        { id: 'all', label: 'All' },
+                        { id: 'in_chair', label: 'In Chair' },
+                        { id: 'checked_in', label: 'Checked In' },
+                        { id: 'confirmed', label: 'Confirmed' },
+                        { id: 'completed', label: 'Completed' }
+                      ] as const).map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setQueueFilter(tab.id)}
+                          className={`text-[11px] px-2.5 py-1 rounded-lg transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                            queueFilter === tab.id
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-950 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Queue Items */}
+                  <div className="space-y-2.5">
+                    {filteredQueue.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        No clients found in {queueFilter.replace('_', ' ')} status.
+                      </div>
+                    ) : (
+                      filteredQueue.map((q) => (
+                        <div
+                          key={q.id}
+                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
+                        >
+                          <div className="min-w-0 flex items-center gap-3">
+                            <div className="w-8.5 h-8.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
+                              {q.clientName.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {q.clientName}
+                                </span>
+                                {q.isVip && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                    VIP
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {q.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{q.stylist} ({q.station})</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                            {/* Price & Time — Aligned vertical column */}
+                            <div className="w-18 text-right shrink-0">
+                              <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
+                                ₹{q.price}
+                              </div>
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">
+                                {q.time}
+                              </div>
+                            </div>
+
+                            {/* Contextual Status Action — Uniform width and height across all statuses */}
+                            <div className="w-28 sm:w-30 flex justify-end shrink-0">
+                              {q.status === 'in_chair' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSubTabChange?.('pos')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                  title="Open POS register to settle bill"
+                                >
+                                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Bill in POS</span>
+                                </button>
+                              )}
+
+                              {q.status === 'checked_in' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApptStatus(q.id, 'in_chair')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 active:scale-95 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                                  title="Mark as seated in chair"
+                                >
+                                  <Scissors className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Seat in Chair</span>
+                                </button>
+                              )}
+
+                              {q.status === 'confirmed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApptStatus(q.id, 'checked_in')}
+                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                                  title="Mark client as arrived"
+                                >
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">Check In</span>
+                                </button>
+                              )}
+
+                              {q.status === 'completed' && (
+                                <span className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 flex items-center justify-center gap-1.5 shadow-2xs cursor-default">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span className="truncate">Settled</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* View Full Schedule Footer */}
+                  <div className="pt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('schedule')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>View Full Chair & Stylist Schedule Grid</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                  {/* 2. Active Lobby Walk-In Waitlist & Fast Seat Assignment */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                        <Clock className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Walk-in Waitlist</h3>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
+                            {activeWaitlist.length} Waiting in Lobby
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Walk-in queue • Fast seat assignment & WhatsApp slot notifications
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('waitlist')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <span>Open Full Waitlist</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {activeWaitlist.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        No clients currently waiting in the lobby.
+                      </div>
+                    ) : (
+                      activeWaitlist.map((w) => (
+                        <div
+                          key={w.id}
+                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
+                        >
+                          <div className="min-w-0 flex items-center gap-3">
+                            <div className="w-8.5 h-8.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 flex items-center justify-center font-bold text-xs shrink-0">
+                              {w.clientName.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {w.clientName}
+                                </span>
+                                <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.2 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
+                                  {w.waitTime}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {w.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{w.stylist}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            <button
+                              type="button"
+                              onClick={() => handleSeatWaitlistClient(w)}
+                              className="h-8 px-3 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                              title="Seat this walk-in client in chair immediately"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                              <span>Seat in Chair</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+                </div>
+
+                {/* Right Column (1/3 width): Stylist Station Roster & Stock Supplies */}
+                <div className="space-y-5">
+                  {/* 1. Stylist Floor Assignments & Status */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stylist Station Roster</h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">On-floor availability & workloads</p>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">5 Active</span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {stylists.map(s => (
+                      <div
+                        key={s.id}
+                        className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.name}</span>
+                            <span className="text-[9.5px] font-semibold text-amber-500 flex items-center">
+                              ★ {s.rating}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {s.station} • {s.completedToday} Done Today ({s.revenue})
+                          </div>
+                        </div>
+
+                        <span className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ml-2 ${
+                          s.status === 'in_chair'
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80'
+                            : s.status === 'available'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                        }`}>
+                          {s.status === 'in_chair' ? 'In Chair' : s.status === 'available' ? 'Available' : 'On Break'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('staff')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Manage Staff & Commissions</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                  {/* 4. Critical Supplies & Low Stock Watchlist */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-amber-500/20 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-amber-500/10">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                        <AlertTriangle className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Critical Stock Alerts</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Reorder threshold reached</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                      3 Items Low
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          L’Oréal Majirel 5.0 (Brown)
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Salon Treatment Supply</div>
+                      </div>
+                      <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 shrink-0 ml-2">
+                        1 Tube Left
+                      </span>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          MoroccanOil Treatment (100ml)
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Retail Serum</div>
+                      </div>
+                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
+                        2 Left
+                      </span>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                          Olaplex No. 1 Bond Multiplier
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">Chemical Additive</div>
+                      </div>
+                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
+                        2 Units Left
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('inventory')}
+                      className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Restock Products via Inventory</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ── 2. COMMERCIAL PERFORMANCE & CLIENT RETENTION ── */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Commercial Pulse & Client Retention
+                  </h3>
+                </div>
+                <span className="text-[10.5px] font-semibold text-slate-400">
+                  Tender settlement, top treatments & loyalty health
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                {/* 1. Today's Revenue & Payment Tender Breakdown */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                        <CreditCard className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Sales & Payment Tender</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">UPI, card & cash split</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-black text-slate-900 dark:text-white">
+                      ₹18,450
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5 text-[11px]">
+                          <span className="w-2 h-2 rounded-full bg-teal-500" />
+                          UPI / QR
+                        </span>
+                        <span className="font-mono text-slate-900 dark:text-white text-xs">₹11,200 <span className="text-[10px] text-slate-400 font-normal">(61%)</span></span>
+                      </div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-teal-500 h-full rounded-full" style={{ width: '61%' }} />
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5 text-[11px]">
+                          <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                          Cards / POS
+                        </span>
+                        <span className="font-mono text-slate-900 dark:text-white text-xs">₹4,850 <span className="text-[10px] text-slate-400 font-normal">(26%)</span></span>
+                      </div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-indigo-500 h-full rounded-full" style={{ width: '26%' }} />
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="flex items-center gap-1.5 text-[11px]">
+                          <span className="w-2 h-2 rounded-full bg-amber-500" />
+                          Cash Register
+                        </span>
+                        <span className="font-mono text-slate-900 dark:text-white text-xs">₹2,400 <span className="text-[10px] text-slate-400 font-normal">(13%)</span></span>
+                      </div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="bg-amber-500 h-full rounded-full" style={{ width: '13%' }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-1 flex items-center justify-between text-xs">
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      <span>Svc: <strong className="text-slate-900 dark:text-white font-mono">₹14.8k</strong></span>
+                      <span className="mx-1">•</span>
+                      <span>Retail: <strong className="text-slate-900 dark:text-white font-mono">₹3.6k</strong></span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('invoices')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <span>Invoices</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Today's Top Treatments & Revenue Mix */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Top Treatments Today</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">High-volume & revenue services</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+                      5 Services Active
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    {[
+                      { name: 'French Balayage & Gloss Toner', category: 'Color', count: 4, revenue: '₹18,000', pct: 42 },
+                      { name: 'Hydra-Oxygen Glow Facial', category: 'Facial', count: 3, revenue: '₹8,400', pct: 24 },
+                      { name: 'Precision Layer Cut & Blow Dry', category: 'Cut', count: 6, revenue: '₹5,700', pct: 18 },
+                      { name: 'Classic Scissor Cut & Beard Trim', category: 'Grooming', count: 5, revenue: '₹3,750', pct: 11 }
+                    ].map((srv, idx) => (
+                      <div key={idx} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-slate-800 dark:text-slate-200 truncate pr-2">
+                            {srv.name}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
+                            {srv.revenue} <span className="text-[10px] text-slate-400 font-normal">({srv.count})</span>
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-teal-500 h-full rounded-full transition-all duration-300"
+                            style={{ width: `${srv.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('services')}
+                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Explore Treatment Catalog</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Client Retention & Rebooking Health */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                        <Repeat className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Retention & Loyalty Pulse</h3>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Rebooking & repeat client health</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                      75% Rebooked
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Same-Day Rebooking</div>
+                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">75% (9/12)</div>
+                      <div className="text-[9.5px] text-emerald-600 font-semibold mt-0.5">+5% vs target</div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Repeat Regulars</div>
+                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">67% Loyal</div>
+                      <div className="text-[9.5px] text-slate-400 mt-0.5">33% First-timers</div>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="text-[10px] font-semibold text-slate-400">Loyalty Points & Packages</div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">₹1,850 Redeemed Today</div>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80">
+                      14 Active
+                    </span>
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onSubTabChange?.('loyalty')}
+                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Manage Loyalty & Packages</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ── 3. GOOGLE REPUTATION & WHATSAPP REVIEW INTERCEPTOR ── */}
+            {/* ── GOOGLE REPUTATION & WHATSAPP REVIEW INTERCEPTOR ── */}
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+              {/* Header with Google Brand Badge and Quick Share Controls */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-2xs">
+                    <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Google Reputation & Review Interceptor
+                      </h3>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                        <ShieldCheck className="w-3 h-3" />
+                        {googleRating} ★ ({googleReviewCount} Google Reviews)
+                      </span>
+                      {googleMapsUrl && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
+                          {googleBusinessName}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Smart star filtering: 4–5★ reviews are redirected to Google Maps, while 1–3★ complaints are captured privately for salon manager recovery.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setIsGoogleConfigOpen(true)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    title="Connect Google Maps link to see live review counting"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>Connect Google Link</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyReviewLink}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedReviewLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  <a
+                    href={googleMapsUrl.trim() || 'https://google.com/maps'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>View on Google</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 4 KPI Metrics Bento Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Direct to Google (5★)
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {directReviewsCount} Reviews
+                  </div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                    {directReviewsCount === '0' ? '0 via WhatsApp (New connection)' : 'Attributed via WhatsApp'}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Private Interceptions
+                  </div>
+                  <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">
+                    {directReviewsCount === '0' ? '0 Handled' : '8 Handled'}
+                  </div>
+                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
+                    {directReviewsCount === '0' ? 'No complaints intercepted' : '100% saved before public'}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Average Rating
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {googleRating} / 5.0
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                    {googleReviewCount} total Google reviews
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    WhatsApp Review Invites
+                  </div>
+                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                    {directReviewsCount === '0' ? '0 Sent' : '248 Sent'}
+                  </div>
+                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
+                    {directReviewsCount === '0' ? 'Ready for next client checkout' : '68% client conversion rate'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Direct WhatsApp Review Link Dispatcher Toolbar */}
+              <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 min-w-0">
+                  <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Instant Review Invite: Send link to client's WhatsApp right after chair checkout</span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="tel"
+                    value={quickPhone}
+                    onChange={(e) => setQuickPhone(e.target.value)}
+                    placeholder="e.g. 9820111223"
+                    className="px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono w-40 sm:w-44"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickDispatchReview}
+                    disabled={!quickPhone.trim()}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer disabled:opacity-40"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{dispatchStatus || 'Send via WhatsApp'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* ── 4. COMPARATIVE PERFORMANCE TRENDS & ANALYTICS (AT LAST) ── */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Historical Trends & Comparative Analytics
+                  </h3>
+                </div>
+                <span className="text-[10.5px] font-semibold text-slate-400">
+                  {timeScope.toUpperCase()} horizon comparative analytics & operational ideas
+                </span>
+              </div>
+
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
               {/* Header & Metric View Switcher */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-start sm:items-center gap-2.5">
@@ -1081,692 +1814,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* ── MAIN FLOOR OPERATIONS GRID ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {/* Left Column (2/3 width): Live Queue & Payment Tender Mix */}
-              <div className="lg:col-span-2 space-y-5">
-                {/* 1. Live Station & Chair Floor Queue */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Live Station & Chair Queue</h3>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/80 flex items-center gap-1 shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-                          Live Floor
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        6 of 8 Chairs Active (75% Occupancy) • Stylist assignments & quick checkouts
-                      </p>
-                    </div>
-
-                    {/* Segmented Filter Control — Clean single-line layout without awkward line breaks */}
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0 self-start md:self-auto overflow-x-auto max-w-full">
-                      {([
-                        { id: 'all', label: 'All' },
-                        { id: 'in_chair', label: 'In Chair' },
-                        { id: 'checked_in', label: 'Checked In' },
-                        { id: 'confirmed', label: 'Confirmed' },
-                        { id: 'completed', label: 'Completed' }
-                      ] as const).map(tab => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setQueueFilter(tab.id)}
-                          className={`text-[11px] px-2.5 py-1 rounded-lg transition-all duration-150 cursor-pointer whitespace-nowrap ${
-                            queueFilter === tab.id
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-950 dark:text-white font-bold shadow-2xs'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Queue Items */}
-                  <div className="space-y-2.5">
-                    {filteredQueue.length === 0 ? (
-                      <div className="p-6 text-center text-slate-400 text-xs">
-                        No clients found in {queueFilter.replace('_', ' ')} status.
-                      </div>
-                    ) : (
-                      filteredQueue.map((q) => (
-                        <div
-                          key={q.id}
-                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
-                        >
-                          <div className="min-w-0 flex items-center gap-3">
-                            <div className="w-8.5 h-8.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
-                              {q.clientName.charAt(0)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                  {q.clientName}
-                                </span>
-                                {q.isVip && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
-                                    VIP
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                {q.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{q.stylist} ({q.station})</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                            {/* Price & Time — Aligned vertical column */}
-                            <div className="w-18 text-right shrink-0">
-                              <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
-                                ₹{q.price}
-                              </div>
-                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">
-                                {q.time}
-                              </div>
-                            </div>
-
-                            {/* Contextual Status Action — Uniform width and height across all statuses */}
-                            <div className="w-28 sm:w-30 flex justify-end shrink-0">
-                              {q.status === 'in_chair' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onSubTabChange?.('pos')}
-                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                  title="Open POS register to settle bill"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">Bill in POS</span>
-                                </button>
-                              )}
-
-                              {q.status === 'checked_in' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateApptStatus(q.id, 'in_chair')}
-                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 active:scale-95 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                                  title="Mark as seated in chair"
-                                >
-                                  <Scissors className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">Seat in Chair</span>
-                                </button>
-                              )}
-
-                              {q.status === 'confirmed' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateApptStatus(q.id, 'checked_in')}
-                                  className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                                  title="Mark client as arrived"
-                                >
-                                  <Check className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">Check In</span>
-                                </button>
-                              )}
-
-                              {q.status === 'completed' && (
-                                <span className="w-full h-8 px-2 text-[11px] font-bold rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 flex items-center justify-center gap-1.5 shadow-2xs cursor-default">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  <span className="truncate">Settled</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {/* View Full Schedule Footer */}
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('schedule')}
-                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>View Full Chair & Stylist Schedule Grid</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. Active Lobby Walk-In Waitlist & Fast Seat Assignment */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                        <Clock className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Walk-in Waitlist</h3>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
-                            {activeWaitlist.length} Waiting in Lobby
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Walk-in queue • Fast seat assignment & WhatsApp slot notifications
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('waitlist')}
-                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer shrink-0"
-                    >
-                      <span>Open Full Waitlist</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {activeWaitlist.length === 0 ? (
-                      <div className="p-6 text-center text-slate-400 text-xs">
-                        No clients currently waiting in the lobby.
-                      </div>
-                    ) : (
-                      activeWaitlist.map((w) => (
-                        <div
-                          key={w.id}
-                          className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition hover:border-slate-300 dark:hover:border-slate-700"
-                        >
-                          <div className="min-w-0 flex items-center gap-3">
-                            <div className="w-8.5 h-8.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 flex items-center justify-center font-bold text-xs shrink-0">
-                              {w.clientName.charAt(0)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                  {w.clientName}
-                                </span>
-                                <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.2 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
-                                  {w.waitTime}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                {w.service} • <span className="font-semibold text-slate-700 dark:text-slate-300">{w.stylist}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                            <button
-                              type="button"
-                              onClick={() => handleSeatWaitlistClient(w)}
-                              className="h-8 px-3 text-[11px] font-bold rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white shadow-2xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                              title="Seat this walk-in client in chair immediately"
-                            >
-                              <Scissors className="w-3.5 h-3.5" />
-                              <span>Seat in Chair</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* 3. Today's Revenue & Payment Tender Breakdown */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Today's Sales & Settlement Tender</h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Real-time revenue split across payment modes & retail products
-                      </p>
-                    </div>
-                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
-                      ₹18,450
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-teal-500" />
-                          UPI / Dynamic QR
-                        </span>
-                        <span className="font-mono">61%</span>
-                      </div>
-                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹11,200</div>
-                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-teal-500 h-full rounded-full" style={{ width: '61%' }} />
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                          Cards / POS Swipe
-                        </span>
-                        <span className="font-mono">26%</span>
-                      </div>
-                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹4,850</div>
-                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-indigo-500 h-full rounded-full" style={{ width: '26%' }} />
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-amber-500" />
-                          Cash Register
-                        </span>
-                        <span className="font-mono">13%</span>
-                      </div>
-                      <div className="text-base font-black font-mono text-slate-900 dark:text-white">₹2,400</div>
-                      <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-amber-500 h-full rounded-full" style={{ width: '13%' }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 text-xs">
-                    <div className="flex items-center gap-4 text-slate-500 dark:text-slate-400">
-                      <span>Services: <strong className="text-slate-900 dark:text-white font-mono">₹14,850</strong></span>
-                      <span>Retail Products: <strong className="text-slate-900 dark:text-white font-mono">₹3,600</strong></span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('invoices')}
-                      className="font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>Open Invoices Ledger</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column (1/3 width): Stylist Roster & Low Stock Supplies */}
-              <div className="space-y-5">
-                {/* 1. Stylist Floor Assignments & Status */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stylist Station Roster</h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">On-floor availability & workloads</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">5 Active</span>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {stylists.map(s => (
-                      <div
-                        key={s.id}
-                        className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.name}</span>
-                            <span className="text-[9.5px] font-semibold text-amber-500 flex items-center">
-                              ★ {s.rating}
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {s.station} • {s.completedToday} Done Today ({s.revenue})
-                          </div>
-                        </div>
-
-                        <span className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ml-2 ${
-                          s.status === 'in_chair'
-                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80'
-                            : s.status === 'available'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
-                        }`}>
-                          {s.status === 'in_chair' ? 'In Chair' : s.status === 'available' ? 'Available' : 'On Break'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('staff')}
-                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>Manage Staff & Commissions</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. Today's Top Treatments & Revenue Mix */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-                        <Sparkles className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Top Treatments Today</h3>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">High-volume & revenue services</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
-                      5 Services Active
-                    </span>
-                  </div>
-
-                  <div className="space-y-2.5 text-xs">
-                    {[
-                      { name: 'French Balayage & Gloss Toner', category: 'Color', count: 4, revenue: '₹18,000', pct: 42 },
-                      { name: 'Hydra-Oxygen Glow Facial', category: 'Facial', count: 3, revenue: '₹8,400', pct: 24 },
-                      { name: 'Precision Layer Cut & Blow Dry', category: 'Cut', count: 6, revenue: '₹5,700', pct: 18 },
-                      { name: 'Classic Scissor Cut & Beard Trim', category: 'Grooming', count: 5, revenue: '₹3,750', pct: 11 }
-                    ].map((srv, idx) => (
-                      <div key={idx} className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-slate-800 dark:text-slate-200 truncate pr-2">
-                            {srv.name}
-                          </span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
-                            {srv.revenue} <span className="text-[10px] text-slate-400 font-normal">({srv.count})</span>
-                          </span>
-                        </div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                          <div
-                            className="bg-teal-500 h-full rounded-full transition-all duration-300"
-                            style={{ width: `${srv.pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('services')}
-                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:text-teal-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>Explore Treatment Catalog</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3. Client Retention & Rebooking Health */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                        <Repeat className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Retention & Loyalty Pulse</h3>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Rebooking & repeat client health</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
-                      75% Rebooked
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Same-Day Rebooking</div>
-                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">75% (9/12)</div>
-                      <div className="text-[9.5px] text-emerald-600 font-semibold mt-0.5">+5% vs target</div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Repeat Regulars</div>
-                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">67% Loyal</div>
-                      <div className="text-[9.5px] text-slate-400 mt-0.5">33% First-timers</div>
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <div>
-                      <div className="text-[10px] font-semibold text-slate-400">Loyalty Points & Packages</div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">₹1,850 Redeemed Today</div>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80">
-                      14 Active
-                    </span>
-                  </div>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('loyalty')}
-                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>Manage Loyalty & Packages</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4. Critical Supplies & Low Stock Watchlist */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-amber-500/20 shadow-2xs space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-amber-500/10">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                        <AlertTriangle className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">Critical Stock Alerts</h3>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Reorder threshold reached</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
-                      3 Items Low
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 text-xs">
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          L’Oréal Majirel 5.0 (Brown)
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">Salon Treatment Supply</div>
-                      </div>
-                      <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 shrink-0 ml-2">
-                        1 Tube Left
-                      </span>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          MoroccanOil Treatment (100ml)
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">Retail Serum</div>
-                      </div>
-                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                        2 Left
-                      </span>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          Olaplex No. 1 Bond Multiplier
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">Chemical Additive</div>
-                      </div>
-                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                        2 Units Left
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onSubTabChange?.('inventory')}
-                      className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <span>Restock Products via Inventory</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* ── GOOGLE REPUTATION & WHATSAPP REVIEW INTERCEPTOR ── */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-              {/* Header with Google Brand Badge and Quick Share Controls */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-2xs">
-                    <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Google Reputation & Review Interceptor
-                      </h3>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
-                        <ShieldCheck className="w-3 h-3" />
-                        {googleRating} ★ ({googleReviewCount} Google Reviews)
-                      </span>
-                      {googleMapsUrl && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
-                          {googleBusinessName}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Smart star filtering: 4–5★ reviews are redirected to Google Maps, while 1–3★ complaints are captured privately for salon manager recovery.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setIsGoogleConfigOpen(true)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                    title="Connect Google Maps link to see live review counting"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                    <span>Connect Google Link</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyReviewLink}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedReviewLink ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Link</span>
-                      </>
-                    )}
-                  </button>
-
-                  <a
-                    href={googleMapsUrl.trim() || 'https://google.com/maps'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>View on Google</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-              </div>
-
-              {/* 4 KPI Metrics Bento Cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Direct to Google (5★)
-                  </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
-                    {directReviewsCount} Reviews
-                  </div>
-                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-                    {directReviewsCount === '0' ? '0 via WhatsApp (New connection)' : 'Attributed via WhatsApp'}
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Private Interceptions
-                  </div>
-                  <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">
-                    {directReviewsCount === '0' ? '0 Handled' : '8 Handled'}
-                  </div>
-                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-                    {directReviewsCount === '0' ? 'No complaints intercepted' : '100% saved before public'}
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Average Rating
-                  </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
-                    {googleRating} / 5.0
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                    {googleReviewCount} total Google reviews
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col justify-between">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    WhatsApp Review Invites
-                  </div>
-                  <div className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">
-                    {directReviewsCount === '0' ? '0 Sent' : '248 Sent'}
-                  </div>
-                  <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-                    {directReviewsCount === '0' ? 'Ready for next client checkout' : '68% client conversion rate'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Direct WhatsApp Review Link Dispatcher Toolbar */}
-              <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 min-w-0">
-                  <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="truncate">Instant Review Invite: Send link to client's WhatsApp right after chair checkout</span>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="tel"
-                    value={quickPhone}
-                    onChange={(e) => setQuickPhone(e.target.value)}
-                    placeholder="e.g. 9820111223"
-                    className="px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono w-40 sm:w-44"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleQuickDispatchReview}
-                    disabled={!quickPhone.trim()}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer disabled:opacity-40"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{dispatchStatus || 'Send via WhatsApp'}</span>
-                  </button>
-                </div>
-              </div>
             </div>
 
             {/* ── GOOGLE MAPS LINK & LIVE STATS CONFIGURATION MODAL ── */}
