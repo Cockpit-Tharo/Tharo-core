@@ -15,8 +15,11 @@ import {
   DollarSign,
   ArrowRight,
   Filter,
-  X
+  X,
+  Trash2,
+  RefreshCw
 } from 'lucide-react';
+import { apiClient } from '@/lib/api';
 
 export interface ClaimRecord {
   invoiceId: string;
@@ -53,6 +56,11 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   const [actionRefNo, setActionRefNo] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
 
+  // Batch Multi-Select & Delete State
+  const [selectedClaimInvoiceIds, setSelectedClaimInvoiceIds] = useState<string[]>([]);
+  const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
+  const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
+
   // Filtered claims
   const filteredClaims = claims.filter(c => {
     const matchesSearch = 
@@ -63,6 +71,54 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  const toggleSelectClaim = (id: string) => {
+    setSelectedClaimInvoiceIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllClaimsSelected = filteredClaims.length > 0 && filteredClaims.every(c => selectedClaimInvoiceIds.includes(c.invoiceId));
+  const isSomeClaimsSelected = selectedClaimInvoiceIds.length > 0 && !isAllClaimsSelected;
+
+  const toggleSelectAllClaims = () => {
+    const allIds = filteredClaims.map(c => c.invoiceId);
+    if (isAllClaimsSelected) {
+      setSelectedClaimInvoiceIds(prev => prev.filter(id => !allIds.includes(id)));
+    } else {
+      setSelectedClaimInvoiceIds(prev => Array.from(new Set([...prev, ...allIds])));
+    }
+  };
+
+  const handleDeleteSingleClaim = async (claim: ClaimRecord) => {
+    if (!claim.invoiceId) return;
+    if (!confirm(`Delete claim for ${claim.patientName} (${claim.invoiceNumber})?`)) return;
+    try {
+      await apiClient(`/api/dental/invoices/${claim.invoiceId}`, { method: 'DELETE' });
+      setSelectedClaimInvoiceIds(prev => prev.filter(id => id !== claim.invoiceId));
+      onRefresh?.();
+    } catch (err: any) {
+      alert(`Could not delete claim: ${err.message || 'Error'}`);
+    }
+  };
+
+  const handleBatchDeleteClaims = async () => {
+    if (selectedClaimInvoiceIds.length === 0) return;
+    setIsSubmittingBatchDelete(true);
+    try {
+      await apiClient('/api/dental/invoices/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedClaimInvoiceIds })
+      });
+      setSelectedClaimInvoiceIds([]);
+      setIsBatchDeleteModalOpen(false);
+      onRefresh?.();
+    } catch (err: any) {
+      alert(`Could not delete claims: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDelete(false);
+    }
+  };
 
   // Analytics totals
   const totalClaimAmount = claims.reduce((sum, c) => sum + c.claimAmount, 0);
@@ -189,12 +245,63 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
         </div>
       </div>
 
+      {/* Batch Selection Action Bar */}
+      {selectedClaimInvoiceIds.length > 0 && (
+        <div className="p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+          <div className="flex items-center gap-3">
+            <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+              {selectedClaimInvoiceIds.length} Selected
+            </span>
+            <span className="text-xs text-slate-300 hidden sm:inline">
+              {selectedClaimInvoiceIds.length} of {filteredClaims.length} claims selected
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllClaims}
+              className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+            >
+              {isAllClaimsSelected ? 'Deselect All' : `Select All (${filteredClaims.length})`}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedClaimInvoiceIds([])}
+              className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+            >
+              Clear Selection
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsBatchDeleteModalOpen(true)}
+              className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Selected ({selectedClaimInvoiceIds.length})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Claims Table */}
       <div className="flex-1 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden flex flex-col">
         <div className="overflow-x-auto flex-1">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                <th className="py-3 pl-4 pr-1 w-10">
+                  <input
+                    type="checkbox"
+                    checked={isAllClaimsSelected}
+                    ref={el => {
+                      if (el) el.indeterminate = isSomeClaimsSelected;
+                    }}
+                    onChange={toggleSelectAllClaims}
+                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                    title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
+                  />
+                </th>
                 <th className="py-3 px-3">Invoice #</th>
                 <th className="py-3 px-3">Patient Details</th>
                 <th className="py-3 px-3">TPA / Corporate Insurer</th>
@@ -208,56 +315,84 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredClaims.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
                     No insurance or corporate claims matching filter.
                   </td>
                 </tr>
               ) : (
-                filteredClaims.map((claim) => (
-                  <tr key={claim.invoiceId} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40">
-                    <td className="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {claim.invoiceNumber}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-900 dark:text-white">{claim.patientName}</div>
-                      <div className="text-[10px] text-slate-400 font-mono">{claim.patientPhone}</div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-teal-600" />
-                        <span>{claim.tpaName}</span>
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono">Policy: {claim.policyNumber}</div>
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
-                      ₹{claim.grandTotal.toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                      ₹{claim.patientCoPay.toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-amber-600 dark:text-amber-400 font-bold">
-                      ₹{claim.claimAmount.toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="space-y-1">
-                        {getStatusBadge(claim.status, claim.isOverdue)}
-                        <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                          <span>{claim.daysAging} days in system</span>
-                          {claim.claimReferenceNumber && <span>• Ref: {claim.claimReferenceNumber}</span>}
+                filteredClaims.map((claim) => {
+                  const isSelected = selectedClaimInvoiceIds.includes(claim.invoiceId);
+                  return (
+                    <tr
+                      key={claim.invoiceId}
+                      className={`transition ${
+                        isSelected
+                          ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                          : 'hover:bg-slate-50/60 dark:hover:bg-slate-900/40'
+                      }`}
+                    >
+                      <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectClaim(claim.invoiceId)}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {claim.invoiceNumber}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{claim.patientName}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{claim.patientPhone}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-teal-600" />
+                          <span>{claim.tpaName}</span>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedClaim(claim)}
-                        className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-bold text-[11px] transition cursor-pointer"
-                      >
-                        Update
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                        <div className="text-[10px] text-slate-400 font-mono">Policy: {claim.policyNumber}</div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                        ₹{claim.grandTotal.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                        ₹{claim.patientCoPay.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-amber-600 dark:text-amber-400 font-bold">
+                        ₹{claim.claimAmount.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="space-y-1">
+                          {getStatusBadge(claim.status, claim.isOverdue)}
+                          <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                            <span>{claim.daysAging} days in system</span>
+                            {claim.claimReferenceNumber && <span>• Ref: {claim.claimReferenceNumber}</span>}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedClaim(claim)}
+                            className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-bold text-[11px] transition cursor-pointer"
+                          >
+                            Update
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSingleClaim(claim)}
+                            className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                            title="Delete Claim"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -333,6 +468,58 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                 className="py-2 px-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold hover:bg-rose-100 transition cursor-pointer"
               >
                 Reject
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Confirmation Modal */}
+      {isBatchDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Delete {selectedClaimInvoiceIds.length} Selected Claims?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Are you sure you want to permanently delete these insurance claim records and linked invoices? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+              <p className="font-semibold">Selected Claims: {selectedClaimInvoiceIds.length}</p>
+              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
+                Deleted claims will be removed from TPA aging reports, pre-auth trackers, and financial reconciliations.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={() => setIsBatchDeleteModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingBatchDelete}
+                onClick={handleBatchDeleteClaims}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingBatchDelete ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDelete ? 'Deleting...' : `Confirm Delete (${selectedClaimInvoiceIds.length})`}</span>
               </button>
             </div>
           </div>

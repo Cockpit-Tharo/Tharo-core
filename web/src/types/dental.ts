@@ -1,5 +1,8 @@
 export type DentalAppointmentStatus = 
+  | 'requested'
   | 'pending' 
+  | 'confirmed'
+  | 'booked'
   | 'checked_in' 
   | 'in_process' 
   | 'completed' 
@@ -23,11 +26,16 @@ export interface DentalAppointment {
   reasonForVisit: string;
   toothNumbers?: number[];
   status: DentalAppointmentStatus;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening';
+  slotAssigned?: boolean;
+  source?: 'whatsapp' | 'external' | 'website' | 'phone' | 'walkin';
   checkInTime?: string | Date;
   chairStartTime?: string | Date;
   chairEndTime?: string | Date;
   whatsappReminderSent?: boolean;
   notes?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
 }
 
 export type ToothSurfaceState = 
@@ -280,4 +288,104 @@ export interface DentalVendor {
   city: string;
   outstandingPayables: number;
   rating: number;
+}
+
+export interface DentalService {
+  _id: string;
+  tenantId?: string;
+  name: string;
+  category: string;
+  code?: string;
+  description?: string;
+  durationMinutes: number;
+  price: number;
+  costPrice?: number;
+  commissionRate?: number;
+  isActive: boolean;
+  isPopular?: boolean;
+  createdAt?: string | Date;
+}
+
+export interface DentalAttendanceRecord {
+  _id: string;
+  tenantId?: string;
+  branchId?: string;
+  staffId: string;
+  staffName: string;
+  role: string;
+  date: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  totalHours?: number;
+  status: 'present' | 'late' | 'half_day' | 'absent' | 'on_leave';
+  notes?: string;
+}
+
+export interface DentalPayrollRecord {
+  _id: string;
+  tenantId?: string;
+  staffId: string;
+  staffName: string;
+  role: string;
+  month: string;
+  baseSalary: number;
+  procedureCommissions: number;
+  bonus: number;
+  deductions: number;
+  netPayout: number;
+  status: 'draft' | 'pending_approval' | 'paid';
+  payoutDate?: string;
+  paymentMode?: 'upi' | 'bank_transfer' | 'cash' | 'cheque';
+  transactionRef?: string;
+}
+
+export interface DentalInventoryItem {
+  _id: string;
+  tenantId?: string;
+  branchId?: string;
+  name: string;
+  category: 'restorative' | 'endodontic' | 'surgical' | 'hygiene' | 'impression' | 'orthodontic' | 'anesthetic' | 'ppe_disposable';
+  sku?: string;
+  currentStock: number;
+  minAlertThreshold: number;
+  unit: string;
+  costPerUnit: number;
+  supplierName?: string;
+  batchNumber?: string;
+  expiryDate?: string;
+  location?: string;
+  lastRestockedAt?: string;
+}
+
+export interface DentalExpenseRecord {
+  _id: string;
+  tenantId?: string;
+  branchId?: string;
+  title: string;
+  category: 'lab_bills' | 'materials_stock' | 'equipment_maintenance' | 'rent_utilities' | 'staff_refreshments' | 'marketing' | 'other';
+  amount: number;
+  vendorName?: string;
+  date: string;
+  paymentMode: 'upi' | 'bank_transfer' | 'cash' | 'card';
+  invoiceRef?: string;
+  receiptUrl?: string;
+  isRecurring?: boolean;
+  notes?: string;
+}
+
+export interface DentalConsentForm {
+  _id: string;
+  tenantId?: string;
+  patientId?: string;
+  patientName: string;
+  patientPhone: string;
+  formType: 'rct_consent' | 'surgical_extraction' | 'implant_consent' | 'ortho_agreement' | 'general_intake' | 'post_op_care';
+  title: string;
+  doctorName: string;
+  content: string;
+  status: 'pending_signature' | 'signed' | 'declined';
+  signedAt?: string;
+  signatureDataUrl?: string;
+  dispatchedViaWhatsApp?: boolean;
+  createdAt: string;
 }

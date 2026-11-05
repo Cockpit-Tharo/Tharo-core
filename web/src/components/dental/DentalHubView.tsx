@@ -14,7 +14,8 @@ import {
   DentalAppointmentStatus,
   DentalPatientEMR,
   DentalPrescription,
-  DentalVendor
+  DentalVendor,
+  DentalService
 } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
@@ -27,6 +28,12 @@ import { PrescriptionManagerView } from './prescriptions/PrescriptionManagerView
 import { AppointmentsSplitView } from './appointments/AppointmentsSplitView';
 import { PointOfSaleView } from './pos/PointOfSaleView';
 import { DentalDashboardView } from './dashboard/DentalDashboardView';
+import { DentalServicesView } from './services/DentalServicesView';
+import { DentalInventoryView } from './inventory/DentalInventoryView';
+import { DentalExpensesView } from './expenses/DentalExpensesView';
+import { DentalStaffAttendanceView } from './staff/DentalStaffAttendanceView';
+import { DentalPayrollView } from './payroll/DentalPayrollView';
+import { DentalDigitalFormsView } from './forms/DentalDigitalFormsView';
 import {
   Calendar,
   Clock,
@@ -63,7 +70,12 @@ import {
   Receipt,
   ShieldCheck,
   Pill,
-  X
+  Trash2,
+  X,
+  Package,
+  Banknote,
+  UserCheck,
+  FileSignature
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -79,10 +91,16 @@ type DentalSubTab =
   | 'dashboard' 
   | 'appointments' 
   | 'patients'
+  | 'services'
   | 'odontogram' 
   | 'prescriptions'
   | 'pos'
   | 'invoices' 
+  | 'inventory'
+  | 'expenses'
+  | 'staff'
+  | 'payroll'
+  | 'forms'
   | 'free_invoice' 
   | 'insurance' 
   | 'lab_tracker';
@@ -139,6 +157,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   const [patients, setPatients] = useState<DentalPatientEMR[]>([]);
   const [prescriptions, setPrescriptions] = useState<DentalPrescription[]>([]);
   const [vendors, setVendors] = useState<DentalVendor[]>([]);
+  const [dentalServices, setDentalServices] = useState<DentalService[]>([]);
   const [activeChartPatient, setActiveChartPatient] = useState<{
     customerId: string;
     patientName: string;
@@ -343,6 +362,14 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         console.warn('Could not load vendors from backend:', e);
       }
 
+      // 8.5. Fetch Dental Services
+      try {
+        const srvRes = await apiClient('/api/dental/services');
+        if (srvRes?.services) setDentalServices(srvRes.services);
+      } catch (e) {
+        console.warn('Could not load dental services from backend:', e);
+      }
+
       // 9. Fetch Odontogram Records for current active patient
       try {
         const firstCust = dashRes?.liveQueue?.[0];
@@ -476,14 +503,34 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   };
 
   // ── 1-Click Status Transitions in Live Queue ──
-  const handleUpdateStatus = async (apptId: string, nextStatus: DentalAppointmentStatus) => {
+  const handleUpdateStatus = async (
+    apptId: string, 
+    nextStatus: DentalAppointmentStatus,
+    completionAction?: 'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only',
+    customMessage?: string,
+    followUpBooking?: { date: string; time?: string; reason?: string; doctorId?: string; doctorName?: string; chairId?: string }
+  ) => {
     try {
       await apiClient(`/api/dental/appointments/${apptId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus })
+        body: JSON.stringify({ 
+          status: nextStatus,
+          completionAction,
+          customMessage,
+          followUpBooking
+        })
       });
       // Optimistic local state update
-      setLiveQueue(prev => prev.map(a => a._id === apptId ? { ...a, status: nextStatus } : a));
+      setLiveQueue(prev => prev.map(a => a._id === apptId ? { 
+        ...a, 
+        status: nextStatus, 
+        slotAssigned: (nextStatus === 'confirmed' || nextStatus === 'booked') ? true : a.slotAssigned 
+      } : a));
+      setAllAppointments(prev => prev.map(a => a._id === apptId ? { 
+        ...a, 
+        status: nextStatus, 
+        slotAssigned: (nextStatus === 'confirmed' || nextStatus === 'booked') ? true : a.slotAssigned 
+      } : a));
       fetchDashboardData();
     } catch (err: any) {
       alert(`Error updating queue status: ${err.message}`);
@@ -641,6 +688,113 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     }
   };
 
+  // ── Invoice Multi-Select & Batch Delete State ──
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
+  const [isBatchDeleteInvoiceModalOpen, setIsBatchDeleteInvoiceModalOpen] = useState(false);
+  const [isSubmittingBatchDeleteInvoice, setIsSubmittingBatchDeleteInvoice] = useState(false);
+
+  const toggleSelectInvoice = (id: string) => {
+    setSelectedInvoiceIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllInvoicesSelected = allInvoices.length > 0 && allInvoices.every(inv => selectedInvoiceIds.includes(inv._id));
+  const isSomeInvoicesSelected = selectedInvoiceIds.length > 0 && !isAllInvoicesSelected;
+
+  const toggleSelectAllInvoices = () => {
+    const allIds = allInvoices.map(inv => inv._id);
+    if (isAllInvoicesSelected) {
+      setSelectedInvoiceIds(prev => prev.filter(id => !allIds.includes(id)));
+    } else {
+      setSelectedInvoiceIds(prev => Array.from(new Set([...prev, ...allIds])));
+    }
+  };
+
+  const handleDeleteSingleInvoice = async (inv: DentalInvoice) => {
+    if (!inv._id) return;
+    if (!confirm(`Delete invoice ${inv.invoiceNumber} for ${inv.patientName}?`)) return;
+    try {
+      await apiClient(`/api/dental/invoices/${inv._id}`, { method: 'DELETE' });
+      setAllInvoices(prev => prev.filter(i => i._id !== inv._id));
+      setSelectedInvoiceIds(prev => prev.filter(id => id !== inv._id));
+    } catch (err: any) {
+      alert(`Could not delete invoice: ${err.message || 'Error'}`);
+    }
+  };
+
+  const handleBatchDeleteInvoices = async () => {
+    if (selectedInvoiceIds.length === 0) return;
+    setIsSubmittingBatchDeleteInvoice(true);
+    try {
+      await apiClient('/api/dental/invoices/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedInvoiceIds })
+      });
+      setAllInvoices(prev => prev.filter(inv => !selectedInvoiceIds.includes(inv._id)));
+      setSelectedInvoiceIds([]);
+      setIsBatchDeleteInvoiceModalOpen(false);
+    } catch (err: any) {
+      alert(`Could not delete invoices: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDeleteInvoice(false);
+    }
+  };
+
+  // ── Lab Orders Multi-Select & Batch Delete State ──
+  const [selectedLabOrderIds, setSelectedLabOrderIds] = useState<string[]>([]);
+  const [isBatchDeleteLabModalOpen, setIsBatchDeleteLabModalOpen] = useState(false);
+  const [isSubmittingBatchDeleteLab, setIsSubmittingBatchDeleteLab] = useState(false);
+
+  const toggleSelectLabOrder = (id: string) => {
+    setSelectedLabOrderIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllLabOrdersSelected = labOrders.length > 0 && labOrders.every(order => selectedLabOrderIds.includes(order.id || (order as any)._id));
+  const isSomeLabOrdersSelected = selectedLabOrderIds.length > 0 && !isAllLabOrdersSelected;
+
+  const toggleSelectAllLabOrders = () => {
+    const allIds = labOrders.map(order => (order.id || (order as any)._id)).filter(Boolean) as string[];
+    if (isAllLabOrdersSelected) {
+      setSelectedLabOrderIds(prev => prev.filter(id => !allIds.includes(id)));
+    } else {
+      setSelectedLabOrderIds(prev => Array.from(new Set([...prev, ...allIds])));
+    }
+  };
+
+  const handleDeleteSingleLabOrder = async (order: DentalLabOrder) => {
+    const orderId = order.id || (order as any)._id;
+    if (!orderId) return;
+    if (!confirm(`Delete lab order ${orderId} for ${order.patientName}?`)) return;
+    try {
+      await apiClient(`/api/dental/lab-orders/${orderId}`, { method: 'DELETE' });
+      setLabOrders(prev => prev.filter(o => (o.id || (o as any)._id) !== orderId));
+      setSelectedLabOrderIds(prev => prev.filter(id => id !== orderId));
+    } catch (err: any) {
+      alert(`Could not delete lab order: ${err.message || 'Error'}`);
+    }
+  };
+
+  const handleBatchDeleteLabOrders = async () => {
+    if (selectedLabOrderIds.length === 0) return;
+    setIsSubmittingBatchDeleteLab(true);
+    try {
+      await apiClient('/api/dental/lab-orders/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedLabOrderIds })
+      });
+      setLabOrders(prev => prev.filter(o => !selectedLabOrderIds.includes(o.id || (o as any)._id)));
+      setSelectedLabOrderIds([]);
+      setIsBatchDeleteLabModalOpen(false);
+    } catch (err: any) {
+      alert(`Could not delete lab orders: ${err.message || 'Error'}`);
+    } finally {
+      setIsSubmittingBatchDeleteLab(false);
+    }
+  };
+
   // ── Quick WhatsApp Dispatch Helper ──
   const handleOpenWhatsApp = (patient: { name: string; phone: string }) => {
     const cleanPhone = patient.phone.replace(/[^0-9]/g, '');
@@ -697,6 +851,21 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             Cancelled
           </span>
         );
+      case 'requested':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            <span>Slot Requested ({appt.preferredSlot || 'Any'})</span>
+          </span>
+        );
+      case 'confirmed':
+      case 'booked':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+            <span>{status === 'confirmed' ? 'Confirmed' : 'Booked'}</span>
+          </span>
+        );
       case 'pending':
       default:
         return (
@@ -715,6 +884,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
       <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
         <AppointmentsSplitView
           appointments={allAppointments.length > 0 ? allAppointments : liveQueue}
+          services={dentalServices}
           onRefresh={fetchDashboardData}
           onUpdateStatus={handleUpdateStatus}
           onSelectPatientChart={(patient) => {
@@ -744,10 +914,16 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
             {activeSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
             {activeSubTab === 'patients' && <Users className="w-4 h-4" />}
+            {activeSubTab === 'services' && <Sparkles className="w-4 h-4" />}
             {activeSubTab === 'odontogram' && <Layers className="w-4 h-4" />}
             {activeSubTab === 'prescriptions' && <Pill className="w-4 h-4" />}
             {activeSubTab === 'pos' && <CreditCard className="w-4 h-4" />}
             {activeSubTab === 'invoices' && <FileText className="w-4 h-4" />}
+            {activeSubTab === 'inventory' && <Package className="w-4 h-4" />}
+            {activeSubTab === 'expenses' && <Receipt className="w-4 h-4" />}
+            {activeSubTab === 'staff' && <UserCheck className="w-4 h-4" />}
+            {activeSubTab === 'payroll' && <Banknote className="w-4 h-4" />}
+            {activeSubTab === 'forms' && <FileSignature className="w-4 h-4" />}
             {activeSubTab === 'free_invoice' && <Receipt className="w-4 h-4" />}
             {activeSubTab === 'insurance' && <ShieldCheck className="w-4 h-4" />}
             {activeSubTab === 'lab_tracker' && <Truck className="w-4 h-4" />}
@@ -756,10 +932,16 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {activeSubTab === 'dashboard' && 'Dashboard'}
               {activeSubTab === 'patients' && 'Patients'}
+              {activeSubTab === 'services' && 'Services & Treatment Catalog'}
               {activeSubTab === 'odontogram' && 'Odontogram'}
               {activeSubTab === 'prescriptions' && 'Prescriptions'}
               {activeSubTab === 'pos' && 'Point of Sale'}
               {activeSubTab === 'invoices' && 'Invoices'}
+              {activeSubTab === 'inventory' && 'Dental Inventory & Stock'}
+              {activeSubTab === 'expenses' && 'Clinic Expenses & Outflows'}
+              {activeSubTab === 'staff' && 'Staff & Attendance Timecards'}
+              {activeSubTab === 'payroll' && 'Staff Payroll & Commissions'}
+              {activeSubTab === 'forms' && 'Digital Consent Forms & Intake'}
               {activeSubTab === 'free_invoice' && 'Invoice Generator'}
               {activeSubTab === 'insurance' && 'Insurance Claims'}
               {activeSubTab === 'lab_tracker' && 'Lab Orders'}
@@ -1027,12 +1209,63 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               </div>
             )}
 
+            {/* Batch Selection Action Bar */}
+            {selectedInvoiceIds.length > 0 && (
+              <div className="p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+                    {selectedInvoiceIds.length} Selected
+                  </span>
+                  <span className="text-xs text-slate-300 hidden sm:inline">
+                    {selectedInvoiceIds.length} of {allInvoices.length} invoices selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllInvoices}
+                    className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+                  >
+                    {isAllInvoicesSelected ? 'Deselect All' : `Select All (${allInvoices.length})`}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInvoiceIds([])}
+                    className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsBatchDeleteInvoiceModalOpen(true)}
+                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Selected ({selectedInvoiceIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Invoices Table */}
             <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                      <th className="py-3 pl-4 pr-1 w-10">
+                        <input
+                          type="checkbox"
+                          checked={isAllInvoicesSelected}
+                          ref={el => {
+                            if (el) el.indeterminate = isSomeInvoicesSelected;
+                          }}
+                          onChange={toggleSelectAllInvoices}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          title={isAllInvoicesSelected ? 'Deselect all' : 'Select all'}
+                        />
+                      </th>
                       <th className="py-3 px-4">Invoice #</th>
                       <th className="py-3 px-4">Patient</th>
                       <th className="py-3 px-4">Doctor</th>
@@ -1045,59 +1278,95 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {allInvoices.map(inv => (
-                      <tr key={inv._id} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
-                          {inv.invoiceNumber}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-white">{inv.patientName}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{inv.patientPhone}</div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{inv.doctorName}</td>
-                        <td className="py-3 px-4">
-                          <span className="font-medium text-slate-800 dark:text-slate-200">
-                            {inv.lineItems?.[0]?.description || 'Consultation'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white">
-                          ₹{inv.grandTotal.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                          ₹{inv.paidAmount.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
-                          ₹{inv.pendingDue.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              inv.status === 'paid'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : inv.status === 'partial'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            {inv.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {inv.pendingDue > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsPaymentModalOpen(inv);
-                                setPaymentAmount(inv.pendingDue);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] cursor-pointer transition shadow-2xs"
-                            >
-                              Collect Due
-                            </button>
-                          )}
+                    {allInvoices.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="py-8 text-center text-slate-400">
+                          No invoices recorded yet.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      allInvoices.map(inv => {
+                        const isSelected = selectedInvoiceIds.includes(inv._id);
+                        return (
+                          <tr
+                            key={inv._id}
+                            className={`transition ${
+                              isSelected
+                                ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                                : 'hover:bg-slate-50/60 dark:hover:bg-slate-900/40'
+                            }`}
+                          >
+                            <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectInvoice(inv._id)}
+                                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
+                              {inv.invoiceNumber}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-slate-900 dark:text-white">{inv.patientName}</div>
+                              <div className="text-[10px] text-slate-400 font-mono">{inv.patientPhone}</div>
+                            </td>
+                            <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{inv.doctorName}</td>
+                            <td className="py-3 px-4">
+                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                                {inv.lineItems?.[0]?.description || 'Consultation'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white">
+                              ₹{inv.grandTotal.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                              ₹{inv.paidAmount.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                              ₹{inv.pendingDue.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  inv.status === 'paid'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : inv.status === 'partial'
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {inv.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {inv.pendingDue > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsPaymentModalOpen(inv);
+                                      setPaymentAmount(inv.pendingDue);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] cursor-pointer transition shadow-2xs"
+                                  >
+                                    Collect Due
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSingleInvoice(inv)}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                                  title="Delete Invoice"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1212,12 +1481,63 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               </div>
             )}
 
+            {/* Batch Selection Action Bar */}
+            {selectedLabOrderIds.length > 0 && (
+              <div className="p-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl shadow-lg border border-slate-800 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-1 rounded-lg bg-teal-500/20 text-teal-300 font-bold text-xs">
+                    {selectedLabOrderIds.length} Selected
+                  </span>
+                  <span className="text-xs text-slate-300 hidden sm:inline">
+                    {selectedLabOrderIds.length} of {labOrders.length} lab orders selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllLabOrders}
+                    className="text-xs font-bold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+                  >
+                    {isAllLabOrdersSelected ? 'Deselect All' : `Select All (${labOrders.length})`}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLabOrderIds([])}
+                    className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 font-medium transition cursor-pointer"
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsBatchDeleteLabModalOpen(true)}
+                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Selected ({selectedLabOrderIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Orders Table */}
             <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                      <th className="py-3 pl-4 pr-1 w-10">
+                        <input
+                          type="checkbox"
+                          checked={isAllLabOrdersSelected}
+                          ref={el => {
+                            if (el) el.indeterminate = isSomeLabOrdersSelected;
+                          }}
+                          onChange={toggleSelectAllLabOrders}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          title={isAllLabOrdersSelected ? 'Deselect all' : 'Select all'}
+                        />
+                      </th>
                       <th className="py-3 px-4">Order ID</th>
                       <th className="py-3 px-4">Patient Name</th>
                       <th className="py-3 px-4">FDI Tooth #</th>
@@ -1231,15 +1551,32 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {labOrders.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                        <td colSpan={9} className="py-8 text-center text-slate-400">
                           No active lab orders found.
                         </td>
                       </tr>
                     ) : (
                       labOrders.map(order => {
                         const orderId = order.id || (order as any)._id;
+                        const isSelected = !!orderId && selectedLabOrderIds.includes(orderId);
                         return (
-                          <tr key={orderId} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
+                          <tr
+                            key={orderId}
+                            className={`transition ${
+                              isSelected
+                                ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                                : 'hover:bg-slate-50/60 dark:hover:bg-slate-900/40'
+                            }`}
+                          >
+                            <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                disabled={!orderId}
+                                checked={isSelected}
+                                onChange={() => orderId && toggleSelectLabOrder(orderId)}
+                                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              />
+                            </td>
                             <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
                               {orderId}
                             </td>
@@ -1315,6 +1652,14 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                                     <span>Fitted to Patient</span>
                                   </span>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSingleLabOrder(order)}
+                                  className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                                  title="Delete Lab Order"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -1326,6 +1671,67 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 10: SERVICES & PROCEDURES CATALOG */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'services' && (
+          <DentalServicesView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            onServicesChanged={setDentalServices}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 11: DENTAL INVENTORY & CONSUMABLES */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'inventory' && (
+          <DentalInventoryView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 12: EXPENSES & CLINIC OVERHEADS */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'expenses' && (
+          <DentalExpensesView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 13: STAFF & ATTENDANCE ROSTER */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'staff' && (
+          <DentalStaffAttendanceView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 14: PAYROLL & DOCTOR COMMISSIONS */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'payroll' && (
+          <DentalPayrollView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 15: DIGITAL CONSENT FORMS & E-SIGNATURES */}
+        {/* ========================================================================= */}
+        {activeSubTab === 'forms' && (
+          <DentalDigitalFormsView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+          />
         )}
       </div>
 
@@ -1738,6 +2144,110 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Invoices Confirmation Modal */}
+      {isBatchDeleteInvoiceModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Delete {selectedInvoiceIds.length} Selected Invoices?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Are you sure you want to permanently delete these dental invoices and ledger records? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+              <p className="font-semibold">Selected Invoices: {selectedInvoiceIds.length}</p>
+              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
+                Deleted invoices will be removed from clinic revenue calculations and accounting statements.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isSubmittingBatchDeleteInvoice}
+                onClick={() => setIsBatchDeleteInvoiceModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingBatchDeleteInvoice}
+                onClick={handleBatchDeleteInvoices}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingBatchDeleteInvoice ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDeleteInvoice ? 'Deleting...' : `Confirm Delete (${selectedInvoiceIds.length})`}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Lab Orders Confirmation Modal */}
+      {isBatchDeleteLabModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-[#0f172a] rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Delete {selectedLabOrderIds.length} Selected Lab Orders?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Are you sure you want to permanently delete these commercial lab and prosthetics orders? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+              <p className="font-semibold">Selected Lab Orders: {selectedLabOrderIds.length}</p>
+              <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
+                Deleted orders will be purged from fabrication tracking and technician dispatch logs.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isSubmittingBatchDeleteLab}
+                onClick={() => setIsBatchDeleteLabModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingBatchDeleteLab}
+                onClick={handleBatchDeleteLabOrders}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingBatchDeleteLab ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSubmittingBatchDeleteLab ? 'Deleting...' : `Confirm Delete (${selectedLabOrderIds.length})`}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

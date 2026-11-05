@@ -16,6 +16,7 @@ import { tripCircuitBreaker } from '../resilience/circuitBreaker';
 import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { creditTenantWallet } from '../wallet/walletService';
+import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 
 const META_APP_SECRET = process.env.META_APP_SECRET || '';
 const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
@@ -421,6 +422,7 @@ export async function processWebhookPayload(payload: any) {
 
         // 7. MULTI-STEP SESSION & DOMAIN ADAPTER ORCHESTRATION
         const isBotMuted = customer.botMutedUntil && new Date(customer.botMutedUntil) > now;
+        let adapterAutoReplied = false;
         if (!isBotMuted && content) {
           try {
             const adapter = getAdapterForVertical(tenant.vertical);
@@ -527,6 +529,21 @@ export async function processWebhookPayload(payload: any) {
                   confidence: parsedIntent.confidence,
                   entities: parsedIntent.extractedEntities
                 });
+
+                // Automated Domain Dispatch: If adapter produced an immediate menu / booking link reply, send directly
+                if (parsedIntent.suggestedReply && !isBotMuted) {
+                  try {
+                    await sendWhatsAppSmartMessage({
+                      tenantId: tenant._id.toString(),
+                      customerId: customer._id.toString(),
+                      customText: parsedIntent.suggestedReply
+                    });
+                    adapterAutoReplied = true;
+                    console.log(`[Domain Adapter] Dispatched intent auto-reply for "${parsedIntent.intent}" to ${customer.phone}`);
+                  } catch (replyErr: any) {
+                    console.warn('[Domain Adapter] Warning dispatching intent auto-reply:', replyErr.message);
+                  }
+                }
               }
             }
           } catch (adapterErr: any) {
@@ -535,7 +552,7 @@ export async function processWebhookPayload(payload: any) {
         }
 
         // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects CoEx lock & tenant aiConfig)
-        if (!isBotMuted && content && tenant.aiConfig?.enabled) {
+        if (!isBotMuted && !adapterAutoReplied && content && tenant.aiConfig?.enabled) {
           handleAIAutoReply({ tenant, customer, incomingText: content })
             .catch(aiErr => console.error('[AI Auto-Reply Ingestion Error]', aiErr.message));
         }

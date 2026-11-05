@@ -561,7 +561,72 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 36. Salon & Wellness OS Native Mobile Interface Polish & Touch Optimization
+### 36. Clinic Slot Inquiries Allotment, 1-Click WhatsApp Booking Confirmation, and 3-Option Post-Care Completion Protocol
+* **Author / Contributor**: Himank Lalani
+* **Date**: 04 November 2026
+* **What was added**:
+  * **Inbound Preferred Slot Allocation Workflow (`AppointmentsSplitView.tsx`, `DentalAppointment.ts`, `dentalRouter.ts`)**:
+    * Extended backend model and frontend types with `preferredSlot: 'morning' | 'afternoon' | 'evening'`, `slotAssigned: boolean`, and `source: 'whatsapp' | 'external' | 'website' | 'phone' | 'walkin'`.
+    * Implemented distinctive `• Slot Requested` badge with preferred timing window indicator and channel origin tag.
+    * Designed **"Assign Slot"** modal enabling receptionists to review requested windows, click recommended time chips (`09:30`, `10:00`, `10:30`, `11:00`, `11:30` for morning; `12:30`, `13:00`, `14:00`, `14:30`, `15:30` for afternoon; `16:30`, `17:00`, `17:30`, `18:00`, `18:30` for evening), assign operatory chairs and doctors, and immediately dispatch WhatsApp booking confirmations.
+    * Added 3 realistic inbound slot requests from WhatsApp and external web portals to mock database seeders (`Ananya Sen`, `Vikram Malhotra`, `Pooja Hegde`).
+  * **Action Bar Parity Matching Design Specifications (`AppointmentsSplitView.tsx`)**:
+    * Aligned table and mobile card action buttons in exact sequential order:
+      1. Blue Tick Icon (`CheckCircle2` in blue): Confirms booking and sends an automated WhatsApp confirmation message.
+      2. Green Page Icon (`FileText` in emerald): Completes visit, opening the 3-option post-visit action modal.
+      3. Red X Icon (`XCircle` in red): Cancels the appointment with audit log tracking.
+      4. Gray Pencil Icon (`Edit2` in slate): Opens the full CRUD appointment edit & reschedule modal.
+      5. Red Trash Icon (`Trash2` in soft red): Deletes the appointment record.
+  * **3-Option Post-Care Visit Completion Protocol (`AppointmentsSplitView.tsx`, `dentalRouter.ts`, `DentalHubView.tsx`)**:
+    * Implemented post-treatment completion modal triggered by the green page icon, offering receptionists 3 distinct actions:
+      1. *Send Review Request & Thank You (Recommended)*: Completes the appointment and dispatches an automated WhatsApp thank-you message containing the clinic's Google 5-star review link (`https://g.page/r/dental-review?tharo`).
+      2. *Send Thank You Only*: Completes the appointment and dispatches a warm WhatsApp thank-you message with post-treatment care instructions and clinic contact info without review links.
+      3. *Complete Only (No Message)*: Completes the visit in clinic records without sending any outbound WhatsApp notifications.
+    * Integrated editable WhatsApp message previews allowing staff to tailor messages prior to dispatch.
+    * Added non-intrusive floating toast notifications confirming booking confirmation, slot assignment, and post-visit dispatch states.
+* **Why it was added**:
+  * Resolves receptionist operational bottlenecks when handling inbound WhatsApp and portal appointment inquiries that specify time windows rather than fixed appointments.
+  * Automates patient review collection to boost Google business rankings, improves patient retention through post-care follow-up messages, and matches precise action-bar UI ergonomics.
+* **Decision Rationale**:
+  * Preserves separate treatment of slot inquiries vs scheduled bookings while sharing a unified schema, ensuring zero data duplication across the clinic operatory calendar and live queue.
+  * Receptionists retain full editorial control over WhatsApp messages before dispatch, preventing inappropriate automated messages while maximizing positive review generation.
+
+---
+
+### 37. Standalone Public Booking Page, Receptionist Link Dispatch Bar, Manual Booking Streamlining & WhatsApp Interceptor Resilience
+* **Author / Contributor**: Himank Lalani
+* **Date**: 04 November 2026
+* **What was added**:
+  * **External Booking Architecture (Path 2a & Path 2b)**:
+    * Developed public zero-auth REST endpoints in `kernel-os/src/core/dental/dentalRouter.ts`:
+      * `GET /api/dental/public/clinic-info`: Delivers clinic profile, doctor roster, and slot windows for website embedding (Path 2a) and standalone pages (Path 2b).
+      * `POST /api/dental/public/slot-request`: Ingests patient slot requests from external web portals or standalone pages, auto-creates CRM customer profiles, sends WhatsApp receipt acknowledgments, logs clinical major audit events, and broadcasts `appointment:slot_requested` over Pusher.
+    * Created dedicated standalone public booking page (`web/src/app/book/layout.tsx`, `page.tsx`, `[slug]/page.tsx`, `PublicBookingPage.tsx`):
+      * Desktop: 2-column layout with sticky clinic authority profile, verified badges, Google reviews rating, attending doctor credentials, and intake guarantee.
+      * Mobile: Compact clinic card header immediately followed by patient intake above the fold with zero mandatory scrolling.
+      * Unlocked vertical viewport scrolling via dedicated layout wrapper and CSS `:has(.public-scroll-page)` override in `globals.css`.
+  * **WhatsApp Inbound Interactive Menu & Link Dispatch (`DentalAdapter.ts`, `webhookRouter.ts`)**:
+    * Inbound WhatsApp messages (`hi`, `hello`, `menu`) provide structured numbered options. Pressing `2` (or sending `book`) automatically replies with the direct clinic booking link (`/book/calicut-dental`).
+  * **Receptionist Quick Dispatch Toolbar Bar (`AppointmentsSplitView.tsx`)**:
+    * Integrated unified quick dispatch bar (`[ Patient Name ] [ WhatsApp Phone ] [ Send Link ]`) into the secondary toolbar alongside search and status filters.
+    * Allows receptionists to instantly send the public booking link to any patient via WhatsApp with automatic clipboard copying.
+  * **Manual Booking Modal Streamlining (`AppointmentsSplitView.tsx`)**:
+    * Removed the dual-mode switcher (`Scheduled Booking` vs `Slot Request`) from the manual `+ Booking` modal.
+    * Manual receptionist bookings now directly open the confirmed scheduling form with real-time operatory room availability checking, chair conflict detection, and doctor assignments.
+  * **SmartInterceptor Wiring & Guaranteed Message Persistence (`dentalRouter.ts`)**:
+    * Upgraded `POST /api/dental/appointments/send-booking-link` to route through `sendWhatsAppSmartMessage`.
+    * Resolved Mongoose validation error on `Message.create` by aligning `senderType` with schema enum (`agent`).
+    * Added fallback persistence and real-time Pusher broadcast (`message:new` and `customer:updated`), guaranteeing sent booking link bubbles appear immediately inside the customer chat thread in `ChatsView`.
+* **Why it was added**:
+  * Provides a complete external booking pipeline for clinics with or without existing websites.
+  * Eliminates confusion between external patient slot inquiries and internal confirmed bookings while ensuring all outbound links are tracked in CRM message history.
+* **Decision Rationale**:
+  * Standalone `/book/:slug` route uses a dedicated sub-layout without sidebar nav rails, providing a clean patient-facing experience without modifying authenticated app routes.
+  * Routing dispatch through `sendWhatsAppSmartMessage` guarantees compliance with Meta Cloud API rules, provides simulated fallback in dev environments, and ensures conversation threads remain synchronized in real time.
+
+---
+
+### 38. Salon & Wellness OS Native Mobile Interface Polish & Touch Optimization
 * **Author / Contributor**: Khush Jain (KhushJ-17)
 * **Date**: 04 November 2026 12:45 IST
 * **What was added**:

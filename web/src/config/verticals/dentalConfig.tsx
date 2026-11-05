@@ -8,7 +8,13 @@ import {
   CreditCard,
   FileText,
   Truck,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles,
+  Package,
+  Receipt,
+  UserCheck,
+  Banknote,
+  FileSignature
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
@@ -40,10 +46,16 @@ export const dentalConfig: VerticalConfig = {
     { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'appointments', label: 'Appointments', sublabel: 'Chairs & Calendar', icon: <CalendarDays className="w-4 h-4" />, badge: '15 Today' },
     { id: 'patients', label: 'Patients', sublabel: 'EMR & Medical Alerts', icon: <Users className="w-4 h-4" />, badge: 'EMR' },
+    { id: 'services', label: 'Services & Pricing', sublabel: 'Treatment Catalog', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'odontogram', label: 'FDI Odontogram', sublabel: 'Full-Arch 11-48 Chart', icon: <Layers className="w-4 h-4" /> },
     { id: 'prescriptions', label: 'Pharmacy (Rx)', sublabel: 'Prescriptions & Safety', icon: <Pill className="w-4 h-4" /> },
     { id: 'pos', label: 'Point of Sale (POS)', sublabel: 'Checkout & Dynamic Pay', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'invoices', label: 'Invoices', sublabel: 'Billing & Ledgers', icon: <FileText className="w-4 h-4" />, badge: '₹2,450' },
+    { id: 'inventory', label: 'Dental Inventory', sublabel: 'Stock & Expiries', icon: <Package className="w-4 h-4" />, badge: 'Alerts' },
+    { id: 'expenses', label: 'Expenses', sublabel: 'Lab Dues & Overheads', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'staff', label: 'Staff & Attendance', sublabel: 'Shifts & Clock-In', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'payroll', label: 'Payroll & Commissions', sublabel: 'Salaries & Payouts', icon: <Banknote className="w-4 h-4" /> },
+    { id: 'forms', label: 'Digital Consent Forms', sublabel: 'E-Signatures & Intake', icon: <FileSignature className="w-4 h-4" /> },
     { id: 'lab_tracker', label: 'Dental Lab', sublabel: 'Prosthetics & Shades', icon: <Truck className="w-4 h-4" />, badge: '3 Active' },
     { id: 'insurance', label: 'Insurance', sublabel: 'TPA Claims Ledger', icon: <ShieldCheck className="w-4 h-4" /> }
   ],
