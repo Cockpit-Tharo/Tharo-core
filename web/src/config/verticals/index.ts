@@ -21,10 +21,10 @@ export const VERTICAL_REGISTRY: Record<IndustryVerticalId, VerticalConfig> = {
 };
 
 export const AVAILABLE_VERTICALS: IndustryVerticalId[] = [
-  'dental',
-  'salon',
   'developer_os',
-  'broker_os'
+  'broker_os',
+  'dental',
+  'salon'
 ];
 
 export function getVerticalConfig(verticalId?: string | null): VerticalConfig {

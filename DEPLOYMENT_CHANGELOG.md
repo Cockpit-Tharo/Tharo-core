@@ -1141,6 +1141,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 53. Atomic Double-Click Deduplication & Catalog-Synchronized OS Sequence Switching
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 07 November 2026
+* **What was added**:
+  * **Event Collision & Double-Fire Fix**:
+    * Identified that browser double-clicks fire both the second `click` event (triggering custom 320ms double-tap timer) and native `dblclick` event (~10ms later). This caused two rapid concurrent state transitions within the same React render cycle, advancing by $+2 \pmod 4$ each time and bouncing back and forth between only 2 verticals (`Developer OS` $\leftrightarrow$ `Clinic OS`), skipping `Broker OS` and `Salon OS`.
+    * Implemented a 400ms debounce guard (`lastSwitchTimeRef` / `lastHeaderSwitchTimeRef`) and an atomic active vertical ref (`currentVerticalRef` / `currentHeaderVerticalRef`) in both `FloatingNavRail.tsx` and `Header.tsx`.
+    * Guaranteed that regardless of whether the second `click` or the native `dblclick` event catches first, switching advances by **strictly $+1$ step per double-click**.
+  * **Strict Catalog Order Synchronization**:
+    * Standardized the canonical cycling order across `OS_SWITCH_ORDER`, `OS_CATALOG`, and `AVAILABLE_VERTICALS`:
+      $$\text{Developer OS (`developer_os`)} \longrightarrow \text{Broker OS (`broker_os`)} \longrightarrow \text{Clinic OS (`dental`)} \longrightarrow \text{Salon OS (`salon`)} \longrightarrow \text{Developer OS}$$
+    * Synchronized the search catalog list order in `FloatingNavRail.tsx` to match this exact progression so double-clicking steps through the OS options in the exact order they are listed in the search bar.
+* **Why it was added**:
+  * Resolved the issue where tapping twice alternated between only two operating systems instead of sequentially advancing through all 4 systems in search catalog order.
+* **Decision Rationale**:
+  * Decoupling state advancement from asynchronous React re-renders via synchronized mutable refs prevents stale closure values and guarantees rock-solid sequential traversal across all device viewports.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

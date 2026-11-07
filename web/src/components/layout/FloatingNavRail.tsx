@@ -63,6 +63,13 @@ interface OSDefinition {
   keywords: string[];
 }
 
+export const OS_SWITCH_ORDER: IndustryVerticalId[] = [
+  'developer_os',
+  'broker_os',
+  'dental',
+  'salon'
+];
+
 const OS_CATALOG: OSDefinition[] = [
   {
     id: 'developer_os',
@@ -174,6 +181,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const lastClickTimeRef = useRef<number>(0);
   const touchTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastTouchTimeRef = useRef<number>(0);
+  const lastSwitchTimeRef = useRef<number>(0);
+
+  // Active vertical ref to ensure atomic, accurate cycling even with rapid double-clicks
+  const currentVerticalRef = useRef<IndustryVerticalId>(activeVertical);
+  useEffect(() => {
+    currentVerticalRef.current = activeVertical;
+  }, [activeVertical]);
 
   const currentVertical = getVerticalConfig(activeVertical);
   const currentPages = currentVertical.navPages;
@@ -317,24 +331,39 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   };
 
   const handleSelectVertical = (targetOS: OSDefinition) => {
+    currentVerticalRef.current = targetOS.id;
+    lastSwitchTimeRef.current = Date.now();
+    setIsDesktopSwitcherOpen(false);
+    setIsMobileSwitcherOpen(false);
+    setDesktopSearchQuery('');
+    setMobileSearchQuery('');
     onVerticalChange?.(targetOS.id);
     onTabChange(targetOS.tabKey);
-    setIsDesktopSwitcherOpen(false);
-    setIsMobileSwitcherOpen(false);
-    setDesktopSearchQuery('');
-    setMobileSearchQuery('');
   };
 
-  // Immediate cycle to next OS in sequence
+  // Immediate cycle to next OS in exact order of the search catalog
   const switchToNextVertical = () => {
+    const now = Date.now();
+    // Guard against duplicate execution (click2 + dblclick event collision)
+    if (now - lastSwitchTimeRef.current < 400) {
+      return;
+    }
+    lastSwitchTimeRef.current = now;
+
     setIsDesktopSwitcherOpen(false);
     setIsMobileSwitcherOpen(false);
     setDesktopSearchQuery('');
     setMobileSearchQuery('');
 
-    const nextIdx = (AVAILABLE_VERTICALS.findIndex(v => v === activeVertical) + 1) % AVAILABLE_VERTICALS.length;
-    const nextId = AVAILABLE_VERTICALS[nextIdx];
+    // Advance by exactly 1 in the OS_SWITCH_ORDER
+    const current = currentVerticalRef.current;
+    const currentIdx = OS_SWITCH_ORDER.indexOf(current);
+    const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % OS_SWITCH_ORDER.length : 0;
+    const nextId = OS_SWITCH_ORDER[nextIdx];
     const nextOS = OS_CATALOG.find(os => os.id === nextId) || OS_CATALOG[0];
+
+    // Immediately update ref so any subsequent click advances from here
+    currentVerticalRef.current = nextOS.id;
 
     onVerticalChange?.(nextOS.id);
     onTabChange(nextOS.tabKey);
@@ -345,11 +374,16 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
+    // If a double-click switch happened within the last 400ms, ignore trailing click
+    if (Date.now() - lastSwitchTimeRef.current < 400) {
+      return;
+    }
+
     const now = Date.now();
     const timeDiff = now - lastClickTimeRef.current;
 
     if (timeDiff > 0 && timeDiff < 320) {
-      // ── DOUBLE CLICK DETECTED ──
+      // ── DOUBLE CLICK DETECTED (via second click event) ──
       if (clickTimerRef.current) {
         clearTimeout(clickTimerRef.current);
         clickTimerRef.current = null;

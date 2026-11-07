@@ -103,12 +103,28 @@ export const Header: React.FC<HeaderProps> = ({
   // Mobile Header OS Switcher: Single-click opens drawer, Double-click cycles next OS
   const lastHeaderClickTimeRef = useRef<number>(0);
   const headerClickTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastHeaderSwitchTimeRef = useRef<number>(0);
+  const currentHeaderVerticalRef = useRef(activeVertical);
+
+  useEffect(() => {
+    currentHeaderVerticalRef.current = activeVertical;
+  }, [activeVertical]);
 
   const cycleToNextVertical = () => {
+    const now = Date.now();
+    // Guard against duplicate execution (click2 + dblclick event collision)
+    if (now - lastHeaderSwitchTimeRef.current < 400) {
+      return;
+    }
+    lastHeaderSwitchTimeRef.current = now;
+
     const sequence = ['developer_os', 'broker_os', 'dental', 'salon'] as const;
-    const currentIdx = sequence.indexOf(activeVertical as any);
+    const current = currentHeaderVerticalRef.current;
+    const currentIdx = sequence.indexOf(current as any);
     const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % sequence.length : 0;
     const nextId = sequence[nextIdx];
+
+    currentHeaderVerticalRef.current = nextId;
     setActiveVertical(nextId);
     onTabChange(nextId as TabType);
   };
@@ -116,6 +132,11 @@ export const Header: React.FC<HeaderProps> = ({
   const handleHeaderOSClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+
+    if (Date.now() - lastHeaderSwitchTimeRef.current < 400) {
+      return;
+    }
+
     const now = Date.now();
     const diff = now - lastHeaderClickTimeRef.current;
 
