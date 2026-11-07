@@ -1122,6 +1122,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 52. Responsive Searchable OS Switcher Bar with Double-Click Quick-Cycling Across All Devices
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 07 November 2026
+* **What was added**:
+  * **Dual Interaction Pattern (Single-Click Search vs. Double-Click Quick Cycle)**:
+    * **Single-Click / Single-Tap**: Opens the searchable dropdown popover with auto-focused search filter (`Search OS (dev, broker, clinic)...`), allowing instant 1-click selection from the 4-OS catalog (`Developer OS`, `Broker OS`, `Clinic OS`, `Salon OS`).
+    * **Double-Click / Double-Tap**: Immediately cycles directly to the next operating system in sequence (`Developer OS` $\rightarrow$ `Broker OS` $\rightarrow$ `Clinic OS` $\rightarrow$ `Salon OS` $\rightarrow$ `Developer OS`). Automatically cancels dropdown opening, closes popover, and triggers instantaneous zero-latency tab & vertical switching.
+  * **Omnipresent & Responsive Switching Bars**:
+    * *Desktop Sidebar (Expanded & Collapsed)*: Both the bottom switcher bar and the top brand header support single-click search and double-click quick cycling. In collapsed mode, popover floats to the right (`left-[74px]`) preventing clipping.
+    * *Mobile & Tablet Drawer*: Touch-optimized switcher accordion with live search filter, auto-clear `X` button, double-tap next OS detection, and a dedicated `Next OS` quick button.
+    * *Mobile & Tablet Top Header (`Header.tsx`)*: Added a compact, responsive OS pill in the top toolbar (< 1024px) supporting single-tap drawer open and double-tap direct next-OS cycling from any view.
+* **Why it was added**:
+  * Provides both deep search flexibility (for power users and engineers searching specific OSes) and rapid keyboard/mouse cycling (double-clicking the button immediately hops to the next OS without opening extra menus).
+  * Optimizes usability across phones, tablets, and desktop workstations with tailored touch targets and input handling.
+* **Decision Rationale**:
+  * Timed differentiation (320ms window) between single and double clicks prevents UI flashing while guaranteeing responsive gesture capture across mouse, trackpad, and capacitive touch screens.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

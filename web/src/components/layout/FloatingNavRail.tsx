@@ -19,7 +19,8 @@ import {
   Check,
   Terminal,
   ChevronDown,
-  Layers
+  Layers,
+  ArrowRight
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -168,10 +169,16 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const desktopSearchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
+  // Single-Click vs Double-Click Detection
+  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastClickTimeRef = useRef<number>(0);
+  const touchTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastTouchTimeRef = useRef<number>(0);
+
   const currentVertical = getVerticalConfig(activeVertical);
   const currentPages = currentVertical.navPages;
 
-  // Active OS Info
+  // Active OS Metadata
   const activeOSMeta = OS_CATALOG.find(os => os.id === activeVertical) || OS_CATALOG[2];
 
   const checkScroll = () => {
@@ -318,6 +325,88 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     setMobileSearchQuery('');
   };
 
+  // Immediate cycle to next OS in sequence
+  const switchToNextVertical = () => {
+    setIsDesktopSwitcherOpen(false);
+    setIsMobileSwitcherOpen(false);
+    setDesktopSearchQuery('');
+    setMobileSearchQuery('');
+
+    const nextIdx = (AVAILABLE_VERTICALS.findIndex(v => v === activeVertical) + 1) % AVAILABLE_VERTICALS.length;
+    const nextId = AVAILABLE_VERTICALS[nextIdx];
+    const nextOS = OS_CATALOG.find(os => os.id === nextId) || OS_CATALOG[0];
+
+    onVerticalChange?.(nextOS.id);
+    onTabChange(nextOS.tabKey);
+  };
+
+  // Desktop: Single click opens dropdown with search; Double click switches to next OS
+  const handleSwitcherClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const now = Date.now();
+    const timeDiff = now - lastClickTimeRef.current;
+
+    if (timeDiff > 0 && timeDiff < 320) {
+      // ── DOUBLE CLICK DETECTED ──
+      if (clickTimerRef.current) {
+        clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
+      lastClickTimeRef.current = 0;
+      switchToNextVertical();
+    } else {
+      // ── FIRST CLICK: WAIT FOR POTENTIAL 2ND CLICK ──
+      lastClickTimeRef.current = now;
+      if (clickTimerRef.current) {
+        clearTimeout(clickTimerRef.current);
+      }
+      clickTimerRef.current = setTimeout(() => {
+        setIsDesktopSwitcherOpen(prev => !prev);
+        clickTimerRef.current = null;
+      }, 220);
+    }
+  };
+
+  // Explicit native double-click fallback
+  const handleSwitcherDoubleClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (clickTimerRef.current) {
+      clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+    lastClickTimeRef.current = 0;
+    switchToNextVertical();
+  };
+
+  // Mobile: Single tap opens search dropdown; Double tap switches to next OS
+  const handleMobileSwitcherTouch = (e: React.TouchEvent | React.MouseEvent) => {
+    const now = Date.now();
+    const timeDiff = now - lastTouchTimeRef.current;
+
+    if (timeDiff > 0 && timeDiff < 350) {
+      // Double tap on mobile
+      if (touchTimerRef.current) {
+        clearTimeout(touchTimerRef.current);
+        touchTimerRef.current = null;
+      }
+      lastTouchTimeRef.current = 0;
+      switchToNextVertical();
+      onCloseMobile();
+    } else {
+      lastTouchTimeRef.current = now;
+      if (touchTimerRef.current) {
+        clearTimeout(touchTimerRef.current);
+      }
+      touchTimerRef.current = setTimeout(() => {
+        setIsMobileSwitcherOpen(prev => !prev);
+        touchTimerRef.current = null;
+      }, 220);
+    }
+  };
+
   // Filter OS catalog by query
   const filterOSList = (query: string) => {
     if (!query.trim()) return OS_CATALOG;
@@ -350,33 +439,42 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
         } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
       >
-        {/* Top of Sidebar: Brand Squircle + Active Vertical Name */}
+        {/* Top of Sidebar: Brand Squircle + Active Vertical Name (Also Clickable as a Switcher!) */}
         <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
           {!isExpanded ? (
             <button
               type="button"
-              onClick={() => setIsExpanded(true)}
-              className="w-9 h-9 mx-auto rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900 flex items-center justify-center shrink-0 border border-teal-200/80 dark:border-teal-800/80 transition shadow-2xs cursor-pointer group"
-              title={`Expand Sidebar • ${currentVertical.displayName}`}
-              aria-label="Expand sidebar"
+              onClick={handleSwitcherClick}
+              onDoubleClick={handleSwitcherDoubleClick}
+              className={`w-9 h-9 mx-auto rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center shrink-0 border ${activeOSMeta.accentBorder} transition shadow-2xs cursor-pointer group active:scale-95`}
+              title={`${currentVertical.displayName} • Click: Search OS • 2x: Next OS`}
+              aria-label="Switch OS"
             >
-              <PanelLeftOpen className="w-4.5 h-4.5 text-teal-600 dark:text-teal-400" />
+              {activeOSMeta.icon("w-4.5 h-4.5")}
             </button>
           ) : (
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8.5 h-8.5 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  {getVerticalIcon(activeVertical, "w-4.5 h-4.5")}
+              {/* Clickable Brand Header: Single-click opens dropdown; Double-click cycles next OS */}
+              <button
+                type="button"
+                onClick={handleSwitcherClick}
+                onDoubleClick={handleSwitcherDoubleClick}
+                className="flex items-center gap-2 min-w-0 p-1 -ml-1 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition cursor-pointer text-left group select-none active:scale-98"
+                title={`${currentVertical.displayName} • Click: Search OS • Double-click: Next OS`}
+              >
+                <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform`}>
+                  {activeOSMeta.icon("w-4.5 h-4.5")}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate">
-                    {currentVertical.displayName}
+                  <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate flex items-center gap-1">
+                    <span>{currentVertical.displayName}</span>
+                    <ChevronsUpDown className="w-3 h-3 text-slate-400 opacity-60 group-hover:opacity-100 transition shrink-0" />
                   </div>
                   <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate leading-tight">
-                    {currentVertical.shortName}
+                    {currentVertical.shortName} • Switch OS
                   </div>
                 </div>
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -559,18 +657,27 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           {isDesktopSwitcherOpen && (
             <div
               className={`absolute bottom-full mb-2 ${
-                isExpanded ? 'left-2 right-2' : 'left-14 w-[300px]'
-              } bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl`}
+                isExpanded ? 'left-2 right-2' : 'left-[74px] bottom-0 w-[295px]'
+              } bg-white/95 dark:bg-[#0f172a]/95 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl flex flex-col max-h-[360px]`}
             >
               {/* Header + Search Input */}
-              <div className="pb-2 border-b border-slate-100 dark:border-slate-800/80 mb-2">
+              <div className="pb-2 border-b border-slate-100 dark:border-slate-800/80 mb-2 shrink-0">
                 <div className="flex items-center justify-between mb-1.5 px-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Switch Operating System
                   </span>
-                  <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
-                    4 Available
-                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      switchToNextVertical();
+                    }}
+                    className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center gap-1 transition cursor-pointer border border-amber-500/20 active:scale-95"
+                    title="Cycle to next OS (or double-click the switcher button)"
+                  >
+                    <span>Next OS (2x click)</span>
+                    <ArrowRight className="w-2.5 h-2.5" />
+                  </button>
                 </div>
 
                 <div className="relative">
@@ -596,7 +703,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </div>
 
               {/* OS List */}
-              <div className="space-y-1 max-h-[260px] overflow-y-auto [scrollbar-width:thin]">
+              <div className="space-y-1 overflow-y-auto [scrollbar-width:thin] flex-1">
                 {filteredDesktopOS.map((os) => {
                   const isCurrent = activeVertical === os.id;
                   return (
@@ -652,30 +759,34 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             </div>
           )}
 
-          {/* Searchable Dropdown Trigger Button */}
+          {/* Searchable Dropdown Trigger Button (Single-Click: Search Popover, Double-Click: Next OS) */}
           <button
             type="button"
-            onClick={() => setIsDesktopSwitcherOpen(!isDesktopSwitcherOpen)}
+            onClick={handleSwitcherClick}
+            onDoubleClick={handleSwitcherDoubleClick}
             className={`w-full flex items-center ${
-              isExpanded ? 'px-2.5 py-1.5' : 'justify-center p-1.5 w-9 h-9 mx-auto'
-            } rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} transition cursor-pointer group relative text-left border ${activeOSMeta.accentBorder}`}
-            title={`Switch OS • Current: ${activeOSMeta.name} (Click to open searchable OS menu)`}
+              isExpanded ? 'px-2.5 py-2' : 'justify-center p-1.5 w-9 h-9 mx-auto'
+            } rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} transition-all cursor-pointer group relative text-left border ${activeOSMeta.accentBorder} shadow-2xs hover:shadow-xs active:scale-[0.98] select-none`}
+            title={`Switch OS • Current: ${activeOSMeta.name} (Click to search • Double-click to cycle next)`}
           >
-            <div className={`w-7.5 h-7.5 rounded-lg ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center shrink-0 border ${activeOSMeta.accentBorder}`}>
+            <div className={`w-7.5 h-7.5 rounded-lg ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center shrink-0 border ${activeOSMeta.accentBorder} group-hover:scale-105 transition-transform`}>
               {activeOSMeta.icon("w-4 h-4")}
             </div>
 
             {isExpanded && (
               <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-bold truncate leading-tight text-slate-900 dark:text-white">
-                    {activeOSMeta.name}
+                  <div className="text-[11.5px] font-bold truncate leading-tight text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>{activeOSMeta.name}</span>
+                    <span className="text-[8.5px] font-bold px-1.5 py-0.2 rounded bg-white/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50">
+                      Switch
+                    </span>
                   </div>
-                  <div className="text-[9px] text-slate-400 truncate leading-tight">
-                    Search & Switch OS
+                  <div className="text-[9.5px] text-slate-400 dark:text-slate-500 truncate leading-tight mt-0.5">
+                    Click: Search • 2x: Next OS
                   </div>
                 </div>
-                <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition shrink-0 ml-1" />
+                <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition shrink-0 ml-1" />
               </div>
             )}
           </button>
@@ -705,7 +816,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
       </aside>
 
-      {/* Floating Drawer Sheet for Mobile */}
+      {/* Floating Drawer Sheet for Mobile & Tablets */}
       <aside
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -720,19 +831,25 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       >
         {/* Header */}
         <div className="h-14 sm:h-16 px-3.5 sm:px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleMobileSwitcherTouch}
+            className="flex items-center gap-2.5 text-left cursor-pointer active:scale-98 transition p-1 -ml-1 rounded-xl"
+            title="Tap: Search OS • Double-tap: Next OS"
+          >
             <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shadow-xs`}>
               {activeOSMeta.icon("w-4 h-4")}
             </div>
             <div>
-              <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white">
-                {activeOSMeta.name}
+              <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white flex items-center gap-1">
+                <span>{activeOSMeta.name}</span>
+                <ChevronsUpDown className="w-3 h-3 text-slate-400" />
               </div>
               <div className="text-[10px] text-slate-400">
-                {activeOSMeta.tagline}
+                Tap: Search • 2x: Next OS
               </div>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -749,22 +866,45 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2 sm:space-y-3 text-xs overscroll-contain">
           {/* Mobile OS Switcher Dropdown Accordion */}
           <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 p-2 space-y-2">
-            <button
-              type="button"
-              onClick={() => setIsMobileSwitcherOpen(!isMobileSwitcherOpen)}
-              className="w-full flex items-center justify-between text-left"
-            >
-              <div className="flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span className="font-bold text-[11px] text-slate-900 dark:text-white">
-                  Switch OS ({activeOSMeta.shortName})
-                </span>
-              </div>
-              <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
+            <div className="flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                onClick={handleMobileSwitcherTouch}
+                className="flex-1 flex items-center justify-between text-left p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-[0.98] transition cursor-pointer select-none"
+                title="Tap to search • Double tap to cycle next OS"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className={`w-7 h-7 rounded-lg ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shrink-0`}>
+                    {activeOSMeta.icon("w-3.5 h-3.5")}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                      {activeOSMeta.name}
+                    </div>
+                    <div className="text-[9.5px] text-slate-400 truncate">
+                      Tap: Search • 2x: Next OS
+                    </div>
+                  </div>
+                </div>
+                <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  switchToNextVertical();
+                  onCloseMobile();
+                }}
+                className="px-2 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 active:bg-amber-500/30 text-amber-700 dark:text-amber-400 text-[10px] font-bold shrink-0 border border-amber-500/20 active:scale-95 transition cursor-pointer"
+                title="Quick switch to next OS"
+              >
+                Next OS
+              </button>
+            </div>
 
             {isMobileSwitcherOpen && (
-              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 space-y-2">
+              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 space-y-2 animate-in fade-in duration-150">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
@@ -773,20 +913,20 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     value={mobileSearchQuery}
                     onChange={(e) => setMobileSearchQuery(e.target.value)}
                     placeholder="Search OS (dev, broker, clinic)..."
-                    className="w-full pl-8 pr-7 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1.5 focus:ring-teal-500"
                   />
                   {mobileSearchQuery && (
                     <button
                       type="button"
                       onClick={() => setMobileSearchQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   )}
                 </div>
 
-                <div className="space-y-1 max-h-48 overflow-y-auto">
+                <div className="space-y-1 max-h-52 overflow-y-auto [scrollbar-width:thin]">
                   {filteredMobileOS.map((os) => {
                     const isCurrent = activeVertical === os.id;
                     return (
@@ -797,20 +937,20 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                           handleSelectVertical(os);
                           onCloseMobile();
                         }}
-                        className={`w-full flex items-center justify-between p-1.5 rounded-lg text-left ${
+                        className={`w-full flex items-center justify-between p-2 rounded-lg text-left transition ${
                           isCurrent ? 'bg-white dark:bg-slate-800 font-bold shadow-2xs' : 'hover:bg-slate-100 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <div className={`w-6 h-6 rounded-md ${os.accentBg} ${os.accentText} flex items-center justify-center`}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className={`w-6.5 h-6.5 rounded-md ${os.accentBg} ${os.accentText} border ${os.accentBorder} flex items-center justify-center shrink-0`}>
                             {os.icon("w-3.5 h-3.5")}
                           </div>
-                          <div>
-                            <div className="text-xs font-semibold">{os.name}</div>
-                            <div className="text-[9px] text-slate-400">{os.tagline}</div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{os.name}</div>
+                            <div className="text-[9.5px] text-slate-400 truncate">{os.tagline}</div>
                           </div>
                         </div>
-                        {isCurrent && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                        {isCurrent && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 ml-1.5" />}
                       </button>
                     );
                   })}

@@ -23,6 +23,10 @@ import {
   ArrowLeft,
   Building2,
   ChevronDown,
+  ChevronsUpDown,
+  HardHat,
+  Scissors,
+  Stethoscope,
   Check,
   User,
   ShieldCheck,
@@ -81,6 +85,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   // Global branch context & subscription state
   const {
+    activeVertical,
+    setActiveVertical,
+    verticalConfig,
     branches,
     currentBranch,
     selectedBranchId,
@@ -92,6 +99,63 @@ export const Header: React.FC<HeaderProps> = ({
     isMultiBranch,
     terminology
   } = useBranch();
+
+  // Mobile Header OS Switcher: Single-click opens drawer, Double-click cycles next OS
+  const lastHeaderClickTimeRef = useRef<number>(0);
+  const headerClickTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const cycleToNextVertical = () => {
+    const sequence = ['developer_os', 'broker_os', 'dental', 'salon'] as const;
+    const currentIdx = sequence.indexOf(activeVertical as any);
+    const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % sequence.length : 0;
+    const nextId = sequence[nextIdx];
+    setActiveVertical(nextId);
+    onTabChange(nextId as TabType);
+  };
+
+  const handleHeaderOSClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = Date.now();
+    const diff = now - lastHeaderClickTimeRef.current;
+
+    if (diff > 0 && diff < 320) {
+      if (headerClickTimerRef.current) {
+        clearTimeout(headerClickTimerRef.current);
+        headerClickTimerRef.current = null;
+      }
+      lastHeaderClickTimeRef.current = 0;
+      cycleToNextVertical();
+    } else {
+      lastHeaderClickTimeRef.current = now;
+      if (headerClickTimerRef.current) {
+        clearTimeout(headerClickTimerRef.current);
+      }
+      headerClickTimerRef.current = setTimeout(() => {
+        setIsWorkspaceOpen(true);
+        headerClickTimerRef.current = null;
+      }, 220);
+    }
+  };
+
+  const handleHeaderOSDoubleClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (headerClickTimerRef.current) {
+      clearTimeout(headerClickTimerRef.current);
+      headerClickTimerRef.current = null;
+    }
+    lastHeaderClickTimeRef.current = 0;
+    cycleToNextVertical();
+  };
+
+  const getHeaderVerticalIcon = (verticalId: string, className = "w-3.5 h-3.5") => {
+    if (verticalId === 'salon') return <Scissors className={className} />;
+    if (verticalId === 'developer_os') return <HardHat className={className} />;
+    if (verticalId === 'broker_os') return <Building2 className={className} />;
+    if (verticalId === 'real_estate') return <Building2 className={className} />;
+    return <Stethoscope className={className} />;
+  };
 
   // Developer authorization verification: only authorized developers in development/demo environments
   const [isDevAuthorized, setIsDevAuthorized] = useState(false);
@@ -222,6 +286,23 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Home Dashboard"
             >
               <Home className="w-4 h-4" />
+            </button>
+
+            {/* Mobile & Tablet OS Switcher Pill (Single tap: opens switcher drawer, Double tap: cycles next OS) */}
+            <button
+              type="button"
+              onClick={handleHeaderOSClick}
+              onDoubleClick={handleHeaderOSDoubleClick}
+              className="lg:hidden flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer active:scale-95 shrink-0 select-none"
+              title={`${verticalConfig.displayName} • Tap: Open Switcher • Double tap: Next OS`}
+            >
+              <div className="w-4 h-4 rounded flex items-center justify-center shrink-0 text-teal-600 dark:text-teal-400">
+                {getHeaderVerticalIcon(activeVertical, "w-3.5 h-3.5")}
+              </div>
+              <span className="text-[11px] font-bold truncate max-w-[85px] sm:max-w-none">
+                {verticalConfig.shortName}
+              </span>
+              <ChevronsUpDown className="w-3 h-3 text-slate-400 shrink-0" />
             </button>
 
             {/* Desktop Mac Dock Navigation Tabs (Chats, Automate, Connectors, Segments, Templates, Broadcast, Suggestions) */}

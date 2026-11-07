@@ -191,3 +191,4 @@ export const brokerConfig: VerticalConfig = {
     label: 'Real Estate Brokerage Operations'
   }
 };
+

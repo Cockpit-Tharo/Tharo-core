@@ -184,3 +184,4 @@ export const developerConfig: VerticalConfig = {
     label: 'Real Estate Developer Operations'
   }
 };
+
