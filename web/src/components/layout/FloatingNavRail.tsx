@@ -13,9 +13,13 @@ import {
   Stethoscope,
   Scissors,
   Building2,
-  Shuffle,
+  HardHat,
+  Search,
+  ChevronsUpDown,
+  Check,
   Terminal,
-  ChevronDown
+  ChevronDown,
+  Layers
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -32,6 +36,10 @@ interface FloatingNavRailProps {
   onSalonSubTabChange?: (subTab: string) => void;
   realEstateSubTab?: string;
   onRealEstateSubTabChange?: (subTab: string) => void;
+  developerSubTab?: string;
+  onDeveloperSubTabChange?: (subTab: string) => void;
+  brokerSubTab?: string;
+  onBrokerSubTabChange?: (subTab: string) => void;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -39,8 +47,84 @@ interface FloatingNavRailProps {
   onOpenSystemLogs?: () => void;
 }
 
+interface OSDefinition {
+  id: IndustryVerticalId;
+  tabKey: TabType;
+  name: string;
+  shortName: string;
+  tagline: string;
+  badge?: string;
+  accentBg: string;
+  accentBorder: string;
+  accentText: string;
+  accentBadge: string;
+  icon: (cls?: string) => React.ReactNode;
+  keywords: string[];
+}
+
+const OS_CATALOG: OSDefinition[] = [
+  {
+    id: 'developer_os',
+    tabKey: 'developer_os',
+    name: 'Developer OS',
+    shortName: 'Developer',
+    tagline: 'Real Estate Developers, Builders & Infrastructure',
+    badge: 'Builder',
+    accentBg: 'bg-blue-500/10 hover:bg-blue-500/20',
+    accentBorder: 'border-blue-500/30',
+    accentText: 'text-blue-600 dark:text-blue-400',
+    accentBadge: 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200/60',
+    icon: (cls = "w-4 h-4") => <HardHat className={cls} />,
+    keywords: ['developer', 'builder', 'infrastructure', 'projects', 'towers', 'inventory', 'construction', 'rera', 'fsi', 'stacking', 'cost sheet', 'gdv', 'society', 'land']
+  },
+  {
+    id: 'broker_os',
+    tabKey: 'broker_os',
+    name: 'Broker OS',
+    shortName: 'Broker',
+    tagline: 'Real Estate Brokerage, Agencies & Mandates',
+    badge: 'Agency',
+    accentBg: 'bg-amber-500/10 hover:bg-amber-500/20',
+    accentBorder: 'border-amber-500/30',
+    accentText: 'text-amber-600 dark:text-amber-400',
+    accentBadge: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/60',
+    icon: (cls = "w-4 h-4") => <Building2 className={cls} />,
+    keywords: ['broker', 'brokerage', 'agency', 'realty', 'listings', 'resale', 'buyers', 'tenants', 'viewing', 'site visit', 'commissions', 'splits', 'rental', 'portals', 'mandate']
+  },
+  {
+    id: 'dental',
+    tabKey: 'dental',
+    name: 'Clinic OS',
+    shortName: 'Clinic',
+    tagline: 'Dental Clinics, Practices & Healthcare Chains',
+    badge: 'Healthcare',
+    accentBg: 'bg-teal-500/10 hover:bg-teal-500/20',
+    accentBorder: 'border-teal-500/30',
+    accentText: 'text-teal-600 dark:text-teal-400',
+    accentBadge: 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border-teal-200/60',
+    icon: (cls = "w-4 h-4") => <Stethoscope className={cls} />,
+    keywords: ['dental', 'clinic', 'healthcare', 'dentist', 'teeth', 'odontogram', 'doctor', 'emr', 'prescriptions', 'patients', 'appointments']
+  },
+  {
+    id: 'salon',
+    tabKey: 'salon',
+    name: 'Salon OS',
+    shortName: 'Salon',
+    tagline: 'Salons, Spas & Aesthetic Wellness Chains',
+    badge: 'Wellness',
+    accentBg: 'bg-rose-500/10 hover:bg-rose-500/20',
+    accentBorder: 'border-rose-500/30',
+    accentText: 'text-rose-600 dark:text-rose-400',
+    accentBadge: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200/60',
+    icon: (cls = "w-4 h-4") => <Scissors className={cls} />,
+    keywords: ['salon', 'spa', 'beauty', 'hair', 'barber', 'stylist', 'wellness', 'aesthetics', 'chair', 'treatment']
+  }
+];
+
 const getVerticalIcon = (verticalId: string, className = "w-5 h-5") => {
   if (verticalId === 'salon') return <Scissors className={className} />;
+  if (verticalId === 'developer_os') return <HardHat className={className} />;
+  if (verticalId === 'broker_os') return <Building2 className={className} />;
   if (verticalId === 'real_estate') return <Building2 className={className} />;
   return <Stethoscope className={className} />;
 };
@@ -59,6 +143,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onSalonSubTabChange,
   realEstateSubTab = 'dashboard',
   onRealEstateSubTabChange,
+  developerSubTab = 'dashboard',
+  onDeveloperSubTabChange,
+  brokerSubTab = 'dashboard',
+  onBrokerSubTabChange,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -70,12 +158,21 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const [hasMoreBelow, setHasMoreBelow] = useState(false);
   const [hasMoreAbove, setHasMoreAbove] = useState(false);
 
+  // Searchable Dropdown State
+  const [isDesktopSwitcherOpen, setIsDesktopSwitcherOpen] = useState(false);
+  const [isMobileSwitcherOpen, setIsMobileSwitcherOpen] = useState(false);
+  const [desktopSearchQuery, setDesktopSearchQuery] = useState('');
+  const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+
+  const desktopDropdownRef = useRef<HTMLDivElement>(null);
+  const desktopSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+
   const currentVertical = getVerticalConfig(activeVertical);
   const currentPages = currentVertical.navPages;
 
-  const nextVerticalIndex = (AVAILABLE_VERTICALS.findIndex(v => v === activeVertical) + 1) % AVAILABLE_VERTICALS.length;
-  const nextVerticalId = AVAILABLE_VERTICALS[nextVerticalIndex];
-  const nextVertical = getVerticalConfig(nextVerticalId);
+  // Active OS Info
+  const activeOSMeta = OS_CATALOG.find(os => os.id === activeVertical) || OS_CATALOG[2];
 
   const checkScroll = () => {
     const el = desktopScrollRef.current;
@@ -99,6 +196,53 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       window.removeEventListener('resize', checkScroll);
     };
   }, [currentPages, isExpanded, activeVertical]);
+
+  // Click outside to close desktop dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (desktopDropdownRef.current && !desktopDropdownRef.current.contains(e.target as Node)) {
+        setIsDesktopSwitcherOpen(false);
+        setDesktopSearchQuery('');
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsDesktopSwitcherOpen(false);
+        setIsMobileSwitcherOpen(false);
+        setDesktopSearchQuery('');
+        setMobileSearchQuery('');
+      }
+    };
+
+    if (isDesktopSwitcherOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDesktopSwitcherOpen]);
+
+  // Auto-focus search input when opening switcher
+  useEffect(() => {
+    if (isDesktopSwitcherOpen) {
+      const timer = setTimeout(() => {
+        desktopSearchInputRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isDesktopSwitcherOpen]);
+
+  useEffect(() => {
+    if (isMobileSwitcherOpen) {
+      const timer = setTimeout(() => {
+        mobileSearchInputRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isMobileSwitcherOpen]);
 
   // Lock body scroll when mobile drawer is open
   useEffect(() => {
@@ -138,6 +282,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     onTabChange(currentVertical.tabKey);
     if (activeVertical === 'salon') {
       onSalonSubTabChange?.(pageId);
+    } else if (activeVertical === 'developer_os') {
+      onDeveloperSubTabChange?.(pageId);
+    } else if (activeVertical === 'broker_os') {
+      onBrokerSubTabChange?.(pageId);
     } else if (activeVertical === 'real_estate') {
       onRealEstateSubTabChange?.(pageId);
     } else {
@@ -149,16 +297,42 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     if (activeVertical === 'salon') {
       return activeTab === 'salon' && salonSubTab === pageId;
     }
+    if (activeVertical === 'developer_os') {
+      return activeTab === 'developer_os' && developerSubTab === pageId;
+    }
+    if (activeVertical === 'broker_os') {
+      return activeTab === 'broker_os' && brokerSubTab === pageId;
+    }
     if (activeVertical === 'real_estate') {
       return activeTab === 'real_estate' && realEstateSubTab === pageId;
     }
     return activeTab === 'dental' && dentalSubTab === pageId;
   };
 
-  const handleToggleVertical = () => {
-    onVerticalChange?.(nextVertical.id);
-    onTabChange(nextVertical.tabKey);
+  const handleSelectVertical = (targetOS: OSDefinition) => {
+    onVerticalChange?.(targetOS.id);
+    onTabChange(targetOS.tabKey);
+    setIsDesktopSwitcherOpen(false);
+    setIsMobileSwitcherOpen(false);
+    setDesktopSearchQuery('');
+    setMobileSearchQuery('');
   };
+
+  // Filter OS catalog by query
+  const filterOSList = (query: string) => {
+    if (!query.trim()) return OS_CATALOG;
+    const q = query.toLowerCase().trim();
+    return OS_CATALOG.filter(os =>
+      os.name.toLowerCase().includes(q) ||
+      os.shortName.toLowerCase().includes(q) ||
+      os.id.toLowerCase().includes(q) ||
+      os.tagline.toLowerCase().includes(q) ||
+      os.keywords.some(k => k.includes(q))
+    );
+  };
+
+  const filteredDesktopOS = filterOSList(desktopSearchQuery);
+  const filteredMobileOS = filterOSList(mobileSearchQuery);
 
   return (
     <>
@@ -174,7 +348,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
       <aside
         className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 mr-3 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
           isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
-        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative overflow-hidden`}
+        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
       >
         {/* Top of Sidebar: Brand Squircle + Active Vertical Name */}
         <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
@@ -380,26 +554,128 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* Bottom Switcher & Theme Control */}
-        <div className="p-2 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
-          {/* Vertical Switcher Button */}
+        <div ref={desktopDropdownRef} className="p-2 shrink-0 border-t border-slate-100 dark:border-slate-800/80 space-y-1 relative">
+          {/* SEARCHABLE OS SWITCHER DROPDOWN POPOVER (Floats Upwards) */}
+          {isDesktopSwitcherOpen && (
+            <div
+              className={`absolute bottom-full mb-2 ${
+                isExpanded ? 'left-2 right-2' : 'left-14 w-[300px]'
+              } bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl`}
+            >
+              {/* Header + Search Input */}
+              <div className="pb-2 border-b border-slate-100 dark:border-slate-800/80 mb-2">
+                <div className="flex items-center justify-between mb-1.5 px-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Switch Operating System
+                  </span>
+                  <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                    4 Available
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    ref={desktopSearchInputRef}
+                    type="text"
+                    value={desktopSearchQuery}
+                    onChange={(e) => setDesktopSearchQuery(e.target.value)}
+                    placeholder="Search OS (dev, broker, clinic)..."
+                    className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1.5 focus:ring-teal-500 transition"
+                  />
+                  {desktopSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setDesktopSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* OS List */}
+              <div className="space-y-1 max-h-[260px] overflow-y-auto [scrollbar-width:thin]">
+                {filteredDesktopOS.map((os) => {
+                  const isCurrent = activeVertical === os.id;
+                  return (
+                    <button
+                      key={os.id}
+                      type="button"
+                      onClick={() => handleSelectVertical(os)}
+                      className={`w-full flex items-center justify-between p-2 rounded-xl transition cursor-pointer text-left group ${
+                        isCurrent
+                          ? 'bg-slate-100 dark:bg-slate-800/90 font-bold shadow-2xs'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-8 h-8 rounded-xl ${os.accentBg} ${os.accentText} border ${os.accentBorder} flex items-center justify-center shrink-0`}>
+                          {os.icon("w-4 h-4")}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {os.name}
+                            </span>
+                            {os.badge && (
+                              <span className={`text-[8.5px] font-semibold px-1 py-0.2 rounded ${os.accentBadge}`}>
+                                {os.badge}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[170px]">
+                            {os.tagline}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isCurrent ? (
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 ml-1.5" />
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400 opacity-0 group-hover:opacity-100 transition mr-1">
+                          Switch
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {filteredDesktopOS.length === 0 && (
+                  <div className="py-4 text-center text-xs text-slate-400">
+                    No OS found matching "{desktopSearchQuery}"
+                    <div className="text-[10px] text-slate-500 mt-1">Try "dev", "broker", "clinic", or "salon"</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Searchable Dropdown Trigger Button */}
           <button
             type="button"
-            onClick={handleToggleVertical}
+            onClick={() => setIsDesktopSwitcherOpen(!isDesktopSwitcherOpen)}
             className={`w-full flex items-center ${
               isExpanded ? 'px-2.5 py-1.5' : 'justify-center p-1.5 w-9 h-9 mx-auto'
-            } rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 transition cursor-pointer group relative text-left`}
-            title={`Switch Vertical • Current: ${currentVertical.displayName} (Click to switch to ${nextVertical.displayName})`}
+            } rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} transition cursor-pointer group relative text-left border ${activeOSMeta.accentBorder}`}
+            title={`Switch OS • Current: ${activeOSMeta.name} (Click to open searchable OS menu)`}
           >
-            <div className="w-7.5 h-7.5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
-              <Shuffle className="w-3.5 h-3.5" />
+            <div className={`w-7.5 h-7.5 rounded-lg ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center shrink-0 border ${activeOSMeta.accentBorder}`}>
+              {activeOSMeta.icon("w-4 h-4")}
             </div>
 
             {isExpanded && (
-              <div className="ml-2 flex-1 min-w-0">
-                <div className="text-[11px] font-bold truncate leading-tight">Switch Vertical</div>
-                <div className="text-[9px] text-amber-600/80 dark:text-amber-400/80 truncate leading-tight">
-                  Current: {currentVertical.shortName}
+              <div className="ml-2 flex-1 min-w-0 flex items-center justify-between">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold truncate leading-tight text-slate-900 dark:text-white">
+                    {activeOSMeta.name}
+                  </div>
+                  <div className="text-[9px] text-slate-400 truncate leading-tight">
+                    Search & Switch OS
+                  </div>
                 </div>
+                <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition shrink-0 ml-1" />
               </div>
             )}
           </button>
@@ -429,7 +705,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
       </aside>
 
-      {/* Floating Drawer Sheet: Rectangular with small curved corners & fluid translateX */}
+      {/* Floating Drawer Sheet for Mobile */}
       <aside
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -445,12 +721,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         {/* Header */}
         <div className="h-14 sm:h-16 px-3.5 sm:px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
           <div className="flex items-center gap-2.5">
-            <div className="w-8.5 h-8.5 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
-              {getVerticalIcon(activeVertical, "w-4 h-4")}
+            <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shadow-xs`}>
+              {activeOSMeta.icon("w-4 h-4")}
             </div>
             <div>
               <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white">
-                {currentVertical.displayName}
+                {activeOSMeta.name}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {activeOSMeta.tagline}
               </div>
             </div>
           </div>
@@ -468,18 +747,80 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
         {/* Scrollable Navigation Body */}
         <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2 sm:space-y-3 text-xs overscroll-contain">
-          <div className="flex items-center justify-between px-2">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {currentVertical.navGroupTitle}
-            </span>
+          {/* Mobile OS Switcher Dropdown Accordion */}
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 p-2 space-y-2">
             <button
               type="button"
-              onClick={handleToggleVertical}
-              className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-lg"
+              onClick={() => setIsMobileSwitcherOpen(!isMobileSwitcherOpen)}
+              className="w-full flex items-center justify-between text-left"
             >
-              <Shuffle className="w-3 h-3" />
-              <span>Switch to {nextVertical.shortName}</span>
+              <div className="flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span className="font-bold text-[11px] text-slate-900 dark:text-white">
+                  Switch OS ({activeOSMeta.shortName})
+                </span>
+              </div>
+              <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
             </button>
+
+            {isMobileSwitcherOpen && (
+              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    ref={mobileSearchInputRef}
+                    type="text"
+                    value={mobileSearchQuery}
+                    onChange={(e) => setMobileSearchQuery(e.target.value)}
+                    placeholder="Search OS (dev, broker, clinic)..."
+                    className="w-full pl-8 pr-7 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  />
+                  {mobileSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1 max-h-48 overflow-y-auto">
+                  {filteredMobileOS.map((os) => {
+                    const isCurrent = activeVertical === os.id;
+                    return (
+                      <button
+                        key={os.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectVertical(os);
+                          onCloseMobile();
+                        }}
+                        className={`w-full flex items-center justify-between p-1.5 rounded-lg text-left ${
+                          isCurrent ? 'bg-white dark:bg-slate-800 font-bold shadow-2xs' : 'hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <div className={`w-6 h-6 rounded-md ${os.accentBg} ${os.accentText} flex items-center justify-center`}>
+                            {os.icon("w-3.5 h-3.5")}
+                          </div>
+                          <div>
+                            <div className="text-xs font-semibold">{os.name}</div>
+                            <div className="text-[9px] text-slate-400">{os.tagline}</div>
+                          </div>
+                        </div>
+                        {isCurrent && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {currentVertical.navGroupTitle}
           </div>
 
           {currentPages.map((page) => {

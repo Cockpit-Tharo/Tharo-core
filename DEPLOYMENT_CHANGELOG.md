@@ -1094,6 +1094,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 51. Sovereign Developer OS & Broker OS Architecture with Searchable Dropdown Switcher & Clean Full-Height Rendering
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 07 November 2026
+* **What was added**:
+  * **Architectural Separation into 2 Sovereign Systems**:
+    * **Developer OS (`developer_os`)**: Dedicated operating system for real estate developers, builders, and infrastructure enterprises. Features 11 specialized subtabs: Developer Cockpit (`dashboard`), Master Projects & Towers (`projects`), Unit Stacking Grid & Dynamic Cost Sheets (`inventory`), Buyer Inquiries & Expression of Interest (`leads`), Bookings & Allotments (`deals`), Civil Construction Milestones & Key Handover (`construction`), Channel Partner Sourcing Network (`channel_partners`), Society Redevelopment & Section 79A FSI (`society_land`), Launch Ads & Campaigns (`marketing`), RERA / DLD Escrow Deal Room (`deal_room`), and Pipo AI Absorption Engine (`intelligence`).
+    * **Broker OS (`broker_os`)**: Dedicated operating system for real estate brokers, agencies, property consultants, and leasing managers. Features 10 specialized subtabs: Brokerage Cockpit (`dashboard`), Market Listings & Verified Seller Mandates (`properties`), Buyers & Tenants CRM with AI Matching (`leads`), Deals & Negotiations Kanban (`deals`), Site Viewing Tours & Chauffeur Logistics (`site_visits`), Agent Commissions & Split Waterfalls (`commissions`), Rental & Lease Management (`rental_mgmt`), Portal Syndication & Ads (`marketing`), Brokerage KYC & Legal Deal Room (`deal_room`), and Pipo AI Closer Copilot (`intelligence`).
+  * **Complete Removal of Real Estate Upper Bar**:
+    * Eliminated the internal `<header>` bar from Real Estate views, removing the back button, mode switcher pills (`Brokerage OS | Developer OS | Property Mgmt | Redevelopment & Land`), clinic branch badges, and demo load button.
+    * Both Developer OS and Broker OS now render full-height directly into the main Bento grid container, achieving identical aesthetic consistency with Clinic OS and Salon OS.
+  * **Searchable Dropdown OS Switcher**:
+    * Converted the sequential cycle switcher in `FloatingNavRail.tsx` into a searchable dropdown popover with an auto-focused search filter (`Search operating systems (e.g. dev, broker)...`).
+    * Instantly filters across all 4 sovereign operating systems (`Developer OS`, `Broker OS`, `Clinic OS`, `Salon OS`) by name, short name, vertical ID, tagline, and semantic keywords.
+    * Allows engineers and users to switch to any operating system in a single click with keyboard navigation (`Escape` to close, click outside to close).
+    * Implemented corresponding searchable picker inside the mobile slide-out navigation drawer.
+  * **Vertical Configuration & Type Registry**:
+    * Authored `web/src/config/verticals/developerConfig.tsx` and `web/src/config/verticals/brokerConfig.tsx` with dedicated roles, branches, staff, terminology, and permissions.
+    * Updated `web/src/config/verticals/index.ts` registering `developer_os` and `broker_os` in `AVAILABLE_VERTICALS` and `VERTICAL_REGISTRY`.
+    * Updated `web/src/types/index.ts` and `web/src/app/page.tsx` with unified subtab state hydration, storage synchronization, and back-navigation stacks.
+* **Why it was added**:
+  * Developers and brokers operate fundamentally different businesses. Developers manage construction, civil milestones, FSI, towers, stacking grids, channel partner networks, and escrow accounts. Brokers manage resale market listings, buyer demands, accompanied viewing logistics, 50/50 commission splits, and portal syndications. Conflating both into one cluttered screen created severe operational confusion.
+  * The previous cycling switch button forced engineers to click repeatedly through a linear queue to reach a specific vertical. A searchable dropdown provides instant 1-click access.
+* **Decision Rationale**:
+  * Decoupling into two independent operating system tabs (`developer_os` and `broker_os`) preserves clean separation of concerns while sharing backend microservices and maintaining identical UI consistency.
+  * Removing the inner upper header bar maximizes usable screen height, eliminating redundant navigation bars and aligning Real Estate with Clinic OS and Salon OS design standards.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

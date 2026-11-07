@@ -1267,3 +1267,4 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
     </div>
   );
 };
+
