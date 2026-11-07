@@ -6,11 +6,56 @@ export interface IRealEstatePhase {
   totalFloors: number;
   unitsCount: number;
   completionTarget: string;
+  wing?: string;
+  elevationProfile?: string;
+  towerAmenities?: string[];
+}
+
+export interface IProximityItem {
+  category: 'Transit' | 'Airport' | 'Highway' | 'Education' | 'Healthcare' | 'Business' | 'Leisure';
+  name: string;
+  distance: string;
+  durationMins?: number;
+}
+
+export interface IEnvironmentalContext {
+  naturalViews: string[];
+  waterBodiesDistance?: string;
+  greeneryPercentage?: number;
+  airQualityIndex?: string;
+}
+
+export interface IDeveloperContext {
+  brandName: string;
+  experienceYears?: number;
+  totalDeliveredSqFt?: string;
+  pastProjectsCount?: number;
+  reraRegistrationNumber?: string;
+  developerStory?: string;
+  relatedProjects?: Array<{
+    name: string;
+    city: string;
+    startingPrice: string;
+    status: string;
+  }>;
+}
+
+export interface IMasterAssets {
+  masterLayoutPlanUrl?: string;
+  sharedAmenities: Array<{
+    title: string;
+    description?: string;
+    category?: 'Wellness' | 'Sports' | 'Social' | 'Eco' | 'Leisure' | 'Lifestyle';
+  }>;
+  sitePhotos: string[];
+  videoWalkthroughUrl?: string;
+  virtualTour360Url?: string;
 }
 
 export interface IRealEstateProject extends Document {
   tenantId: string;
   name: string;
+  slug: string;
   projectCode: string;
   developerName: string;
   country: 'AE' | 'IN' | 'GLOBAL';
@@ -29,6 +74,15 @@ export interface IRealEstateProject extends Document {
   projectedProfitMargin: number;
   phases: IRealEstatePhase[];
   heroImage?: string;
+  locationCoordinates?: {
+    lat: number;
+    lng: number;
+  };
+  neighborhoodProfile?: string;
+  proximityMatrix?: IProximityItem[];
+  environmentalContext?: IEnvironmentalContext;
+  developerContext?: IDeveloperContext;
+  masterAssets?: IMasterAssets;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,7 +93,24 @@ const RealEstatePhaseSchema = new Schema<IRealEstatePhase>(
     towerName: { type: String, required: true },
     totalFloors: { type: Number, default: 20 },
     unitsCount: { type: Number, default: 80 },
-    completionTarget: { type: String, required: true }
+    completionTarget: { type: String, required: true },
+    wing: { type: String },
+    elevationProfile: { type: String },
+    towerAmenities: [{ type: String }]
+  },
+  { _id: false }
+);
+
+const ProximityItemSchema = new Schema<IProximityItem>(
+  {
+    category: {
+      type: String,
+      enum: ['Transit', 'Airport', 'Highway', 'Education', 'Healthcare', 'Business', 'Leisure'],
+      required: true
+    },
+    name: { type: String, required: true },
+    distance: { type: String, required: true },
+    durationMins: { type: Number }
   },
   { _id: false }
 );
@@ -48,6 +119,7 @@ const RealEstateProjectSchema = new Schema<IRealEstateProject>(
   {
     tenantId: { type: String, required: true, index: true },
     name: { type: String, required: true, trim: true },
+    slug: { type: String, trim: true, index: true },
     projectCode: { type: String, required: true, trim: true, index: true },
     developerName: { type: String, required: true },
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
@@ -73,7 +145,48 @@ const RealEstateProjectSchema = new Schema<IRealEstateProject>(
     estimatedConstructionCost: { type: Number, required: true },
     projectedProfitMargin: { type: Number, required: true },
     phases: [RealEstatePhaseSchema],
-    heroImage: { type: String }
+    heroImage: { type: String },
+    locationCoordinates: {
+      lat: { type: Number },
+      lng: { type: Number }
+    },
+    neighborhoodProfile: { type: String },
+    proximityMatrix: [ProximityItemSchema],
+    environmentalContext: {
+      naturalViews: [{ type: String }],
+      waterBodiesDistance: { type: String },
+      greeneryPercentage: { type: Number },
+      airQualityIndex: { type: String }
+    },
+    developerContext: {
+      brandName: { type: String },
+      experienceYears: { type: Number },
+      totalDeliveredSqFt: { type: String },
+      pastProjectsCount: { type: Number },
+      reraRegistrationNumber: { type: String },
+      developerStory: { type: String },
+      relatedProjects: [
+        {
+          name: { type: String },
+          city: { type: String },
+          startingPrice: { type: String },
+          status: { type: String }
+        }
+      ]
+    },
+    masterAssets: {
+      masterLayoutPlanUrl: { type: String },
+      sharedAmenities: [
+        {
+          title: { type: String },
+          description: { type: String },
+          category: { type: String, enum: ['Wellness', 'Sports', 'Social', 'Eco', 'Leisure', 'Lifestyle'] }
+        }
+      ],
+      sitePhotos: [{ type: String }],
+      videoWalkthroughUrl: { type: String },
+      virtualTour360Url: { type: String }
+    }
   },
   { timestamps: true }
 );

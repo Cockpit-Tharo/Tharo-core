@@ -79,10 +79,52 @@ export interface RealEstateProperty {
   updatedAt: string;
 }
 
+export interface IProximityItem {
+  category: 'Transit' | 'Airport' | 'Highway' | 'Education' | 'Healthcare' | 'Business' | 'Leisure';
+  name: string;
+  distance: string;
+  durationMins?: number;
+}
+
+export interface IEnvironmentalContext {
+  naturalViews: string[];
+  waterBodiesDistance?: string;
+  greeneryPercentage?: number;
+  airQualityIndex?: string;
+}
+
+export interface IDeveloperContext {
+  brandName: string;
+  experienceYears?: number;
+  totalDeliveredSqFt?: string;
+  pastProjectsCount?: number;
+  reraRegistrationNumber?: string;
+  developerStory?: string;
+  relatedProjects?: Array<{
+    name: string;
+    city: string;
+    startingPrice: string;
+    status: string;
+  }>;
+}
+
+export interface IMasterAssets {
+  masterLayoutPlanUrl?: string;
+  sharedAmenities: Array<{
+    title: string;
+    description?: string;
+    category?: 'Wellness' | 'Sports' | 'Social' | 'Eco';
+  }>;
+  sitePhotos: string[];
+  videoWalkthroughUrl?: string;
+  virtualTour360Url?: string;
+}
+
 export interface RealEstateProject {
   _id: string;
   tenantId: string;
   name: string;
+  slug?: string;
   projectCode: string;
   developerName: string;
   country: CountryCode;
@@ -105,26 +147,105 @@ export interface RealEstateProject {
     totalFloors: number;
     unitsCount: number;
     completionTarget: string;
+    wing?: string;
+    elevationProfile?: string;
+    towerAmenities?: string[];
   }[];
   heroImage?: string;
+  locationCoordinates?: {
+    lat: number;
+    lng: number;
+  };
+  neighborhoodProfile?: string;
+  proximityMatrix?: IProximityItem[];
+  environmentalContext?: IEnvironmentalContext;
+  developerContext?: IDeveloperContext;
+  masterAssets?: IMasterAssets;
   createdAt: string;
   updatedAt: string;
 }
 
 export type UnitStatus = 'Available' | 'Held' | 'Reserved' | 'Booked' | 'Sold';
 
+export interface IVastuDetails {
+  isCompliant: boolean;
+  complianceScore: number; // 0 to 100
+  entranceFacing: string;
+  kitchenPlacement: string;
+  masterBedroomPlacement: string;
+  summary: string;
+}
+
+export interface IArchitecturalSpec {
+  spaceName: string;
+  dimensions: string;
+  flooring: string;
+  fixtures?: string;
+}
+
+export interface IUnitAssets {
+  heroImage: string;
+  galleryImages: string[];
+  floorPlanUrl: string;
+  interiorRenders: string[];
+  virtualTourUrl?: string;
+  architecturalSpecs: IArchitecturalSpec[];
+}
+
+export interface IComparativeInsights {
+  priceDiffPercent: number; // e.g. -4.2
+  carpetEfficiencyPercent: number; // e.g. 82
+  floorPremiumTag: string;
+  vastuRank: string;
+}
+
+export interface IPricingDetails {
+  baseRatePerSqFt: number;
+  floorRisePerSqFt: number;
+  plcCharge: number;
+  carParkingCost: number;
+  clubhouseCharges: number;
+  statutoryLevies: {
+    stampDuty: number;
+    registration: number;
+    gst: number;
+    oqoodOrDld?: number;
+  };
+  allInclusiveAgreementValue: number;
+  currency: 'AED' | 'INR';
+  estimatedMonthlyEmi?: number;
+  paymentMilestones?: Array<{
+    milestone: string;
+    percentage: number;
+    amount: number;
+  }>;
+}
+
+export interface ISalesContact {
+  agentName: string;
+  agentPhone: string;
+  agentEmail?: string;
+  agentTitle?: string;
+  agentAvatar?: string;
+}
+
 export interface RealEstateUnit {
   _id: string;
   tenantId: string;
   projectId: string;
   projectName: string;
+  projectSlug?: string;
   unitNumber: string;
+  slug?: string;
   tower: string;
   floor: number;
   unitType: '1BHK' | '2BHK' | '3BHK' | '4BHK' | 'Penthouse' | 'Office Suite' | 'Retail Shop';
   carpetAreaSqFt: number;
   superBuiltUpSqFt: number;
+  balconyAreaSqFt?: number;
+  orientation?: string;
   facing: 'North' | 'East' | 'West' | 'South' | 'Park Facing' | 'Sea View' | 'Burj Khalifa View';
+  scenicViews?: string[];
   baseRatePerSqFt: number;
   floorRisePerSqFt: number;
   plcCharge: number; // Preferential Location Charge
@@ -135,8 +256,19 @@ export interface RealEstateUnit {
   heldByBuyerName?: string;
   heldByAgentName?: string;
   holdExpiresAt?: string;
+  vastu?: IVastuDetails;
+  comparativeInsights?: IComparativeInsights;
+  pricingDetails?: IPricingDetails;
+  assets?: IUnitAssets;
+  salesContact?: ISalesContact;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PublicMicroListingData {
+  unit: RealEstateUnit;
+  project: RealEstateProject;
+  similarUnits?: RealEstateUnit[];
 }
 
 export interface CostSheetBreakdown {

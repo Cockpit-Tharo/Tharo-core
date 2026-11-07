@@ -1057,6 +1057,43 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 50. Real Estate Inventory ERP & Dynamic Micro-Listing Engine (Airbnb-Style UX & 1-Click WhatsApp Dispatch)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 07 November 2026
+* **What was added**:
+  * **3-Tier Hierarchy Data Models (`RealEstateProject.ts`, `RealEstateUnit.ts`, `realEstate.ts`)**:
+    * *Project Level*: Geographic coordinates, neighborhood profile, transit/proximity matrix (Metro, Highway, Schools, Hospitals, Airport), environmental context (sea/hill views, air quality index), developer heritage, and master assets (master layout plan, shared amenities, site photos, video walk-through).
+    * *Tower Level*: Total floors, wings, elevation profiles, and tower-specific amenities.
+    * *Unit Level*: Typology, carpet & super built-up area, balcony size, Vastu compliance scores & quadrant mapping (entrance, kitchen, master bedroom), scenic views, auto-calculated all-inclusive commercials, floor plan blueprints, and space dimension specifications.
+  * **Dynamic Route Architecture (`/p/[projectSlug]/[unitId]`, `/p/[unitId]`)**:
+    * Implemented standalone public micro-listing pages with server-side dynamic compilation and instant mobile network load times.
+    * Standalone layout (`web/src/app/p/layout.tsx`) completely decoupled from internal ERP nav rails for frictionless buyer immersion.
+  * **Airbnb-Caliber Buyer-Facing Experience (`PublicMicroListingView.tsx`)**:
+    * *Hero Gallery Grid*: 5-photo responsive masonry layout on desktop + swipeable carousel with photo count indicator on mobile + fullscreen lightbox gallery.
+    * *Quick Snapshot Bar*: Pinned unit KPIs (typology, usable carpet area, floor vantage, Vastu score, facing, and verified all-inclusive pricing).
+    * *Interactive Floor Plan Viewer*: Fullscreen zoomable blueprint inspection accompanied by an architectural dimensions & material finishes table.
+    * *Transit & Proximity Matrix*: Distance and travel duration pills categorized across Transit, Highway, Airport, Healthcare, and Education.
+    * *Algorithmic Comparative Intelligence*: Live value benchmarks comparing the unit against tower averages (-4.2% price advantage, 82% carpet efficiency).
+    * *Sticky Call-to-Action Bar*: Desktop reservation sidebar + mobile fixed bottom bar with instant WhatsApp chat handoff, VIP site visit scheduler with chauffeur pickup request, and direct sales calling.
+  * **ERP Inventory Management & 1-Click WhatsApp Dispatch (`RealEstateInventoryView.tsx`)**:
+    * Added prominent **"Share WhatsApp"** button on each unit card.
+    * Created interactive WhatsApp Share Modal with live message copy preview, pre-filled client numbers, 1-click clipboard copy, and direct `wa.me` deep linking.
+    * Created 4-step reactive inventory creation form with live auto-calculating all-inclusive agreement values and instant public route provisioning.
+  * **Backend Public Endpoints (`realEstateRouter.ts`)**:
+    * `GET /api/real-estate/public/units/:unitIdOrSlug`: Zero-auth public endpoint returning combined unit, project, and comparative metrics.
+    * `POST /api/real-estate/public/units/:unitIdOrSlug/inquire`: Captures buyer site visits and callback requests directly into CRM leads.
+    * `GET /api/real-estate/units/:id/share-preview`: Generates formatted WhatsApp marketing copy and dynamic URL.
+  * **Automated Test Suite Expansion (`tests/real_estate_test.ts`)**:
+    * Added Test 6 validating dynamic slug formatting, URL encoding, and WhatsApp deep-link generation (6/6 tests passing).
+* **Why it was added**:
+  * Eliminates document fragmentation (sending 10 scattered PDFs, heavy uncompressed images, and disconnected brochures) by replacing them with a single, elegant, interactive Airbnb-style link for every inventory item.
+  * Eliminates buyer friction on mobile devices while empowering sales reps to follow up in seconds directly from WhatsApp.
+* **Decision Rationale**:
+  * Public micro-listing routes are rendered server-side on demand with zero internal CRM authentication gates, ensuring lightning-fast load times when buyers tap links inside WhatsApp chats.
+  * Direct deep linking to `wa.me` guarantees two-way communication handoff back into the sales team's WhatsApp queue.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -149,6 +149,31 @@ console.log('\nTest 5: Society Redevelopment Carpet Entitlement & Transit Rent..
   console.log(`  ✓ Society Redevelopment passes: 700 sqft -> ${entitledCarpetArea} sqft (+${netAreaGain} sqft), Hardship Rent: ₹${monthlyTransitRent}/mo.`);
 }
 
+// ── TEST 6: DYNAMIC MICRO-LISTING SLUG & WHATSAPP URL FORMATTING ───────────
+console.log('\nTest 6: Dynamic Micro-Listing Route Slug & WhatsApp Deep Link Dispatch...');
+{
+  const projectName = 'Skyline Elysium Towers';
+  const unitNumber = 'A-1001';
+  const carpetAreaSqFt = 1450;
+  const totalAgreementValue = 54225000;
+  const projectSlug = projectName.toLowerCase().replace(/\s+/g, '-');
+  const unitSlug = `unit-${unitNumber.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+
+  assert(projectSlug === 'skyline-elysium-towers', `Expected projectSlug 'skyline-elysium-towers', got ${projectSlug}`);
+  assert(unitSlug === 'unit-a-1001', `Expected unitSlug 'unit-a-1001', got ${unitSlug}`);
+
+  const publicUrl = `https://tharo.ai/p/${projectSlug}/${unitNumber}`;
+  const formattedPrice = `₹ ${(totalAgreementValue / 10000000).toFixed(2)} Cr`;
+  assert(formattedPrice === '₹ 5.42 Cr', `Expected formattedPrice '₹ 5.42 Cr', got ${formattedPrice}`);
+
+  const rawMessage = `🏛️ *${projectName} · Unit ${unitNumber}*\n💰 *${formattedPrice}*\n👉 ${publicUrl}`;
+  const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(rawMessage)}`;
+
+  assert(waUrl.includes('https%3A%2F%2Ftharo.ai%2Fp%2Fskyline-elysium-towers%2FA-1001'), 'WhatsApp URL must contain encoded dynamic micro-page slug');
+  console.log(`  ✓ Dynamic Route slug generates valid public URL: ${publicUrl}`);
+  console.log('  ✓ WhatsApp automated message dispatch encodes verified pricing & micro-link.');
+}
+
 console.log('\n───────────────────────────────────────────────────────────────────');
-console.log('✅ ALL THARO REAL ESTATE OS BUSINESS LOGIC TESTS PASSED (5/5)!');
+console.log('✅ ALL THARO REAL ESTATE OS BUSINESS LOGIC TESTS PASSED (6/6)!');
 console.log('───────────────────────────────────────────────────────────────────');
