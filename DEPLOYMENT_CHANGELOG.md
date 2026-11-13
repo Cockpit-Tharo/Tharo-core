@@ -1401,6 +1401,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 65. Enhanced Ambient Frosted Blur Strength & Richer Optical Diffusion
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Increased Ambient Blur Radius (`NotificationDrawer.tsx`)**:
+    * Upgraded the ambient frosted blur layer from `backdrop-blur-xl` (24px) to `backdrop-blur-2xl` (40px) to provide richer, deeper optical diffusion.
+    * Expanded the core opacity footprint in the bilateral elliptical gradient mask (`black 30%` coverage, tapering smoothly through `70% -> 30% -> 5% -> 0%`), delivering deeper frosted depth directly behind the notification cards while preserving the 100% organic, seamless gradient fade on both left and right sides.
+* **Why it was added**:
+  * User requested increasing the blur strength for a more pronounced, authentic macOS frosted glass aesthetic.
+* **Decision Rationale**:
+  * Delivers enhanced visual separation and frosted tactile depth while strictly maintaining continuous gradient feathering with zero line artifacts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
