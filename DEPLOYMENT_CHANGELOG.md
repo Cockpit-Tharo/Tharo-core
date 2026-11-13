@@ -1186,6 +1186,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 55. Profile & Settings Modal Decoupling: Dedicated Profile Editor & 5-Section Settings Module
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Strict Modal Separation**:
+    * Decoupled personal profile editing from administrative enterprise settings into two dedicated components: `PersonalProfileModal` and `SettingsModal` in `UserProfileModal.tsx`.
+    * **Go to Profile**: Clicking "Go to profile" opens `PersonalProfileModal`, displaying strictly the personal profile editor (admin identity, dynamic initials, photo upload, gradient presets, name, email, and mobile) without navigation cards or unrelated enterprise modules.
+    * **Settings**: Clicking "Settings" opens `SettingsModal`, displaying strictly the 5 administrative enterprise management modules (`Roles & Permissions`, `Real Estate Infrastructure & Enterprise / Organization & Branches`, `Integrations & Communication`, `Billing & Subscription`, and `Security & Privacy`).
+    * Shifted `Personal Profile` completely out of Settings, producing a clean 5-card grid with back-navigation (`Back to All Settings`).
+  * **Header & Application State Integration**:
+    * Updated `web/src/components/layout/Header.tsx` and `web/src/app/page.tsx` with dedicated state variables (`isProfileOpen`, `isSettingsOpen`, `settingsInitialSection`).
+    * Ensured direct routing from the wallet capsule and branch management links directly open the respective Settings module (`billing` and `clinic`), while preserving browser history and popstate modal dismissal.
+* **Why it was added**:
+  * Users expect "Go to Profile" to immediately open their own identity and avatar settings rather than an administrative enterprise hub. Administrative configuration (roles, branches, integrations, billing, security) belongs strictly in the enterprise Settings module.
+* **Decision Rationale**:
+  * Decoupling the modals at both the component and state level prevents routing collisions, maintains a clean single-responsibility design for personal vs. enterprise concerns, and satisfies strict architectural separation without emojis or breaking regressions.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

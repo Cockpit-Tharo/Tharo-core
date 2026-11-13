@@ -23,7 +23,7 @@ import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView
 import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
-import { UserProfileModal, SectionId } from '@/components/profile/UserProfileModal';
+import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/components/profile/UserProfileModal';
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
 import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
@@ -74,14 +74,15 @@ function HomeContent() {
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [profileInitialSection, setProfileInitialSection] = useState<SectionId | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | null>(null);
   const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const modalHistoryPushedRef = useRef(false);
 
   // Native back navigation handling (Android back gesture & browser back button)
   useEffect(() => {
-    const isAnyModalOpen = isProfileOpen || isWorkspaceOpen || isNotificationOpen || isSystemLogsOpen;
+    const isAnyModalOpen = isProfileOpen || isSettingsOpen || isWorkspaceOpen || isNotificationOpen || isSystemLogsOpen;
     if (isAnyModalOpen && !modalHistoryPushedRef.current) {
       modalHistoryPushedRef.current = true;
       try {
@@ -94,7 +95,9 @@ function HomeContent() {
     const handlePopState = () => {
       if (isProfileOpen) {
         setIsProfileOpen(false);
-        setProfileInitialSection(null);
+      } else if (isSettingsOpen) {
+        setIsSettingsOpen(false);
+        setSettingsInitialSection(null);
       } else if (isWorkspaceOpen) {
         setIsWorkspaceOpen(false);
       } else if (isNotificationOpen) {
@@ -107,7 +110,7 @@ function HomeContent() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isProfileOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen]);
+  }, [isProfileOpen, isSettingsOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen]);
 
   // In-App Navigation History Stack (for small back buttons across all views)
   const [navHistory, setNavHistory] = useState<Array<{
@@ -701,13 +704,14 @@ function HomeContent() {
           isDarkMode={isDarkMode}
           onOpenNotifications={() => setIsNotificationOpen(true)}
           unreadNotificationCount={notificationManager.unreadCount}
-          onOpenProfile={(section) => {
-            setProfileInitialSection(section || null);
-            setIsProfileOpen(true);
+          onOpenProfile={() => setIsProfileOpen(true)}
+          onOpenSettings={(section) => {
+            setSettingsInitialSection(section || null);
+            setIsSettingsOpen(true);
           }}
           onOpenBilling={() => {
-            setProfileInitialSection('billing');
-            setIsProfileOpen(true);
+            setSettingsInitialSection('billing');
+            setIsSettingsOpen(true);
           }}
           onHomeClick={() => {
             const currentSub = getSubTabForVertical(activeVertical);
@@ -992,16 +996,24 @@ function HomeContent() {
           isDarkMode={isDarkMode}
         />
 
-        {/* Valid & Filled Operator/Business Profile Modal */}
-        <UserProfileModal
+        {/* User Personal Profile Modal (Edit Identity & Personal Credentials Only) */}
+        <PersonalProfileModal
           isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          tenant={tenant}
+          isDarkMode={isDarkMode}
+        />
+
+        {/* Super Admin Enterprise Settings Modal (5 Enterprise Modules: Roles, Branches/Org, Integrations, Billing, Security) */}
+        <SettingsModal
+          isOpen={isSettingsOpen}
           onClose={() => {
-            setIsProfileOpen(false);
-            setProfileInitialSection(null);
+            setIsSettingsOpen(false);
+            setSettingsInitialSection(null);
           }}
           tenant={tenant}
           isDarkMode={isDarkMode}
-          initialSection={profileInitialSection}
+          initialSection={settingsInitialSection}
         />
 
         {/* Super Admin System Audit & Resolution Logs Modal */}

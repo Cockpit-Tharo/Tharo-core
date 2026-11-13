@@ -50,7 +50,8 @@ interface HeaderProps {
   isDarkMode?: boolean;
   onOpenNotifications?: () => void;
   unreadNotificationCount?: number;
-  onOpenProfile?: (section?: 'profile' | 'roles' | 'clinic' | 'integrations' | 'billing' | 'security') => void;
+  onOpenProfile?: () => void;
+  onOpenSettings?: (section?: 'roles' | 'clinic' | 'integrations' | 'billing' | 'security' | null) => void;
   onOpenBilling?: () => void;
   onHomeClick?: () => void;
   onBack?: () => void;
@@ -114,6 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications,
   unreadNotificationCount = 0,
   onOpenProfile,
+  onOpenSettings,
   onOpenBilling,
   onHomeClick,
   onBack,
@@ -445,8 +447,10 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => {
                 if (onOpenBilling) {
                   onOpenBilling();
+                } else if (onOpenSettings) {
+                  onOpenSettings('billing');
                 } else {
-                  onOpenProfile?.('billing');
+                  onOpenProfile?.();
                 }
               }}
               className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 hover:border-emerald-300 dark:hover:border-emerald-700 shadow-2xs active:scale-95 group"
@@ -527,7 +531,7 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => {
                       setIsAvatarMenuOpen(false);
-                      onOpenProfile?.('profile');
+                      onOpenProfile?.();
                     }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
                   >
@@ -540,7 +544,7 @@ export const Header: React.FC<HeaderProps> = ({
                           Go to Profile
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                          Personal credentials & user profile
+                          Edit identity, credentials & avatar
                         </div>
                       </div>
                     </div>
@@ -552,7 +556,11 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => {
                       setIsAvatarMenuOpen(false);
-                      onOpenProfile?.('clinic');
+                      if (onOpenSettings) {
+                        onOpenSettings(null);
+                      } else {
+                        onOpenProfile?.();
+                      }
                     }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
                   >
@@ -565,7 +573,7 @@ export const Header: React.FC<HeaderProps> = ({
                           Settings
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                          Organization, roles & security preferences
+                          Roles, branches, integrations, billing & security
                         </div>
                       </div>
                     </div>
@@ -675,7 +683,11 @@ export const Header: React.FC<HeaderProps> = ({
                             type="button"
                             onClick={() => {
                               setIsAvatarMenuOpen(false);
-                              onOpenProfile?.('clinic');
+                              if (onOpenSettings) {
+                                onOpenSettings('clinic');
+                              } else {
+                                onOpenProfile?.();
+                              }
                             }}
                             className="w-full py-1 text-center font-bold text-[#008069] dark:text-emerald-400 hover:underline transition cursor-pointer flex items-center justify-center gap-1"
                           >

@@ -63,7 +63,23 @@ import {
   Filter
 } from 'lucide-react';
 
-export type SectionId = 'profile' | 'roles' | 'clinic' | 'integrations' | 'billing' | 'security';
+export type SettingsSectionId = 'roles' | 'clinic' | 'integrations' | 'billing' | 'security';
+export type SectionId = 'profile' | SettingsSectionId;
+
+export interface PersonalProfileModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  tenant: Tenant | null;
+  isDarkMode?: boolean;
+}
+
+export interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  tenant: Tenant | null;
+  isDarkMode?: boolean;
+  initialSection?: SettingsSectionId | null;
+}
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -74,57 +90,12 @@ interface UserProfileModalProps {
 }
 
 interface NavCard {
-  id: SectionId;
+  id: SettingsSectionId;
   title: string;
   subtitle: string;
   icon: React.ReactNode;
   iconBg: string;
 }
-
-const NAV_CARDS: NavCard[] = [
-  {
-    id: 'profile',
-    title: 'Personal Profile',
-    subtitle: 'Admin identity, contact verification, dynamic initials & profile appearance.',
-    icon: <User className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
-    iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
-  },
-  {
-    id: 'roles',
-    title: 'Roles & Permissions',
-    subtitle: 'Central staff directory, role editor, 16-module permissions & administrator invitations.',
-    icon: <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />,
-    iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800'
-  },
-  {
-    id: 'clinic',
-    title: 'Clinic & Organisation',
-    subtitle: 'Clinic identity, multi-branch topology, 7-step branch creation & legal compliance.',
-    icon: <Building2 className="w-5 h-5 text-sky-600 dark:text-sky-400" />,
-    iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
-  },
-  {
-    id: 'integrations',
-    title: 'Integrations & Communication',
-    subtitle: 'Meta WhatsApp WABA, messaging limits, API registry & webhooks.',
-    icon: <MessageSquare className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
-    iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
-  },
-  {
-    id: 'billing',
-    title: 'Billing & Subscription',
-    subtitle: 'Current plan, branch quotas, prepaid credits, usage & invoices.',
-    icon: <Wallet className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
-    iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
-  },
-  {
-    id: 'security',
-    title: 'Security & Privacy',
-    subtitle: 'Authentication, active sessions, 2FA, data privacy & support access.',
-    icon: <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400" />,
-    iconBg: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
-  }
-];
 
 // Helper: Compute dynamic initials from full name
 export function computeInitials(name: string): string {
@@ -134,7 +105,81 @@ export function computeInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export const UserProfileModal: React.FC<UserProfileModalProps> = ({
+export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
+  isOpen,
+  onClose,
+  tenant,
+  isDarkMode
+}) => {
+  const { currentBranch, terminology } = useBranch();
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+      >
+        {/* Profile Modal Header */}
+        <div className="relative px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between bg-gradient-to-r from-emerald-50/50 via-white to-slate-50/50 dark:from-emerald-950/20 dark:via-[#0f172a] dark:to-slate-900/40 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+              <User className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="font-extrabold text-base text-slate-900 dark:text-white leading-tight">
+                  Personal Profile
+                </h2>
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-emerald-50 text-[#008069] dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  Profile Editor
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Admin identity, contact verification, dynamic initials & avatar appearance.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            aria-label="Close Profile"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Profile Modal Body: Exclusively the Personal Profile Edit section */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <SectionPersonalProfile
+            tenant={tenant}
+            currentBranch={currentBranch}
+            onEditChange={() => setHasUnsavedChanges(true)}
+          />
+        </div>
+
+        {/* Profile Modal Footer */}
+        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 flex items-center justify-between shrink-0">
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium truncate">
+            Active Context: <span className="font-bold text-slate-700 dark:text-slate-300">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   tenant,
@@ -152,32 +197,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     verticalConfig
   } = useBranch();
 
-  const [activeSection, setActiveSection] = useState<SectionId | null>(initialSection);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection);
   const [presenceMenuOpen, setPresenceMenuOpen] = useState(false);
   const presenceMenuRef = useRef<HTMLDivElement>(null);
-  
-  // Track whether any user edit occurred to show contextual Done button
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   // Synchronize activeSection whenever modal opens or initialSection changes (e.g. Wallet click direct routing)
   useEffect(() => {
     if (isOpen) {
-      if (initialSection) {
-        setActiveSection(initialSection);
-      } else {
-        setActiveSection(null);
-      }
+      setActiveSection(initialSection || null);
     }
   }, [isOpen, initialSection]);
 
   const navCards = useMemo<NavCard[]>(() => [
-    {
-      id: 'profile',
-      title: 'Personal Profile',
-      subtitle: 'Admin identity, contact verification, dynamic initials & profile appearance.',
-      icon: <User className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
-      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
-    },
     {
       id: 'roles',
       title: 'Roles & Permissions',
@@ -245,8 +276,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
       >
-        {/* ── MODAL HEADER (SECTION 5A: Cleaned - No Account Active pill) ── */}
-        <div className="relative px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between bg-gradient-to-r from-emerald-50/50 via-white to-slate-50/50 dark:from-emerald-950/20 dark:via-[#0f172a] dark:to-slate-900/40">
+        {/* Settings Header */}
+        <div className="relative px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between bg-gradient-to-r from-emerald-50/50 via-white to-slate-50/50 dark:from-emerald-950/20 dark:via-[#0f172a] dark:to-slate-900/40 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {/* Dynamic Avatar with Presence Indicator Dot */}
             <div className="relative shrink-0">
@@ -277,7 +308,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   </span>
                 </span>
                 <span className="hidden sm:inline">•</span>
-                <span className="hidden sm:inline text-[11px]">Full System Authority</span>
+                <span className="hidden sm:inline text-[11px]">Settings & Enterprise Control Centre</span>
               </div>
             </div>
           </div>
@@ -330,28 +361,28 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <button
               onClick={onClose}
               className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-              aria-label="Close Profile"
+              aria-label="Close Settings"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* ── MODAL BODY: 6-CARD GRID (MENU) OR ACTIVE SECTION VIEW ── */}
+        {/* ── MODAL BODY: 5-CARD GRID (MENU) OR ACTIVE SECTION VIEW ── */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {activeSection === null ? (
-            /* ── SECTION 5: SIX CLICKABLE NAVIGATION CARDS (Desktop 3x2, Tablet 2x3, Mobile 1x6) ── */
+            /* ── THE 5 CLICKABLE SETTINGS NAVIGATION CARDS ── */
             <div className="space-y-4 animate-in fade-in duration-150">
               <div>
                 <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
-                  Super Admin Control Centre
+                  Super Admin Settings & Control Centre
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Select an administrative management module below to configure your {terminology.orgLabel.toLowerCase()} operations.
                 </p>
               </div>
 
-              {/* Responsive Grid */}
+              {/* Responsive Grid with strictly the 5 Settings Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {navCards.map((card) => (
                   <button
@@ -387,9 +418,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </div>
             </div>
           ) : (
-            /* ── ACTIVE SECTION VIEW WITH BACK TO NAVIGATION BUTTON ── */
+            /* ── ACTIVE SECTION VIEW WITH BACK TO SETTINGS BUTTON ── */
             <div className="space-y-5 animate-in fade-in duration-150">
-              {/* Back to All Sections Header */}
+              {/* Back to All Settings Header */}
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -397,7 +428,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back to All Sections</span>
+                  <span>Back to All Settings</span>
                 </button>
 
                 <div className="text-right">
@@ -411,7 +442,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </div>
 
               {/* Render Selected Section */}
-              {activeSection === 'profile' && <SectionPersonalProfile tenant={tenant} currentBranch={currentBranch} onEditChange={() => setHasUnsavedChanges(true)} />}
               {activeSection === 'roles' && <SectionRolesPermissions />}
               {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
               {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
@@ -421,9 +451,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
         </div>
 
-        {/* ── MODAL FOOTER (SECTION 5A: Contextual Done Button only when active section or changes made) ── */}
+        {/* ── MODAL FOOTER ── */}
         {activeSection !== null && (
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 flex items-center justify-between">
+          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 flex items-center justify-between shrink-0">
             <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
               Active Context: <span className="font-bold text-slate-700 dark:text-slate-300">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
             </div>
@@ -432,12 +462,41 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               onClick={() => setActiveSection(null)}
               className="px-4 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white font-bold text-xs transition cursor-pointer shadow-xs hover:scale-105 active:scale-95 flex items-center gap-1.5"
             >
-              <span>Back to Navigation Cards</span>
+              <span>Back to Settings Cards</span>
             </button>
           </div>
         )}
       </div>
     </div>
+  );
+};
+
+export const UserProfileModal: React.FC<UserProfileModalProps> = ({
+  isOpen,
+  onClose,
+  tenant,
+  isDarkMode,
+  initialSection = null
+}) => {
+  if (initialSection === 'profile') {
+    return (
+      <PersonalProfileModal
+        isOpen={isOpen}
+        onClose={onClose}
+        tenant={tenant}
+        isDarkMode={isDarkMode}
+      />
+    );
+  }
+
+  return (
+    <SettingsModal
+      isOpen={isOpen}
+      onClose={onClose}
+      tenant={tenant}
+      isDarkMode={isDarkMode}
+      initialSection={initialSection as SettingsSectionId | null}
+    />
   );
 };
 
