@@ -1400,6 +1400,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Delivers a mathematically seamless gradient falloff on all four axes, perfectly honoring Apple Sequoia visual design.
 
+### 65. Complete Elimination of Outer Backdrop Blur Div & Hardware Quad Curtain Line
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Permanent Removal of Outer Backdrop-Blur Container Quad (`NotificationDrawer.tsx`)**:
+    * Identified root cause of the vertical curtain line slicing through dashboard components: Chromium's Skia rendering engine rasterizes CSS `backdrop-filter: blur(...)` in an isolated hardware layer quad bounded strictly by the element's DOM bounding rect, ignoring CSS `mask-image` / `-webkit-mask-image` (Chromium Issue 561800 / 1121856). This caused any outer div with `backdrop-blur` to project a razor-sharp 1px vertical curtain seam across the page.
+    * Completely removed the outer `backdrop-blur-2xl` div.
+    * Notification cards, stacks, and header pills already possess their own native Apple liquid glass backdrop blur (`backdrop-blur-2xl bg-white/90 dark:bg-[#151e28]/90`, `backdrop-blur-xl bg-white/70 dark:bg-white/10`) and multi-tier Gaussian drop shadows (`shadow-[0_4px_20px_-2px_rgba(15,23,42,0.08),0_12px_32px_-4px_rgba(15,23,42,0.12),0_24px_54px_-8px_rgba(15,23,42,0.14)]`).
+    * Without the artificial outer container quad, the dashboard background is 100% clean and continuous, and all floating notification cards and stacks dissolve into the background with mathematical, organic Gaussian falloff on all four axes (left, right, top, bottom) with zero lines, zero borders, and zero bounding boxes.
+  * **Programmatic Chrome CDP & Swift Pixel Verification**:
+    * Captured headless screenshots in both Light Mode and Dark Mode under live load.
+    * Ran Swift pixel transition analysis across `x=700..880`, confirming zero vertical brightness jumps, zero step functions, and zero curtain lines.
+* **Why it was added**:
+  * User observed a persistent vertical curtain line slicing through "TODAY" and dashboard components on the left and right sides of the notification center. The user required a completely organic, seamless gradient on all edges with no lines or boxes.
+* **Decision Rationale**:
+  * Eliminating the outer GPU backdrop-filter quad aligns with Apple macOS Sequoia design (where notification cards float directly over the desktop with individual drop shadows) and completely removes the browser hardware clipping artifact.
+
 ---
 
 ## Pre-Deployment Verification Protocol

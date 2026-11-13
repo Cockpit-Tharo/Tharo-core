@@ -264,16 +264,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           : 'translate-x-[115%] opacity-0 pointer-events-none'
           }`}
       >
-        {/* ── 4-DIRECTIONAL CONTINUOUS GRADIENT AMBIENT BLUR (Zero lines, zero borders, pure gradient on left/right/top/bottom) ── */}
-        <div
-          className="pointer-events-none absolute -left-36 -right-16 -top-20 -bottom-32 -z-10 backdrop-blur-2xl transition-all duration-300"
-          style={{
-            WebkitMaskImage: 'radial-gradient(ellipse 48% 46% at 57% 45%, black 15%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0.15) 80%, transparent 95%)',
-            maskImage: 'radial-gradient(ellipse 48% 46% at 57% 45%, black 15%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0.15) 80%, transparent 95%)',
-          }}
-          aria-hidden="true"
-        />
-
         {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
         <div
           onClick={(e) => e.stopPropagation()}
