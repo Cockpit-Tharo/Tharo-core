@@ -257,17 +257,17 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure or bounding blur box) ── */}
+      {/* ── FLOATING NOTIFICATION CENTER (Spacious outer envelope with generous shadow buffer) ── */}
       <div
-        className={`fixed top-14 sm:top-16 right-2.5 sm:right-5 z-50 w-[calc(100vw-1.25rem)] sm:w-[380px] max-w-sm flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) transform ${isSlidingIn
+        className={`fixed top-14 sm:top-16 right-0 sm:right-2 z-50 w-full sm:w-[460px] max-w-[calc(100vw-0.5rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
           ? 'translate-x-0 opacity-100'
-          : 'translate-x-[115%] opacity-0 pointer-events-none'
+          : 'translate-x-[115%] opacity-0'
           }`}
       >
         {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
         >
           {/* Notification Center Title + Pill Badge */}
           <div className="flex items-center gap-2">
@@ -338,7 +338,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         {/* ── 2. ROW 2: ENABLE PUSH (LEFT) & CHIME ON (RIGHT) PILLS ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center justify-between gap-2 px-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between gap-2 px-1 select-none shrink-0"
         >
           {/* Enable Push Status Pill */}
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/70 dark:border-white/10 backdrop-blur-xl bg-white/75 dark:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-xs">
@@ -373,7 +373,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         {/* ── 3. ROW 3: CATEGORY FILTER PILLS + TEST BUTTON ALONGSIDE ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
         >
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
@@ -405,7 +405,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         </div>
 
         {/* ── 4. NOTIFICATION STACKS CONTAINER WITH SCROLL BUTTONS & GENIE HOVER ── */}
-        <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="relative flex-1 min-h-0 flex flex-col w-full">
           {/* Scroll Up Floating Button */}
           {canScrollUp && (
             <div className="absolute top-1 inset-x-0 flex justify-center z-30 pointer-events-none animate-in fade-in duration-150">
@@ -420,16 +420,16 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             </div>
           )}
 
-          {/* Scrollable Area for Stacks */}
+          {/* Scrollable Area for Stacks: 36px transparent buffer so shadows never hit the clipping boundary */}
           <div
             ref={scrollContainerRef}
-            className="overflow-y-auto space-y-4 max-h-[65vh] pr-0.5 scrollbar-none pb-2 pt-0.5"
+            className="overflow-y-auto space-y-4 max-h-[72vh] px-5 sm:px-9 py-3 scrollbar-none"
           >
             {stackedGroups.length === 0 ? (
               /* Empty State Liquid Glass Box */
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
+                className={`pointer-events-auto w-full max-w-[370px] mx-auto rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
                   ? 'bg-[#151e28]/80 border-white/10 text-slate-300'
                   : 'bg-white/80 border-white/70 text-slate-600'
                   }`}
@@ -449,7 +449,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 const topItem = group.items[0];
 
                 return (
-                  <div key={group.id} className="relative group/stack">
+                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[370px] mx-auto">
                     {/* Day / Time Label Header with Show Less Option */}
                     <div className="px-1.5 pb-1 flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none">
                       <span>{group.dayLabel}</span>
@@ -660,7 +660,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
             {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL (Matching Image 8) ── */}
             {filtered.length > 5 && (
-              <div className="pt-2 pb-1 flex justify-center">
+              <div className="pointer-events-auto w-full max-w-[370px] mx-auto pt-2 pb-1 flex justify-center">
                 <button
                   type="button"
                   onClick={() => {

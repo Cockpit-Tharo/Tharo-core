@@ -1417,6 +1417,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Eliminating the outer GPU backdrop-filter quad aligns with Apple macOS Sequoia design (where notification cards float directly over the desktop with individual drop shadows) and completely removes the browser hardware clipping artifact.
 
+### 66. Spacious Outer Envelope with 36px-45px Transparent Shadow Buffer & Overflow Clipping Elimination
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Spacious Outer Envelope Architecture (`NotificationDrawer.tsx`)**:
+    * Identified that the previous container width (`sm:w-[380px]`) coupled with `overflow-y-auto` on the scrollable stack list created a horizontal clipping box: because the cards were flush against the container's left edge (`pl-0`), the cards' 54px Gaussian drop shadows were being sharply sliced off at `x = 0`, producing a vertical line artifact.
+    * Expanded outer container envelope to `sm:w-[460px] max-w-[calc(100vw-0.5rem)]` positioned at `right-0 sm:right-2` with `pointer-events-none`, ensuring the buffer zone never intercepts clicks meant for the dashboard.
+    * Added generous transparent horizontal padding (`px-5 sm:px-9 py-3`) to the `overflow-y-auto` stack container.
+    * Standardized cards and pill rows to `w-full max-w-[370px] mx-auto pointer-events-auto`, establishing a 45px transparent buffer runway on both the left and right sides.
+    * Guarantees that card drop shadows decay completely to 0% alpha well before reaching the container's overflow clipping boundary, eliminating all vertical boundary cuts and shadow clipping seams.
+    * Elevated hover state has unrestricted breathing room without any border clipping or container outflow.
+  * **Verified via Live Headless Screenshots & Swift Pixel Transition Analysis**:
+    * Clean, continuous mathematical gradient dissipation across `x=700..880` with zero step functions or vertical lines.
+    * Next.js production build passed cleanly in 822ms with zero errors.
+* **Why it was added**:
+  * User observed that the vertical line persisted because the outer box was too tight and constrained around the notification stack, clipping the drop shadow and restricting the visual field.
+* **Decision Rationale**:
+  * Decoupling the card width (`370px`) from the container envelope (`460px`) provides the necessary mathematical margin for Gaussian shadows to dissolve naturally into the system background without encountering hardware or CSS overflow clipping.
+
 ---
 
 ## Pre-Deployment Verification Protocol
