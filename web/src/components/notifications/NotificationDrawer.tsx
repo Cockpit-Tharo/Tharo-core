@@ -264,14 +264,12 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           : 'translate-x-[115%] opacity-0 pointer-events-none'
           }`}
       >
-        {/* ── SEAMLESS BILATERAL ORGANIC GRADIENT BLUR (Organic gradient on left AND right, ZERO vertical lines) ── */}
+        {/* ── 4-DIRECTIONAL CONTINUOUS GRADIENT AMBIENT BLUR (Zero lines, zero borders, pure gradient on left/right/top/bottom) ── */}
         <div
-          className="pointer-events-none absolute -inset-x-32 -inset-y-20 -z-10 backdrop-blur-2xl transition-all duration-300"
+          className="pointer-events-none absolute -left-36 -right-16 -top-20 -bottom-32 -z-10 backdrop-blur-2xl transition-all duration-300"
           style={{
-            WebkitMaskImage:
-              'radial-gradient(ellipse 75% 70% at 65% 45%, black 30%, rgba(0,0,0,0.7) 55%, rgba(0,0,0,0.3) 75%, rgba(0,0,0,0.05) 90%, transparent 100%)',
-            maskImage:
-              'radial-gradient(ellipse 75% 70% at 65% 45%, black 30%, rgba(0,0,0,0.7) 55%, rgba(0,0,0,0.3) 75%, rgba(0,0,0,0.05) 90%, transparent 100%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 48% 46% at 57% 45%, black 15%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0.15) 80%, transparent 95%)',
+            maskImage: 'radial-gradient(ellipse 48% 46% at 57% 45%, black 15%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.5) 60%, rgba(0,0,0,0.15) 80%, transparent 95%)',
           }}
           aria-hidden="true"
         />
