@@ -257,7 +257,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure or bounding box) ── */}
+      {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure) ── */}
       <div
         className={`fixed top-14 sm:top-16 right-2.5 sm:right-5 z-50 w-[calc(100vw-1.25rem)] sm:w-[380px] max-w-sm flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) transform ${
           isSlidingIn
@@ -265,17 +265,23 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             : 'translate-x-[115%] opacity-0 pointer-events-none'
         }`}
       >
-        {/* ── 1. HEADER ROW (Permanently written OUTSIDE of boxes with ambient blur around pills) ── */}
+        {/* ── SEAMLESS AMBIENT FROSTED BLUR (NO outline, NO curved rectangular box, strictly blurred) ── */}
+        <div
+          className="pointer-events-none absolute -top-12 -bottom-24 -left-28 -right-8 -z-10 backdrop-blur-2xl transition-all duration-300"
+          style={{
+            WebkitMaskImage: 'radial-gradient(ellipse 90% 85% at 85% 40%, black 25%, transparent 95%)',
+            maskImage: 'radial-gradient(ellipse 90% 85% at 85% 40%, black 25%, transparent 95%)',
+          }}
+          aria-hidden="true"
+        />
+
+        {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
         >
-          {/* Notification Center Title + Dynamic Count Badge with Ambient Feathered Blur */}
-          <div className="relative flex items-center gap-2">
-            <div
-              className="pointer-events-none absolute -inset-x-3 -inset-y-1.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/8 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_100%)]"
-              aria-hidden="true"
-            />
+          {/* Notification Center Title + Pill Badge */}
+          <div className="flex items-center gap-2">
             <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white drop-shadow-xs">
               Notification Center
             </h2>
@@ -286,166 +292,131 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             )}
           </div>
 
-          {/* Right Action Pills: Read All & Clear All (Smooth hover expansion with ambient blur) */}
+          {/* Right Action Pills: Read All & Clear All (Smooth hover expansion) */}
           <div className="flex items-center gap-1.5">
             {/* Double Check: Expands on hover into "Read All" */}
             {unreadCount > 0 && (
-              <div className="relative">
-                <div
-                  className="pointer-events-none absolute -inset-2.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-                  aria-hidden="true"
-                />
-                <button
-                  type="button"
-                  onMouseEnter={() => setIsHoveringReadAll(true)}
-                  onMouseLeave={() => setIsHoveringReadAll(false)}
-                  onClick={onMarkAllAsRead}
-                  className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${
-                    isHoveringReadAll
-                      ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                      : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
-                  }`}
-                  title="Mark all as read"
-                  aria-label="Read All"
-                >
-                  <CheckCheck className="w-3.5 h-3.5 shrink-0" />
-                  {isHoveringReadAll && (
-                    <span className="text-[11px] font-bold whitespace-nowrap animate-in fade-in duration-150">
-                      Read All
-                    </span>
-                  )}
-                </button>
-              </div>
-            )}
-
-            {/* Clear All X Pill: Expands on hover into "Clear All" (matching Apple recording) */}
-            <div className="relative">
-              <div
-                className="pointer-events-none absolute -inset-2.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-                aria-hidden="true"
-              />
               <button
                 type="button"
-                onMouseEnter={() => setIsHoveringClearAll(true)}
-                onMouseLeave={() => setIsHoveringClearAll(false)}
-                onClick={() => {
-                  if (notifications.length > 0) {
-                    onClearAll();
-                  } else {
-                    onClose();
-                  }
-                }}
+                onMouseEnter={() => setIsHoveringReadAll(true)}
+                onMouseLeave={() => setIsHoveringReadAll(false)}
+                onClick={onMarkAllAsRead}
                 className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${
-                  isHoveringClearAll && notifications.length > 0
-                    ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
+                  isHoveringReadAll
+                    ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
                     : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
                 }`}
-                title={notifications.length > 0 ? 'Clear all notifications' : 'Close'}
-                aria-label="Clear All"
+                title="Mark all as read"
+                aria-label="Read All"
               >
-                <X className="w-3.5 h-3.5 shrink-0" />
-                {isHoveringClearAll && notifications.length > 0 && (
+                <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+                {isHoveringReadAll && (
                   <span className="text-[11px] font-bold whitespace-nowrap animate-in fade-in duration-150">
-                    Clear All
+                    Read All
                   </span>
                 )}
               </button>
-            </div>
+            )}
+
+            {/* Clear All X Pill: Expands on hover into "Clear All" (matching Apple recording) */}
+            <button
+              type="button"
+              onMouseEnter={() => setIsHoveringClearAll(true)}
+              onMouseLeave={() => setIsHoveringClearAll(false)}
+              onClick={() => {
+                if (notifications.length > 0) {
+                  onClearAll();
+                } else {
+                  onClose();
+                }
+              }}
+              className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${
+                isHoveringClearAll && notifications.length > 0
+                  ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
+                  : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              }`}
+              title={notifications.length > 0 ? 'Clear all notifications' : 'Close'}
+              aria-label="Clear All"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              {isHoveringClearAll && notifications.length > 0 && (
+                <span className="text-[11px] font-bold whitespace-nowrap animate-in fade-in duration-150">
+                  Clear All
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
-        {/* ── 2. ROW 2: ENABLE PUSH (LEFT) & CHIME ON (RIGHT) PILLS (With concentrated ambient blur) ── */}
+        {/* ── 2. ROW 2: ENABLE PUSH (LEFT) & CHIME ON (RIGHT) PILLS ── */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="flex items-center justify-between gap-2 px-1 select-none shrink-0"
         >
           {/* Enable Push Status Pill */}
-          <div className="relative">
-            <div
-              className="pointer-events-none absolute -inset-2.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-              aria-hidden="true"
-            />
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/70 dark:border-white/10 backdrop-blur-xl bg-white/75 dark:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-xs">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              {permission === 'granted' ? (
-                <span className="text-emerald-700 dark:text-emerald-400 font-bold truncate">Push Active</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onRequestPermission}
-                  className="font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer truncate"
-                >
-                  Enable Push
-                </button>
-              )}
-            </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/70 dark:border-white/10 backdrop-blur-xl bg-white/75 dark:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-xs">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            {permission === 'granted' ? (
+              <span className="text-emerald-700 dark:text-emerald-400 font-bold truncate">Push Active</span>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestPermission}
+                className="font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer truncate"
+              >
+                Enable Push
+              </button>
+            )}
           </div>
 
           {/* Chime Sound Toggle Pill */}
-          <div className="relative">
-            <div
-              className="pointer-events-none absolute -inset-2.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              onClick={onToggleSound}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-xs active:scale-95 ${
-                isSoundEnabled
-                  ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-white/80 dark:bg-white/10 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-800/60 text-slate-500'
-              }`}
-            >
-              {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-600" /> : <VolumeX className="w-3.5 h-3.5" />}
-              <span>{isSoundEnabled ? 'Chime ON' : 'Muted'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleSound}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-xs active:scale-95 ${
+              isSoundEnabled
+                ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-white/80 dark:bg-white/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-800/60 text-slate-500'
+            }`}
+          >
+            {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-600" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{isSoundEnabled ? 'Chime ON' : 'Muted'}</span>
+          </button>
         </div>
 
-        {/* ── 3. ROW 3: CATEGORY FILTER PILLS + TEST BUTTON ALONGSIDE (Overlapping blur creates high concentration) ── */}
+        {/* ── 3. ROW 3: CATEGORY FILTER PILLS + TEST BUTTON ALONGSIDE ── */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
         >
-          {/* Category Filter Pills (Each with feathered radial blur) */}
+          {/* Category Filter Pills */}
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
             {(['all', 'message', 'sla_breach', 'system'] as const).map((tab) => (
-              <div key={tab} className="relative shrink-0">
-                <div
-                  className="pointer-events-none absolute -inset-2 -z-10 rounded-full backdrop-blur-xl bg-slate-900/12 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-                  aria-hidden="true"
-                />
-                <button
-                  type="button"
-                  onClick={() => setFilter(tab)}
-                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize border active:scale-95 ${
-                    filter === tab
-                      ? 'bg-[#008069] text-white border-transparent shadow-xs'
-                      : 'bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-white/20'
-                  }`}
-                >
-                  {tab === 'all' ? 'All' : tab === 'message' ? 'Chats' : tab === 'sla_breach' ? 'SLA' : 'System'}
-                </button>
-              </div>
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize shrink-0 border active:scale-95 ${
+                  filter === tab
+                    ? 'bg-[#008069] text-white border-transparent shadow-xs'
+                    : 'bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-white/20'
+                }`}
+              >
+                {tab === 'all' ? 'All' : tab === 'message' ? 'Chats' : tab === 'sla_breach' ? 'SLA' : 'System'}
+              </button>
             ))}
           </div>
 
           {/* Test Trigger Button Alongside */}
-          <div className="relative shrink-0">
-            <div
-              className="pointer-events-none absolute -inset-2.5 -z-10 rounded-full backdrop-blur-xl bg-slate-900/12 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              onClick={onTestNotification}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200/60 dark:border-white/10 backdrop-blur-xl bg-white/70 dark:bg-white/10 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:bg-white/90 dark:hover:bg-white/20 transition cursor-pointer shadow-xs active:scale-95"
-              title="Dispatch simulated lead alert"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Test</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onTestNotification}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200/60 dark:border-white/10 backdrop-blur-xl bg-white/70 dark:bg-white/10 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:bg-white/90 dark:hover:bg-white/20 transition cursor-pointer shadow-xs active:scale-95 shrink-0"
+            title="Dispatch simulated lead alert"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>Test</span>
+          </button>
         </div>
 
         {/* ── 4. NOTIFICATION STACKS CONTAINER WITH SCROLL BUTTONS & GENIE HOVER ── */}
@@ -471,27 +442,21 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           >
             {stackedGroups.length === 0 ? (
               /* Empty State Liquid Glass Box */
-              <div className="relative">
-                <div
-                  className="pointer-events-none absolute -inset-3 -z-10 rounded-3xl backdrop-blur-2xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_100%)]"
-                  aria-hidden="true"
-                />
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className={`rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${
-                    isDarkMode
-                      ? 'bg-[#151e28]/80 border-white/10 text-slate-300'
-                      : 'bg-white/80 border-white/70 text-slate-600'
-                  }`}
-                >
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2 shadow-2xs">
-                    <Bell className="w-5 h-5" />
-                  </div>
-                  <p className="text-xs font-bold text-slate-800 dark:text-white">All Caught Up</p>
-                  <p className="text-[10.5px] text-slate-400 dark:text-slate-500 max-w-xs mt-0.5">
-                    New WhatsApp leads, urgent SLA alerts and system notices will stack here automatically.
-                  </p>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${
+                  isDarkMode
+                    ? 'bg-[#151e28]/80 border-white/10 text-slate-300'
+                    : 'bg-white/80 border-white/70 text-slate-600'
+                }`}
+              >
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2 shadow-2xs">
+                  <Bell className="w-5 h-5" />
                 </div>
+                <p className="text-xs font-bold text-slate-800 dark:text-white">All Caught Up</p>
+                <p className="text-[10.5px] text-slate-400 dark:text-slate-500 max-w-xs mt-0.5">
+                  New WhatsApp leads, urgent SLA alerts and system notices will stack here automatically.
+                </p>
               </div>
             ) : (
               stackedGroups.map((group) => {
@@ -521,94 +486,80 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         {group.items.map((item) => (
                           <div
                             key={item.id}
-                            className="relative"
+                            onClick={() => onMarkAsRead(item.id)}
+                            className={`relative rounded-2xl p-3 border shadow-md backdrop-blur-2xl transition-all duration-200 cursor-pointer hover:scale-[1.02] active:scale-[0.98] border-white/60 dark:border-white/10 ${
+                              isDarkMode
+                                ? 'bg-[#151e28]/85 text-slate-100 shadow-black/40'
+                                : 'bg-white/85 text-[#111b21] shadow-slate-900/10'
+                            }`}
                           >
-                            <div
-                              className="pointer-events-none absolute -inset-3 -z-10 rounded-3xl backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)]"
-                              aria-hidden="true"
-                            />
-                            <div
-                              onClick={() => onMarkAsRead(item.id)}
-                              className={`relative rounded-2xl p-3 border shadow-md backdrop-blur-2xl transition-all duration-200 cursor-pointer hover:scale-[1.02] active:scale-[0.98] border-white/60 dark:border-white/10 ${
-                                isDarkMode
-                                  ? 'bg-[#151e28]/85 text-slate-100 shadow-black/40'
-                                  : 'bg-white/85 text-[#111b21] shadow-slate-900/10'
-                              }`}
-                            >
-                              {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
-                              <div className="flex items-center justify-between pb-1 text-[10px]">
-                                <div className="flex items-center gap-1.5">
-                                  {/* Individual Cross Sign (X) in Left Upper Corner */}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleDismissNotification(e, item.id)}
-                                    className="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200/80 dark:bg-white/15 text-slate-400 hover:bg-rose-500 hover:text-white transition-all cursor-pointer shadow-2xs mr-0.5 shrink-0"
-                                    title="Dismiss notification"
-                                  >
-                                    <X className="w-2.5 h-2.5" />
-                                  </button>
-                                  <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
-                                    {getIconForType(item.type)}
-                                  </div>
-                                  <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                                    {group.appKey}
-                                  </span>
+                            {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
+                            <div className="flex items-center justify-between pb-1 text-[10px]">
+                              <div className="flex items-center gap-1.5">
+                                {/* Individual Cross Sign (X) in Left Upper Corner */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDismissNotification(e, item.id)}
+                                  className="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200/80 dark:bg-white/15 text-slate-400 hover:bg-rose-500 hover:text-white transition-all cursor-pointer shadow-2xs mr-0.5 shrink-0"
+                                  title="Dismiss notification"
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                                <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
+                                  {getIconForType(item.type)}
                                 </div>
-                                <span className="text-slate-400 text-[9.5px]">
-                                  {formatRelativeTime(item.timestamp)}
+                                <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                                  {group.appKey}
                                 </span>
                               </div>
-
-                              {/* Card Content */}
-                              <div className="pt-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                                    {item.title}
-                                  </h3>
-                                  {!item.read && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-relaxed">
-                                  {item.body}
-                                </p>
-                              </div>
-
-                              {/* Card Action Footer */}
-                              {item.customerName && (
-                                <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
-                                  <span className="font-mono text-slate-400 truncate">
-                                    {item.customerName}
-                                  </span>
-                                  {onSelectCustomer && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onClose();
-                                        onSelectCustomer(item.customerId || item.phone || '');
-                                      }}
-                                      className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                                    >
-                                      <span>Open Chat</span>
-                                      <ExternalLink className="w-2.5 h-2.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+                              <span className="text-slate-400 text-[9.5px]">
+                                {formatRelativeTime(item.timestamp)}
+                              </span>
                             </div>
+
+                            {/* Card Content */}
+                            <div className="pt-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                                  {item.title}
+                                </h3>
+                                {!item.read && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-relaxed">
+                                {item.body}
+                              </p>
+                            </div>
+
+                            {/* Card Action Footer */}
+                            {item.customerName && (
+                              <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
+                                <span className="font-mono text-slate-400 truncate">
+                                  {item.customerName}
+                                </span>
+                                {onSelectCustomer && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onClose();
+                                      onSelectCustomer(item.customerId || item.phone || '');
+                                    }}
+                                    className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                                  >
+                                    <span>Open Chat</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
                     ) : (
                       /* ── IF COLLAPSED: Apple Stack Deck with Layered Card Edges (Matching Image 8) ── */
                       <div className="relative">
-                        {/* Ambient Halo Blur around Card Stack (NO bounding box, feathered radial outwards) */}
-                        <div
-                          className="pointer-events-none absolute -inset-3.5 -z-10 rounded-3xl backdrop-blur-2xl bg-slate-900/12 dark:bg-black/30 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)]"
-                          aria-hidden="true"
-                        />
-
                         {/* Stacked Edge 2 (Bottom layer peeking out) */}
                         {group.items.length >= 3 && (
                           <div
@@ -727,29 +678,23 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               })
             )}
 
-            {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL (Matching Image 8 with ambient blur) ── */}
+            {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL (Matching Image 8) ── */}
             {filtered.length > 5 && (
               <div className="pt-2 pb-1 flex justify-center">
-                <div className="relative">
-                  <div
-                    className="pointer-events-none absolute -inset-3 -z-10 rounded-full backdrop-blur-xl bg-slate-900/10 dark:bg-black/25 [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_100%)]"
-                    aria-hidden="true"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Expand all stacks
-                      const allExpanded: Record<string, boolean> = {};
-                      stackedGroups.forEach((g) => {
-                        allExpanded[g.id] = true;
-                      });
-                      setExpandedStackIds(allExpanded);
-                    }}
-                    className="px-4 py-1.5 rounded-full bg-white/75 dark:bg-white/10 backdrop-blur-xl border border-white/60 dark:border-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-md hover:bg-white/95 dark:hover:bg-white/20 transition-all cursor-pointer active:scale-95"
-                  >
-                    {filtered.length} more notifications
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Expand all stacks
+                    const allExpanded: Record<string, boolean> = {};
+                    stackedGroups.forEach((g) => {
+                      allExpanded[g.id] = true;
+                    });
+                    setExpandedStackIds(allExpanded);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-white/75 dark:bg-white/10 backdrop-blur-xl border border-white/60 dark:border-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-md hover:bg-white/95 dark:hover:bg-white/20 transition-all cursor-pointer active:scale-95"
+                >
+                  {filtered.length} more notifications
+                </button>
               </div>
             )}
           </div>
