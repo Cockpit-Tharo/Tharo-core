@@ -713,6 +713,12 @@ function HomeContent() {
             setSettingsInitialSection('billing');
             setIsSettingsOpen(true);
           }}
+          onNavigateSubTab={(vert, subTab) => {
+            if (vert === 'developer_os') handleNavigateDeveloperSubTab(subTab);
+            else if (vert === 'broker_os') handleNavigateBrokerSubTab(subTab);
+            else if (vert === 'salon') handleNavigateSalonSubTab(subTab);
+            else handleNavigateDentalSubTab(subTab);
+          }}
           onHomeClick={() => {
             const currentSub = getSubTabForVertical(activeVertical);
             pushNavState(activeTab, currentSub, activeCustomer);

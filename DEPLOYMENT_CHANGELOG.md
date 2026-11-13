@@ -1230,6 +1230,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 57. Google-Style System Search Engine & macOS Sliding Variable Notification Center
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Google-Style System Search & Directory (`CommandSearchModal.tsx`)**:
+    * Completely removed Operating System switching options from the search bar (OS switching is preserved strictly at the bottom switcher bar).
+    * Transformed the search bar into an all-encompassing system directory and navigation engine:
+      - **Empty State Recommendations**: Displays recommended features tailored to the active vertical, plus quick frequent search tags (`Unit Stacking`, `Cost Sheets`, `Inquiries`, `RERA Room`, `Billing`, `Pipo AI`).
+      - **Omni-Search Across All System Features**: Instant 1-click navigation to Developer Cockpit, Master Projects, Unit Stacking Grid, Inquiries & EOI, Bookings & Allotments, Civil Milestones, CP Network, Land & FSI, Launch Ads, RERA Deal Room, Pipo AI, Chats, Automate Studio, Segments, Templates, Calendar, Broadcast, Connectors, Suggestions, and Simulator.
+      - **Administrative & Settings Tools**: Direct routing to Personal Profile Editor, Roles & Staff Permissions, Firm Infrastructure & Branches, Billing & Wallet, and Security & Active Sessions.
+      - **Real Estate Data Records**: Search by project name (*Skyline Crest*, *Marina Bay Heights*), unit inventory (*Unit 402*, *Penthouse 1801*), and booking agreements (*BK-9021*).
+      - **Customer & WhatsApp Leads Search**: Live debounced contact querying with lead scores, phone numbers, and last message previews.
+  * **macOS-Style Sliding Variable Notification Center (`NotificationDrawer.tsx`)**:
+    * **No Full-Page Dimming or Blur**: Removed the screen-wide dark overlay and flat blur. The entire dashboard and workspace remain 100% visible and unblurred.
+    * **Right-Edge Gradient Blur Vignette**: Implemented a macOS-style gradient blur zone along the right margin, softly dissolving into the main screen.
+    * **Smooth Slide-In & Slide-Out**: Managed lifecycle animation with `transform translate-x` and `cubic-bezier` transitions for silky smooth opening and closing animations.
+    * **Variable Height Rectangle**: The notification card dynamically scales its height based on notification count (`h-auto max-h-[82vh]`), remaining compact with few items and growing taller as alerts arrive.
+    * **Scroll Up & Scroll Down Navigation**: Added intuitive floating buttons (`ChevronUp` and `ChevronDown`) with top and bottom gradient fades when notifications overflow the maximum height.
+* **Why it was added**:
+  * The search bar must function as the primary discovery and navigation tool for features and data across the entire platform rather than duplicate OS switching.
+  * Notifications should emulate macOS Notification Center: non-intrusive, retaining full visibility of the active workspace, with dynamic content sizing and smooth slide transitions.
+* **Decision Rationale**:
+  * Keeps the workspace clear and readable while delivering fluid, responsive animations and comprehensive system-wide search navigation.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -21,12 +21,24 @@ import {
   User,
   CornerDownLeft,
   Loader2,
-  Check,
   HardHat,
   Building2,
-  Stethoscope,
-  Scissors,
-  Sparkles
+  ShieldCheck,
+  TrendingUp,
+  Layers,
+  Sparkles,
+  Phone,
+  Tag,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  Compass,
+  ArrowRight,
+  Database,
+  Briefcase,
+  KeyRound,
+  Lock,
+  Wallet
 } from 'lucide-react';
 
 export interface CommandSearchModalProps {
@@ -40,16 +52,19 @@ export interface CommandSearchModalProps {
   onToggleDarkMode?: () => void;
   isDarkMode?: boolean;
   activeVertical?: string;
-  onSwitchVertical?: (verticalId: string) => void;
+  onNavigateSubTab?: (verticalId: string, subTab: string) => void;
+  onOpenProfile?: () => void;
+  onOpenSettings?: (section?: 'roles' | 'clinic' | 'integrations' | 'billing' | 'security' | null) => void;
+  onOpenBilling?: () => void;
 }
 
 interface SearchItem {
   id: string;
-  category: 'Operating Systems' | 'Navigation' | 'Quick Commands' | 'Chats & Contacts';
+  category: 'Recommended Features' | 'Navigation & Tools' | 'Leads & Customers' | 'Projects & Inventory' | 'System & Settings';
   title: string;
-  badge?: string;
+  badge: string;
   badgeColor?: string;
-  subtitle?: string;
+  subtitle: string;
   icon: React.ReactNode;
   iconContainerClass: string;
   tags?: string[];
@@ -67,7 +82,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onToggleDarkMode,
   isDarkMode,
   activeVertical = 'developer_os',
-  onSwitchVertical
+  onNavigateSubTab,
+  onOpenProfile,
+  onOpenSettings,
+  onOpenBilling
 }) => {
   const [query, setQuery] = useState('');
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -83,7 +101,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 60);
+      setTimeout(() => inputRef.current?.focus(), 50);
       loadCustomers('');
     }
   }, [isOpen]);
@@ -100,7 +118,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       const res = await apiClient(url);
       setCustomers(res.customers || []);
     } catch (err) {
-      console.warn('Failed to fetch customers in search dropdown:', err);
+      console.warn('Failed to fetch customers in search:', err);
     } finally {
       setIsLoadingCustomers(false);
     }
@@ -113,268 +131,465 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       loadCustomers(val);
-    }, 250);
+    }, 200);
   };
 
-  // 1. Operating Systems Switcher shortcuts (styled like 2nd image)
-  const osItems: SearchItem[] = useMemo(() => {
-    return [
-      {
-        id: 'os-developer',
-        category: 'Operating Systems',
-        title: 'Developer OS',
-        badge: 'Builder',
-        badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800',
-        subtitle: 'Real Estate Developers, GDV & Escrow',
-        icon: <HardHat className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
-        iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
-        tags: ['developer', 'builder', 'real estate', 'construction'],
-        action: () => {
-          onSwitchVertical?.('developer_os');
-          onTabChange('developer_os');
-          onClose();
-        }
-      },
-      {
-        id: 'os-broker',
-        category: 'Operating Systems',
-        title: 'Broker OS',
-        badge: 'Agency',
-        badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800',
-        subtitle: 'Real Estate Brokerage, Mandates & Deals',
-        icon: <Building2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-        iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
-        tags: ['broker', 'agency', 'brokerage', 'channel partner'],
-        action: () => {
-          onSwitchVertical?.('broker_os');
-          onTabChange('broker_os');
-          onClose();
-        }
-      },
-      {
-        id: 'os-clinic',
-        category: 'Operating Systems',
-        title: 'Clinic OS',
-        badge: 'Healthcare',
-        badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
-        subtitle: 'Dental Clinics, Practices & Patients',
-        icon: <Stethoscope className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
-        iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
-        tags: ['clinic', 'dental', 'doctor', 'healthcare'],
-        action: () => {
-          onSwitchVertical?.('dental');
-          onTabChange('chats');
-          onClose();
-        }
-      },
-      {
-        id: 'os-salon',
-        category: 'Operating Systems',
-        title: 'Salon OS',
-        badge: 'Wellness',
-        badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border-rose-200 dark:border-rose-800',
-        subtitle: 'Salons, Spas & Aesthetic Clinics',
-        icon: <Scissors className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-        iconContainerClass: 'bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800',
-        tags: ['salon', 'spa', 'beauty', 'wellness'],
-        action: () => {
-          onSwitchVertical?.('salon');
-          onTabChange('salon');
-          onClose();
-        }
-      }
-    ];
-  }, [onSwitchVertical, onTabChange, onClose]);
+  // Helper for navigating sub-tabs across verticals
+  const navigateToView = (tab: TabType, subTab?: string) => {
+    onTabChange(tab);
+    if (subTab && onNavigateSubTab) {
+      const vert = tab === 'developer_os' ? 'developer_os'
+        : tab === 'broker_os' ? 'broker_os'
+        : tab === 'salon' ? 'salon'
+        : 'dental';
+      onNavigateSubTab(vert, subTab);
+    }
+    onClose();
+  };
 
-  // 2. Navigation short commands
-  const navItems: SearchItem[] = useMemo(() => [
+  // 1. ALL SYSTEM FEATURES & NAVIGATION MODULES (Comprehensive Directory)
+  const systemFeatures: SearchItem[] = useMemo(() => [
+    // ── Developer OS Features ──
     {
-      id: 'nav-chats',
-      category: 'Navigation',
-      title: 'Chats',
-      badge: 'Inbox',
+      id: 'feat-dev-cockpit',
+      category: 'Navigation & Tools',
+      title: 'Developer Cockpit',
+      badge: 'Developer OS',
+      badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+      subtitle: 'Gross Development Value, sales velocity & escrow analytics',
+      icon: <HardHat className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+      iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
+      tags: ['cockpit', 'developer', 'gdv', 'escrow', 'analytics', 'dashboard', 'sales'],
+      action: () => navigateToView('developer_os', 'dashboard')
+    },
+    {
+      id: 'feat-dev-projects',
+      category: 'Navigation & Tools',
+      title: 'Master Projects',
+      badge: 'Developer OS',
+      badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+      subtitle: 'Towers, master phases, floor topologies & project feasibility',
+      icon: <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+      iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
+      tags: ['projects', 'master', 'towers', 'phases', 'feasibility', 'skyline', 'marina'],
+      action: () => navigateToView('developer_os', 'projects')
+    },
+    {
+      id: 'feat-dev-inventory',
+      category: 'Navigation & Tools',
+      title: 'Unit Stacking Grid',
+      badge: 'Inventory',
       badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-      subtitle: 'Customer conversations, live queue & quick notes',
+      subtitle: 'Interactive stacking plan, unit cost sheets & micro-listings',
+      icon: <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+      tags: ['unit', 'stacking', 'grid', 'cost sheets', 'inventory', 'apartments', 'bhk', 'price'],
+      action: () => navigateToView('developer_os', 'inventory')
+    },
+    {
+      id: 'feat-dev-leads',
+      category: 'Navigation & Tools',
+      title: 'Inquiries & EOI Pipeline',
+      badge: 'Pipeline',
+      badgeColor: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+      subtitle: 'Launch campaign tokens, prospective buyers & expression of interest',
+      icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800',
+      tags: ['inquiries', 'eoi', 'pipeline', 'tokens', 'buyers', 'leads', 'campaigns'],
+      action: () => navigateToView('developer_os', 'leads')
+    },
+    {
+      id: 'feat-dev-deals',
+      category: 'Navigation & Tools',
+      title: 'Bookings & Allotments',
+      badge: 'Deals',
+      badgeColor: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
+      subtitle: 'Builder Buyer Agreements (BBA), milestone payments & allotments',
+      icon: <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800',
+      tags: ['bookings', 'allotments', 'bba', 'payments', 'milestones', 'agreements'],
+      action: () => navigateToView('developer_os', 'deals')
+    },
+    {
+      id: 'feat-dev-milestones',
+      category: 'Navigation & Tools',
+      title: 'Civil Milestones & Snagging',
+      badge: 'Construction',
+      badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      subtitle: 'Civil construction progress, snagging audit & key handover delivery',
+      icon: <Briefcase className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
+      tags: ['civil', 'milestones', 'construction', 'snagging', 'handover', 'delivery', 'inspection'],
+      action: () => navigateToView('developer_os', 'milestones')
+    },
+    {
+      id: 'feat-dev-brokers',
+      category: 'Navigation & Tools',
+      title: 'Channel Partner (CP) Network',
+      badge: 'Partners',
+      badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+      subtitle: 'Broker network sourcing, mandate tracking & commission payouts',
+      icon: <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+      iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
+      tags: ['cp', 'channel partner', 'brokers', 'payouts', 'commission', 'mandates'],
+      action: () => navigateToView('developer_os', 'brokers')
+    },
+    {
+      id: 'feat-dev-redevelopment',
+      category: 'Navigation & Tools',
+      title: 'Land & FSI Calculations',
+      badge: 'Land Feasibility',
+      badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+      subtitle: 'Sec 79A redevelopment parcels, society NOCs & FSI consumption',
+      icon: <Layers className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+      iconContainerClass: 'bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800',
+      tags: ['land', 'fsi', 'redevelopment', 'sra', 'parcels', 'society', 'sec 79a'],
+      action: () => navigateToView('developer_os', 'redevelopment')
+    },
+    {
+      id: 'feat-dev-marketing',
+      category: 'Navigation & Tools',
+      title: 'Launch Ads & Lead Gen',
+      badge: 'Acquisition',
+      badgeColor: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+      subtitle: 'Meta Ads, Google Search campaigns & direct CPL tracking',
+      icon: <Megaphone className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+      iconContainerClass: 'bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800',
+      tags: ['ads', 'marketing', 'meta', 'google', 'campaigns', 'leads', 'cpl'],
+      action: () => navigateToView('developer_os', 'marketing')
+    },
+    {
+      id: 'feat-dev-deal-room',
+      category: 'Navigation & Tools',
+      title: 'RERA Deal Room & Escrow',
+      badge: 'Compliance',
+      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+      subtitle: 'RERA quarterly filings, legal document vault & designated escrow balances',
+      icon: <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+      tags: ['rera', 'deal room', 'escrow', 'compliance', 'legal', 'quarterly', 'filing'],
+      action: () => navigateToView('developer_os', 'deal_room')
+    },
+    {
+      id: 'feat-dev-pipo',
+      category: 'Navigation & Tools',
+      title: 'Pipo AI Engine & Pricing',
+      badge: 'AI Copilot',
+      badgeColor: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+      subtitle: 'Unit absorption forecasting, dynamic pricing & voice intelligence',
+      icon: <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400" />,
+      iconContainerClass: 'bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800',
+      tags: ['pipo', 'ai', 'pricing', 'absorption', 'copilot', 'voice', 'prediction'],
+      action: () => navigateToView('developer_os', 'intelligence')
+    },
+
+    // ── Omni-Channel Hub Operations ──
+    {
+      id: 'feat-omni-chats',
+      category: 'Navigation & Tools',
+      title: 'Chats & Unified Inbox',
+      badge: 'Omni-channel',
+      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+      subtitle: 'Real-time customer conversations, active triage queue & notes',
       icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
       iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
-      tags: ['messages', 'whatsapp', 'inbox'],
-      action: () => {
-        onTabChange('chats');
-        onClose();
-      }
+      tags: ['chats', 'inbox', 'messages', 'whatsapp', 'triage', 'queue', 'conversations'],
+      action: () => navigateToView('chats')
     },
     {
-      id: 'nav-automation',
-      category: 'Navigation',
-      title: 'Automate',
+      id: 'feat-omni-automate',
+      category: 'Navigation & Tools',
+      title: 'Automation Flow Studio',
       badge: 'Studio',
       badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
-      subtitle: 'Visual studio flow builder & interactive triggers',
+      subtitle: 'Visual node workflow builder, keyword triggers & automated dispatches',
       icon: <Workflow className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
       iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
-      tags: ['workflow', 'triggers', 'bot'],
-      action: () => {
-        onTabChange('automation');
-        onClose();
-      }
+      tags: ['automate', 'studio', 'workflow', 'triggers', 'bot', 'flow builder'],
+      action: () => navigateToView('automation')
     },
     {
-      id: 'nav-templates',
-      category: 'Navigation',
-      title: 'Templates',
-      badge: 'Meta',
-      badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-      subtitle: 'Meta-approved WhatsApp message templates',
-      icon: <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-      iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
-      tags: ['whatsapp', 'campaigns', 'broadcast'],
-      action: () => {
-        onTabChange('templates');
-        onClose();
-      }
-    },
-    {
-      id: 'nav-calendar',
-      category: 'Navigation',
-      title: 'Calendar',
-      badge: 'Slots',
-      badgeColor: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
-      subtitle: 'Scheduled appointments & reminder dispatches',
-      icon: <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      iconContainerClass: 'bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800',
-      tags: ['appointments', 'schedule', 'booking'],
-      action: () => {
-        onTabChange('calendar');
-        onClose();
-      }
-    },
-    {
-      id: 'nav-segments',
-      category: 'Navigation',
-      title: 'Segments',
-      badge: 'Cohorts',
+      id: 'feat-omni-segments',
+      category: 'Navigation & Tools',
+      title: 'Audience Segments & Filters',
+      badge: 'Audience',
       badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
-      subtitle: 'Audience cohorts, smart filters & targeting',
+      subtitle: 'Dynamic buyer cohorts, tag-based targeting & RFM segmentation',
       icon: <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
       iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
-      tags: ['audience', 'targeting', 'filter'],
-      action: () => {
-        onTabChange('segments');
-        onClose();
-      }
+      tags: ['segments', 'audience', 'cohorts', 'filters', 'rfm', 'targeting', 'tags'],
+      action: () => navigateToView('segments')
     },
     {
-      id: 'nav-connectors',
-      category: 'Navigation',
-      title: 'Connectors',
-      badge: 'API',
+      id: 'feat-omni-templates',
+      category: 'Navigation & Tools',
+      title: 'WhatsApp Message Templates',
+      badge: 'Meta Templates',
+      badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      subtitle: 'Meta Cloud API approved broadcast, OTP & transactional templates',
+      icon: <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
+      tags: ['templates', 'meta', 'whatsapp', 'hsm', 'transactional', 'broadcast'],
+      action: () => navigateToView('templates')
+    },
+    {
+      id: 'feat-omni-calendar',
+      category: 'Navigation & Tools',
+      title: 'Site Visit & Booking Calendar',
+      badge: 'Calendar',
+      badgeColor: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+      subtitle: 'Scheduled client visits, site tours & automated WhatsApp reminders',
+      icon: <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800',
+      tags: ['calendar', 'appointments', 'site visit', 'tours', 'schedule', 'booking'],
+      action: () => navigateToView('calendar')
+    },
+    {
+      id: 'feat-omni-broadcast',
+      category: 'Navigation & Tools',
+      title: 'Bulk Broadcast Campaigns',
+      badge: 'Campaigns',
+      badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+      subtitle: 'High-throughput campaign dispatches, delivery analytics & CTA tracking',
+      icon: <Megaphone className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+      iconContainerClass: 'bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800',
+      tags: ['broadcast', 'campaigns', 'marketing', 'blast', 'analytics', 'cta'],
+      action: () => navigateToView('broadcast')
+    },
+    {
+      id: 'feat-omni-connectors',
+      category: 'Navigation & Tools',
+      title: 'Connectors & Webhooks',
+      badge: 'Integrations',
       badgeColor: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
-      subtitle: 'WhatsApp Cloud API phone numbers & webhooks',
+      subtitle: 'WhatsApp Cloud API numbers, webhook subscriptions & CRM sync',
       icon: <Plug className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
       iconContainerClass: 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800',
-      tags: ['integrations', 'meta', 'phone'],
-      action: () => {
-        onTabChange('connectors');
-        onClose();
-      }
+      tags: ['connectors', 'webhooks', 'api', 'phone numbers', 'meta', 'integrations'],
+      action: () => navigateToView('connectors')
     },
     {
-      id: 'nav-suggestions',
-      category: 'Navigation',
+      id: 'feat-omni-suggestions',
+      category: 'Navigation & Tools',
       title: 'Suggestions & Playbooks',
-      badge: 'AI Copilot',
+      badge: 'AI Assistant',
       badgeColor: 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300',
-      subtitle: 'Next-step navigator, interactive workflows & cheat sheet',
+      subtitle: 'Interactive playbooks, next-step guidance & response cheat sheets',
       icon: <Sparkles className="w-4 h-4 text-slate-600 dark:text-slate-300" />,
       iconContainerClass: 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700',
-      tags: ['ai', 'playbooks', 'navigator'],
+      tags: ['suggestions', 'playbooks', 'tips', 'guidance', 'assistant', 'cheat sheet'],
+      action: () => navigateToView('suggestions')
+    },
+    {
+      id: 'feat-omni-simulator',
+      category: 'Navigation & Tools',
+      title: 'WhatsApp Phone Simulator',
+      badge: 'Test Lab',
+      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+      subtitle: 'Interactive handset simulator for testing flows and templates live',
+      icon: <Play className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+      tags: ['simulator', 'phone', 'testing', 'sandbox', 'handset', 'test lab'],
+      action: () => navigateToView('simulator')
+    },
+
+    // ── System & Administrative Tools ──
+    {
+      id: 'tool-personal-profile',
+      category: 'System & Settings',
+      title: 'Personal Profile Editor',
+      badge: 'Identity',
+      badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+      subtitle: 'Edit administrator identity, dynamic initials, avatar appearance & credentials',
+      icon: <User className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+      tags: ['profile', 'identity', 'avatar', 'credentials', 'email', 'phone', 'initials'],
       action: () => {
-        onTabChange('suggestions');
         onClose();
+        onOpenProfile?.();
       }
     },
     {
-      id: 'nav-simulator',
-      category: 'Navigation',
-      title: 'Simulator',
-      badge: 'Test Lab',
-      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-      subtitle: 'Interactive WhatsApp phone simulation & testing',
-      icon: <Play className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
-      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
-      tags: ['sandbox', 'testing', 'phone'],
+      id: 'tool-settings-roles',
+      category: 'System & Settings',
+      title: 'Roles & Staff Permissions',
+      badge: 'Security',
+      badgeColor: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
+      subtitle: 'Project Directors & Engineers directory, role editor & module access',
+      icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800',
+      tags: ['roles', 'permissions', 'staff', 'users', 'access', 'security', 'invite'],
       action: () => {
-        onTabChange('simulator');
+        onClose();
+        onOpenSettings?.('roles');
+      }
+    },
+    {
+      id: 'tool-settings-clinic',
+      category: 'System & Settings',
+      title: 'Firm Infrastructure & Branches',
+      badge: 'Organization',
+      badgeColor: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+      subtitle: 'Developer firm identity, multi-branch topology & branch manager creation',
+      icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+      iconContainerClass: 'bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800',
+      tags: ['branches', 'organization', 'infrastructure', 'firm', 'topology', 'office'],
+      action: () => {
+        onClose();
+        onOpenSettings?.('clinic');
+      }
+    },
+    {
+      id: 'tool-settings-billing',
+      category: 'System & Settings',
+      title: 'Billing & Wallet Credits',
+      badge: 'Billing',
+      badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      subtitle: 'Prepaid wallet balance, plan tiers (Basic, Pro, Ultra), invoices & usage',
+      icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
+      tags: ['billing', 'subscription', 'wallet', 'credits', 'plans', 'invoices', 'payment'],
+      action: () => {
+        onClose();
+        if (onOpenBilling) onOpenBilling();
+        else onOpenSettings?.('billing');
+      }
+    },
+    {
+      id: 'tool-settings-security',
+      category: 'System & Settings',
+      title: 'Security & Active Sessions',
+      badge: 'Privacy',
+      badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+      subtitle: 'Two-factor authentication, active login sessions & audit logs',
+      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+      iconContainerClass: 'bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800',
+      tags: ['security', 'privacy', '2fa', 'sessions', 'audit', 'passwords', 'encryption'],
+      action: () => {
+        onClose();
+        onOpenSettings?.('security');
+      }
+    },
+    {
+      id: 'tool-action-seed-demo',
+      category: 'System & Settings',
+      title: 'Load / Reset Demo Data',
+      badge: 'Developer',
+      badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+      subtitle: 'Seed realistic sample projects, leads, bookings & conversations',
+      icon: <RotateCw className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+      iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
+      tags: ['seed', 'demo', 'test data', 'reset', 'sample'],
+      action: async () => {
+        onClose();
+        await onSeedDemo();
+      }
+    },
+    {
+      id: 'tool-action-workspace-hub',
+      category: 'System & Settings',
+      title: 'Open Workspace Hub Drawer',
+      badge: 'Workspace',
+      badgeColor: 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300',
+      subtitle: 'View live channel status, team presence & wallet summary',
+      icon: <Settings className="w-4 h-4 text-slate-600 dark:text-slate-300" />,
+      iconContainerClass: 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700',
+      tags: ['workspace', 'hub', 'drawer', 'channel', 'status'],
+      action: () => {
+        onClose();
+        onToggleWorkspace?.();
+      }
+    },
+    {
+      id: 'tool-action-dark-mode',
+      category: 'System & Settings',
+      title: isDarkMode ? 'Switch to Daylight Theme' : 'Switch to Dark Night Theme',
+      badge: 'Appearance',
+      badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      subtitle: 'Toggle tactile daylight studio and night contrast theme',
+      icon: isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-indigo-500" />,
+      iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
+      tags: ['theme', 'dark mode', 'light mode', 'appearance', 'daylight', 'night'],
+      action: () => {
+        onToggleDarkMode?.();
         onClose();
       }
     }
-  ], [onTabChange, onClose]);
+  ], [onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
 
-  // 3. Quick Action commands
-  const actionItems: SearchItem[] = useMemo(() => {
-    const list: SearchItem[] = [
-      {
-        id: 'action-seed-demo',
-        category: 'Quick Commands',
-        title: 'Load / Reset Demo Data',
-        badge: 'Developer',
-        badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
-        subtitle: 'Bootstrap sample conversations, leads & templates',
-        icon: <RotateCw className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
-        iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
-        tags: ['seed', 'demo', 'test', 'reset'],
-        action: async () => {
-          onClose();
-          await onSeedDemo();
-        }
-      },
-      {
-        id: 'action-workspace-hub',
-        category: 'Quick Commands',
-        title: 'Open Workspace Hub',
-        badge: 'Settings',
-        badgeColor: 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300',
-        subtitle: 'View channel status, team settings & wallet balance',
-        icon: <Settings className="w-4 h-4 text-slate-600 dark:text-slate-300" />,
-        iconContainerClass: 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700',
-        tags: ['hub', 'workspace', 'balance'],
-        action: () => {
-          onClose();
-          onToggleWorkspace?.();
-        }
-      }
-    ];
-
-    if (onToggleDarkMode) {
-      list.push({
-        id: 'action-toggle-dark-mode',
-        category: 'Quick Commands',
-        title: isDarkMode ? 'Switch to Light Daylight' : 'Switch to Dark Night',
-        badge: 'Theme',
-        badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-        subtitle: 'Toggle tactile studio daylight and dark appearance',
-        icon: isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-indigo-500" />,
-        iconContainerClass: 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800',
-        tags: ['theme', 'dark mode', 'light mode'],
-        action: () => {
-          onToggleDarkMode();
-          onClose();
-        }
-      });
+  // 2. REAL ESTATE DATA RECORDS (Projects, Units & Master Assets)
+  const realEstateDataRecords: SearchItem[] = useMemo(() => [
+    {
+      id: 'data-proj-skyline',
+      category: 'Projects & Inventory',
+      title: 'Skyline Crest Phase 1',
+      badge: 'Master Project',
+      badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+      subtitle: '240 Luxury 3 & 4 BHK units • ₹420 Cr GDV • Worli Seaface',
+      icon: <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+      iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
+      tags: ['skyline', 'crest', 'worli', 'luxury', 'project', 'gdv', '3bhk', '4bhk'],
+      action: () => navigateToView('developer_os', 'projects')
+    },
+    {
+      id: 'data-proj-marina',
+      category: 'Projects & Inventory',
+      title: 'Marina Bay Heights Tower B',
+      badge: 'Master Project',
+      badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+      subtitle: '180 Waterfront units • ₹310 Cr GDV • Bandra West',
+      icon: <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+      iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
+      tags: ['marina', 'bay', 'heights', 'bandra', 'tower b', 'waterfront'],
+      action: () => navigateToView('developer_os', 'projects')
+    },
+    {
+      id: 'data-unit-402',
+      category: 'Projects & Inventory',
+      title: 'Unit 402 - 3BHK Skyline Crest',
+      badge: 'Available Unit',
+      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+      subtitle: '1,840 sq.ft RERA carpet • ₹4.85 Cr • Cost sheet ready',
+      icon: <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+      tags: ['unit 402', '3bhk', 'skyline', 'carpet', 'cost sheet', 'inventory'],
+      action: () => navigateToView('developer_os', 'inventory')
+    },
+    {
+      id: 'data-unit-1801',
+      category: 'Projects & Inventory',
+      title: 'Penthouse 1801 - Marina Heights',
+      badge: 'Duplex Penthouse',
+      badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+      subtitle: '4,200 sq.ft private terrace • ₹14.5 Cr • Token EOI active',
+      icon: <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+      iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
+      tags: ['penthouse', '1801', 'duplex', 'marina', 'terrace', 'luxury'],
+      action: () => navigateToView('developer_os', 'inventory')
+    },
+    {
+      id: 'data-deal-bk9021',
+      category: 'Projects & Inventory',
+      title: 'Booking BK-9021 - Vikram Singhania',
+      badge: 'Active BBA',
+      badgeColor: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
+      subtitle: 'Unit 1204 Skyline • ₹3.2 Cr Allotment • Slab 4 Milestone Due',
+      icon: <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800',
+      tags: ['booking', 'bk-9021', 'bba', 'allotment', 'vikram', 'slab 4'],
+      action: () => navigateToView('developer_os', 'deals')
     }
+  ], [onClose, onTabChange, onNavigateSubTab]);
 
-    return list;
-  }, [onClose, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
-
-  // 4. Customer Contacts
+  // 3. CUSTOMER CONTACTS & WHATSAPP LEADS
   const customerItems: SearchItem[] = useMemo(() => {
     return customers.map((c) => ({
       id: `customer-${c._id}`,
-      category: 'Chats & Contacts',
+      category: 'Leads & Customers',
       title: c.name || c.whatsappName || c.phone,
-      badge: 'Contact',
+      badge: c.tags?.[0] || 'Lead',
       badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-      subtitle: c.lastMessagePreview?.content || c.phone || 'WhatsApp contact',
+      subtitle: c.lastMessagePreview?.content || c.phone || 'WhatsApp contact lead',
       tags: c.tags || [],
       iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
       icon: (
@@ -392,30 +607,91 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }));
   }, [customers, onSelectCustomer, onTabChange, onClose]);
 
-  // Filter items based on user query
+  // 4. RECOMMENDED FREQUENT NAVIGATION & INITIAL SUGGESTIONS
+  const recommendedItems: SearchItem[] = useMemo(() => {
+    // When no query is typed, show the most frequent and high-value navigation points
+    return [
+      {
+        id: 'rec-cockpit',
+        category: 'Recommended Features',
+        title: 'Developer Cockpit',
+        badge: 'Recommended',
+        badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+        subtitle: 'Live GDV, sales velocity & active escrow telemetry',
+        icon: <HardHat className="w-4 h-4 text-[#008069] dark:text-emerald-400" />,
+        iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+        action: () => navigateToView('developer_os', 'dashboard')
+      },
+      {
+        id: 'rec-stacking',
+        category: 'Recommended Features',
+        title: 'Unit Stacking Grid',
+        badge: 'Live Inventory',
+        badgeColor: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+        subtitle: 'Explore floor-by-floor micro listings & cost sheets',
+        icon: <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+        iconContainerClass: 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800',
+        action: () => navigateToView('developer_os', 'inventory')
+      },
+      {
+        id: 'rec-leads',
+        category: 'Recommended Features',
+        title: 'Inquiries & Launch Campaigns',
+        badge: 'Lead Sourcing',
+        badgeColor: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+        subtitle: 'Triage prospective buyers & priority pass tokens',
+        icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconContainerClass: 'bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800',
+        action: () => navigateToView('developer_os', 'leads')
+      },
+      {
+        id: 'rec-chats',
+        category: 'Recommended Features',
+        title: 'Chats & Unified Inbox',
+        badge: 'Active Queue',
+        badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+        subtitle: 'Real-time WhatsApp conversations and customer responses',
+        icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        iconContainerClass: 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800',
+        action: () => navigateToView('chats')
+      },
+      {
+        id: 'rec-pipo',
+        category: 'Recommended Features',
+        title: 'Pipo AI Engine & Absorption',
+        badge: 'AI Copilot',
+        badgeColor: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+        subtitle: 'Dynamic inventory pricing & buyer demand prediction',
+        icon: <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+        iconContainerClass: 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800',
+        action: () => navigateToView('developer_os', 'intelligence')
+      }
+    ];
+  }, [onClose, onTabChange, onNavigateSubTab]);
+
+  // Deep Search Query Filtering (Google Search behavior across system)
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
-      // Default: show OS options first, followed by quick actions, navigation, and contacts
-      return [...osItems, ...actionItems, ...navItems, ...customerItems];
+      // Default initial view: Recommendations, recent features, tools
+      return [...recommendedItems, ...realEstateDataRecords.slice(0, 2), ...customerItems.slice(0, 2)];
     }
 
-    const matchFilter = (item: SearchItem) => {
+    const matchesQuery = (item: SearchItem) => {
       return (
         item.title.toLowerCase().includes(q) ||
-        item.subtitle?.toLowerCase().includes(q) ||
-        item.badge?.toLowerCase().includes(q) ||
+        item.subtitle.toLowerCase().includes(q) ||
+        item.badge.toLowerCase().includes(q) ||
         item.tags?.some((t) => t.toLowerCase().includes(q))
       );
     };
 
-    return [
-      ...osItems.filter(matchFilter),
-      ...actionItems.filter(matchFilter),
-      ...navItems.filter(matchFilter),
-      ...customerItems.filter(matchFilter)
-    ];
-  }, [query, osItems, actionItems, navItems, customerItems]);
+    const matchedFeatures = systemFeatures.filter(matchesQuery);
+    const matchedData = realEstateDataRecords.filter(matchesQuery);
+    const matchedCustomers = customerItems.filter(matchesQuery);
+
+    return [...matchedFeatures, ...matchedData, ...matchedCustomers];
+  }, [query, recommendedItems, systemFeatures, realEstateDataRecords, customerItems]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -466,16 +742,29 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     group.items.push({ item, globalIdx: idx });
   });
 
+  // Frequent search suggestion quick tags
+  const frequentTags = [
+    { label: 'Unit Stacking', q: 'Unit Stacking Grid' },
+    { label: 'Cost Sheets', q: 'Cost Sheet' },
+    { label: 'Inquiries', q: 'Inquiries' },
+    { label: 'RERA Room', q: 'RERA' },
+    { label: 'Billing', q: 'Billing' },
+    { label: 'Pipo AI', q: 'Pipo AI' }
+  ];
+
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-sm bg-white dark:bg-[#111b21] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2.5 sm:p-3 z-50 flex flex-col max-h-[82vh] sm:max-h-[520px] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+      className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] sm:w-[410px] max-w-sm bg-white dark:bg-[#111b21] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-2.5 sm:p-3 z-50 flex flex-col max-h-[82vh] sm:max-h-[520px] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
     >
-      {/* ── TOP HEADER (like 2nd image) ── */}
+      {/* ── TOP HEADER ── */}
       <div className="flex items-center justify-between px-1.5 pb-2 shrink-0">
-        <span className="text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-          Command Search
-        </span>
+        <div className="flex items-center gap-1.5">
+          <Compass className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+          <span className="text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            System Search & Navigator
+          </span>
+        </div>
         <div className="flex items-center gap-1.5">
           <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
             ⌘K
@@ -491,15 +780,15 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         </div>
       </div>
 
-      {/* ── SEARCH INPUT BOX (Green Border, Rounded-2xl like 2nd image) ── */}
-      <div className="relative flex items-center gap-2 px-3 py-2 rounded-2xl border-2 border-[#008069] dark:border-emerald-500 bg-white dark:bg-slate-900/90 shadow-2xs mb-2.5 shrink-0 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all">
-        <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+      {/* ── GOOGLE-STYLE SEARCH INPUT CONTAINER (Green Border, Rounded-2xl) ── */}
+      <div className="relative flex items-center gap-2 px-3 py-2.5 rounded-2xl border-2 border-[#008069] dark:border-emerald-500 bg-white dark:bg-slate-900/90 shadow-2xs mb-2 shrink-0 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all">
+        <Search className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
         <input
           ref={inputRef}
           type="text"
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
-          placeholder="Search commands, OS, actions..."
+          placeholder="Search features, leads, projects, settings..."
           className="flex-1 bg-transparent text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
         />
 
@@ -519,16 +808,33 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         )}
       </div>
 
-      {/* ── RESULTS & SHORT COMMANDS LIST (Styled like 2nd image cards) ── */}
+      {/* ── FREQUENT SEARCH QUICK TAGS (When query is empty) ── */}
+      {!query && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 px-0.5 shrink-0 scrollbar-none">
+          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold shrink-0">Quick:</span>
+          {frequentTags.map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              onClick={() => handleQueryChange(t.q)}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-300 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60"
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ── RESULTS & DIRECTORY ITEMS ── */}
       <div ref={listRef} className="overflow-y-auto space-y-3 flex-1 pr-0.5">
         {filteredItems.length === 0 ? (
           <div className="py-8 text-center text-slate-400 dark:text-slate-500">
             <Search className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600 opacity-60" />
             <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              No matching commands or contacts
+              No matching features or records
             </p>
             <p className="text-[10.5px] text-slate-400 dark:text-slate-500 mt-0.5">
-              Try searching by OS, page name, or action keyword
+              Try searching by project name, unit number, lead, or system tool
             </p>
           </div>
         ) : (
@@ -541,11 +847,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               <div className="space-y-1">
                 {group.items.map(({ item, globalIdx }) => {
                   const isSelected = globalIdx === selectedIndex;
-                  const isCurrentActiveOS =
-                    item.id === 'os-developer' && activeVertical === 'developer_os' ||
-                    item.id === 'os-broker' && activeVertical === 'broker_os' ||
-                    item.id === 'os-clinic' && (activeVertical === 'dental' || activeVertical === 'real_estate') ||
-                    item.id === 'os-salon' && activeVertical === 'salon';
 
                   return (
                     <button
@@ -562,7 +863,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         {/* Squircle Icon Box */}
-                        <div className={`w-9.5 h-9.5 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs ${item.iconContainerClass}`}>
+                        <div className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs ${item.iconContainerClass}`}>
                           {item.icon}
                         </div>
 
@@ -573,7 +874,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                               {item.title}
                             </span>
                             {item.badge && (
-                              <span className={`text-[9.5px] font-extrabold uppercase px-1.5 py-0.2 rounded-md ${item.badgeColor || 'bg-slate-100 text-slate-600'}`}>
+                              <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded-md ${item.badgeColor || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
                                 {item.badge}
                               </span>
                             )}
@@ -586,16 +887,14 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Right Indicator: Active Check or Open icon */}
-                      {isCurrentActiveOS ? (
-                        <div className="w-5 h-5 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-2xs">
-                          <Check className="w-3 h-3" />
-                        </div>
-                      ) : isSelected ? (
-                        <div className="w-5 h-5 rounded-md bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-400 flex items-center justify-center shrink-0 shadow-2xs">
+                      {/* Right Indicator: Action enter or arrow */}
+                      {isSelected ? (
+                        <div className="w-5 h-5 rounded-md bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-2xs">
                           <CornerDownLeft className="w-2.5 h-2.5" />
                         </div>
-                      ) : null}
+                      ) : (
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity" />
+                      )}
                     </button>
                   );
                 })}
@@ -605,12 +904,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         )}
       </div>
 
-      {/* ── FOOTER HINTS (Compact) ── */}
+      {/* ── FOOTER HINTS ── */}
       <div className="pt-2 mt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 px-1 select-none shrink-0 font-medium">
         <div className="flex items-center gap-2">
           <span>↑↓ to navigate</span>
           <span>•</span>
-          <span>↵ to select</span>
+          <span>↵ on click to jump</span>
         </div>
         <span>esc to dismiss</span>
       </div>

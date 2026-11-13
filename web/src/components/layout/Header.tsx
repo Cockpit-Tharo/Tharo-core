@@ -55,6 +55,7 @@ interface HeaderProps {
   onOpenBilling?: () => void;
   onHomeClick?: () => void;
   onBack?: () => void;
+  onNavigateSubTab?: (verticalId: string, subTab: string) => void;
 }
 
 export interface DemoPersona {
@@ -119,6 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenBilling,
   onHomeClick,
   onBack,
+  onNavigateSubTab,
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const isWorkspaceOpen = customIsWorkspaceOpen !== undefined ? customIsWorkspaceOpen : internalWorkspaceOpen;
@@ -451,7 +453,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
               </button>
 
-              {/* Small Dropdown Bar appearing when clicked (styled like 2nd image) */}
+              {/* Small System Search Dropdown Bar appearing when clicked */}
               <CommandSearchModal
                 isOpen={isSearchOpen}
                 onClose={() => setIsSearchOpen(false)}
@@ -463,13 +465,10 @@ export const Header: React.FC<HeaderProps> = ({
                 onToggleDarkMode={onToggleDarkMode}
                 isDarkMode={isDarkMode}
                 activeVertical={activeVertical}
-                onSwitchVertical={(v) => {
-                  setActiveVertical(v as any);
-                  if (v === 'developer_os') onTabChange('developer_os');
-                  else if (v === 'broker_os') onTabChange('broker_os');
-                  else if (v === 'salon') onTabChange('salon');
-                  else onTabChange('chats');
-                }}
+                onNavigateSubTab={onNavigateSubTab}
+                onOpenProfile={onOpenProfile}
+                onOpenSettings={onOpenSettings}
+                onOpenBilling={onOpenBilling}
               />
             </div>
 
