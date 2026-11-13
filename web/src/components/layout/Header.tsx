@@ -240,17 +240,21 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   // Close menus on outside click
+  const searchMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (avatarMenuRef.current && !avatarMenuRef.current.contains(e.target as Node)) {
         setIsAvatarMenuOpen(false);
       }
+      if (searchMenuRef.current && !searchMenuRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
     };
-    if (isAvatarMenuOpen) {
+    if (isAvatarMenuOpen || isSearchOpen) {
       window.addEventListener('mousedown', handleClickOutside);
     }
     return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [isAvatarMenuOpen]);
+  }, [isAvatarMenuOpen, isSearchOpen]);
 
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
@@ -431,15 +435,43 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Right Section: Icon-Only Search + Wallet + Notifications + Profile Avatar */}
           <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 ml-auto">
             
-            {/* 1. Icon-Only Search (⌘K) */}
-            <button
-              onClick={() => setIsSearchOpen(true)}
-              className="flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs hover:scale-105 active:scale-95"
-              title="Search chats, contacts, or actions (⌘K)"
-              aria-label="Open Search"
-            >
-              <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-            </button>
+            {/* 1. Icon-Only Search (⌘K) with Floating Dropdown Bar */}
+            <div className="relative shrink-0" ref={searchMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsSearchOpen((prev) => !prev)}
+                className={`flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl transition cursor-pointer shrink-0 border shadow-2xs hover:scale-105 active:scale-95 ${
+                  isSearchOpen
+                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600'
+                    : 'bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/60'
+                }`}
+                title="Search commands, OS, contacts, or actions (⌘K)"
+                aria-label="Open Command Search"
+              >
+                <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              </button>
+
+              {/* Small Dropdown Bar appearing when clicked (styled like 2nd image) */}
+              <CommandSearchModal
+                isOpen={isSearchOpen}
+                onClose={() => setIsSearchOpen(false)}
+                tenant={tenant}
+                onTabChange={onTabChange}
+                onSelectCustomer={onSelectCustomer}
+                onSeedDemo={onSeedDemo}
+                onToggleWorkspace={() => setIsWorkspaceOpen(true)}
+                onToggleDarkMode={onToggleDarkMode}
+                isDarkMode={isDarkMode}
+                activeVertical={activeVertical}
+                onSwitchVertical={(v) => {
+                  setActiveVertical(v as any);
+                  if (v === 'developer_os') onTabChange('developer_os');
+                  else if (v === 'broker_os') onTabChange('broker_os');
+                  else if (v === 'salon') onTabChange('salon');
+                  else onTabChange('chats');
+                }}
+              />
+            </div>
 
             {/* 2. Wallet Balance Capsule — Direct Billing & Subscription Routing */}
             <button
@@ -874,19 +906,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </header>
       </div>
-
-      {/* Command Search Palette Modal */}
-      <CommandSearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        tenant={tenant}
-        onTabChange={onTabChange}
-        onSelectCustomer={onSelectCustomer}
-        onSeedDemo={onSeedDemo}
-        onToggleWorkspace={() => setIsWorkspaceOpen(true)}
-        onToggleDarkMode={onToggleDarkMode}
-        isDarkMode={isDarkMode}
-      />
     </>
   );
 };

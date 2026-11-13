@@ -1205,6 +1205,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 56. Floating Notification Center & Compact Search Dropdown Bar
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Floating Curved Notification Center (`NotificationDrawer.tsx`)**:
+    * Transformed the full-height, edge-attached slide drawer into a floating rectangle with curved corners (`rounded-3xl`), border, and `shadow-2xl`.
+    * Kept 100% of internal notification features intact: real-time alert badges, desktop push authorization, chime sound toggle, test chime dispatch, mobile guides, category filter tabs (`All`, `Chats`, `SLA`, `System`), bulk read/clear actions, and direct customer chat links.
+    * Removed legacy emoji characters from mobile guidance to comply with strict design guidelines.
+    * Added backdrop click-outside dismissal and `Escape` key listeners.
+  * **Compact Search & Commands Dropdown Bar (`CommandSearchModal.tsx` & `Header.tsx`)**:
+    * Replaced the full-screen centered modal palette with a compact floating dropdown bar anchored directly beneath the top-right search button (`Search`).
+    * Styled the dropdown in alignment with the OS switcher visual architecture:
+      - Styled input container with rounded border (`border-2 border-[#008069]`), magnifying glass, auto-focus, and quick clear.
+      - Operating system switcher shortcuts (`Developer OS`, `Broker OS`, `Clinic OS`, `Salon OS`) with squircle icons and category pills (`Builder`, `Agency`, `Healthcare`, `Wellness`).
+      - Quick short commands for immediate execution (`Reset Demo Data`, `Workspace Hub`, `Dark/Light Theme Toggle`).
+      - Navigation shortcuts (`Chats`, `Automate`, `Templates`, `Calendar`, `Segments`, `Connectors`, `Suggestions`, `Simulator`).
+      - Live debounced customer search with contact avatars and last message preview.
+      - Full keyboard navigation (`↑`/`↓` selection, `Enter` action execution, `Esc` dismissal).
+* **Why it was added**:
+  * Full-screen palettes disrupt workflow context. Anchoring a compact dropdown bar with rounded squircle cards maintains visual focus, while converting the notification drawer into a floating card establishes visual consistency across all elevated UI elements.
+* **Decision Rationale**:
+  * Anchoring both tools as floating curved rectangular components creates a cohesive, non-intrusive aesthetic matching the floating navigation rail, header bar, and profile menus.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

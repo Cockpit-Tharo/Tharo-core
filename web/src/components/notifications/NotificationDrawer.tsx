@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppNotification } from '@/hooks/useNotificationManager';
 import {
   X,
@@ -60,6 +60,18 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const [filter, setFilter] = useState<'all' | 'message' | 'sla_breach' | 'system'>('all');
   const [showMobileGuide, setShowMobileGuide] = useState(false);
 
+  // Close on Escape key press
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isIOS = typeof window !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -98,18 +110,23 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-start justify-end p-2 sm:p-4 sm:pt-16 md:pt-16 bg-black/30 dark:bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+      {/* Click outside backdrop */}
+      <div className="fixed inset-0 -z-10" onClick={onClose} />
+
+      {/* Floating Rectangle Container with Curved Corners */}
       <div
-        className={`w-full max-w-md h-full flex flex-col border-l shadow-2xl transition-all ${
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-md max-h-[calc(100vh-5rem)] rounded-3xl border shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 ${
           isDarkMode
-            ? 'bg-[#111b21] border-[#202c33] text-slate-100'
-            : 'bg-white border-slate-200 text-[#111b21]'
+            ? 'bg-[#111b21] border-[#202c33] text-slate-100 shadow-black/60'
+            : 'bg-white border-slate-200/80 text-[#111b21] shadow-slate-900/15'
         }`}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-[#202c33] flex items-center justify-between bg-slate-50/80 dark:bg-[#1a2329]/80">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-[#202c33] flex items-center justify-between bg-slate-50/80 dark:bg-[#1a2329]/80 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Bell className="w-4 h-4" />
             </div>
             <div>
@@ -129,6 +146,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
+            aria-label="Close Notification Center"
           >
             <X className="w-4 h-4" />
           </button>
@@ -198,21 +216,21 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             {showMobileGuide && (
               <div className="mt-2 p-2.5 rounded-lg bg-white dark:bg-[#1a2329] border border-slate-200 dark:border-slate-700/80 space-y-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 animate-fade-in">
                 <div className="flex items-start gap-1.5">
-                  <span className="font-bold text-slate-800 dark:text-white shrink-0">🍎 iPhone (iOS 16.4+):</span>
+                  <span className="font-bold text-slate-800 dark:text-white shrink-0">iPhone (iOS 16.4+):</span>
                   <span>
-                    Tap <strong className="text-slate-800 dark:text-white">Share (⬆️)</strong> in Safari, then select <strong className="text-emerald-600 dark:text-emerald-400">"Add to Home Screen"</strong>. Once added as a PWA, Apple APNs delivers native lockscreen notifications and app icon badges even when closed.
+                    Tap <strong className="text-slate-800 dark:text-white">Share</strong> in Safari, then select <strong className="text-emerald-600 dark:text-emerald-400">"Add to Home Screen"</strong>. Once added as a PWA, Apple APNs delivers native lockscreen notifications and app icon badges even when closed.
                   </span>
                 </div>
 
                 <div className="flex items-start gap-1.5">
-                  <span className="font-bold text-slate-800 dark:text-white shrink-0">🤖 Android:</span>
+                  <span className="font-bold text-slate-800 dark:text-white shrink-0">Android:</span>
                   <span>
                     Supported directly in Chrome via Google Play Services / FCM. Delivers push notifications to the notification drawer even if Chrome is completely closed.
                   </span>
                 </div>
 
                 <div className="flex items-start gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-[10.5px] text-slate-500 dark:text-slate-400">
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 shrink-0">💬 Staff WhatsApp Relay:</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 shrink-0">Staff WhatsApp Relay:</span>
                   <span>
                     Critical alerts (&gt;30m SLA or VIP leads) can be piped directly into your personal WhatsApp account so you never miss a patient.
                   </span>
