@@ -1327,6 +1327,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 61. Zero-Outflow Card Hover Elevation & Strict Column Alignment
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Eliminated Horizontal Scale Outflow (`NotificationDrawer.tsx`)**:
+    * Replaced horizontal scaling (`hover:scale-[1.02]`) on notification cards and stacked decks with pure vertical micro-lift (`hover:-translate-y-0.5 active:translate-y-0`).
+    * Cards now maintain 100% strict horizontal column alignment with zero margin overflow or outflow outside the column boundary on hover.
+    * Paired the vertical lift with Apple glass surface luminosity (`hover:bg-white/95 dark:hover:bg-[#1a2533]/95`, `hover:border-slate-300/80 dark:hover:border-white/20`) and ambient depth expansion (`hover:shadow-lg`).
+  * **Removed Scale Artifacts in Command Search (`CommandSearchModal.tsx`)**:
+    * Removed `scale-[1.01]` on active search items to guarantee zero border outflow or horizontal jittering across all viewports.
+  * **Mobile & Desktop Alignment Optimization**:
+    * Ensures all notification stacks, unfolded cards, and search items fit seamlessly on mobile phones (`w-[calc(100vw-1.25rem)]`) and desktop screens with zero horizontal overflow or clipping.
+* **Why it was added**:
+  * User observed that hovering on cards caused the card borders to outflow and expand past adjacent cards and container boundaries due to omnidirectional CSS scaling (`scale-[1.02]`).
+* **Decision Rationale**:
+  * Adheres to Apple HIG principles: hover states provide depth and elevation along the Z and Y axes without distorting component widths or breaching alignment geometry.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

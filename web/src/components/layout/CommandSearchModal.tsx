@@ -854,7 +854,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       onClick={item.action}
                       className={`w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2.5 transition-all cursor-pointer border ${
                         isSelected
-                          ? 'bg-slate-100/90 dark:bg-white/10 border-slate-200 dark:border-white/10 shadow-xs scale-[1.01]'
+                          ? 'bg-slate-100/90 dark:bg-white/10 border-slate-200 dark:border-white/10 shadow-xs'
                           : 'bg-transparent border-transparent hover:bg-slate-50 dark:hover:bg-white/5'
                       }`}
                     >

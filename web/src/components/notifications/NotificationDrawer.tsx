@@ -259,11 +259,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
       {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure) ── */}
       <div
-        className={`fixed top-14 sm:top-16 right-2.5 sm:right-5 z-50 w-[calc(100vw-1.25rem)] sm:w-[380px] max-w-sm flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) transform ${
-          isSlidingIn
-            ? 'translate-x-0 opacity-100'
-            : 'translate-x-[115%] opacity-0 pointer-events-none'
-        }`}
+        className={`fixed top-14 sm:top-16 right-2.5 sm:right-5 z-50 w-[calc(100vw-1.25rem)] sm:w-[380px] max-w-sm flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) transform ${isSlidingIn
+          ? 'translate-x-0 opacity-100'
+          : 'translate-x-[115%] opacity-0 pointer-events-none'
+          }`}
       >
         {/* ── SEAMLESS AMBIENT FROSTED BLUR (NO outline, NO curved rectangular box, strictly blurred) ── */}
         <div
@@ -301,11 +300,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 onMouseEnter={() => setIsHoveringReadAll(true)}
                 onMouseLeave={() => setIsHoveringReadAll(false)}
                 onClick={onMarkAllAsRead}
-                className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${
-                  isHoveringReadAll
-                    ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                    : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
-                }`}
+                className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringReadAll
+                  ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                  : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
                 title="Mark all as read"
                 aria-label="Read All"
               >
@@ -330,11 +328,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                   onClose();
                 }
               }}
-              className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${
-                isHoveringClearAll && notifications.length > 0
-                  ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
-                  : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
-              }`}
+              className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringClearAll && notifications.length > 0
+                ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
+                : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                }`}
               title={notifications.length > 0 ? 'Clear all notifications' : 'Close'}
               aria-label="Clear All"
             >
@@ -373,11 +370,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           <button
             type="button"
             onClick={onToggleSound}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-xs active:scale-95 ${
-              isSoundEnabled
-                ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-white/80 dark:bg-white/10 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-800/60 text-slate-500'
-            }`}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-xs active:scale-95 ${isSoundEnabled
+              ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-white/80 dark:bg-white/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-800/60 text-slate-500'
+              }`}
           >
             {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-600" /> : <VolumeX className="w-3.5 h-3.5" />}
             <span>{isSoundEnabled ? 'Chime ON' : 'Muted'}</span>
@@ -396,11 +392,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 key={tab}
                 type="button"
                 onClick={() => setFilter(tab)}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize shrink-0 border active:scale-95 ${
-                  filter === tab
-                    ? 'bg-[#008069] text-white border-transparent shadow-xs'
-                    : 'bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-white/20'
-                }`}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize shrink-0 border active:scale-95 ${filter === tab
+                  ? 'bg-[#008069] text-white border-transparent shadow-xs'
+                  : 'bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-white/20'
+                  }`}
               >
                 {tab === 'all' ? 'All' : tab === 'message' ? 'Chats' : tab === 'sla_breach' ? 'SLA' : 'System'}
               </button>
@@ -444,11 +439,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               /* Empty State Liquid Glass Box */
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${
-                  isDarkMode
-                    ? 'bg-[#151e28]/80 border-white/10 text-slate-300'
-                    : 'bg-white/80 border-white/70 text-slate-600'
-                }`}
+                className={`rounded-2xl p-6 border shadow-lg backdrop-blur-2xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
+                  ? 'bg-[#151e28]/80 border-white/10 text-slate-300'
+                  : 'bg-white/80 border-white/70 text-slate-600'
+                  }`}
               >
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2 shadow-2xs">
                   <Bell className="w-5 h-5" />
@@ -487,11 +481,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <div
                             key={item.id}
                             onClick={() => onMarkAsRead(item.id)}
-                            className={`relative rounded-2xl p-3 border shadow-md backdrop-blur-2xl transition-all duration-200 cursor-pointer hover:scale-[1.02] active:scale-[0.98] border-white/60 dark:border-white/10 ${
-                              isDarkMode
-                                ? 'bg-[#151e28]/85 text-slate-100 shadow-black/40'
-                                : 'bg-white/85 text-[#111b21] shadow-slate-900/10'
-                            }`}
+                            className={`relative rounded-2xl p-3 border shadow-sm backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 hover:shadow-lg ${isDarkMode
+                              ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100 shadow-black/40 hover:shadow-black/60 hover:border-white/20'
+                              : 'bg-white/85 hover:bg-white/95 text-[#111b21] shadow-slate-900/5 hover:shadow-slate-900/15 hover:border-slate-300/80'
+                              }`}
                           >
                             {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
                             <div className="flex items-center justify-between pb-1 text-[10px]">
@@ -563,22 +556,20 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         {/* Stacked Edge 2 (Bottom layer peeking out) */}
                         {group.items.length >= 3 && (
                           <div
-                            className={`absolute -bottom-2.5 inset-x-4 h-4 rounded-2xl border shadow-xs -z-20 transition-all duration-200 ${
-                              isDarkMode
-                                ? 'bg-[#151e28]/50 border-white/5 shadow-black/20'
-                                : 'bg-white/50 border-white/40 shadow-slate-900/5'
-                            }`}
+                            className={`absolute -bottom-2.5 inset-x-4 h-4 rounded-2xl border shadow-xs -z-20 transition-all duration-200 ${isDarkMode
+                              ? 'bg-[#151e28]/50 border-white/5 shadow-black/20'
+                              : 'bg-white/50 border-white/40 shadow-slate-900/5'
+                              }`}
                           />
                         )}
 
                         {/* Stacked Edge 1 (Middle layer peeking out) */}
                         {group.items.length >= 2 && (
                           <div
-                            className={`absolute -bottom-1.5 inset-x-2 h-4 rounded-2xl border shadow-sm -z-10 transition-all duration-200 ${
-                              isDarkMode
-                                ? 'bg-[#151e28]/70 border-white/10 shadow-black/30'
-                                : 'bg-white/70 border-white/60 shadow-slate-900/10'
-                            }`}
+                            className={`absolute -bottom-1.5 inset-x-2 h-4 rounded-2xl border shadow-sm -z-10 transition-all duration-200 ${isDarkMode
+                              ? 'bg-[#151e28]/70 border-white/10 shadow-black/30'
+                              : 'bg-white/70 border-white/60 shadow-slate-900/10'
+                              }`}
                           />
                         )}
 
@@ -591,11 +582,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               onMarkAsRead(topItem.id);
                             }
                           }}
-                          className={`relative rounded-2xl p-3 border shadow-md backdrop-blur-2xl transition-all duration-200 cursor-pointer hover:scale-[1.02] active:scale-[0.98] border-white/60 dark:border-white/10 ${
-                            isDarkMode
-                              ? 'bg-[#151e28]/85 text-slate-100 shadow-black/40'
-                              : 'bg-white/85 text-[#111b21] shadow-slate-900/10'
-                          }`}
+                          className={`relative rounded-2xl p-3 border shadow-sm backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 hover:shadow-lg ${isDarkMode
+                            ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100 shadow-black/40 hover:shadow-black/60 hover:border-white/20'
+                            : 'bg-white/85 hover:bg-white/95 text-[#111b21] shadow-slate-900/5 hover:shadow-slate-900/15 hover:border-slate-300/80'
+                            }`}
                         >
                           {/* Card Header: Upper Left Cross Sign (X) + App Info + Timestamp */}
                           <div className="flex items-center justify-between pb-1 text-[10px]">
