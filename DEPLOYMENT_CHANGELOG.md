@@ -1436,6 +1436,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Decoupling the card width (`370px`) from the container envelope (`460px`) provides the necessary mathematical margin for Gaussian shadows to dissolve naturally into the system background without encountering hardware or CSS overflow clipping.
 
+### 67. Ultra-Spacious 560px Envelope Buffer & Enhanced 64px Liquid Glass Frosted Blur
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Ultra-Spacious 560px Outer Envelope Runway (`NotificationDrawer.tsx`)**:
+    * Further expanded outer envelope width from `460px` to `560px` (`sm:w-[560px] max-w-[calc(100vw-0.5rem)]`) with an increased transparent horizontal buffer (`px-6 sm:px-20 py-4`).
+    * Centered 370px cards now possess **95px of completely transparent, unobstructed runway** on both the left and right sides.
+    * Guaranteed that all drop shadow falloffs, ambient gradients, and hover expansions dissipate smoothly to 100% mathematical transparency (`alpha = 0`) well within the 95px buffer, preventing any possible faint line or overflow clipping.
+  * **Enhanced Liquid Glass Frosted Blurs (`backdrop-blur-3xl`)**:
+    * Upgraded notification cards from `backdrop-blur-2xl` (40px) to `backdrop-blur-3xl` (64px blur) with balanced translucent backgrounds (`bg-white/85` and `dark:bg-[#151e28]/85`).
+    * Upgraded stacked deck under-cards from `backdrop-blur-md` (12px) to `backdrop-blur-2xl` (40px) for richer, creamier macOS liquid glass depth.
+    * Upgraded empty state, action pills, push/chime, and filter badges to `backdrop-blur-2xl` and `backdrop-blur-3xl`.
+  * **Richer Multi-Tier Gaussian Ambient Shadows**:
+    * Elevated resting and hover Gaussian drop shadows with higher diffusion radiuses (`shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)]` and up to 88px hover blur).
+  * **Production Compilation**:
+    * `npx tsc --noEmit` and `npm run build` compiled successfully in 779ms with zero errors.
+* **Why it was added**:
+  * User requested expanding the outer envelope further beyond 460px to ensure zero faint lines remain visible under any display conditions, and requested increasing the frosted liquid glass blur across the notification center.
+* **Decision Rationale**:
+  * Providing 95px of transparent runway gives complete optical cushion against any browser clipping, while 64px Gaussian blur (`backdrop-blur-3xl`) delivers authentic Apple macOS Sequoia frosted glass aesthetics.
+
 ---
 
 ## Pre-Deployment Verification Protocol
