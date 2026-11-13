@@ -481,9 +481,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <div
                             key={item.id}
                             onClick={() => onMarkAsRead(item.id)}
-                            className={`relative rounded-2xl p-3 border shadow-sm backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 hover:shadow-lg ${isDarkMode
-                              ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100 shadow-black/40 hover:shadow-black/60 hover:border-white/20'
-                              : 'bg-white/85 hover:bg-white/95 text-[#111b21] shadow-slate-900/5 hover:shadow-slate-900/15 hover:border-slate-300/80'
+                            className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/50 dark:border-white/10 shadow-[0_4px_24px_-2px_rgba(15,23,42,0.06)] hover:shadow-[0_16px_40px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_4px_24px_-2px_rgba(0,0,0,0.4)] dark:hover:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] ${isDarkMode
+                              ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100'
+                              : 'bg-white/85 hover:bg-white/95 text-[#111b21]'
                               }`}
                           >
                             {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
@@ -553,27 +553,27 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                     ) : (
                       /* ── IF COLLAPSED: Apple Stack Deck with Layered Card Edges (Matching Image 8) ── */
                       <div className="relative">
-                        {/* Stacked Edge 2 (Bottom layer peeking out) */}
+                        {/* Stacked Edge 2 (Bottom layer peeking out - borderless soft blur) */}
                         {group.items.length >= 3 && (
                           <div
-                            className={`absolute -bottom-2.5 inset-x-4 h-4 rounded-2xl border shadow-xs -z-20 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/50 border-white/5 shadow-black/20'
-                              : 'bg-white/50 border-white/40 shadow-slate-900/5'
+                            className={`absolute -bottom-2 inset-x-3 h-5 rounded-2xl backdrop-blur-md -z-20 transition-all duration-200 ${isDarkMode
+                              ? 'bg-[#151e28]/60 shadow-[0_4px_16px_-4px_rgba(0,0,0,0.3)]'
+                              : 'bg-white/60 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)]'
                               }`}
                           />
                         )}
 
-                        {/* Stacked Edge 1 (Middle layer peeking out) */}
+                        {/* Stacked Edge 1 (Middle layer peeking out - borderless soft blur) */}
                         {group.items.length >= 2 && (
                           <div
-                            className={`absolute -bottom-1.5 inset-x-2 h-4 rounded-2xl border shadow-sm -z-10 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/70 border-white/10 shadow-black/30'
-                              : 'bg-white/70 border-white/60 shadow-slate-900/10'
+                            className={`absolute -bottom-1 inset-x-1.5 h-4 rounded-2xl backdrop-blur-md -z-10 transition-all duration-200 ${isDarkMode
+                              ? 'bg-[#151e28]/75 shadow-[0_4px_16px_-4px_rgba(0,0,0,0.35)]'
+                              : 'bg-white/75 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)]'
                               }`}
                           />
                         )}
 
-                        {/* Top Card in Stack (Genie hover effect, no green border) */}
+                        {/* Top Card in Stack (Pure blurry diffused shadow, zero border outline) */}
                         <div
                           onClick={() => {
                             if (hasMultiple) {
@@ -582,9 +582,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               onMarkAsRead(topItem.id);
                             }
                           }}
-                          className={`relative rounded-2xl p-3 border shadow-sm backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 hover:shadow-lg ${isDarkMode
-                            ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100 shadow-black/40 hover:shadow-black/60 hover:border-white/20'
-                            : 'bg-white/85 hover:bg-white/95 text-[#111b21] shadow-slate-900/5 hover:shadow-slate-900/15 hover:border-slate-300/80'
+                          className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/50 dark:border-white/10 shadow-[0_4px_24px_-2px_rgba(15,23,42,0.06)] hover:shadow-[0_16px_40px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_4px_24px_-2px_rgba(0,0,0,0.4)] dark:hover:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] ${isDarkMode
+                            ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100'
+                            : 'bg-white/85 hover:bg-white/95 text-[#111b21]'
                             }`}
                         >
                           {/* Card Header: Upper Left Cross Sign (X) + App Info + Timestamp */}

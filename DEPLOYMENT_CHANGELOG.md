@@ -1346,6 +1346,26 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 62. Borderless Card Stacks & Diffuse Ambient Blur Shadows
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Completely Removed Box Borders from Stacked Under-Cards (`NotificationDrawer.tsx`)**:
+    * Eliminated 1px solid borders (`border`, `border-white/40`, `border-white/60`) from stacked under-card layers.
+    * Converted stacked card tiers to borderless, frosted liquid glass layers with smooth diffuse ambient depth (`backdrop-blur-md`, `bg-white/60`, `bg-[#151e28]/60`).
+  * **Diffuse, Inset-Spread Ambient Drop Shadow**:
+    * Replaced tight box shadows with high-blur, negative-spread Apple ambient drop shadows:
+      - Resting: `shadow-[0_4px_24px_-2px_rgba(15,23,42,0.06)]` (dark: `rgba(0,0,0,0.4)`).
+      - Hover: `hover:shadow-[0_16px_40px_-6px_rgba(15,23,42,0.12)]` (dark: `rgba(0,0,0,0.6)`).
+    * Negative spread (`-2px` and `-6px`) pulls the shadow inward, completely eliminating any hard-edged box outlines or shadow rings.
+    * Removed hover border darkening (`hover:border-slate-300/80`) to ensure card borders remain soft and ethereal (`border-white/50 dark:border-white/10`).
+* **Why it was added**:
+  * User observed that hovering on stacked cards revealed the sharp borders and edges of underlying card tiers, which resembled an outlined box shadow rather than a natural, blurry ambient drop shadow.
+* **Decision Rationale**:
+  * Delivers a pure, borderless Apple drop shadow with zero geometric box artifacts, preserving tactile depth and fluid visual fidelity across all devices.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
