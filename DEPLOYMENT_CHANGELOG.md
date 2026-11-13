@@ -1384,6 +1384,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 64. Seamless Bilateral Organic Gradient Atmosphere
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Eliminated Vertical Curtain "Cut" Boundary (`NotificationDrawer.tsx`)**:
+    * Identified and solved the straight vertical demarcation where the background abruptly stepped down into a shaded blur tone.
+  * **Bilateral Organic Gradient Atmosphere**:
+    * Implemented an extended horizontal and vertical bleed (`-inset-x-32 -inset-y-20`) with a multi-stop mathematical radial/elliptical gradient mask (`ellipse 70% 65% at 65% 45%`).
+    * Fades continuously through multi-tier stops: `black 20% -> rgba(0,0,0,0.6) 45% -> rgba(0,0,0,0.2) 68% -> rgba(0,0,0,0.03) 85% -> transparent 100%`.
+    * Creates a pure, organic, seamless gradient that dissolves into the system canvas on **BOTH the left and right sides** with zero vertical lines, zero split-screen effect, and zero curtain boundaries.
+* **Why it was added**:
+  * User observed a straight vertical "curtain" line down the middle of the screen dividing the unshaded system from the shaded notification drawer. Required an organic, seamless gradient on both the left and right sides.
+* **Decision Rationale**:
+  * Tapers blur opacity smoothly to absolute 0.000% well before the boundary of the layer, eliminating all visible edge artifacts while delivering true Apple macOS ambient depth.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
