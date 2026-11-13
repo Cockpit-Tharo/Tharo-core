@@ -32,7 +32,9 @@ import {
   ShieldCheck,
   Sparkle,
   Layers,
-  ArrowUpRight
+  ArrowUpRight,
+  MoreVertical,
+  Settings
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -53,6 +55,50 @@ interface HeaderProps {
   onHomeClick?: () => void;
   onBack?: () => void;
 }
+
+export interface DemoPersona {
+  id: string;
+  name: string;
+  role: string;
+  designation: string;
+  avatarInitials: string;
+  description: string;
+}
+
+export const DEMO_PERSONAS: DemoPersona[] = [
+  {
+    id: 'super_admin',
+    name: 'Dr. Aryan Mehta',
+    role: 'Super Admin',
+    designation: 'Chief Medical & Managing Director',
+    avatarInitials: 'AM',
+    description: 'Full unconstrained system authority across legal entities & financial controls.'
+  },
+  {
+    id: 'developer_lead',
+    name: 'Vikram Singhania',
+    role: 'VP Developer Projects',
+    designation: 'Real Estate Developer Lead & Master Asset Admin',
+    avatarInitials: 'VS',
+    description: 'Stacking plans, unit micro-listings, civil milestones & CP networks.'
+  },
+  {
+    id: 'broker_admin',
+    name: 'Rajesh Nair',
+    role: 'Principal Broker',
+    designation: 'Brokerage Ops & Commission Manager',
+    avatarInitials: 'RN',
+    description: 'Resale property inventory, viewing logistics & 50/50 split approvals.'
+  },
+  {
+    id: 'branch_manager',
+    name: 'Sarah Jenkins',
+    role: 'Branch Manager',
+    designation: 'Location Ops & Staff Lead',
+    avatarInitials: 'SJ',
+    description: 'Single-branch management, chair availability & daily receipts.'
+  }
+];
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
@@ -244,14 +290,28 @@ export const Header: React.FC<HeaderProps> = ({
   };
   const activePresence = presenceConfig[presenceStatus] || presenceConfig.online;
 
-  // Dynamic user initials
-  const adminName = 'Dr. Aryan Mehta';
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  // Demo simulated persona state for developer testing & simulation
+  const [selectedPersona, setSelectedPersona] = useState<DemoPersona>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('tharo_demo_persona');
+        if (saved) return JSON.parse(saved);
+      } catch {}
+    }
+    return DEMO_PERSONAS[0];
+  });
+
+  const handleSelectPersona = (persona: DemoPersona) => {
+    setSelectedPersona(persona);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('tharo_demo_persona', JSON.stringify(persona));
+      } catch {}
+    }
   };
-  const initials = getInitials(adminName);
+
+  const adminName = selectedPersona.name;
+  const initials = selectedPersona.avatarInitials;
 
   // Handle plan simulation selection
   const handleSelectDemoPlan = (plan: DemoPlanTier) => {
@@ -415,25 +475,23 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            {/* 4. Central Profile Avatar & Account Dropdown */}
+            {/* 4. Options Menu (3 Vertical Dots) */}
             <div className="relative shrink-0" ref={avatarMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsAvatarMenuOpen((prev) => !prev)}
-                className="w-7.5 h-7.5 sm:w-8.5 sm:h-8.5 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-xs cursor-pointer hover:scale-105 active:scale-95 transition shrink-0"
-                title={`${adminName} • Super Admin (${activePresence.label})`}
-                aria-label="Open Account & Branch Menu"
+                className={`flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl transition cursor-pointer shrink-0 border shadow-2xs hover:scale-105 active:scale-95 ${
+                  isAvatarMenuOpen
+                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600'
+                    : 'bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/60'
+                }`}
+                title="Options Menu (Profile, Settings, Switch Branches & Demo)"
+                aria-label="Options Menu"
               >
-                {initials}
+                <MoreVertical className="w-4 h-4 text-slate-600 dark:text-slate-300" />
               </button>
-              
-              {/* Operator presence status dot indicator */}
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-white dark:border-slate-900 ${activePresence.color} shadow-xs`}
-                title={`Status: ${activePresence.label}`}
-              />
 
-              {/* ── PROFILE AVATAR FLOATING RECTANGULAR DROPDOWN ── */}
+              {/* ── OPTIONS FLOATING RECTANGULAR DROPDOWN ── */}
               {isAvatarMenuOpen && (
                 <div
                   onClick={(e) => e.stopPropagation()}
@@ -451,7 +509,7 @@ export const Header: React.FC<HeaderProps> = ({
                             {adminName}
                           </span>
                           <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                            Super Admin
+                            {selectedPersona.role}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -464,12 +522,12 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </div>
 
-                  {/* ── DROPDOWN ITEM 1: Go to Profile (Opens Control Centre Hub) ── */}
+                  {/* ── CLIENT OPTION 1: Go to Profile ── */}
                   <button
                     type="button"
                     onClick={() => {
                       setIsAvatarMenuOpen(false);
-                      onOpenProfile?.();
+                      onOpenProfile?.('profile');
                     }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
                   >
@@ -482,147 +540,40 @@ export const Header: React.FC<HeaderProps> = ({
                           Go to Profile
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                          Super Admin Control Centre & Organisation
+                          Personal credentials & user profile
                         </div>
                       </div>
                     </div>
                     <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#008069] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                   </button>
 
-                  {/* ── DROPDOWN ITEM 2: Demo Plan (Developer-only simulation utility) ── */}
-                  {isDevAuthorized && (
-                    <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1 mb-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsDemoAccordionOpen((prev) => !prev);
-                          if (!isDemoAccordionOpen) setIsBranchAccordionOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                            <RotateCw className={`w-4 h-4 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <span>Demo Plan</span>
-                              <span className="text-[9.5px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                                {demoPlan}
-                              </span>
-                            </div>
-                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                              Simulate Basic, Pro or Ultra tier
-                            </div>
-                          </div>
+                  {/* ── CLIENT OPTION 2: Settings ── */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAvatarMenuOpen(false);
+                      onOpenProfile?.('clinic');
+                    }}
+                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group mb-1 border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                        <Settings className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                          Settings
                         </div>
-                        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isDemoAccordionOpen ? 'rotate-180' : ''}`} />
-                      </button>
-
-                      {/* Demo Plan Expandable Panel */}
-                      {isDemoAccordionOpen && (
-                        <div className="mt-1.5 p-1 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 space-y-1 max-h-60 overflow-y-auto animate-in fade-in duration-150">
-                          <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                            <span>Developer Entitlements</span>
-                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Development Only</span>
-                          </div>
-
-                          {/* Basic Plan */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDemoPlan('BASIC');
-                              setIsAvatarMenuOpen(false);
-                            }}
-                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
-                              demoPlan === 'BASIC'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
-                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Basic Plan</span>
-                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600">1 Branch</span>
-                              </div>
-                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                Single branch only. Branch switching & adding triggers Upgrade Plan.
-                              </p>
-                            </div>
-                            {demoPlan === 'BASIC' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
-                          </button>
-
-                          {/* Pro Plan */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDemoPlan('PRO');
-                              setIsAvatarMenuOpen(false);
-                            }}
-                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
-                              demoPlan === 'PRO'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
-                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Pro Plan</span>
-                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200">3 Branches</span>
-                              </div>
-                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                Multi-branch enabled. Switch branches across 3 authorized locations.
-                              </p>
-                            </div>
-                            {demoPlan === 'PRO' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
-                          </button>
-
-                          {/* Ultra Plan */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDemoPlan('ULTRA');
-                              setIsAvatarMenuOpen(false);
-                            }}
-                            className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
-                              demoPlan === 'ULTRA'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
-                                : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white">Demo for Ultra Plan</span>
-                                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200">15 Branches</span>
-                              </div>
-                              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                Enterprise hospital network with full multi-branch topology.
-                              </p>
-                            </div>
-                            {demoPlan === 'ULTRA' && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
-                          </button>
-
-                          {/* Re-seed action */}
-                          <div className="pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-xs px-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsAvatarMenuOpen(false);
-                                onSeedDemo();
-                              }}
-                              className="w-full py-1 text-center font-bold text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
-                            >
-                              <RotateCw className="w-3 h-3" />
-                              <span>Re-seed 7-Day Appointments</span>
-                            </button>
-                          </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          Organization, roles & security preferences
                         </div>
-                      )}
+                      </div>
                     </div>
-                  )}
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                  </button>
 
-                  {/* ── DROPDOWN ITEM 3: Switch Branch (Accordion / Expandable Selector) ── */}
-                  <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1">
+                  {/* ── CLIENT OPTION 3: Switch Branches ── */}
+                  <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1 mb-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -637,8 +588,8 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <span>Switch Branch</span>
-                            <span className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                            <span>Switch Branches</span>
+                            <span className="text-[9.5px] font-mono px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
                               {branches.length}
                             </span>
                           </div>
@@ -699,9 +650,9 @@ export const Header: React.FC<HeaderProps> = ({
                                   {b.address}
                                 </p>
                                 <div className="text-[9.5px] text-slate-400 mt-0.5 flex items-center gap-1.5">
-                                  <span>{b.chairsCount} Chairs</span>
+                                  <span>{b.chairsCount} Units</span>
                                   <span>•</span>
-                                  <span>{b.city || 'Kerala'}</span>
+                                  <span>{b.city || 'Regional'}</span>
                                 </div>
                               </div>
 
@@ -728,8 +679,177 @@ export const Header: React.FC<HeaderProps> = ({
                             }}
                             className="w-full py-1 text-center font-bold text-[#008069] dark:text-emerald-400 hover:underline transition cursor-pointer flex items-center justify-center gap-1"
                           >
-                            <span>Manage & Add Branches in Profile</span>
+                            <span>Manage & Add Branches in Settings</span>
                             <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ── DEVELOPER OPTION 4: Demo (Testing & Simulation Utility) ── */}
+                  <div className="border-t border-slate-100 dark:border-slate-800/80 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDemoAccordionOpen((prev) => !prev);
+                        if (!isDemoAccordionOpen) setIsBranchAccordionOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition text-left cursor-pointer group border border-transparent hover:border-slate-200/60 dark:hover:border-slate-700/60"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                          <RotateCw className={`w-4 h-4 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <span>Demo (Developers)</span>
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                              {demoPlan}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                            Switch plans, user personas & test seed data
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isDemoAccordionOpen ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {/* Demo Plan & User Persona Expandable Panel */}
+                    {isDemoAccordionOpen && (
+                      <div className="mt-1.5 p-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 space-y-2.5 max-h-72 overflow-y-auto animate-in fade-in duration-150">
+                        {/* 1. Plans Simulation */}
+                        <div>
+                          <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                            <span>1. Switch Plan Tier</span>
+                            <span className="text-purple-600 dark:text-purple-400 font-semibold">{demoPlan} Active</span>
+                          </div>
+                          <div className="space-y-1">
+                            {/* Basic Plan */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDemoPlan('BASIC');
+                              }}
+                              className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                                demoPlan === 'BASIC'
+                                  ? 'bg-purple-50 dark:bg-purple-950/60 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300'
+                                  : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">Basic Plan</span>
+                                  <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600">1 Branch</span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Single branch only. Branch switching & adding triggers Upgrade Plan.
+                                </p>
+                              </div>
+                              {demoPlan === 'BASIC' && <Check className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />}
+                            </button>
+
+                            {/* Pro Plan */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDemoPlan('PRO');
+                              }}
+                              className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                                demoPlan === 'PRO'
+                                  ? 'bg-purple-50 dark:bg-purple-950/60 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300'
+                                  : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">Pro Plan</span>
+                                  <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200">3 Branches</span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Multi-branch enabled. Switch branches across 3 authorized locations.
+                                </p>
+                              </div>
+                              {demoPlan === 'PRO' && <Check className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />}
+                            </button>
+
+                            {/* Ultra Plan */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDemoPlan('ULTRA');
+                              }}
+                              className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                                demoPlan === 'ULTRA'
+                                  ? 'bg-purple-50 dark:bg-purple-950/60 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300'
+                                  : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">Ultra / Enterprise Plan</span>
+                                  <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200">15 Branches</span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Enterprise network with full multi-branch topology & unlimited access.
+                                </p>
+                              </div>
+                              {demoPlan === 'ULTRA' && <Check className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 2. Switch Demo Users / Personas */}
+                        <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                          <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                            <span>2. Switch User Persona</span>
+                            <span className="text-blue-600 dark:text-blue-400 font-semibold">{selectedPersona.role}</span>
+                          </div>
+                          <div className="space-y-1">
+                            {DEMO_PERSONAS.map((persona) => {
+                              const isPersonaSelected = selectedPersona.id === persona.id;
+                              return (
+                                <button
+                                  key={persona.id}
+                                  type="button"
+                                  onClick={() => handleSelectPersona(persona)}
+                                  className={`w-full text-left p-2 rounded-lg flex items-start justify-between gap-2 transition cursor-pointer ${
+                                    isPersonaSelected
+                                      ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
+                                      : 'hover:bg-white dark:hover:bg-slate-700/60 border border-transparent text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{persona.name}</span>
+                                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 shrink-0">
+                                        {persona.role}
+                                      </span>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                      {persona.description}
+                                    </p>
+                                  </div>
+                                  {isPersonaSelected && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 3. Re-seed Mock Dataset */}
+                        <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAvatarMenuOpen(false);
+                              onSeedDemo();
+                            }}
+                            className="w-full py-1.5 text-center font-bold text-xs text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/80 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+                            <span>Reset & Re-Seed Mock Datasets</span>
                           </button>
                         </div>
                       </div>

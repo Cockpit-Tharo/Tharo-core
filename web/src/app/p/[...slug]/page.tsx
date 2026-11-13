@@ -13,3 +13,4 @@ export default async function PublicMicroListingDynamicPage({ params }: PageProp
 
   return <PublicMicroListingView unitIdOrSlug={unitIdOrSlug} />;
 }
+

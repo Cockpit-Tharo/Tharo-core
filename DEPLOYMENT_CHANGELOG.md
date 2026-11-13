@@ -1160,6 +1160,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 54. Top Switcher Cleanup & 3-Dot Options Menu Architecture
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Top Sidebar Header Streamlining**:
+    * Removed the duplicate Switch OS button and `• Switch OS` text from the top brand header in `FloatingNavRail.tsx`.
+    * Made the top of the sidebar a dedicated static organization identity banner displaying the OS name and tagline.
+    * In collapsed mode, clicking the top icon safely expands the sidebar.
+    * Operating system switching is strictly consolidated into the bottom switcher bar, preserving single-click search and double-click sequence cycling.
+  * **3-Vertical-Dots Header Options Menu**:
+    * Converted the top-right profile avatar section into a clean 3-vertical-dots (`MoreVertical`) icon button in `Header.tsx`.
+    * Implemented the 4 requested options:
+      1. **Go to profile**: Opens the personal profile credentials view.
+      2. **Settings**: Opens the organization, roles, and security preferences view.
+      3. **Switch branches**: Interactive accordion listing all authorized branches, displaying the active branch badge, allowing 1-click branch switching, and linking to branch management.
+      4. **Demo (Developers Only)**: Dedicated testing tool for engineering:
+         - *Switch Plan Tier*: Live switching between `Basic` (1 branch), `Pro` (3 branches), and `Ultra / Enterprise` (unlimited).
+         - *Switch User Persona*: Live simulation between personas (`Dr. Aryan Mehta` - Super Admin, `Vikram Singhania` - VP Developer Projects, `Rajesh Nair` - Principal Broker, `Sarah Jenkins` - Branch Manager).
+         - *Mock Dataset Re-seed*: 1-click trigger to reset and re-seed 7-day realistic mock data.
+* **Why it was added**:
+  * Eliminates redundant switcher controls at the top of the navigation rail and provides a standardized, professional 3-dot dropdown menu for both client operations (profile, settings, branches) and internal developer testing (plans, personas, seeding).
+* **Decision Rationale**:
+  * Cleanly separating client workflows from developer-only testing utilities within a single cohesive dropdown keeps the UI lightweight for end clients while empowering engineers with instant persona and plan switching.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

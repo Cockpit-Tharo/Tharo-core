@@ -473,42 +473,34 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
         } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
       >
-        {/* Top of Sidebar: Brand Squircle + Active Vertical Name (Also Clickable as a Switcher!) */}
+        {/* Top of Sidebar: Brand Squircle + Active Vertical Identity (Switch OS is exclusively in the bottom menu) */}
         <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
           {!isExpanded ? (
             <button
               type="button"
-              onClick={handleSwitcherClick}
-              onDoubleClick={handleSwitcherDoubleClick}
+              onClick={() => setIsExpanded(true)}
               className={`w-9 h-9 mx-auto rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center shrink-0 border ${activeOSMeta.accentBorder} transition shadow-2xs cursor-pointer group active:scale-95`}
-              title={`${currentVertical.displayName} • Click: Search OS • 2x: Next OS`}
-              aria-label="Switch OS"
+              title={`${currentVertical.displayName} • Expand sidebar`}
+              aria-label="Expand sidebar"
             >
               {activeOSMeta.icon("w-4.5 h-4.5")}
             </button>
           ) : (
             <div className="w-full flex items-center justify-between animate-in fade-in duration-200">
-              {/* Clickable Brand Header: Single-click opens dropdown; Double-click cycles next OS */}
-              <button
-                type="button"
-                onClick={handleSwitcherClick}
-                onDoubleClick={handleSwitcherDoubleClick}
-                className="flex items-center gap-2 min-w-0 p-1 -ml-1 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition cursor-pointer text-left group select-none active:scale-98"
-                title={`${currentVertical.displayName} • Click: Search OS • Double-click: Next OS`}
-              >
-                <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform`}>
+              {/* Brand Header Display */}
+              <div className="flex items-center gap-2 min-w-0 p-1 -ml-1 text-left select-none">
+                <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shrink-0 shadow-xs`}>
                   {activeOSMeta.icon("w-4.5 h-4.5")}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate flex items-center gap-1">
-                    <span>{currentVertical.displayName}</span>
-                    <ChevronsUpDown className="w-3 h-3 text-slate-400 opacity-60 group-hover:opacity-100 transition shrink-0" />
+                  <div className="font-extrabold text-xs tracking-tight text-slate-950 dark:text-white leading-tight truncate">
+                    {currentVertical.displayName}
                   </div>
                   <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate leading-tight">
-                    {currentVertical.shortName} • Switch OS
+                    {currentVertical.tagline || currentVertical.shortName}
                   </div>
                 </div>
-              </button>
+              </div>
 
               <button
                 type="button"
@@ -863,27 +855,21 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         role="dialog"
         aria-modal="true"
       >
-        {/* Header */}
+        {/* Header: Brand Identity (Switch OS is in the accordion below) */}
         <div className="h-14 sm:h-16 px-3.5 sm:px-4 flex items-center justify-between shrink-0 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
-          <button
-            type="button"
-            onClick={handleMobileSwitcherTouch}
-            className="flex items-center gap-2.5 text-left cursor-pointer active:scale-98 transition p-1 -ml-1 rounded-xl"
-            title="Tap: Search OS • Double-tap: Next OS"
-          >
+          <div className="flex items-center gap-2.5 text-left p-1 -ml-1 select-none">
             <div className={`w-8.5 h-8.5 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} border ${activeOSMeta.accentBorder} flex items-center justify-center shadow-xs`}>
               {activeOSMeta.icon("w-4 h-4")}
             </div>
             <div>
-              <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white flex items-center gap-1">
-                <span>{activeOSMeta.name}</span>
-                <ChevronsUpDown className="w-3 h-3 text-slate-400" />
+              <div className="font-extrabold text-xs sm:text-sm text-slate-950 dark:text-white leading-tight">
+                {activeOSMeta.name}
               </div>
-              <div className="text-[10px] text-slate-400">
-                Tap: Search • 2x: Next OS
+              <div className="text-[10px] text-slate-400 leading-tight">
+                {currentVertical.tagline || currentVertical.shortName}
               </div>
             </div>
-          </button>
+          </div>
 
           <button
             type="button"
