@@ -1256,31 +1256,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 58. macOS Liquid Glass Notification Center: Physical Card Stacking, Unfolding & Variable Blur
+### 58. macOS Liquid Glass Stacking Notification Center & Variable Blur Vignette
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 13 November 2026
 * **What was added**:
-  * **Divided Sectional Liquid Glass Architecture (`NotificationDrawer.tsx`)**:
-    * Replaced the monolithic container box with discrete, floating Apple-style liquid glass cards and pill bars.
-    * **Top Control Glass Bar**: Houses notification title, active unread counter badge, volume chime toggle, and close action button with frosted backdrop blur (`backdrop-blur-2xl bg-white/80 dark:bg-[#141414]/80`).
-    * **Category Filters & Bulk Actions**: Dedicated liquid glass row for tab switching (`All`, `Chats`, `SLA`, `System`), mark all read, and clear.
-  * **Physical Card Stacking & Unfolding Mechanism (macOS Architecture)**:
-    * **Stacked State**: When multiple notifications exist in a category (e.g. WhatsApp inquiries, SLA escalations), they are grouped into a physical card stack.
-      - Displays the latest notification as the top card.
-      - Features two layered glass card edges peeking out underneath with proportional margin insets (`mx-2.5` and `mx-5`) to recreate authentic iOS/macOS physical stack depth.
-      - Displays a compact counter badge (e.g. `+2 more`).
-    * **Unfolded State**: Clicking the stack smoothly expands it:
-      - Renders an unfolded group header displaying the group title, item count, `Show less` button, and group-dismiss `X`.
-      - Displays each notification as its own distinct liquid glass card.
-      - Clicking `Show less` collapses the group smoothly back into the physical stack.
-  * **Dynamic Variable Blur Gradient**:
-    * Sized the gradient blur layer to the exact height and width of the notifications column rather than the entire window.
-    * Reduced blur width and opacity (`w-[390px]`, `from-black/10 dark:from-black/25 via-black/5 to-transparent`), keeping the entire dashboard 100% visible and unblurred.
-    * Integrated subtle scroll up (`ChevronUp`) and scroll down (`ChevronDown`) floating navigation pills for when notifications overflow.
+  * **macOS Liquid Glass UI Architecture**:
+    * Deconstructed the monolithic notification drawer into individual floating frosted glass boxes (`backdrop-blur-2xl bg-white/80 dark:bg-[#151e28]/85 border-white/70 dark:border-white/10`).
+    * **Separate Controls Widget Box**: Header, unread pill, sound toggle, test chime, push permission status, filter pills, and bulk actions encapsulated in their own floating top glass card.
+  * **Interactive Physical Stacking by Day & Channel**:
+    * Notifications are grouped chronologically by Day (`Today`, `Yesterday`) and Channel (`WHATSAPP LEAD`, `SLA BREACH ALERT`, `META API & BILLING`, `SYSTEM`).
+    * **Collapsed Card Stack**: Renders the newest alert on top with physical layered card edges peeking out underneath (`scale-[0.96] translate-y-1.5` and `scale-[0.92] translate-y-3`), accompanied by an interactive `+ X more notifications` pill.
+    * **Smooth Unfold & Fold**: Clicking the stack unfolds all alerts in that group with fluid spring physics. A `Show Less` button collapses the stack back into its layered card deck.
+  * **Dynamic Variable Height & Content-Sized Blur Vignette**:
+    * Constrained the right-edge frosted blur vignette width (`sm:w-[380px]`) and opacity (`opacity-40` to `opacity-60`), scaling naturally with the height of active notifications.
+    * The rest of the dashboard (75%+ of viewport) remains fully visible, sharp, and interactive.
+    * Fluid slide-in (`translate-x-0`) and slide-out (`translate-x-[115%]`) with Apple `cubic-bezier(0.16, 1, 0.3, 1)` easing curves.
 * **Why it was added**:
-  * Users expect notification centers to feel lightweight, tactile, and organized. Card stacking reduces vertical clutter while liquid glass surfaces allow the underlying system context to remain fully visible.
+  * Emulates the authentic macOS Notification Center experience requested by the user, replacing monolithic drawers with modular liquid glass widgets and interactive card stacks.
 * **Decision Rationale**:
-  * Emulating macOS Notification Center card mechanics delivers a high-end desktop feel while strictly obeying zero-emoji and responsive constraints.
+  * Adheres strictly to `apple-design/SKILL.md` principles: physical direct manipulation, layered material hierarchy, interruptible transitions, and zero emojis in UI code.
 
 ---
 
