@@ -257,23 +257,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure) ── */}
+      {/* ── FLOATING NOTIFICATION CENTER (NO outer rectangular enclosure or bounding blur box) ── */}
       <div
         className={`fixed top-14 sm:top-16 right-2.5 sm:right-5 z-50 w-[calc(100vw-1.25rem)] sm:w-[380px] max-w-sm flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) transform ${isSlidingIn
           ? 'translate-x-0 opacity-100'
           : 'translate-x-[115%] opacity-0 pointer-events-none'
           }`}
       >
-        {/* ── SEAMLESS AMBIENT FROSTED BLUR (NO outline, NO curved rectangular box, strictly blurred) ── */}
-        <div
-          className="pointer-events-none absolute -top-12 -bottom-24 -left-28 -right-8 -z-10 backdrop-blur-2xl transition-all duration-300"
-          style={{
-            WebkitMaskImage: 'radial-gradient(ellipse 90% 85% at 85% 40%, black 25%, transparent 95%)',
-            maskImage: 'radial-gradient(ellipse 90% 85% at 85% 40%, black 25%, transparent 95%)',
-          }}
-          aria-hidden="true"
-        />
-
         {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
         <div
           onClick={(e) => e.stopPropagation()}
@@ -481,9 +471,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <div
                             key={item.id}
                             onClick={() => onMarkAsRead(item.id)}
-                            className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/50 dark:border-white/10 shadow-[0_4px_24px_-2px_rgba(15,23,42,0.06)] hover:shadow-[0_16px_40px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_4px_24px_-2px_rgba(0,0,0,0.4)] dark:hover:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] ${isDarkMode
-                              ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100'
-                              : 'bg-white/85 hover:bg-white/95 text-[#111b21]'
+                            className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
+                              ? 'bg-[#151e28]/90 hover:bg-[#1a2533]/95 text-slate-100 shadow-[0_4px_16px_-2px_rgba(0,0,0,0.5),0_16px_36px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_24px_-2px_rgba(0,0,0,0.6),0_24px_48px_-4px_rgba(0,0,0,0.75),0_40px_80px_-8px_rgba(0,0,0,0.9)]'
+                              : 'bg-white/90 hover:bg-white/95 text-[#111b21] shadow-[0_4px_20px_-2px_rgba(15,23,42,0.08),0_12px_32px_-4px_rgba(15,23,42,0.12),0_24px_54px_-8px_rgba(15,23,42,0.14)] hover:shadow-[0_8px_28px_-2px_rgba(15,23,42,0.10),0_20px_44px_-4px_rgba(15,23,42,0.16),0_36px_72px_-8px_rgba(15,23,42,0.18)]'
                               }`}
                           >
                             {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
@@ -553,22 +543,22 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                     ) : (
                       /* ── IF COLLAPSED: Apple Stack Deck with Layered Card Edges (Matching Image 8) ── */
                       <div className="relative">
-                        {/* Stacked Edge 2 (Bottom layer peeking out - borderless soft blur) */}
+                        {/* Stacked Edge 2 (Bottom layer peeking out - borderless soft diffuse blur) */}
                         {group.items.length >= 3 && (
                           <div
                             className={`absolute -bottom-2 inset-x-3 h-5 rounded-2xl backdrop-blur-md -z-20 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/60 shadow-[0_4px_16px_-4px_rgba(0,0,0,0.3)]'
-                              : 'bg-white/60 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)]'
+                              ? 'bg-[#151e28]/60 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4)]'
+                              : 'bg-white/60 shadow-[0_8px_24px_-4px_rgba(15,23,42,0.08)]'
                               }`}
                           />
                         )}
 
-                        {/* Stacked Edge 1 (Middle layer peeking out - borderless soft blur) */}
+                        {/* Stacked Edge 1 (Middle layer peeking out - borderless soft diffuse blur) */}
                         {group.items.length >= 2 && (
                           <div
                             className={`absolute -bottom-1 inset-x-1.5 h-4 rounded-2xl backdrop-blur-md -z-10 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/75 shadow-[0_4px_16px_-4px_rgba(0,0,0,0.35)]'
-                              : 'bg-white/75 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)]'
+                              ? 'bg-[#151e28]/75 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.45)]'
+                              : 'bg-white/75 shadow-[0_8px_24px_-4px_rgba(15,23,42,0.10)]'
                               }`}
                           />
                         )}
@@ -582,9 +572,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               onMarkAsRead(topItem.id);
                             }
                           }}
-                          className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/50 dark:border-white/10 shadow-[0_4px_24px_-2px_rgba(15,23,42,0.06)] hover:shadow-[0_16px_40px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_4px_24px_-2px_rgba(0,0,0,0.4)] dark:hover:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] ${isDarkMode
-                            ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/95 text-slate-100'
-                            : 'bg-white/85 hover:bg-white/95 text-[#111b21]'
+                          className={`relative rounded-2xl p-3 border backdrop-blur-2xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
+                            ? 'bg-[#151e28]/90 hover:bg-[#1a2533]/95 text-slate-100 shadow-[0_4px_16px_-2px_rgba(0,0,0,0.5),0_16px_36px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_24px_-2px_rgba(0,0,0,0.6),0_24px_48px_-4px_rgba(0,0,0,0.75),0_40px_80px_-8px_rgba(0,0,0,0.9)]'
+                            : 'bg-white/90 hover:bg-white/95 text-[#111b21] shadow-[0_4px_20px_-2px_rgba(15,23,42,0.08),0_12px_32px_-4px_rgba(15,23,42,0.12),0_24px_54px_-8px_rgba(15,23,42,0.14)] hover:shadow-[0_8px_28px_-2px_rgba(15,23,42,0.10),0_20px_44px_-4px_rgba(15,23,42,0.16),0_36px_72px_-8px_rgba(15,23,42,0.18)]'
                             }`}
                         >
                           {/* Card Header: Upper Left Cross Sign (X) + App Info + Timestamp */}

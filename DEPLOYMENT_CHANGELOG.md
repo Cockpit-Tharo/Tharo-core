@@ -1366,6 +1366,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 63. Elimination of Backdrop Blur Quad Seams & Multi-Tier Natural Blurred Shadows
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Completely Removed Outer Backdrop-Blur Container Quad (`NotificationDrawer.tsx`)**:
+    * Identified and eliminated the bounded `backdrop-blur-2xl` div (`-left-28 -bottom-24`) whose GPU texture rendering quad created visible 1px vertical and horizontal faint boundary lines across the page.
+  * **Multi-Tier Natural Gaussian Drop Shadows**:
+    * Engineered 3-tier Gaussian ambient drop shadows on all notification cards and stacked decks:
+      - **Resting**: `shadow-[0_4px_20px_-2px_rgba(15,23,42,0.08),0_12px_32px_-4px_rgba(15,23,42,0.12),0_24px_54px_-8px_rgba(15,23,42,0.14)]` (dark: up to 64px Gaussian blur).
+      - **Hover**: `hover:shadow-[0_8px_28px_-2px_rgba(15,23,42,0.10),0_20px_44px_-4px_rgba(15,23,42,0.16),0_36px_72px_-8px_rgba(15,23,42,0.18)]` (dark: up to 80px Gaussian blur).
+    * Delivers continuous mathematical gradient dissipation outwards into the background with zero clipping seams, zero hard box outlines, and natural spread across all angles.
+* **Why it was added**:
+  * User zoomed in on screenshot and spotted the faint 1px edge boundary created by the outer blur container. The user required a true natural blurred shadow with proper angles that dissolves seamlessly into the background without any border or box seam.
+* **Decision Rationale**:
+  * Eliminates GPU quad seam clipping completely while delivering authentic Apple-grade optical depth.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
