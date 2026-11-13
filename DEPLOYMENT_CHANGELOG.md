@@ -1310,6 +1310,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 60. Elimination of Bounding Blur Box & Implementation of Per-Pill Feathered Ambient Blur
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Removed Outer Bounding Curved Rectangular Blur Box**: Completely removed the outer `-inset-3 rounded-[32px]` container blur that was creating a visible curved rectangular boundary outlining the notification drawer.
+  * **Per-Pill & Per-Card Radial Blur Halos**:
+    * Applied independent radial feathered blur layers (`backdrop-blur-xl` / `backdrop-blur-2xl` with `mask-image: radial-gradient(ellipse at center, black 35%, transparent 100%)`) directly behind each pill, button, and notification card.
+    * **Concentrated Multi-Pill Blur**: Where multiple pills sit in close proximity (such as the category filters row `All`, `Chats`, `SLA`, `System`, `Test`), the individual blur halos overlap naturally, creating higher blur density and concentration where pills are clustered.
+    * **Seamless Outward Gradient**: Towards the edges of pills and cards, the blur feathers smoothly to 0% opacity (complete gradient fade outwards) with zero visible outlines, zero borders, and zero geometric box bounds.
+    * Strictly retained full blur intensity without making elements transparent.
+* **Why it was added**:
+  * User identified that the previous container blur produced a visible rounded rectangular box enclosing all pills. The blur needed to exist organically around each pill/card, concentrated around pill clusters and feathering seamlessly outward without any bounding box.
+* **Decision Rationale**:
+  * Eliminates all artificial container outlines while maintaining rich liquid glass tactile depth matching macOS Sequoia Notification Center.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
