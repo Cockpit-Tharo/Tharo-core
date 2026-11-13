@@ -1256,6 +1256,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 58. macOS Liquid Glass Notification Center: Physical Card Stacking, Unfolding & Variable Blur
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Divided Sectional Liquid Glass Architecture (`NotificationDrawer.tsx`)**:
+    * Replaced the monolithic container box with discrete, floating Apple-style liquid glass cards and pill bars.
+    * **Top Control Glass Bar**: Houses notification title, active unread counter badge, volume chime toggle, and close action button with frosted backdrop blur (`backdrop-blur-2xl bg-white/80 dark:bg-[#141414]/80`).
+    * **Category Filters & Bulk Actions**: Dedicated liquid glass row for tab switching (`All`, `Chats`, `SLA`, `System`), mark all read, and clear.
+  * **Physical Card Stacking & Unfolding Mechanism (macOS Architecture)**:
+    * **Stacked State**: When multiple notifications exist in a category (e.g. WhatsApp inquiries, SLA escalations), they are grouped into a physical card stack.
+      - Displays the latest notification as the top card.
+      - Features two layered glass card edges peeking out underneath with proportional margin insets (`mx-2.5` and `mx-5`) to recreate authentic iOS/macOS physical stack depth.
+      - Displays a compact counter badge (e.g. `+2 more`).
+    * **Unfolded State**: Clicking the stack smoothly expands it:
+      - Renders an unfolded group header displaying the group title, item count, `Show less` button, and group-dismiss `X`.
+      - Displays each notification as its own distinct liquid glass card.
+      - Clicking `Show less` collapses the group smoothly back into the physical stack.
+  * **Dynamic Variable Blur Gradient**:
+    * Sized the gradient blur layer to the exact height and width of the notifications column rather than the entire window.
+    * Reduced blur width and opacity (`w-[390px]`, `from-black/10 dark:from-black/25 via-black/5 to-transparent`), keeping the entire dashboard 100% visible and unblurred.
+    * Integrated subtle scroll up (`ChevronUp`) and scroll down (`ChevronDown`) floating navigation pills for when notifications overflow.
+* **Why it was added**:
+  * Users expect notification centers to feel lightweight, tactile, and organized. Card stacking reduces vertical clutter while liquid glass surfaces allow the underlying system context to remain fully visible.
+* **Decision Rationale**:
+  * Emulating macOS Notification Center card mechanics delivers a high-end desktop feel while strictly obeying zero-emoji and responsive constraints.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
