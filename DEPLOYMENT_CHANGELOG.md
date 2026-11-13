@@ -1278,6 +1278,38 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 59. macOS Floating Unboxed Notification Center & Apple Tactile Command Search
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 13 November 2026
+* **What was added**:
+  * **Header Floating Permanently Outside of Any Box (`NotificationDrawer.tsx`)**:
+    * Stripped any enclosing modal or outer card from the top header; "Notification Center" title now sits cleanly outside boxes.
+    * Real-time unread/total count rendered as a dynamic pill badge beside the title that updates or disappears automatically when 0 alerts remain.
+    * **Hover-Expanding Apple Action Pills**:
+      - Circular `X` button smoothly widens on hover into a `Clear All` pill (matching macOS screen recording), and clears alerts when clicked.
+      - Circular double-check (`CheckCheck`) button smoothly widens on hover into a `Read All` pill.
+      - Removed redundant standalone delete icon.
+  * **Modular Control Pills**:
+    * `Enable Push` placed in its own standalone pill on the left; `Chime ON` toggle placed in its own standalone pill on the right.
+    * Filter category pills (`All`, `Chats`, `SLA`, `System`) placed in a row below, with the `Test` trigger button alongside them.
+  * **Individual Upper-Left Cross (`X`) Dismiss Buttons & Genie Hover Depth**:
+    * Every notification card and collapsed stack features an individual dismiss button in its top-left corner (`w-5 h-5 rounded-full`).
+    * Removed harsh green borders from notification cards; added Apple genie hover scaling (`hover:scale-[1.02]`) and ambient soft shadows.
+  * **Physical Card Stacks with Visible Layered Edges**:
+    * Stacks reflect physical card decks with two layered cards visibly peeking out from underneath (`inset-x-2.5 -bottom-1.5` and `inset-x-5 -bottom-3`).
+    * Direct click unfolding into full chronological item lists with a `Show Less` collapse toggle.
+    * Bottom floating `X more notifications` pill for quick full-deck expansion.
+    * Scroll Up and Scroll Down floating navigation pills when notifications overflow container bounds.
+  * **Refined Apple Tactile Search Bar (`CommandSearchModal.tsx`)**:
+    * Removed high-contrast green borders from the search input container and search result items.
+    * Implemented subtle Apple tactile input borders (`border-slate-200/70 dark:border-white/10`, inner shadow, soft ambient ring) and pill-style quick search chips.
+* **Why it was added**:
+  * User requested eliminating the monolithic box framing and green borders, introducing macOS-style hover-expanding header pills, individual upper-left dismiss controls, and genuine variable frosted glass stacking.
+* **Decision Rationale**:
+  * Elevates UI/UX to match native macOS Sequoia Notification Center standards with zero emojis, full accessibility, and fluid responsive spring transitions.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
