@@ -1482,6 +1482,40 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Full-bleed `fixed inset-0` with `pointer-events-none` prevents any GPU clipping seams while keeping the underlying workspace 100% interactable outside the notification envelope. Dedicated dismissal functions cleanly separate "mark as read" from "clear from center".
 
+### 69. Right-Anchored Center Alignment, Radial Ambient Blur Halo, Stack Under-Shadows, & Dual Lead/Fold Click Handlers
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Right-Anchored Minimal Gap Alignment (`NotificationDrawer.tsx`)**:
+    * Relocated Notification Center outer envelope from centered `560px` to `fixed top-14 sm:top-16 right-2 sm:right-4 z-50 w-full sm:w-[410px] max-w-[calc(100vw-1rem)]`.
+    * Aligned Header Row 1, Push/Chime Row 2, Category Pills Row 3, and Stack Cards with `w-full max-w-[370px] ml-auto mr-1`.
+    * Gives an authentic Apple macOS Notification Center dock alignment with a clean, minimal 16px–20px margin from the screen right edge.
+  * **Radial Ambient Gaussian Blur Halo (Variable Center Fading on All Sides)**:
+    * Replaced right-to-left linear gradient curtain with a **radial/elliptical gradient mask** (`radial-gradient(ellipse 260px 380px at calc(100% - 200px) 230px, ...)`).
+    * Variable epicenter is positioned precisely between the action pills and the notification stack below (`y = 230px`).
+    * Fades out smoothly on all 4 sides (top, bottom, left, right), leaving 100% of the workspace dashboard (CRM stats, lead tables, top navbar, chat composer) completely crisp and visible.
+  * **Stack Deck Shadow Cast Below All Layers**:
+    * Top card of folded stack now utilizes `shadow-xs`, completely eliminating downward shadow cast over under-cards.
+    * Stacked under-cards (Edge 1 and Edge 2) are clean, bright, white/frosted glass layers.
+    * Multi-tier ambient drop shadow is cast from the deepest under-card layer (`-bottom-2.5 inset-x-3.5` on 3+ items or `-bottom-1.25` on 2 items), ensuring shadows fall cleanly below the 2 or 3 stacks.
+  * **Fold-Back Click Handler on Card Header & "Show Less" Pill Badge**:
+    * Transformed "Show Less" in expanded mode into an authentic glass pill badge with `ChevronUp` icon.
+    * Added `onClick` fold-back trigger to each card's top header row (`[Icon] WHATSAPP ... 6m ago`), allowing immediate collapse on header click as requested in Image 2.
+  * **Notification Body Click Lead Navigation (Per Image 3)**:
+    * Wrapped notification card body (title, message preview, customer footer) in an interactive lead navigation target.
+    * Clicking anywhere on the notification body marks the alert as read, dismisses the drawer, switches to `chats`, and loads that specific customer lead in `activeCustomer` (`ChatsView`), opening their conversation thread instantly.
+  * **Production Build Verification**:
+    * `npx tsc --noEmit` and `npm run build` compiled cleanly in 739ms with 0 errors.
+* **Why it was added**:
+  * User requested:
+    1. Moving the notification center more towards the right with a minimal but good gap.
+    2. Changing the blur to a variable center between pills and stacks that fades out on all sides, keeping the system visible everywhere else.
+    3. Putting stack shadows below the 2 or 3 stack layers rather than covering the under-cards.
+    4. Clicking the header row in expanded stacks folds the stack back, with "Show Less" styled in a pill badge.
+    5. Clicking the notification card body opens that specific lead and page.
+* **Decision Rationale**:
+  * Radial gradient masking creates an organic ambient halo without hard boundaries. Dedicated click targets separate stack collapsing (header row) from lead opening (card body).
+
 ---
 
 ## Pre-Deployment Verification Protocol

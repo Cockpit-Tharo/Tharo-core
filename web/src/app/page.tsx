@@ -988,8 +988,37 @@ function HomeContent() {
           onClearAll={notificationManager.clearAll}
           onDismissNotification={notificationManager.dismissNotification}
           onDismissStack={notificationManager.dismissNotifications}
-          onSelectCustomer={(_idOrPhone) => {
+          onNotificationClick={(notif) => {
+            if (notif.type === 'message' || notif.type === 'sla_breach') {
+              setActiveTab('chats');
+              setActiveCustomer({
+                _id: notif.customerId || (notif.phone ? notif.phone.replace(/\D/g, '') : 'c_active'),
+                tenantId: tenant?.id || '',
+                name: notif.customerName || notif.title,
+                phone: notif.phone || '+919876543210',
+                tags: ['Lead'],
+                chatStatus: 'open',
+                leadStage: 'Active Lead'
+              } as Customer);
+            } else if (notif.type === 'wallet') {
+              setIsWorkspaceOpen(true);
+            } else if (notif.actionUrl) {
+              window.location.href = notif.actionUrl;
+            }
+          }}
+          onSelectCustomer={(idOrPhone) => {
             setActiveTab('chats');
+            if (idOrPhone) {
+              setActiveCustomer({
+                _id: idOrPhone,
+                tenantId: tenant?.id || '',
+                name: idOrPhone,
+                phone: idOrPhone,
+                tags: ['Lead'],
+                chatStatus: 'open',
+                leadStage: 'Active Lead'
+              } as Customer);
+            }
           }}
           onTestNotification={() => {
             notificationManager.pushNotification({

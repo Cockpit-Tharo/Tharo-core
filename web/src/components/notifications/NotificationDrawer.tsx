@@ -36,6 +36,7 @@ interface NotificationDrawerProps {
   onDismissNotification?: (id: string) => void;
   onDismissStack?: (ids: string[]) => void;
   onSelectCustomer?: (customerPhoneOrId: string) => void;
+  onNotificationClick?: (notification: AppNotification) => void;
   onTestNotification: () => void;
   isDarkMode?: boolean;
 }
@@ -64,6 +65,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onDismissNotification,
   onDismissStack,
   onSelectCustomer,
+  onNotificationClick,
   onTestNotification,
   isDarkMode
 }) => {
@@ -258,6 +260,20 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     }
   };
 
+  // Open target lead or page for a notification (Per Image 3)
+  const handleOpenNotificationTarget = (e: React.MouseEvent, item: AppNotification) => {
+    e.stopPropagation();
+    onMarkAsRead(item.id);
+    onClose();
+    if (onNotificationClick) {
+      onNotificationClick(item);
+    } else if (onSelectCustomer) {
+      onSelectCustomer(item.customerId || item.phone || item.customerName || '');
+    } else if (item.actionUrl) {
+      window.location.href = item.actionUrl;
+    }
+  };
+
   if (!shouldRender) return null;
 
   return (
@@ -269,7 +285,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── AMBIENT FULL-BLEED GAUSSIAN BLUR FIELD (Zero hardware clipping seams, uniform diffusion) ── */}
+      {/* ── AMBIENT GAUSSIAN BLUR FIELD (Variable center between pills and stack, fading out smoothly on all sides) ── */}
       <div
         className={`fixed inset-0 z-45 pointer-events-none transition-opacity duration-300 ${isSlidingIn ? 'opacity-100' : 'opacity-0'
           }`}
@@ -277,15 +293,15 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           backdropFilter: 'blur(36px)',
           WebkitBackdropFilter: 'blur(36px)',
           backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.40)' : 'rgba(255, 255, 255, 0.45)',
-          WebkitMaskImage: 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 280px, rgba(0,0,0,0.45) 420px, rgba(0,0,0,0.10) 520px, transparent 620px)',
-          maskImage: 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 280px, rgba(0,0,0,0.45) 420px, rgba(0,0,0,0.10) 520px, transparent 620px)',
+          WebkitMaskImage: 'radial-gradient(ellipse 260px 380px at calc(100% - 200px) 230px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.25) 70%, transparent 100%)',
+          maskImage: 'radial-gradient(ellipse 260px 380px at calc(100% - 200px) 230px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.25) 70%, transparent 100%)',
         }}
         aria-hidden="true"
       />
 
-      {/* ── FLOATING NOTIFICATION CENTER (Ultra-spacious 560px outer envelope with 95px shadow buffer) ── */}
+      {/* ── FLOATING NOTIFICATION CENTER (Right-anchored with minimal but comfortable gap) ── */}
       <div
-        className={`fixed top-14 sm:top-16 right-0 sm:right-0 z-50 w-full sm:w-[560px] max-w-[calc(100vw-0.5rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
+        className={`fixed top-14 sm:top-16 right-2 sm:right-4 z-50 w-full sm:w-[410px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
           ? 'translate-x-0 opacity-100'
           : 'translate-x-[115%] opacity-0'
           }`}
@@ -293,7 +309,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
         >
           {/* Notification Center Title + Pill Badge */}
           <div className="flex items-center gap-2">
@@ -364,7 +380,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         {/* ── 2. ROW 2: ENABLE PUSH (LEFT) & CHIME ON (RIGHT) PILLS ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between gap-2 px-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between gap-2 px-1 select-none shrink-0"
         >
           {/* Enable Push Status Pill */}
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/70 dark:border-white/10 backdrop-blur-2xl bg-white/75 dark:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-xs">
@@ -399,7 +415,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         {/* ── 3. ROW 3: CATEGORY FILTER PILLS + TEST BUTTON ALONGSIDE ── */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] mx-auto flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
+          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
         >
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
@@ -446,16 +462,16 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             </div>
           )}
 
-          {/* Scrollable Area for Stacks: 95px ultra-generous transparent buffer & deep bottom padding so shadows never hit boundaries */}
+          {/* Scrollable Area for Stacks: Transparent buffer & deep bottom runway */}
           <div
             ref={scrollContainerRef}
-            className="overflow-y-auto space-y-4 max-h-[78vh] px-6 sm:px-20 pt-2 pb-24 sm:pb-32 scrollbar-none"
+            className="overflow-y-auto space-y-4 max-h-[78vh] px-2 sm:px-3 pt-2 pb-24 sm:pb-32 scrollbar-none"
           >
             {stackedGroups.length === 0 ? (
               /* Empty State Liquid Glass Box */
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`pointer-events-auto w-full max-w-[370px] mx-auto rounded-2xl p-6 border shadow-lg backdrop-blur-3xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
+                className={`pointer-events-auto w-full max-w-[370px] ml-auto mr-1 rounded-2xl p-6 border shadow-lg backdrop-blur-3xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
                   ? 'bg-[#151e28]/85 border-white/10 text-slate-300'
                   : 'bg-white/85 border-white/70 text-slate-600'
                   }`}
@@ -475,17 +491,22 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 const topItem = group.items[0];
 
                 return (
-                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[370px] mx-auto">
-                    {/* Day / Time Label Header with Show Less Option */}
+                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[370px] ml-auto mr-1">
+                    {/* Day / Time Label Header with Show Less Pill (Per User Request) */}
                     <div className="px-1.5 pb-1 flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none">
                       <span>{group.dayLabel}</span>
                       {isExpanded && hasMultiple && (
                         <button
                           type="button"
-                          onClick={() => toggleStack(group.id)}
-                          className="text-[10px] font-extrabold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer capitalize"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleStack(group.id);
+                          }}
+                          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/90 dark:bg-slate-800/90 border border-emerald-300 dark:border-emerald-700/60 text-[#008069] dark:text-emerald-400 shadow-2xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all cursor-pointer flex items-center gap-1 active:scale-95 select-none"
+                          title="Fold stack"
                         >
-                          Show Less
+                          <span>Show Less</span>
+                          <ChevronUp className="w-2.5 h-2.5" />
                         </button>
                       )}
                     </div>
@@ -496,10 +517,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         {group.items.map((item) => (
                           <div
                             key={item.id}
-                            onClick={() => onMarkAsRead(item.id)}
-                            className={`group/card relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
-                              ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/92 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_32px_-2px_rgba(0,0,0,0.6),0_24px_52px_-4px_rgba(0,0,0,0.75),0_44px_88px_-8px_rgba(0,0,0,0.9)]'
-                              : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]'
+                            className={`group/card relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out border-white/60 dark:border-white/10 ${isDarkMode
+                              ? 'bg-[#151e28]/85 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)]'
+                              : 'bg-white/85 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)]'
                               }`}
                           >
                             {/* Curved Corner Dismiss (X) Pill: Appears on hover over the card */}
@@ -513,25 +533,41 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               <X className="w-2.5 h-2.5 stroke-[2.5]" />
                             </button>
 
-                            {/* Card Header: App Info + Timestamp */}
-                            <div className="flex items-center justify-between pb-1 text-[10px]">
+                            {/* Card Header: App Info + Timestamp - Clicking here folds stack back (Per Image 2) */}
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleStack(group.id);
+                              }}
+                              className="flex items-center justify-between pb-1.5 text-[10px] cursor-pointer group/header select-none hover:opacity-85 transition-opacity"
+                              title="Click header row to fold stack back"
+                            >
                               <div className="flex items-center gap-1.5">
                                 <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
                                   {getIconForType(item.type)}
                                 </div>
-                                <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                                <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400 group-hover/header:text-[#008069] dark:group-hover/header:text-emerald-400 transition-colors">
                                   {group.appKey}
                                 </span>
                               </div>
-                              <span className="text-slate-400 text-[9.5px]">
-                                {formatRelativeTime(item.timestamp)}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-400 text-[9.5px]">
+                                  {formatRelativeTime(item.timestamp)}
+                                </span>
+                                <span className="w-4 h-4 rounded-full flex items-center justify-center bg-slate-100 dark:bg-white/10 text-slate-400 group-hover/header:bg-emerald-100 dark:group-hover/header:bg-emerald-950/60 group-hover/header:text-emerald-600 dark:group-hover/header:text-emerald-400 transition-all">
+                                  <ChevronUp className="w-2.5 h-2.5" />
+                                </span>
+                              </div>
                             </div>
 
-                            {/* Card Content */}
-                            <div className="pt-0.5">
+                            {/* Card Content & Lead Target - Clicking here opens that particular page and lead (Per Image 3) */}
+                            <div
+                              onClick={(e) => handleOpenNotificationTarget(e, item)}
+                              className="cursor-pointer group/body pt-0.5 rounded-xl hover:bg-black/[0.025] dark:hover:bg-white/[0.025] transition-colors -mx-1 px-1"
+                              title={`Open lead: ${item.customerName || item.title}`}
+                            >
                               <div className="flex items-center gap-1.5">
-                                <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                                <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight group-hover/body:text-[#008069] dark:group-hover/body:text-emerald-400 transition-colors">
                                   {item.title}
                                 </h3>
                                 {!item.read && (
@@ -541,83 +577,80 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-relaxed">
                                 {item.body}
                               </p>
-                            </div>
 
-                            {/* Card Action Footer */}
-                            {item.customerName && (
-                              <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
-                                <span className="font-mono text-slate-400 truncate">
-                                  {item.customerName}
-                                </span>
-                                {onSelectCustomer && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onClose();
-                                      onSelectCustomer(item.customerId || item.phone || '');
-                                    }}
-                                    className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                                  >
+                              {/* Card Action Footer */}
+                              {item.customerName && (
+                                <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
+                                  <span className="font-mono text-slate-400 truncate group-hover/body:text-slate-600 dark:group-hover/body:text-slate-300">
+                                    {item.customerName}
+                                  </span>
+                                  <div className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 group-hover/body:underline">
                                     <span>Open Chat</span>
                                     <ExternalLink className="w-2.5 h-2.5" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      /* ── IF COLLAPSED: Apple Stack Deck with Layered Card Edges (Matching Image 8) ── */
-                      <div className="relative">
-                        {/* Stacked Edge 2 (Bottom layer peeking out - borderless soft diffuse blur) */}
+                      /* ── IF COLLAPSED: Apple Stack Deck with Ambient Shadow Below Layers (Per Point 3) ── */
+                      <div className="relative group/deck">
+                        {/* Stacked Edge 2 (Bottom layer peeking out - 3+ items: holds multi-tier ambient shadow) */}
                         {group.items.length >= 3 && (
                           <div
-                            className={`absolute -bottom-2 inset-x-3 h-5 rounded-2xl backdrop-blur-2xl -z-20 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/70 shadow-[0_10px_28px_-4px_rgba(0,0,0,0.45)]'
-                              : 'bg-white/70 shadow-[0_10px_28px_-4px_rgba(15,23,42,0.08)]'
+                            className={`absolute -bottom-2.5 inset-x-3.5 h-5 rounded-2xl backdrop-blur-2xl -z-20 transition-all duration-200 border border-white/40 dark:border-white/5 ${isDarkMode
+                              ? 'bg-[#151e28]/70 shadow-[0_8px_24px_-2px_rgba(0,0,0,0.5),0_18px_40px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)]'
+                              : 'bg-white/75 shadow-[0_8px_24px_-2px_rgba(15,23,42,0.08),0_18px_40px_-4px_rgba(15,23,42,0.11),0_32px_64px_-8px_rgba(15,23,42,0.13)]'
                               }`}
                           />
                         )}
 
-                        {/* Stacked Edge 1 (Middle layer peeking out - borderless soft diffuse blur) */}
+                        {/* Stacked Edge 1 (Middle layer peeking out - 2+ items: holds ambient shadow if only 2 items) */}
                         {group.items.length >= 2 && (
                           <div
-                            className={`absolute -bottom-1 inset-x-1.5 h-4 rounded-2xl backdrop-blur-2xl -z-10 transition-all duration-200 ${isDarkMode
-                              ? 'bg-[#151e28]/80 shadow-[0_10px_28px_-4px_rgba(0,0,0,0.50)]'
-                              : 'bg-white/80 shadow-[0_10px_28px_-4px_rgba(15,23,42,0.10)]'
+                            className={`absolute -bottom-1.25 inset-x-2 h-4.5 rounded-2xl backdrop-blur-2xl -z-10 transition-all duration-200 border border-white/50 dark:border-white/10 ${isDarkMode
+                              ? `bg-[#151e28]/80 ${group.items.length === 2 ? 'shadow-[0_8px_24px_-2px_rgba(0,0,0,0.5),0_18px_40px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)]' : 'shadow-xs'}`
+                              : `bg-white/85 ${group.items.length === 2 ? 'shadow-[0_8px_24px_-2px_rgba(15,23,42,0.08),0_18px_40px_-4px_rgba(15,23,42,0.11),0_32px_64px_-8px_rgba(15,23,42,0.13)]' : 'shadow-xs'}`
                               }`}
                           />
                         )}
 
-                        {/* Top Card in Stack (Pure blurry diffused shadow, zero border outline) */}
+                        {/* Top Card in Stack (Zero heavy downward shadow when stacked so under-cards remain bright) */}
                         <div
-                          onClick={() => {
-                            if (hasMultiple) {
-                              toggleStack(group.id);
-                            } else {
-                              onMarkAsRead(topItem.id);
-                            }
-                          }}
-                          className={`relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
-                            ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/92 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_32px_-2px_rgba(0,0,0,0.6),0_24px_52px_-4px_rgba(0,0,0,0.75),0_44px_88px_-8px_rgba(0,0,0,0.9)]'
-                            : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]'
-                            }`}
+                          className={`relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out border-white/60 dark:border-white/10 ${
+                            hasMultiple
+                              ? (isDarkMode
+                                  ? 'bg-[#151e28]/90 text-slate-100 shadow-xs'
+                                  : 'bg-white/90 text-[#111b21] shadow-xs')
+                              : (isDarkMode
+                                  ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/92 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_32px_-2px_rgba(0,0,0,0.6),0_24px_52px_-4px_rgba(0,0,0,0.75),0_44px_88px_-8px_rgba(0,0,0,0.9)]'
+                                  : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]')
+                          }`}
                         >
                           {/* Curved Corner Dismiss (X) Pill: Appears on hover over stack to clear */}
                           <button
                             type="button"
                             onClick={(e) => hasMultiple ? handleDismissStack(e, group) : handleDismissNotification(e, topItem.id)}
-                            className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/stack:opacity-100 scale-90 group-hover/stack:scale-100 border border-white/40 active:scale-90"
+                            className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/deck:opacity-100 scale-90 group-hover/deck:scale-100 border border-white/40 active:scale-90"
                             title={hasMultiple ? "Clear all notifications in stack" : "Clear notification"}
                             aria-label="Clear notification stack"
                           >
                             <X className="w-2.5 h-2.5 stroke-[2.5]" />
                           </button>
 
-                          {/* Card Header: App Info + Timestamp */}
-                          <div className="flex items-center justify-between pb-1 text-[10px]">
+                          {/* Card Header: App Info + Timestamp - Clicking header toggles/expands stack */}
+                          <div
+                            onClick={(e) => {
+                              if (hasMultiple) {
+                                e.stopPropagation();
+                                toggleStack(group.id);
+                              }
+                            }}
+                            className={`flex items-center justify-between pb-1 text-[10px] select-none ${hasMultiple ? 'cursor-pointer hover:opacity-85' : ''}`}
+                            title={hasMultiple ? 'Click header to toggle stack' : undefined}
+                          >
                             <div className="flex items-center gap-1.5">
                               <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
                                 {getIconForType(topItem.type)}
@@ -631,10 +664,14 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                             </span>
                           </div>
 
-                          {/* Title & Body Preview */}
-                          <div className="pt-0.5">
+                          {/* Card Content & Lead Target - Clicking here opens that particular page and lead (Per Image 3) */}
+                          <div
+                            onClick={(e) => handleOpenNotificationTarget(e, topItem)}
+                            className="cursor-pointer group/body pt-0.5 rounded-xl hover:bg-black/[0.025] dark:hover:bg-white/[0.025] transition-colors -mx-1 px-1"
+                            title={`Open lead: ${topItem.customerName || topItem.title}`}
+                          >
                             <div className="flex items-center gap-1.5">
-                              <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
+                              <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate group-hover/body:text-[#008069] dark:group-hover/body:text-emerald-400 transition-colors">
                                 {topItem.title}
                               </h3>
                               {!topItem.read && (
@@ -646,40 +683,37 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                             </p>
                           </div>
 
-                          {/* Stack Expand Hint / Action Footer */}
-                          <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
-                            {hasMultiple ? (
-                              <span className="font-bold text-[#008069] dark:text-emerald-400 flex items-center gap-1">
-                                <Layers className="w-3 h-3" />
-                                <span>{group.items.length - 1} more notification{group.items.length - 1 > 1 ? 's' : ''}</span>
-                              </span>
-                            ) : (
-                              <span className="font-mono text-slate-400 truncate">
-                                {topItem.customerName || 'Direct Alert'}
-                              </span>
-                            )}
-
-                            {hasMultiple ? (
-                              <span className="text-[9.5px] text-slate-400 group-hover/stack:text-[#008069] dark:group-hover/stack:text-emerald-400 font-semibold transition-colors">
-                                Unfold Stack
-                              </span>
-                            ) : (
-                              onSelectCustomer && topItem.customerName && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onClose();
-                                    onSelectCustomer(topItem.customerId || topItem.phone || '');
-                                  }}
-                                  className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                                >
+                          {/* Footer Action Row: Stack expansion indicator or Single Notification customer link */}
+                          {hasMultiple ? (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleStack(group.id);
+                              }}
+                              className="pt-2 mt-1.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-[#008069] dark:text-emerald-400 font-bold select-none cursor-pointer hover:opacity-85"
+                            >
+                              <div className="flex items-center gap-1">
+                                <Layers className="w-3 h-3 text-emerald-500" />
+                                <span>{group.items.length - 1} more {group.items.length - 1 === 1 ? 'notification' : 'notifications'}</span>
+                              </div>
+                              <span className="hover:underline">Unfold Stack</span>
+                            </div>
+                          ) : (
+                            topItem.customerName && (
+                              <div
+                                onClick={(e) => handleOpenNotificationTarget(e, topItem)}
+                                className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] cursor-pointer"
+                              >
+                                <span className="font-mono text-slate-400 truncate">
+                                  {topItem.customerName}
+                                </span>
+                                <div className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline">
                                   <span>Open Chat</span>
                                   <ExternalLink className="w-2.5 h-2.5" />
-                                </button>
-                              )
-                            )}
-                          </div>
+                                </div>
+                              </div>
+                            )
+                          )}
                         </div>
                       </div>
                     )}
@@ -688,9 +722,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               })
             )}
 
-            {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL (Matching Image 8) ── */}
+            {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL ── */}
             {filtered.length > 5 && (
-              <div className="pointer-events-auto w-full max-w-[370px] mx-auto pt-2 pb-1 flex justify-center">
+              <div className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 pt-2 pb-1 flex justify-center">
                 <button
                   type="button"
                   onClick={() => {
