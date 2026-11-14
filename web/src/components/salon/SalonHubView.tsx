@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Tenant } from '@/types';
 import { SalonSubTab, SalonService } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import {
   CalendarDays,
   CreditCard,
@@ -732,104 +733,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </div>
             </div>
 
-            {/* ── 5 CORE MINIMALIST SALON KPI CARDS ── */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-              {/* 1. Gross Earnings / Revenue */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                  <span>Gross Earnings</span>
-                  <DollarSign className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
-                    {currentScopeData.revenue}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                    {currentScopeData.servicesRev} Svc • {currentScopeData.retailRev} Retail
-                  </div>
-                </div>
-                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
-                  <TrendingUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                  <span>{currentScopeData.revGrowth}</span>
-                </div>
-              </div>
-
-              {/* 2. Operating Expenses */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                  <span>Operating Expenses</span>
-                  <Receipt className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
-                    {currentScopeData.expenses}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate" title={currentScopeData.expenseDetails}>
-                    {currentScopeData.expenseDetails}
-                  </div>
-                </div>
-                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
-                  <span>{currentScopeData.expenseRatio}</span>
-                </div>
-              </div>
-
-              {/* 3. Net Profit & Margin */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                  <span>Net Profit</span>
-                  <TrendingUp className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-bold font-mono text-teal-600 dark:text-teal-400 leading-tight">
-                    {currentScopeData.netProfit}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Margin: <strong className="text-slate-900 dark:text-white font-mono">{currentScopeData.marginPct}</strong>
-                  </div>
-                </div>
-                <div className="text-[10.5px] text-teal-700 dark:text-teal-400 font-medium">
-                  <span>{currentScopeData.marginBadge}</span>
-                </div>
-              </div>
-
-              {/* 4. Bookings & Appointments */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                  <span>Total Bookings</span>
-                  <CalendarDays className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
-                    {currentScopeData.bookings}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                    {currentScopeData.bookingsDetail}
-                  </div>
-                </div>
-                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
-                  <span>{currentScopeData.bookingsFulfillment}</span>
-                </div>
-              </div>
-
-              {/* 5. Average Waiting Time */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                  <span>Avg Waiting Time</span>
-                  <Clock className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                </div>
-                <div className="my-2">
-                  <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white leading-tight">
-                    {currentScopeData.avgWaitMins}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                    {currentScopeData.avgWaitDetail}
-                  </div>
-                </div>
-                <div className="text-[10.5px] text-slate-600 dark:text-slate-400 font-medium">
-                  <span>{currentScopeData.avgWaitStatus}</span>
-                </div>
-              </div>
-            </div>
+            {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L, STACKS & CUSTOMIZE) ── */}
+            <DashboardWidgetGrid
+              vertical="salon"
+              isSuperAdmin={true}
+            />
 
             {/* ── 1. REAL-TIME FLOOR & RECEPTION OPERATIONS ── */}
             <div className="space-y-3">

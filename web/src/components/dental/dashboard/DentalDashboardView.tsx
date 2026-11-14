@@ -50,6 +50,7 @@ import {
 } from '@/types/dental';
 import { ClaimRecord } from '../insurance/InsuranceClaimTracker';
 import { Tenant } from '@/types';
+import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 
 export type DashboardTimeScope = 'week' | 'month' | 'quarter' | 'year';
 
@@ -901,103 +902,14 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       </div>
 
       {/* ───────────────────────────────────────────────────────────────────────── */}
-      {/* 2. DYNAMIC EXECUTIVE KPI PULSE CARDS (REACTIVE TO TIMEFRAME) */}
+      {/* 2. MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L, STACKS & CUSTOMIZE) */}
       {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Booked Visits */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Visits & Appointments</span>
-            <button
-              type="button"
-              onClick={() => onNavigateToTab('appointments')}
-              className="p-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 hover:bg-teal-100 transition cursor-pointer"
-              title="Open Appointments Schedule"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-              {scopeData.totalAppointments} Nos
-            </span>
-            <span className="text-xs font-semibold text-emerald-600 flex items-center gap-0.5">
-              <TrendingUp className="w-3 h-3" />
-              <span>{scopeData.growthPct}</span>
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <span>Done: <strong className="text-emerald-600 font-mono">{scopeData.completed}</strong></span>
-            <span>In-Chair: <strong className="text-amber-600 font-mono">{scopeData.inChair}</strong></span>
-            <span>Pending: <strong className="text-sky-600 font-mono">{scopeData.checkedIn}</strong></span>
-            <span>Canc: <strong className="text-rose-500 font-mono">{scopeData.cancelled}</strong></span>
-          </div>
-        </div>
-
-        {/* Card 2: Patient Check-Ins & Lobby Velocity */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Patient Check-Ins</span>
-            <span className="p-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400">
-              <Users className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-              {scopeData.completed + scopeData.inChair + scopeData.checkedIn} Nos
-            </span>
-            <span className="text-xs font-semibold text-emerald-600">
-              Intake Flow
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <span>Chair Intake: <strong className="text-slate-700 dark:text-slate-300 font-mono">84%</strong></span>
-            <span>Avg Wait: <strong className="text-slate-700 dark:text-slate-300 font-mono">8.2m</strong></span>
-            <span className="text-teal-600 font-semibold cursor-pointer" onClick={() => onNavigateToTab('patients')}>EMR →</span>
-          </div>
-        </div>
-
-        {/* Card 3: Practice Production / Gross Billing */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Clinical Production</span>
-            <span className="p-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-              <FileText className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-              ₹ {scopeData.billing.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <span className="text-emerald-600 font-semibold flex items-center gap-1">
-              <TrendingUp className="w-3 h-3" />
-              <span>{scopeData.growthPct} vs last {timeScope}</span>
-            </span>
-            <span>Avg Case: <strong className="text-slate-700 dark:text-slate-300 font-mono">₹{scopeData.avgTicket.toLocaleString('en-IN')}</strong></span>
-          </div>
-        </div>
-
-        {/* Card 4: Payments Received & Collections */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Collections Received</span>
-            <span className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-              <DollarSign className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-              ₹ {scopeData.paymentsReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <span>Realization: <strong className="text-emerald-600 font-mono">{scopeData.collectionRate}%</strong></span>
-            <span className="text-slate-400">UPI / Cash / Card / TPA</span>
-          </div>
-        </div>
-      </div>
+      <DashboardWidgetGrid
+        vertical="dental"
+        isSuperAdmin={true}
+        branchId={selectedBranch}
+        isMultiBranch={branches.length > 1}
+      />
 
       {/* ───────────────────────────────────────────────────────────────────────── */}
       {/* 3. CURRENTLY WORKING: LIVE OPERATORY CHAIRS & CLINICAL QUEUE */}

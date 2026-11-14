@@ -29,6 +29,8 @@ import { ClientResolutionAlertBanner } from '@/components/notifications/ClientRe
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { BranchProvider, useBranch } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
+import { EditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
+import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { getVerticalConfig } from '@/config/verticals';
 import { IndustryVerticalId } from '@/config/verticals/types';
@@ -58,7 +60,7 @@ function GlobalUpgradePlanModal() {
 }
 
 function HomeContent() {
-  const { activeVertical, setActiveVertical } = useBranch();
+  const { activeVertical, setActiveVertical, openUpgradeModal, isMultiBranch, currentBranch } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
@@ -77,12 +79,30 @@ function HomeContent() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | null>(null);
   const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
+  const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const modalHistoryPushedRef = useRef(false);
 
+  // Deep-link query param listener for modals (Zero SSR hydration mismatches)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('editWidgets') === 'true') setIsEditWidgetsOpen(true);
+      if (p.get('notifications') === 'true') setIsNotificationOpen(true);
+    }
+  }, []);
+
+  // Modular Widget Engine State
+  const widgetEngine = useDashboardWidgets({
+    vertical: activeVertical,
+    isSuperAdmin: true,
+    branchId: currentBranch?.id,
+    isMultiBranch: isMultiBranch
+  });
+
   // Native back navigation handling (Android back gesture & browser back button)
   useEffect(() => {
-    const isAnyModalOpen = isProfileOpen || isSettingsOpen || isWorkspaceOpen || isNotificationOpen || isSystemLogsOpen;
+    const isAnyModalOpen = isProfileOpen || isSettingsOpen || isWorkspaceOpen || isNotificationOpen || isSystemLogsOpen || isEditWidgetsOpen;
     if (isAnyModalOpen && !modalHistoryPushedRef.current) {
       modalHistoryPushedRef.current = true;
       try {
@@ -104,13 +124,15 @@ function HomeContent() {
         setIsNotificationOpen(false);
       } else if (isSystemLogsOpen) {
         setIsSystemLogsOpen(false);
+      } else if (isEditWidgetsOpen) {
+        setIsEditWidgetsOpen(false);
       }
       modalHistoryPushedRef.current = false;
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isProfileOpen, isSettingsOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen]);
+  }, [isProfileOpen, isSettingsOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen, isEditWidgetsOpen]);
 
   // In-App Navigation History Stack (for small back buttons across all views)
   const [navHistory, setNavHistory] = useState<Array<{
@@ -685,6 +707,7 @@ function HomeContent() {
         isMobileOpen={isWorkspaceOpen}
         onCloseMobile={() => setIsWorkspaceOpen(false)}
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
+        onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
       />
 
       {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
@@ -1059,6 +1082,21 @@ function HomeContent() {
           onClose={() => setIsSystemLogsOpen(false)}
           isDarkMode={isDarkMode}
           initialVertical={activeVertical}
+        />
+
+        {/* Apple-Grade Modular Dashboard Edit Widgets Modal */}
+        <EditWidgetsModal
+          isOpen={isEditWidgetsOpen}
+          onClose={() => setIsEditWidgetsOpen(false)}
+          vertical={activeVertical}
+          activeWidgets={widgetEngine.widgets}
+          onAddWidget={widgetEngine.addWidget}
+          onRemoveWidget={widgetEngine.removeWidget}
+          onResetDefaults={widgetEngine.resetToDefaults}
+          isSuperAdmin={true}
+          isMultiBranch={isMultiBranch}
+          onOpenUpgradeModal={openUpgradeModal}
+          isDarkMode={isDarkMode}
         />
 
         {/* Pipo AI: Silent Voice-to-Action Copilot (Alt+V) */}

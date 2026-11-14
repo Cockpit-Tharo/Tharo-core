@@ -63,6 +63,7 @@ export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {currentSubTab === 'dashboard' && (
           <RealEstateDashboardView
+            vertical="developer_os"
             onNavigateSubTab={navigateTab}
             selectedCountry={selectedCountry}
             onSelectCountry={setSelectedCountry}

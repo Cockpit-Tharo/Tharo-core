@@ -22,17 +22,20 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { RealEstateKPIs, RealEstateLead, RealEstateDeal, CountryCode } from '@/types/realEstate';
+import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 
 interface RealEstateDashboardViewProps {
   onNavigateSubTab: (subTab: string) => void;
   selectedCountry: CountryCode;
   onSelectCountry: (country: CountryCode) => void;
+  vertical?: 'developer_os' | 'broker_os' | 'real_estate';
 }
 
 export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = ({
   onNavigateSubTab,
   selectedCountry,
-  onSelectCountry
+  onSelectCountry,
+  vertical = 'developer_os'
 }) => {
   const [kpis, setKpis] = useState<RealEstateKPIs | null>(null);
   const [recentLeads, setRecentLeads] = useState<RealEstateLead[]>([]);
@@ -145,98 +148,11 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
         </div>
       </div>
 
-      {/* ── BENTO METRICS GRID ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Pipeline Value */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Pipeline Value</span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {formatCurrency(kpis?.totalPipelineValue || 108300000)}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>+18.4% MoM velocity</span>
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Active Deals</span>
-            <span className="font-semibold text-slate-900 dark:text-white">{activeDeals.length} deals in flight</span>
-          </div>
-        </div>
-
-        {/* Metric 2: Active Leads */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Active CRM Inquiries</span>
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {kpis?.activeLeadsCount || 24} Leads
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Avg SLA Response: 4.2 mins</span>
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>High Intent (&gt;80)</span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">8 Hot Buyers</span>
-          </div>
-        </div>
-
-        {/* Metric 3: Developer Unit Inventory */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Developer Units</span>
-            <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <Building2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {kpis?.unitsAvailableCount || 142} Avail
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-[11px] font-medium text-slate-500">
-              <span>{kpis?.unitsBookedCount || 98} Booked / Sold</span>
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Absorption Rate</span>
-            <span className="font-semibold text-teal-600 dark:text-teal-400">14.5 units / mo</span>
-          </div>
-        </div>
-
-        {/* Metric 4: Gross Commission */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gross Brokerage Revenue</span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Receipt className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {formatCurrency(kpis?.grossCommissionEarned || 2165000)}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-              <span>85% Payout clearance</span>
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Site Visits Tour</span>
-            <span className="font-semibold text-slate-900 dark:text-white">{kpis?.siteVisitsThisMonth || 12} this month</span>
-          </div>
-        </div>
-      </div>
+      {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L, STACKS & CUSTOMIZE) ── */}
+      <DashboardWidgetGrid
+        vertical={vertical === 'broker_os' ? 'broker_os' : 'developer_os'}
+        isSuperAdmin={true}
+      />
 
       {/* ── 4 OPERATING MODES QUICK NAVIGATION TILES ── */}
       <div>

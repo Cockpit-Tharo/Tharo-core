@@ -1518,6 +1518,41 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### [2026-11-14] - Modular Apple macOS Sequoia–Style Customizable Widget Engine & Notification Shielding
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`profile-by-ron`), Staging & Production
+* **What was changed**:
+  * **Unified 40-Widget Declarative Catalog (`WidgetRegistry.ts`)**:
+    * Authored exhaustive 40-widget declarative catalog across all 4 OSs (`dental` / Clinic OS, `salon` / Salon OS, `developer_os` / Developer OS, `broker_os` / Broker OS) with strict OS isolation and zero cross-vertical leaks.
+    * Integrated granular gating properties: `isStaffDefault`, `isSuperAdminOnly`, `isMultiBranchOnly`, and `isCustomPlanOnly`.
+  * **CQRS Batch Telemetry API (`/api/widgets/telemetry`)**:
+    * Created dedicated POST endpoint delivering live batch telemetry for all 40 widgets with server-side role gating stripping sensitive revenue, doctor splits, and escrow metrics when `!isSuperAdmin`.
+  * **macOS Sequoia In-Context Direct Manipulation (`WidgetWrapper.tsx` & `WidgetCardContent.tsx`)**:
+    * Supported double-click, hover 3-dots (`MoreHorizontal`), and mobile long-press context menu allowing dynamic switching between Small (`1x1` pulse), Medium (`2x1` wide), and Large (`2x2` / `4x2` cockpit) layouts.
+    * Added "Add to Stack", "Customize in Library", and "Remove Widget" actions.
+  * **Apple Smart Stacks (`WidgetStackDeck.tsx` & `StackPickerModal.tsx`)**:
+    * Implemented single-slot Smart Stacking grouping 2+ widgets with tactile under-card peek edges, vertical pagination controls, and active dot indicators with zero cumulative layout shifts (CLS).
+  * **Centralized Customization Catalog (`EditWidgetsModal.tsx`)**:
+    * Delivered Apple-grade modal featuring search filter, category tabs (KPI Pulses, Operations, Executive Analytics), live toggle switches, Super Admin locks, and Enterprise Custom Plan quote CTAs.
+  * **Sidebar & Mobile Navigation Access (`FloatingNavRail.tsx`)**:
+    * Added "Edit Widgets" button with custom `LayoutGrid` icon beside Appearance in both desktop sidebar footer and mobile drawer footer.
+  * **Dashboard Integrations Across All 4 Operating Systems**:
+    * Replaced hardcoded KPI grids with responsive `<DashboardWidgetGrid />` in `DentalDashboardView.tsx`, `SalonHubView.tsx`, and `RealEstateDashboardView.tsx` (handling both `developer_os` and `broker_os`).
+  * **Notification Center Anti-Bleed Gaussian Backdrop (`NotificationDrawer.tsx`)**:
+    * Upgraded ambient Gaussian blur mask to cover the entire Notification Center envelope (header pills to last stack) with smooth feathering on all sides.
+    * Upgraded filter pills and status badges to opaque frosted backing (`bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80`), completely eliminating underlying dashboard text bleed ("All Regions", "India (RERA)").
+    * Relocated floating drawer closer to the right margin with minimal elegant gap and hover-revealed curved corner dismiss pill.
+  * **Verification**:
+    * Zero TypeScript errors (`npx tsc --noEmit` code 0).
+    * Next.js production build succeeded in 778ms.
+    * Captured headless Chrome visual proofs across Clinic OS, Developer OS, Salon OS, and Edit Widgets Modal.
+* **Why it was added**:
+  * User requested full macOS Sequoia–style widget customization, stacking, size morphing, role-based staff/super-admin access, multi-branch gating, and fixing notification center transparency bleeding.
+* **Decision Rationale**:
+  * Local storage namespacing per vertical with strict registry validation guarantees widgets cannot leak across operating systems. Single grid-slot stacking avoids layout shifts on adjacent dashboard components.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

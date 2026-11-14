@@ -20,7 +20,8 @@ import {
   Terminal,
   ChevronDown,
   Layers,
-  ArrowRight
+  ArrowRight,
+  LayoutGrid
 } from 'lucide-react';
 
 interface FloatingNavRailProps {
@@ -46,6 +47,7 @@ interface FloatingNavRailProps {
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   onOpenSystemLogs?: () => void;
+  onOpenEditWidgets?: () => void;
 }
 
 interface OSDefinition {
@@ -159,7 +161,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   isLoadingDemo,
   isMobileOpen,
   onCloseMobile,
-  onOpenSystemLogs
+  onOpenSystemLogs,
+  onOpenEditWidgets
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const desktopScrollRef = useRef<HTMLDivElement>(null);
@@ -817,6 +820,29 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             )}
           </button>
 
+          {/* Edit Widgets Customization Trigger */}
+          <button
+            type="button"
+            onClick={onOpenEditWidgets}
+            className={`w-full flex items-center ${
+              isExpanded ? 'px-2.5 py-1.5' : 'justify-center p-1.5 w-9 h-9 mx-auto'
+            } rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition cursor-pointer group relative text-left`}
+            title="Edit Widgets • Customize Dashboard Layout"
+          >
+            <div className="w-7.5 h-7.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 border border-teal-200/60 dark:border-teal-800/60 transition shadow-2xs group-hover:scale-105">
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </div>
+
+            {isExpanded && (
+              <div className="ml-2 flex-1 min-w-0">
+                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Edit Widgets</div>
+                <div className="text-[9px] text-slate-400 truncate leading-tight">
+                  Customize Cockpit
+                </div>
+              </div>
+            )}
+          </button>
+
           {/* Theme Appearance Switcher */}
           <button
             type="button"
@@ -1053,7 +1079,22 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         </div>
 
         {/* Footer controls on Mobile */}
-        <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
+        <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 shrink-0 space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenEditWidgets?.();
+              onCloseMobile();
+            }}
+            className="w-full flex items-center justify-between p-2 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-bold transition border border-teal-200/60 dark:border-teal-800/60"
+          >
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <span>Edit Widgets</span>
+            </div>
+            <span className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold">Customize</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleDarkMode}

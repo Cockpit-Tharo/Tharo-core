@@ -292,16 +292,16 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         style={{
           backdropFilter: 'blur(36px)',
           WebkitBackdropFilter: 'blur(36px)',
-          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.40)' : 'rgba(255, 255, 255, 0.45)',
-          WebkitMaskImage: 'radial-gradient(ellipse 260px 380px at calc(100% - 200px) 230px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.25) 70%, transparent 100%)',
-          maskImage: 'radial-gradient(ellipse 260px 380px at calc(100% - 200px) 230px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 35%, rgba(0,0,0,0.25) 70%, transparent 100%)',
+          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.50)' : 'rgba(255, 255, 255, 0.60)',
+          WebkitMaskImage: 'radial-gradient(ellipse 260px 480px at calc(100% - 195px) 320px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0.4) 80%, transparent 100%)',
+          maskImage: 'radial-gradient(ellipse 260px 480px at calc(100% - 195px) 320px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0.4) 80%, transparent 100%)',
         }}
         aria-hidden="true"
       />
 
       {/* ── FLOATING NOTIFICATION CENTER (Right-anchored with minimal but comfortable gap) ── */}
       <div
-        className={`fixed top-14 sm:top-16 right-2 sm:right-4 z-50 w-full sm:w-[410px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
+        className={`fixed top-14 sm:top-16 right-2 sm:right-3.5 z-50 w-full sm:w-[380px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
           ? 'translate-x-0 opacity-100'
           : 'translate-x-[115%] opacity-0'
           }`}
@@ -332,9 +332,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 onMouseEnter={() => setIsHoveringReadAll(true)}
                 onMouseLeave={() => setIsHoveringReadAll(false)}
                 onClick={onMarkAllAsRead}
-                className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-2xl ${isHoveringReadAll
-                  ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                  : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                className={`h-7 rounded-full flex items-center justify-center border shadow-2xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringReadAll
+                  ? 'px-2.5 gap-1.5 bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                  : 'w-7 bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
                   }`}
                 title="Mark all as read"
                 aria-label="Read All"
@@ -360,9 +360,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                   onClose();
                 }
               }}
-              className={`h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-200 cursor-pointer backdrop-blur-2xl ${isHoveringClearAll && notifications.length > 0
-                ? 'px-2.5 gap-1.5 bg-white/95 dark:bg-slate-800/95 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
-                : 'w-7 bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              className={`h-7 rounded-full flex items-center justify-center border shadow-2xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringClearAll && notifications.length > 0
+                ? 'px-2.5 gap-1.5 bg-white dark:bg-slate-800 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
+                : 'w-7 bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
                 }`}
               title={notifications.length > 0 ? 'Clear all notifications' : 'Close'}
               aria-label="Clear All"
@@ -383,7 +383,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between gap-2 px-1 select-none shrink-0"
         >
           {/* Enable Push Status Pill */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/70 dark:border-white/10 backdrop-blur-2xl bg-white/75 dark:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-xs">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 backdrop-blur-xl bg-white/95 dark:bg-slate-800/95 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-2xs">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             {permission === 'granted' ? (
               <span className="text-emerald-700 dark:text-emerald-400 font-bold truncate">Push Active</span>
@@ -402,9 +402,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           <button
             type="button"
             onClick={onToggleSound}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-2xl text-[11px] font-semibold transition cursor-pointer shadow-xs active:scale-95 ${isSoundEnabled
-              ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-white/80 dark:bg-white/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-800/60 text-slate-500'
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-2xs active:scale-95 ${isSoundEnabled
+              ? 'border-emerald-300 dark:border-emerald-700 bg-white/95 dark:bg-slate-800/95 text-emerald-700 dark:text-emerald-300'
+              : 'border-slate-200/80 dark:border-slate-700/80 bg-white/95 dark:bg-slate-800/95 text-slate-500'
               }`}
           >
             {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-600" /> : <VolumeX className="w-3.5 h-3.5" />}
@@ -425,8 +425,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 type="button"
                 onClick={() => setFilter(tab)}
                 className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize shrink-0 border active:scale-95 ${filter === tab
-                  ? 'bg-[#008069] text-white border-transparent shadow-xs'
-                  : 'bg-white/70 dark:bg-white/10 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-white/20'
+                  ? 'bg-[#008069] text-white border-transparent shadow-xs font-bold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-750'
                   }`}
               >
                 {tab === 'all' ? 'All' : tab === 'message' ? 'Chats' : tab === 'sla_breach' ? 'SLA' : 'System'}
@@ -438,7 +438,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           <button
             type="button"
             onClick={onTestNotification}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200/60 dark:border-white/10 backdrop-blur-2xl bg-white/70 dark:bg-white/10 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:bg-white/90 dark:hover:bg-white/20 transition cursor-pointer shadow-xs active:scale-95 shrink-0"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 backdrop-blur-xl bg-white dark:bg-slate-800 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:bg-slate-50 dark:hover:bg-slate-750 transition cursor-pointer shadow-2xs active:scale-95 shrink-0"
             title="Dispatch simulated lead alert"
           >
             <Sparkles className="w-3 h-3" />

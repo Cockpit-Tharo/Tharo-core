@@ -1,0 +1,286 @@
+'use client';
+
+import React from 'react';
+import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
+import {
+  Calendar,
+  Users,
+  FileText,
+  Banknote,
+  Activity,
+  Smile,
+  TrendingUp,
+  PieChart,
+  ShieldAlert,
+  Building,
+  Receipt,
+  Clock,
+  Scissors,
+  Package,
+  Building2,
+  Layers,
+  HardHat,
+  ShieldCheck,
+  Briefcase,
+  CheckCircle2,
+  FileSpreadsheet,
+  Sparkles,
+  Award,
+  Target,
+  ArrowUpRight,
+  ExternalLink
+} from 'lucide-react';
+
+interface WidgetCardContentProps {
+  definition: WidgetDefinition;
+  size: WidgetSize;
+  data: any;
+  isDarkMode?: boolean;
+}
+
+export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
+  definition,
+  size,
+  data,
+  isDarkMode
+}) => {
+  // Render appropriate Lucide Icon by name
+  const renderIcon = (name: string, className = 'w-4 h-4') => {
+    switch (name) {
+      case 'Calendar': return <Calendar className={className} />;
+      case 'Users': return <Users className={className} />;
+      case 'FileText': return <FileText className={className} />;
+      case 'Banknote': return <Banknote className={className} />;
+      case 'Activity': return <Activity className={className} />;
+      case 'Smile': return <Smile className={className} />;
+      case 'TrendingUp': return <TrendingUp className={className} />;
+      case 'PieChart': return <PieChart className={className} />;
+      case 'ShieldAlert': return <ShieldAlert className={className} />;
+      case 'Building': return <Building className={className} />;
+      case 'Receipt': return <Receipt className={className} />;
+      case 'Clock': return <Clock className={className} />;
+      case 'Scissors': return <Scissors className={className} />;
+      case 'Package': return <Package className={className} />;
+      case 'Building2': return <Building2 className={className} />;
+      case 'Layers': return <Layers className={className} />;
+      case 'HardHat': return <HardHat className={className} />;
+      case 'ShieldCheck': return <ShieldCheck className={className} />;
+      case 'Briefcase': return <Briefcase className={className} />;
+      case 'CheckCircle2': return <CheckCircle2 className={className} />;
+      case 'FileSpreadsheet': return <FileSpreadsheet className={className} />;
+      case 'Sparkles': return <Sparkles className={className} />;
+      case 'Award': return <Award className={className} />;
+      case 'Target': return <Target className={className} />;
+      default: return <Activity className={className} />;
+    }
+  };
+
+  // Safe fallback if data is still loading
+  const d = data || {};
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // 1. SMALL FOOTPRINT (1x1 Compact Apple KPI Pulse)
+  // ─────────────────────────────────────────────────────────────────────────────
+  if (size === 'sm') {
+    return (
+      <div className="h-full flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate pr-6">
+            {definition.title}
+          </span>
+          <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            {renderIcon(definition.iconName, 'w-3.5 h-3.5')}
+          </div>
+        </div>
+
+        <div className="my-1.5">
+          <div className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
+            {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total} ${d.unit || ''}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
+          </div>
+          {d.change && (
+            <div className="flex items-center gap-1 mt-1 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+              <ArrowUpRight className="w-3 h-3" />
+              <span>{d.change}</span>
+            </div>
+          )}
+          {d.avgWaitTime && (
+            <div className="text-[10px] text-blue-600 dark:text-blue-400 font-medium mt-1">
+              Avg Wait: {d.avgWaitTime}
+            </div>
+          )}
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400 truncate">
+          <span>{definition.sublabel}</span>
+          {d.breakdown ? (
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              Done: {d.breakdown.done}
+            </span>
+          ) : (
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">Live</span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // 2. MEDIUM FOOTPRINT (2x1 Dual Metric + Sparkline / Sub-Breakdown)
+  // ─────────────────────────────────────────────────────────────────────────────
+  if (size === 'md') {
+    return (
+      <div className="h-full flex flex-col justify-between">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/5 pb-2">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              {renderIcon(definition.iconName, 'w-3.5 h-3.5')}
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                {definition.title}
+              </h4>
+              <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                {definition.sublabel}
+              </p>
+            </div>
+          </div>
+          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60">
+            Real-Time
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 my-2">
+          <div>
+            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+              {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
+            </div>
+            <div className="text-[10px] text-slate-400 font-medium">Primary Measure</div>
+          </div>
+          <div className="border-l border-slate-100 dark:border-white/5 pl-3">
+            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              {d.change || d.onTimeRate || d.absorptionRate || d.realizationRate || '100% Active'}
+            </div>
+            <div className="text-[10px] text-slate-400 font-medium">Target Variance</div>
+          </div>
+        </div>
+
+        {/* Dynamic sub-elements */}
+        {d.chairs && (
+          <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/5 text-[9.5px]">
+            {d.chairs.map((chair: any) => (
+              <div key={chair.id} className="p-1 rounded bg-slate-50 dark:bg-white/5 text-center">
+                <span className="font-bold text-slate-700 dark:text-slate-200 block truncate">{chair.name}</span>
+                <span className={`text-[8.5px] font-semibold ${chair.status === 'in_procedure' ? 'text-amber-500' : chair.status === 'cleaning' ? 'text-blue-500' : 'text-emerald-500'}`}>
+                  {chair.status === 'in_procedure' ? 'In Use' : chair.status === 'cleaning' ? 'Sanitizing' : 'Free'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {d.breakdown && (
+          <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1.5 border-t border-slate-100 dark:border-white/5">
+            <span>Done: <strong className="text-emerald-600">{d.breakdown.done}</strong></span>
+            <span>In-Chair: <strong className="text-amber-600">{d.breakdown.inChair}</strong></span>
+            <span>Pending: <strong className="text-blue-600">{d.breakdown.pending}</strong></span>
+            <span>Cancelled: <strong className="text-rose-500">{d.breakdown.cancelled}</strong></span>
+          </div>
+        )}
+
+        {!d.chairs && !d.breakdown && (
+          <div className="pt-1.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400">
+            <span>{definition.description.slice(0, 48)}...</span>
+            <ExternalLink className="w-2.5 h-2.5 text-slate-400" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // 3. LARGE FOOTPRINT (2x2 / 4x2 Deep Command Deck)
+  // ─────────────────────────────────────────────────────────────────────────────
+  return (
+    <div className="h-full flex flex-col justify-between">
+      <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/5 pb-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            {renderIcon(definition.iconName, 'w-4 h-4')}
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
+              {definition.title}
+            </h3>
+            <p className="text-[10.5px] text-slate-400 dark:text-slate-500">
+              {definition.description}
+            </p>
+          </div>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#008069] text-white shadow-2xs">
+          Executive Cockpit
+        </span>
+      </div>
+
+      <div className="py-3 flex-1 flex flex-col justify-center">
+        {d.chairs ? (
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            {d.chairs.map((chair: any) => (
+              <div key={chair.id} className="p-2 rounded-xl border border-slate-200/60 dark:border-white/10 bg-slate-50/60 dark:bg-white/5 flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-slate-800 dark:text-white block">{chair.name}</span>
+                  <span className="text-[10px] text-slate-400">{chair.doctor} • {chair.procedure}</span>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-800 border text-emerald-600 dark:text-emerald-400">
+                  {chair.duration}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : d.queue ? (
+          <div className="space-y-1.5">
+            {d.queue.map((item: any, i: number) => (
+              <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-slate-50/80 dark:bg-white/5 text-xs">
+                <span className="font-bold text-slate-800 dark:text-white">{item.name}</span>
+                <span className="text-[11px] text-slate-500">{item.procedure}</span>
+                <span className="px-2 py-0.5 rounded text-[9.5px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : d.units ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            {d.units.map((unit: any, i: number) => (
+              <div key={i} className="p-2 rounded-lg border border-slate-200/60 dark:border-white/10 bg-slate-50/50 dark:bg-white/5">
+                <div className="font-bold text-slate-800 dark:text-white">{unit.unit}</div>
+                <div className="text-[10px] text-slate-400">{unit.type} • {unit.sqft} sqft</div>
+                <div className="text-[11px] font-semibold text-emerald-600 mt-1">{unit.price}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-4 rounded-xl bg-slate-50/60 dark:bg-white/5 border border-dashed border-slate-200 dark:border-white/10 flex items-center justify-around text-center">
+            <div>
+              <div className="text-2xl font-black text-slate-900 dark:text-white">
+                {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total}` : 'Active'))}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Primary Output</div>
+            </div>
+            <div className="h-8 w-px bg-slate-200 dark:bg-white/10" />
+            <div>
+              <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                {d.change || d.absorptionRate || d.realizationRate || 'Optimal'}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Velocity</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400">
+        <span>Continuous Real-Time Telemetry</span>
+        <span className="font-mono text-slate-500">Auto-Refreshed</span>
+      </div>
+    </div>
+  );
+};
