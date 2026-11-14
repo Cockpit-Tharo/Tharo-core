@@ -20,6 +20,7 @@ interface WidgetWrapperProps {
   onOpenLibrary?: () => void;
   children: React.ReactNode;
   isDarkMode?: boolean;
+  isInStack?: boolean;
 }
 
 export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
@@ -30,7 +31,8 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   onAddToStack,
   onOpenLibrary,
   children,
-  isDarkMode
+  isDarkMode,
+  isInStack = false
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -62,20 +64,24 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     }
   };
 
-  // Grid span based on macOS widget size
-  const gridSpanClass =
-    size === 'lg'
-      ? 'col-span-1 sm:col-span-2 lg:col-span-4'
-      : size === 'md'
-      ? 'col-span-1 sm:col-span-2'
-      : 'col-span-1';
+  // Consistent macOS Widget Dimensions:
+  // Height is strictly locked and uniform (h-[180px]) across both 'sm' and 'md'.
+  // Only the WIDTH increases when changing from Small to Medium.
+  // Height increases ONLY when size is 'lg' (min-h-[340px]) to accommodate many parameters.
+  const sizeClasses = isInStack
+    ? 'w-full h-full'
+    : size === 'lg'
+    ? 'col-span-1 sm:col-span-2 lg:col-span-4 min-h-[340px]'
+    : size === 'md'
+    ? 'col-span-1 sm:col-span-2 h-[180px] min-h-[180px]'
+    : 'col-span-1 h-[180px] min-h-[180px]';
 
   return (
     <div
       onDoubleClick={() => setIsMenuOpen(true)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`group/widget relative rounded-2xl p-4 sm:p-5 border transition-all duration-200 select-none ${gridSpanClass} bg-white dark:bg-[#0f172a]/95 hover:bg-slate-50/50 dark:hover:bg-[#152033] border-slate-200/80 dark:border-slate-800 shadow-[0_2px_12px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_4px_20px_-2px_rgba(0,0,0,0.5)] backdrop-blur-2xl hover:-translate-y-0.5 active:translate-y-0`}
+      className={`group/widget relative rounded-2xl p-4 sm:p-5 border transition-all duration-200 select-none flex flex-col justify-between ${sizeClasses} bg-white dark:bg-[#0f172a]/95 hover:bg-slate-50/50 dark:hover:bg-[#152033] border-slate-200/80 dark:border-slate-800 shadow-[0_2px_12px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_4px_20px_-2px_rgba(0,0,0,0.5)] backdrop-blur-2xl hover:-translate-y-0.5 active:translate-y-0`}
     >
       {/* ── 3-DOTS ACTION TRIGGER PILL (Hover on Desktop / Persistent on Mobile) ── */}
       <button

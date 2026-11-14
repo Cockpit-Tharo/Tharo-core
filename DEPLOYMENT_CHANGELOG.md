@@ -1530,6 +1530,8 @@ All team members contributing to Tharo Core must append their entries adhering t
   * **macOS Sequoia In-Context Direct Manipulation (`WidgetWrapper.tsx` & `WidgetCardContent.tsx`)**:
     * Supported double-click, hover 3-dots (`MoreHorizontal`), and mobile long-press context menu allowing dynamic switching between Small (`1x1` pulse), Medium (`2x1` wide), and Large (`2x2` / `4x2` cockpit) layouts.
     * Added "Add to Stack", "Customize in Library", and "Remove Widget" actions.
+    * **Enforced Uniform Height Consistency**: Locked standard height to `h-[180px] min-h-[180px]` across both Small (`sm`) and Medium (`md`) widgets. When switching from Small to Medium, **only the width increases** (from 1 column to 2 columns). Height expands only when sized to Large (`lg`, `min-h-[340px]`) to accommodate multi-row tables/parameters.
+    * Added `isInStack` handling to `WidgetWrapper` so stacked cards fill their deck with 100% horizontal and vertical baseline alignment.
   * **Apple Smart Stacks (`WidgetStackDeck.tsx` & `StackPickerModal.tsx`)**:
     * Implemented single-slot Smart Stacking grouping 2+ widgets with tactile under-card peek edges, vertical pagination controls, and active dot indicators with zero cumulative layout shifts (CLS).
   * **Centralized Customization Catalog (`EditWidgetsModal.tsx`)**:

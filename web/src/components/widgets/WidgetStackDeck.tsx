@@ -47,16 +47,17 @@ export const WidgetStackDeck: React.FC<WidgetStackDeckProps> = ({
     setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
   };
 
-  // Stack span matches active item size
-  const gridSpanClass =
+  // Stack span and consistent uniform height matching active item size:
+  // Both 'sm' and 'md' share the exact same height (h-[180px]), only width increases!
+  const stackSizeClasses =
     currentSize === 'lg'
-      ? 'col-span-1 sm:col-span-2 lg:col-span-4'
+      ? 'col-span-1 sm:col-span-2 lg:col-span-4 min-h-[340px]'
       : currentSize === 'md'
-      ? 'col-span-1 sm:col-span-2'
-      : 'col-span-1';
+      ? 'col-span-1 sm:col-span-2 h-[180px] min-h-[180px]'
+      : 'col-span-1 h-[180px] min-h-[180px]';
 
   return (
-    <div className={`relative group/stackdeck ${gridSpanClass}`}>
+    <div className={`relative group/stackdeck ${stackSizeClasses} flex flex-col`}>
       {/* ── UNDER-LAYER PEEK EDGES (Apple Stack Depth) ── */}
       {items.length >= 3 && (
         <div
@@ -78,6 +79,7 @@ export const WidgetStackDeck: React.FC<WidgetStackDeckProps> = ({
         onRemove={() => onRemove(currentItem.id)}
         onOpenLibrary={onOpenLibrary}
         isDarkMode={isDarkMode}
+        isInStack={true}
       >
         <WidgetCardContent
           definition={definition}

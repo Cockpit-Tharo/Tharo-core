@@ -93,12 +93,12 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           </div>
         </div>
 
-        <div className="my-1.5">
+        <div className="my-auto py-1">
           <div className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
             {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total} ${d.unit || ''}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
           </div>
           {d.change && (
-            <div className="flex items-center gap-1 mt-1 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1 mt-1.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
               <ArrowUpRight className="w-3 h-3" />
               <span>{d.change}</span>
             </div>
@@ -111,13 +111,13 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         </div>
 
         <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400 truncate">
-          <span>{definition.sublabel}</span>
+          <span className="truncate">{definition.sublabel}</span>
           {d.breakdown ? (
-            <span className="font-semibold text-slate-700 dark:text-slate-300">
+            <span className="font-semibold text-slate-700 dark:text-slate-300 shrink-0 ml-1">
               Done: {d.breakdown.done}
             </span>
           ) : (
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">Live</span>
+            <span className="font-medium text-emerald-600 dark:text-emerald-400 shrink-0 ml-1">Live</span>
           )}
         </div>
       </div>
@@ -130,34 +130,34 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   if (size === 'md') {
     return (
       <div className="h-full flex flex-col justify-between">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/5 pb-2">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/5 pb-1.5">
+          <div className="flex items-center gap-2 min-w-0 pr-2">
             <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               {renderIcon(definition.iconName, 'w-3.5 h-3.5')}
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+            <div className="min-w-0">
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
                 {definition.title}
               </h4>
-              <p className="text-[10px] text-slate-400 dark:text-slate-500">
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
                 {definition.sublabel}
               </p>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60">
+          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 shrink-0">
             Real-Time
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 my-2">
+        <div className="grid grid-cols-2 gap-3 my-auto py-1">
           <div>
-            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
               {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
             </div>
             <div className="text-[10px] text-slate-400 font-medium">Primary Measure</div>
           </div>
           <div className="border-l border-slate-100 dark:border-white/5 pl-3">
-            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
               {d.change || d.onTimeRate || d.absorptionRate || d.realizationRate || '100% Active'}
             </div>
             <div className="text-[10px] text-slate-400 font-medium">Target Variance</div>
@@ -168,8 +168,8 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         {d.chairs && (
           <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/5 text-[9.5px]">
             {d.chairs.map((chair: any) => (
-              <div key={chair.id} className="p-1 rounded bg-slate-50 dark:bg-white/5 text-center">
-                <span className="font-bold text-slate-700 dark:text-slate-200 block truncate">{chair.name}</span>
+              <div key={chair.id} className="p-1 rounded bg-slate-50 dark:bg-white/5 text-center truncate">
+                <span className="font-bold text-slate-700 dark:text-slate-200 block truncate text-[9px]">{chair.name}</span>
                 <span className={`text-[8.5px] font-semibold ${chair.status === 'in_procedure' ? 'text-amber-500' : chair.status === 'cleaning' ? 'text-blue-500' : 'text-emerald-500'}`}>
                   {chair.status === 'in_procedure' ? 'In Use' : chair.status === 'cleaning' ? 'Sanitizing' : 'Free'}
                 </span>
@@ -189,8 +189,8 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
         {!d.chairs && !d.breakdown && (
           <div className="pt-1.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400">
-            <span>{definition.description.slice(0, 48)}...</span>
-            <ExternalLink className="w-2.5 h-2.5 text-slate-400" />
+            <span className="truncate pr-2">{definition.description.slice(0, 48)}...</span>
+            <ExternalLink className="w-2.5 h-2.5 text-slate-400 shrink-0" />
           </div>
         )}
       </div>
