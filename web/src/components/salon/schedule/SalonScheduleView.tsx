@@ -1,36 +1,35 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Tenant } from '@/types';
-import { SalonAppointment } from '@/types/salon';
-import { apiClient } from '@/lib/api';
+import { SalonAppointment, SalonStaff } from '@/types/salon';
+import { apiClient, getStoredTenantId } from '@/lib/api';
 import {
   Table as TableIcon,
   Calendar as CalendarIcon,
-  CalendarDays,
-  Clock,
   Search,
   RefreshCw,
   Plus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   MessageSquare,
   X,
-  User,
-  Scissors,
-  Check,
-  Send,
   Eye,
   Filter,
   Phone,
-  ArrowRight,
-  Sparkles
+  Send,
+  Copy,
+  ExternalLink
 } from 'lucide-react';
 
 interface SalonScheduleViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
+  selectedDate?: string;
+  onDateChange?: (dateIso: string) => void;
   onNavigateToChats?: (phone?: string) => void;
   onBack?: () => void;
 }
@@ -40,6 +39,7 @@ export interface SalonStylistConfig {
   name: string;
   role: string;
   specialty: string;
+  status?: 'available' | 'in_chair' | 'break' | 'off_duty';
 }
 
 export const SALON_STYLISTS: SalonStylistConfig[] = [
@@ -102,6 +102,16 @@ export const SERVICE_GROUPS = [
 ];
 
 export const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+// Format Date or ISO string to YYYY-MM-DD in LOCAL timezone (avoids UTC off-by-one shift in IST)
+export const toLocalIsoDate = (dateInput: Date | string): string => {
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
 export const getDemoAppointments = (): SalonAppointment[] => {
   const now = new Date();
@@ -247,6 +257,8 @@ export const getDemoAppointments = (): SalonAppointment[] => {
 export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   tenant,
   isDarkMode,
+  selectedDate,
+  onDateChange,
   onNavigateToChats,
   onBack
 }) => {
@@ -256,31 +268,67 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   // Calendar Scale: 'day' (default) vs 'week' vs 'month'
   const [calendarScale, setCalendarScale] = useState<'day' | 'week' | 'month'>('day');
 
-  // Calendar Navigation Date
-  const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(new Date());
+  // Calendar Navigation Date (kept synced with SalonHubView header date when provided)
+  const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(() => {
+    if (selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+      const [y, m, d] = selectedDate.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    return new Date();
+  });
 
-  // Selected Day ISO
+  const updateCalendarDate = (nextDate: Date) => {
+    setCurrentCalendarDate(nextDate);
+    const nextIso = toLocalIsoDate(nextDate);
+    if (onDateChange && nextIso && nextIso !== selectedDate) {
+      onDateChange(nextIso);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) return;
+    if (toLocalIsoDate(currentCalendarDate) !== selectedDate) {
+      const [y, m, d] = selectedDate.split('-').map(Number);
+      setCurrentCalendarDate(new Date(y, m - 1, d));
+    }
+  }, [selectedDate]);
+
+  const todayIso = toLocalIsoDate(new Date());
+
+  // Selected Day ISO (local timezone safe)
   const selectedDayIso = useMemo(() => {
-    return currentCalendarDate.toISOString().split('T')[0];
+    return toLocalIsoDate(currentCalendarDate);
   }, [currentCalendarDate]);
 
   // Stylist Group Filter for Matrix Columns: 'all' | 'haircuts' | 'color_spa' | 'skin_nails'
-  const [stylistCluster, setStylistCluster] = useState<'all' | 'haircuts' | 'color_spa' | 'skin_nails'>('haircuts');
+  const [stylistCluster, setStylistCluster] = useState<'all' | 'haircuts' | 'color_spa' | 'skin_nails'>('all');
 
-  // Single Stylist Filter Dropdown
+  // Dynamic Stylists synced from /api/salon/staff (Staff & Shifts module)
+  const [stylists, setStylists] = useState<SalonStylistConfig[]>(
+    SALON_STYLISTS.map(s => ({ ...s, status: 'available' }))
+  );
+
+  // Separate Search & Filter States
   const [stylistFilter, setStylistFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
 
-  // Quick Dispatch Toolbar State
-  const [quickClientName, setQuickClientName] = useState<string>('');
-  const [quickClientPhone, setQuickClientPhone] = useState<string>('');
-  const [isSendingLink, setIsSendingLink] = useState<boolean>(false);
+  // Quick Dispatch Booking Link Modal State
   const [isQuickDispatchOpen, setIsQuickDispatchOpen] = useState<boolean>(false);
-  const [isFilterBarOpen, setIsFilterBarOpen] = useState<boolean>(false);
+  const [quickClientName, setQuickClientName] = useState<string>('');
+  const [quickClientPhone, setQuickClientPhone] = useState<string>('+91 ');
+  const [quickServiceId, setQuickServiceId] = useState<string>('');
+  const [quickStylistName, setQuickStylistName] = useState<string>('all');
+  const [isSendingLink, setIsSendingLink] = useState<boolean>(false);
+
+  // Mobile Schedule State
   const [mobileSelectedStylist, setMobileSelectedStylist] = useState<string>('all');
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const [mobileStatusTarget, setMobileStatusTarget] = useState<string>('Rahul M.');
+  const [mobileBookedOnly, setMobileBookedOnly] = useState<boolean>(false);
+  const [expandedMobileApptKey, setExpandedMobileApptKey] = useState<string | null>(null);
 
   // Appointments State
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
@@ -303,7 +351,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     price: ALL_SALON_SERVICES[0].price,
     durationMinutes: ALL_SALON_SERVICES[0].durationMinutes,
     stylistName: ALL_SALON_SERVICES[0].recommendedStylist,
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalIsoDate(new Date()),
     timeStr: '10:00',
     notes: ''
   });
@@ -322,14 +370,71 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  // Fetch active stylists from Staff & Shifts API so newly added staff appear in Schedule
+  const fetchStylists = async () => {
+    try {
+      const mergedMap = new Map<string, SalonStylistConfig>();
+
+      const addStaffList = (list?: SalonStaff[]) => {
+        if (!Array.isArray(list)) return;
+        for (const st of list) {
+          if (st.isActive === false) continue;
+          const cleanName = (st.name || '').trim();
+          if (!cleanName) continue;
+          const key = cleanName.toLowerCase();
+          if (!mergedMap.has(key)) {
+            const specText =
+              Array.isArray(st.specialties) && st.specialties.length > 0
+                ? st.specialties.slice(0, 2).join(', ')
+                : st.role || 'Salon Specialist';
+            mergedMap.set(key, {
+              id: st._id || cleanName,
+              name: cleanName,
+              role: st.role || 'Stylist',
+              specialty: specText,
+              status: st.status || 'available'
+            });
+          }
+        }
+      };
+
+      // 1. Default endpoint used by Staff & Shifts UI
+      try {
+        const res = await fetch('/api/salon/staff');
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.staff) addStaffList(data.staff);
+        }
+      } catch {
+        // Ignore network hiccup
+      }
+
+      // 2. Also query authenticated tenant endpoint if a stored tenantId is active
+      if (getStoredTenantId()) {
+        try {
+          const authData = await apiClient<{ success?: boolean; staff?: SalonStaff[] }>('/api/salon/staff');
+          if (authData?.staff) addStaffList(authData.staff);
+        } catch {
+          // Ignore if unavailable
+        }
+      }
+
+      if (mergedMap.size > 0) {
+        setStylists(Array.from(mergedMap.values()));
+      }
+    } catch {
+      // Retain existing stylists list on failure
+    }
+  };
+
   // Fetch appointments from API
   const fetchAppointments = async () => {
     setIsLoading(true);
     try {
-      const res = await apiClient<{ appointments: SalonAppointment[] }>(
+      const res = await apiClient<{ success?: boolean; appointments?: SalonAppointment[] }>(
         `/api/salon/appointments?date=${selectedDayIso}`
       );
-      if (res && res.appointments && res.appointments.length > 0) {
+      if (res && Array.isArray(res.appointments)) {
         setAppointments(res.appointments);
       }
     } catch {
@@ -339,22 +444,42 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
+  const handleRefreshAll = async () => {
+    await Promise.all([fetchAppointments(), fetchStylists()]);
+  };
+
+  useEffect(() => {
+    fetchStylists();
+    const onStaffUpdated = () => fetchStylists();
+    window.addEventListener('salon-staff-updated', onStaffUpdated);
+    window.addEventListener('focus', onStaffUpdated);
+    return () => {
+      window.removeEventListener('salon-staff-updated', onStaffUpdated);
+      window.removeEventListener('focus', onStaffUpdated);
+    };
+  }, []);
+
   useEffect(() => {
     fetchAppointments();
   }, [selectedDayIso]);
 
-  // Calendar Day Label
+  // Calendar Day Labels (Desktop full vs Mobile compact; Today indicator handled inline only when away from today)
   const dayHeadingLabel = useMemo(() => {
-    const todayIso = new Date().toISOString().split('T')[0];
-    const isToday = selectedDayIso === todayIso;
-    const formatted = currentCalendarDate.toLocaleDateString('en-US', {
+    return currentCalendarDate.toLocaleDateString('en-US', {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
       year: 'numeric'
     });
-    return isToday ? `${formatted} (Today)` : formatted;
-  }, [currentCalendarDate, selectedDayIso]);
+  }, [currentCalendarDate]);
+
+  const dayMobileLabel = useMemo(() => {
+    return currentCalendarDate.toLocaleDateString('en-US', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short'
+    });
+  }, [currentCalendarDate]);
 
   // Calendar Week Days
   const weekDays = useMemo(() => {
@@ -400,37 +525,137 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } else {
       newDate.setMonth(newDate.getMonth() + factor);
     }
-    setCurrentCalendarDate(newDate);
+    updateCalendarDate(newDate);
   };
 
   const handleJumpToToday = () => {
-    setCurrentCalendarDate(new Date());
+    updateCalendarDate(new Date());
   };
 
-  const handleDateInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.value) {
-      const [y, m, d] = e.target.value.split('-').map(Number);
-      setCurrentCalendarDate(new Date(y, m - 1, d));
+  // Control Stylist live floor status (Available / On Chair / Absent) directly from Schedule
+  const handleUpdateStylistStatus = async (
+    stylist: SalonStylistConfig,
+    newStatus: 'available' | 'in_chair' | 'off_duty'
+  ) => {
+    setStylists(prev =>
+      prev.map(s => (s.name === stylist.name || s.id === stylist.id ? { ...s, status: newStatus } : s))
+    );
+
+    const statusLabel = newStatus === 'available' ? 'Available' : newStatus === 'in_chair' ? 'On Chair' : 'Absent';
+    showToast(`${stylist.name} marked ${statusLabel}`);
+
+    try {
+      await fetch('/api/salon/staff/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ staffId: stylist.id, name: stylist.name, status: newStatus })
+      });
+      if (getStoredTenantId()) {
+        await apiClient('/api/salon/staff/status', {
+          method: 'PATCH',
+          body: JSON.stringify({ staffId: stylist.id, name: stylist.name, status: newStatus })
+        }).catch(() => {});
+      }
+      window.dispatchEvent(new CustomEvent('salon-staff-updated'));
+    } catch {
+      // Optimistic state kept
     }
   };
 
-  // Determine Stylists columns to display in Matrix View
+  const getPublicBookingUrl = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+    const slug = tenant?.slug ? `${tenant.slug}-salon` : 'tharo-salon';
+    const params = new URLSearchParams();
+    if (quickServiceId) {
+      const srv = ALL_SALON_SERVICES.find(s => s.id === quickServiceId);
+      if (srv) {
+        params.set('serviceId', srv.id);
+        params.set('service', srv.name);
+      }
+    }
+    if (quickStylistName && quickStylistName !== 'all') {
+      params.set('stylist', quickStylistName);
+    }
+    if (selectedDayIso) {
+      params.set('date', selectedDayIso);
+    }
+    const qs = params.toString();
+    return `${origin}/book/${slug}${qs ? `?${qs}` : ''}`;
+  };
+
+  const handleSendBookingLink = async () => {
+    const bookingUrl = getPublicBookingUrl();
+    const cleanedPhone = quickClientPhone.replace(/[^0-9+]/g, '').trim();
+
+    if (!cleanedPhone || cleanedPhone === '+91' || cleanedPhone.length < 8) {
+      try {
+        await navigator.clipboard.writeText(bookingUrl);
+      } catch {}
+      showToast('Booking link copied to clipboard! Add phone number to send via WhatsApp.');
+      return;
+    }
+
+    setIsSendingLink(true);
+    try {
+      const srv = quickServiceId ? ALL_SALON_SERVICES.find(s => s.id === quickServiceId) : undefined;
+      const res = await apiClient<{ success: boolean; bookingUrl?: string; message?: string }>(
+        '/api/salon/appointments/send-booking-link',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            clientName: quickClientName.trim() || undefined,
+            clientPhone: cleanedPhone,
+            salonSlug: tenant?.slug ? `${tenant.slug}-salon` : 'tharo-salon',
+            serviceId: srv?.id,
+            serviceName: srv?.name,
+            stylistName: quickStylistName !== 'all' ? quickStylistName : undefined,
+            date: selectedDayIso
+          })
+        }
+      );
+
+      const finalUrl = res?.bookingUrl || bookingUrl;
+      try {
+        await navigator.clipboard.writeText(finalUrl);
+      } catch {}
+      showToast(res?.message || `Booking link sent to ${quickClientName.trim() || cleanedPhone} & copied!`);
+      setQuickClientName('');
+      setQuickClientPhone('+91 ');
+      setIsQuickDispatchOpen(false);
+    } catch (err: any) {
+      showToast(`Could not send WhatsApp link: ${err?.message || 'Error'}`);
+    } finally {
+      setIsSendingLink(false);
+    }
+  };
+
+  // Determine Stylists columns to display in Matrix View (from live Staff & Shifts roster)
   const displayedStylists = useMemo(() => {
     if (stylistFilter !== 'all') {
-      const single = SALON_STYLISTS.find(s => s.name === stylistFilter || s.id === stylistFilter);
-      return single ? [single] : SALON_STYLISTS.slice(0, 3);
+      const single = stylists.find(s => s.name === stylistFilter || s.id === stylistFilter);
+      return single ? [single] : stylists;
     }
     if (stylistCluster === 'haircuts') {
-      return SALON_STYLISTS.filter(s => s.id === 'Rahul M.' || s.id === 'Arjun P.');
+      const matched = stylists.filter(s =>
+        /(hair|cut|precision|beard|groom|fade|stylist)/i.test(`${s.role} ${s.specialty}`) &&
+        !/(color|balayage|keratin|spa|blowout|skin|facial|nail|manicure)/i.test(s.specialty)
+      );
+      return matched.length > 0 ? matched : stylists;
     }
     if (stylistCluster === 'color_spa') {
-      return SALON_STYLISTS.filter(s => s.id === 'Simran K.' || s.id === 'Meera T.');
+      const matched = stylists.filter(s =>
+        /(color|balayage|keratin|spa|blowout|highlight)/i.test(`${s.role} ${s.specialty}`)
+      );
+      return matched.length > 0 ? matched : stylists;
     }
     if (stylistCluster === 'skin_nails') {
-      return SALON_STYLISTS.filter(s => s.id === 'Priya N.' || s.id === 'Ananya S.');
+      const matched = stylists.filter(s =>
+        /(skin|facial|nail|manicure|pedicure|aesthetic|bridal|makeup)/i.test(`${s.role} ${s.specialty}`)
+      );
+      return matched.length > 0 ? matched : stylists;
     }
-    return SALON_STYLISTS; // All 6
-  }, [stylistCluster, stylistFilter]);
+    return stylists;
+  }, [stylists, stylistCluster, stylistFilter]);
 
   // Filtered Appointments
   const filteredAppointments = useMemo(() => {
@@ -452,13 +677,38 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       }
 
       if (selectedDateFilter) {
-        const aIso = new Date(appt.scheduledTime).toISOString().split('T')[0];
+        const aIso = toLocalIsoDate(appt.scheduledTime);
         if (aIso !== selectedDateFilter) return false;
       }
 
       return true;
     });
   }, [appointments, searchTerm, statusFilter, stylistFilter, selectedDateFilter]);
+
+  // Base appointments matching search & status (ignoring stylistFilter) for selected day stats & mobile pill counts
+  const selectedDayAllStylistAppts = useMemo(() => {
+    return appointments
+      .filter(appt => {
+        if (searchTerm.trim()) {
+          const query = searchTerm.toLowerCase();
+          const matchesClient = appt.clientName.toLowerCase().includes(query);
+          const matchesPhone = appt.clientPhone.toLowerCase().includes(query);
+          const matchesService = appt.serviceName.toLowerCase().includes(query);
+          if (!matchesClient && !matchesPhone && !matchesService) return false;
+        }
+        if (statusFilter !== 'all' && appt.status !== statusFilter) return false;
+        return toLocalIsoDate(appt.scheduledTime) === selectedDayIso;
+      })
+      .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+  }, [appointments, searchTerm, statusFilter, selectedDayIso]);
+
+  const selectedDayPulse = useMemo(() => {
+    const active = selectedDayAllStylistAppts.filter(a => a.status !== 'cancelled');
+    const inChair = active.filter(a => a.status === 'in_chair').length;
+    const confirmed = active.filter(a => a.status === 'confirmed').length;
+    const revenue = active.reduce((sum, a) => sum + (a.price || 0), 0);
+    return { total: active.length, inChair, confirmed, revenue };
+  }, [selectedDayAllStylistAppts]);
 
   // Calendar Month Grid computation (42 cells: 6 weeks x 7 days, Monday start)
   const monthGridDays = useMemo(() => {
@@ -475,23 +725,18 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
     const days = [];
     const totalDays = 42;
-    const todayIso = new Date().toISOString().split('T')[0];
 
     for (let i = 0; i < totalDays; i++) {
       const d = new Date(startDate);
       d.setDate(startDate.getDate() + i);
-      const iso = d.toISOString().split('T')[0];
+      const iso = toLocalIsoDate(d);
       const isCurrentMonth = d.getMonth() === month;
       const isToday = iso === todayIso;
       const isSelected = iso === selectedDayIso;
 
-      const dayAppts = filteredAppointments.filter(a => {
-        try {
-          return new Date(a.scheduledTime).toISOString().split('T')[0] === iso;
-        } catch {
-          return false;
-        }
-      });
+      const dayAppts = filteredAppointments
+        .filter(a => toLocalIsoDate(a.scheduledTime) === iso)
+        .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
 
       days.push({
         date: d,
@@ -505,20 +750,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
 
     return days;
-  }, [currentCalendarDate, selectedDayIso, filteredAppointments]);
+  }, [currentCalendarDate, selectedDayIso, todayIso, filteredAppointments]);
 
   // Selected Day's appointments for Mobile Agenda & Week List
   const dayAppointments = useMemo(() => {
     return filteredAppointments
       .filter(appt => {
-        try {
-          const apptIso = new Date(appt.scheduledTime).toISOString().split('T')[0];
-          if (apptIso !== selectedDayIso) return false;
-          if (mobileSelectedStylist !== 'all' && appt.stylistName !== mobileSelectedStylist) return false;
-          return true;
-        } catch {
-          return false;
-        }
+        const apptIso = toLocalIsoDate(appt.scheduledTime);
+        if (apptIso !== selectedDayIso) return false;
+        if (mobileSelectedStylist !== 'all' && appt.stylistName !== mobileSelectedStylist) return false;
+        return true;
       })
       .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
   }, [filteredAppointments, selectedDayIso, mobileSelectedStylist]);
@@ -532,15 +773,30 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const getEventCardStyles = (status: string) => {
     switch (status) {
       case 'completed':
-        return 'bg-slate-50 dark:bg-slate-900 border-l-4 border-l-slate-600 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100';
+        return 'bg-slate-50/90 dark:bg-slate-900/70 border-l-4 border-l-slate-400 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100';
       case 'in_chair':
-        return 'bg-slate-100 dark:bg-slate-800/80 border-l-4 border-l-slate-800 dark:border-l-slate-300 border-slate-300 dark:border-slate-700 text-slate-950 dark:text-white';
+        return 'bg-slate-100/90 dark:bg-slate-800/80 border-l-4 border-l-slate-900 dark:border-l-white border-slate-300 dark:border-slate-700 text-slate-950 dark:text-white';
       case 'confirmed':
         return 'bg-white dark:bg-slate-900 border-l-4 border-l-teal-600 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100';
       case 'cancelled':
-        return 'bg-slate-100 dark:bg-slate-900 border-l-4 border-l-slate-400 border-slate-200 dark:border-slate-800 text-slate-400 line-through';
+        return 'bg-slate-100 dark:bg-slate-900 border-l-4 border-l-slate-300 border-slate-200 dark:border-slate-800 text-slate-400 line-through';
       default:
         return 'bg-white dark:bg-slate-900 border-l-4 border-l-teal-600 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100';
+    }
+  };
+
+  const getStatusBadgeStyles = (status: string) => {
+    switch (status) {
+      case 'confirmed':
+        return 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60';
+      case 'in_chair':
+        return 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white';
+      case 'completed':
+        return 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700';
+      case 'cancelled':
+        return 'bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800 line-through';
+      default:
+        return 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
     }
   };
 
@@ -554,10 +810,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       if (appt.status === 'cancelled') return false;
       if (appt.stylistName !== stylistName) return false;
 
-      const apptDate = new Date(appt.scheduledTime);
-      const apptIso = apptDate.toISOString().split('T')[0];
+      const apptIso = toLocalIsoDate(appt.scheduledTime);
       if (apptIso !== dateStr) return false;
 
+      const apptDate = new Date(appt.scheduledTime);
       const apptStartMin = apptDate.getHours() * 60 + apptDate.getMinutes();
       const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
 
@@ -568,10 +824,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return !!overlapping;
   };
 
-  // Open Booking Modal: Pre-fills stylist and selected hour
-  const handleOpenBooking = (targetStylistName?: string, hour?: number) => {
+  // Open Booking Modal: Pre-fills stylist, selected hour, and optional date override
+  const handleOpenBooking = (targetStylistName?: string, hour?: number, targetDateIso?: string) => {
     const hourStr = hour ? `${String(hour).padStart(2, '0')}:00` : '10:00';
-    const targetStylist = targetStylistName || 'Rahul M.';
+    const firstAvailable = stylists.find(s => s.status !== 'off_duty')?.name || stylists[0]?.name || 'Rahul M.';
+    const requestedObj = targetStylistName ? stylists.find(s => s.name === targetStylistName) : undefined;
+    const targetStylist =
+      targetStylistName && requestedObj?.status !== 'off_duty' ? targetStylistName : firstAvailable;
 
     // Suggest first service matching stylist specialty
     const matchingService = ALL_SALON_SERVICES.find(s => s.recommendedStylist === targetStylist) || ALL_SALON_SERVICES[0];
@@ -584,7 +843,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       price: matchingService.price,
       durationMinutes: matchingService.durationMinutes,
       stylistName: targetStylist,
-      date: selectedDayIso,
+      date: targetDateIso || selectedDayIso,
       timeStr: hourStr,
       notes: ''
     });
@@ -601,8 +860,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     const scheduledDateTime = new Date(`${bookingForm.date}T00:00:00`);
     scheduledDateTime.setHours(hours, minutes, 0, 0);
 
+    const tempId = `appt_${Date.now()}`;
     const newAppt: SalonAppointment = {
-      _id: `appt_${Date.now()}`,
+      _id: tempId,
       tenantId: tenant?.id || 'tharo-demo',
       clientName: bookingForm.clientName,
       clientPhone: bookingForm.clientPhone,
@@ -623,10 +883,18 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     showToast(`Booked ${newAppt.serviceName} for ${newAppt.clientName} with ${newAppt.stylistName}!`);
 
     try {
-      await apiClient('/api/salon/appointments', {
-        method: 'POST',
-        body: JSON.stringify(newAppt)
-      });
+      const res = await apiClient<{ success?: boolean; appointment?: SalonAppointment }>(
+        '/api/salon/appointments',
+        {
+          method: 'POST',
+          body: JSON.stringify(newAppt)
+        }
+      );
+      if (res?.appointment?._id) {
+        const persisted = res.appointment;
+        setAppointments(prev => prev.map(a => (a._id === tempId ? persisted : a)));
+        setSelectedAppointment(prev => (prev?._id === tempId ? persisted : prev));
+      }
     } catch {
       // Saved in state
     }
@@ -667,7 +935,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     apptId: string,
     newStatus: 'confirmed' | 'in_chair' | 'completed' | 'cancelled'
   ) => {
-    const effectiveStylist = assignStylistVal || selectedAppointment?.stylistName || 'Rahul M.';
+    const targetAppt = appointments.find(a => a._id === apptId);
+    const effectiveStylist =
+      selectedAppointment?._id === apptId
+        ? assignStylistVal || selectedAppointment.stylistName || 'Rahul M.'
+        : targetAppt?.stylistName || 'Rahul M.';
 
     setAppointments(prev =>
       prev.map(a =>
@@ -708,25 +980,124 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Send WhatsApp Link
-  const handleSendBookingLink = async () => {
-    if (!quickClientName.trim() || !quickClientPhone.trim()) {
-      showToast('Please enter client name and WhatsApp phone number');
-      return;
-    }
-    setIsSendingLink(true);
-    const bookingUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/book/tharo-salon`;
+  // Compact Mobile Appointment Card: minimum critical info by default, full details on click
+  const renderMobileAppointmentCard = (a: SalonAppointment, scopeKey: string) => {
+    const cardKey = `${scopeKey}:${a._id}`;
+    const isExpanded = expandedMobileApptKey === cardKey;
 
-    try {
-      await navigator.clipboard.writeText(bookingUrl);
-    } catch {}
+    return (
+      <div
+        key={a._id}
+        onClick={() => setExpandedMobileApptKey(isExpanded ? null : cardKey)}
+        className={`px-3 py-2 rounded-xl border text-left shadow-2xs cursor-pointer transition ${getEventCardStyles(a.status)}`}
+      >
+        {/* Collapsed Compact Header (Minimum Important Info) */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-bold text-[13px] text-slate-900 dark:text-white truncate">
+            {a.clientName}
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              {formatTimeDisplay(a.scheduledTime)}
+            </span>
+            {isExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            )}
+          </div>
+        </div>
 
-    setTimeout(() => {
-      setIsSendingLink(false);
-      showToast(`Booking link sent to ${quickClientName} on WhatsApp & copied to clipboard!`);
-      setQuickClientName('');
-      setQuickClientPhone('');
-    }, 700);
+        <div className="flex items-center justify-between gap-2 mt-1 text-[11px]">
+          <span className="text-slate-600 dark:text-slate-400 truncate">
+            {a.serviceName} · <span className="font-medium text-slate-700 dark:text-slate-300">{a.stylistName}</span>
+          </span>
+          <span
+            className={`px-1.5 py-0.2 rounded-md border text-[9.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
+          >
+            {a.status.replace('_', ' ')}
+          </span>
+        </div>
+
+        {/* Expanded Full Details (Shown on Click) */}
+        {isExpanded && (
+          <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-800 space-y-2 animate-in fade-in duration-150">
+            <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 font-medium gap-2">
+              <span>
+                {a.serviceName} ({a.durationMinutes} mins)
+              </span>
+              <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
+                ₹{a.price}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-500 font-medium">
+                Stylist: <strong className="text-slate-800 dark:text-slate-200">{a.stylistName}</strong>
+              </span>
+              <a
+                href={`tel:${a.clientPhone.replace(/\s+/g, '')}`}
+                onClick={e => e.stopPropagation()}
+                className="font-mono text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1"
+              >
+                <Phone className="w-3 h-3 text-slate-400" />
+                <span>{new Date(a.scheduledTime).toLocaleDateString([], { day: '2-digit', month: 'short' })} · {a.clientPhone}</span>
+              </a>
+            </div>
+
+            {a.notes && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 italic bg-slate-50 dark:bg-slate-900/60 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+                "{a.notes}"
+              </p>
+            )}
+
+            <div
+              className="flex items-center justify-between gap-2 pt-1"
+              onClick={e => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedAppointment(a)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                Manage / Edit
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                {onNavigateToChats && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToChats(a.clientPhone)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>WhatsApp</span>
+                  </button>
+                )}
+                {a.status === 'confirmed' && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(a._id, 'in_chair')}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
+                  >
+                    In Chair
+                  </button>
+                )}
+                {a.status === 'in_chair' && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(a._id, 'completed')}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
+                  >
+                    Complete
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -739,25 +1110,33 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
       )}
 
-      {/* ── PRIMARY HEADER BAR (Clean, Monochrome, Professional) ── */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Salon Schedule</span>
+      {/* ── PRIMARY HEADER BAR (Minimal, Uniform Height on Mobile & Desktop) ── */}
+      <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
+        {/* Top Row: Title + Compact Floor Count + Primary Actions */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+            <h1 className="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">
+              Salon Schedule
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Manage appointments across stylists with live time slot availability.
-            </p>
+            <div className="flex items-center gap-1 text-[10px] sm:text-[10.5px] font-mono">
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200/80 dark:border-slate-700">
+                {selectedDayPulse.total} Booked
+              </span>
+              {selectedDayPulse.inChair > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold">
+                  {selectedDayPulse.inChair} Active
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* View Mode Toggle: [Table] vs [Calendar] */}
-            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* View Mode Toggle: Desktop inline next to Book */}
+            <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 h-8">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
                   viewMode === 'table'
                     ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -770,7 +1149,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('calendar')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
                   viewMode === 'calendar'
                     ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -781,254 +1160,335 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             </div>
 
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                className="hidden sm:flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
+                title="Refresh Schedule & Staff"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+
             {/* Primary Action Button: + Booking */}
             <button
               type="button"
               onClick={() => handleOpenBooking()}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-black dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 h-8 px-3 sm:px-3.5 bg-slate-900 hover:bg-black dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Book Appointment</span>
+              <span className="sm:hidden">Book</span>
+              <span className="hidden sm:inline">Book Appointment</span>
             </button>
           </div>
         </div>
 
-        {/* ── SECONDARY TOOLBAR BAR (Date Nav, Quick Dispatch, Scale, Stylist Clusters) ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-          {/* Left: Today button + Date Navigator + Jump to Date */}
-          <div className="flex items-center gap-1.5">
+        {/* Mobile Row 2: [Table | Calendar] + Utility Icons (Filter shown in Calendar mode only) */}
+        <div className="flex sm:hidden items-center justify-between gap-2">
+          <div className="grid grid-cols-2 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 h-8 flex-1 max-w-[200px]">
             <button
               type="button"
-              onClick={handleJumpToToday}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition shadow-2xs"
+              onClick={() => setViewMode('table')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
             >
-              Today
+              <TableIcon className="w-3.5 h-3.5" />
+              <span>Table</span>
             </button>
-
-            <div className="flex items-center gap-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => handleShiftCalendar('prev')}
-                className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                title="Previous"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <span className="px-2 font-bold text-slate-900 dark:text-white whitespace-nowrap min-w-28 sm:min-w-36 text-center text-[11px] sm:text-xs font-mono">
-                {calendarScale === 'day' ? dayHeadingLabel : calendarScale === 'week' ? weekHeadingLabel : monthHeadingLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleShiftCalendar('next')}
-                className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                title="Next"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Jump to specific date trigger with hidden native picker */}
-            <input
-              type="date"
-              ref={dateInputRef}
-              value={selectedDayIso}
-              onChange={handleDateInputChange}
-              className="hidden"
-            />
             <button
               type="button"
-              onClick={() => {
-                if (dateInputRef.current) {
-                  if (typeof (dateInputRef.current as any).showPicker === 'function') {
-                    (dateInputRef.current as any).showPicker();
-                  } else {
-                    dateInputRef.current.click();
-                  }
-                }
-              }}
-              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition cursor-pointer shadow-2xs"
-              title="Jump to date"
+              onClick={() => setViewMode('calendar')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'calendar'
+                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
             >
-              <CalendarDays className="w-3.5 h-3.5" />
+              <CalendarIcon className="w-3.5 h-3.5" />
+              <span>Calendar</span>
             </button>
           </div>
 
-          {/* Right: Scale + Stylist Category Clusters + Quick Actions */}
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            {/* Scale: Day vs Week vs Month */}
-            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setCalendarScale('day')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                  calendarScale === 'day'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Day
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalendarScale('week')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                  calendarScale === 'week'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Week
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalendarScale('month')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                  calendarScale === 'month'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Month
-              </button>
-            </div>
-
-            {/* Stylists Cluster (Desktop) */}
-            <div className="hidden lg:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => { setStylistCluster('all'); setStylistFilter('all'); }}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                  stylistCluster === 'all' && stylistFilter === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white font-bold shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                All Stylists (6)
-              </button>
-              <button
-                type="button"
-                onClick={() => { setStylistCluster('haircuts'); setStylistFilter('all'); }}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                  stylistCluster === 'haircuts' && stylistFilter === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white font-bold shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Haircuts
-              </button>
-              <button
-                type="button"
-                onClick={() => { setStylistCluster('color_spa'); setStylistFilter('all'); }}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                  stylistCluster === 'color_spa' && stylistFilter === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white font-bold shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Color & Spa
-              </button>
-              <button
-                type="button"
-                onClick={() => { setStylistCluster('skin_nails'); setStylistFilter('all'); }}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                  stylistCluster === 'skin_nails' && stylistFilter === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white font-bold shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                Skin & Nails
-              </button>
-            </div>
-
-            {/* Stylists Dropdown (Mobile / Tablet) */}
-            <div className="lg:hidden">
-              <select
-                value={stylistFilter}
-                onChange={e => {
-                  setStylistFilter(e.target.value);
-                  setMobileSelectedStylist(e.target.value);
-                }}
-                className="px-2 py-1 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none"
-              >
-                <option value="all">All Stylists</option>
-                {SALON_STYLISTS.map(s => (
-                  <option key={s.id} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Quick Dispatch Modal Button */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setIsQuickDispatchOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
-              title="Send booking link via WhatsApp"
+              className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 transition shadow-2xs"
+              title="Send booking link"
             >
               <Send className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Send Link</span>
             </button>
-
-            {/* Filter Toggle Button */}
+            {viewMode === 'calendar' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(!isSearchOpen)}
+                  className={`h-8 w-8 flex items-center justify-center rounded-xl border transition shadow-2xs ${
+                    isSearchOpen || searchTerm
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                  }`}
+                  title="Search appointments"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOpen(!isFilterOpen)}
+                  className={`h-8 w-8 flex items-center justify-center rounded-xl border transition shadow-2xs ${
+                    isFilterOpen || statusFilter !== 'all'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                  }`}
+                  title="Filter by status"
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
             <button
               type="button"
-              onClick={() => setIsFilterBarOpen(!isFilterBarOpen)}
-              className={`p-1.5 rounded-xl border transition cursor-pointer shadow-2xs ${
-                isFilterBarOpen || searchTerm || statusFilter !== 'all'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-              title="Search & Filter"
-            >
-              <Filter className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Refresh */}
-            <button
-              type="button"
-              onClick={fetchAppointments}
-              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
-              title="Refresh Schedule"
+              onClick={handleRefreshAll}
+              className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 transition shadow-2xs"
+              title="Refresh Schedule & Staff"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
 
-        {/* ── EXPANDABLE SEARCH & FILTER STRIP ── */}
-        {isFilterBarOpen && (
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2 animate-in fade-in duration-150">
-            <div className="relative flex-1 min-w-[180px]">
+        {/* ── SECONDARY TOOLBAR BAR (Calendar Mode Only) ── */}
+        {viewMode === 'calendar' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            {/* Left: Minimal Prev / Period Label / Next Stepper (synced with top bar date) */}
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <div className="flex-1 sm:flex-none flex items-center justify-between gap-0.5 h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-1 shadow-2xs min-w-0">
+                <button
+                  type="button"
+                  onClick={() => handleShiftCalendar('prev')}
+                  className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                  title="Previous"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="px-2 font-bold text-slate-900 dark:text-white whitespace-nowrap truncate text-center text-[11.5px] sm:text-xs font-mono sm:min-w-32">
+                  <span className="sm:hidden">
+                    {calendarScale === 'day' ? dayMobileLabel : calendarScale === 'week' ? weekHeadingLabel : monthHeadingLabel}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {calendarScale === 'day' ? dayHeadingLabel : calendarScale === 'week' ? weekHeadingLabel : monthHeadingLabel}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleShiftCalendar('next')}
+                  className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                  title="Next"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {selectedDayIso !== todayIso && (
+                <button
+                  type="button"
+                  onClick={handleJumpToToday}
+                  className="h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition shadow-2xs shrink-0"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+
+            {/* Right: [Day|Week|Month] + Team Select + Separate Send Link / Search / Filter / Refresh */}
+            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap w-full sm:w-auto">
+              {/* Scale Switcher: Full-width equal 3 cols on Mobile, inline on Desktop */}
+              <div className="grid grid-cols-3 sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs w-full sm:w-auto h-8">
+                <button
+                  type="button"
+                  onClick={() => setCalendarScale('day')}
+                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                    calendarScale === 'day'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                  }`}
+                >
+                  Day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCalendarScale('week')}
+                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                    calendarScale === 'week'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                  }`}
+                >
+                  Week
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCalendarScale('month')}
+                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                    calendarScale === 'month'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                  }`}
+                >
+                  Month
+                </button>
+              </div>
+
+              {/* Compact Team Filter Dropdown */}
+              {calendarScale === 'day' ? (
+                <select
+                  value={stylistCluster}
+                  onChange={e => {
+                    setStylistCluster(e.target.value as 'all' | 'haircuts' | 'color_spa' | 'skin_nails');
+                    setStylistFilter('all');
+                  }}
+                  className="hidden md:block h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                  title="Filter stylist columns"
+                >
+                  <option value="all">All Stylists ({stylists.length})</option>
+                  <option value="haircuts">Haircuts & Styling</option>
+                  <option value="color_spa">Color & Hair Spa</option>
+                  <option value="skin_nails">Skin & Nails</option>
+                </select>
+              ) : (
+                <select
+                  value={stylistFilter}
+                  onChange={e => {
+                    setStylistFilter(e.target.value);
+                    setMobileSelectedStylist(e.target.value);
+                  }}
+                  className="w-full sm:w-auto h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                  title="Filter by stylist"
+                >
+                  <option value="all">All Stylists ({stylists.length})</option>
+                  {stylists.map(s => (
+                    <option key={s.id} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {/* Desktop Utility Buttons: Send Link + Separate Search + Separate Filter + Refresh */}
+              <div className="hidden sm:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickDispatchOpen(true)}
+                  className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
+                  title="Send self-booking link via WhatsApp"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(!isSearchOpen)}
+                  className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                    isSearchOpen || searchTerm
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+                  }`}
+                  title="Search appointments"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Search</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOpen(!isFilterOpen)}
+                  className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                    isFilterOpen || statusFilter !== 'all'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+                  }`}
+                  title="Filter by appointment status"
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Filter</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRefreshAll}
+                  className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
+                  title="Refresh Schedule & Staff"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── DEDICATED SEARCH BAR (Separate from Filter) ── */}
+        {viewMode === 'calendar' && isSearchOpen && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 animate-in fade-in duration-150">
+            <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search client, phone, or service..."
+                autoFocus
+                placeholder="Search client name, phone, or service..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                className="w-full h-8 pl-8 pr-8 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
+          </div>
+        )}
 
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="in_chair">In Chair</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-
-            {(searchTerm || statusFilter !== 'all') && (
+        {/* ── DEDICATED FILTER STRIP (Separate from Search) ── */}
+        {viewMode === 'calendar' && isFilterOpen && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5 animate-in fade-in duration-150">
+            <span className="text-[11px] font-bold text-slate-500 mr-1">Status:</span>
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'confirmed', label: 'Confirmed' },
+              { id: 'in_chair', label: 'In Chair' },
+              { id: 'completed', label: 'Completed' },
+              { id: 'cancelled', label: 'Cancelled' }
+            ].map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  statusFilter === opt.id
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 font-bold'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            {statusFilter !== 'all' && (
               <button
                 type="button"
-                onClick={() => { setSearchTerm(''); setStatusFilter('all'); }}
-                className="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                onClick={() => setStatusFilter('all')}
+                className="px-2 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer ml-auto"
               >
-                Clear
+                Reset
               </button>
             )}
           </div>
@@ -1041,101 +1501,170 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* SCALE 1: DAY VIEW */}
           {calendarScale === 'day' && (
             <>
-              {/* 1A. DESKTOP DAY VIEW (Stylist Matrix Columns with Pinned Time) */}
-              <div className="hidden md:flex flex-col overflow-x-auto scrollbar-none">
-                {/* Stylists Header Row (Pinned) */}
+              {/* 1A. DESKTOP DAY VIEW (Stylist Matrix Columns with Sticky Headers & Clean Empty Slots) */}
+              <div className="hidden md:flex flex-col overflow-auto max-h-[72vh] scrollbar-none">
+                {/* Stylists Header Row (Sticky Top) */}
                 <div
-                  className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 shrink-0 select-none shadow-2xs grid"
+                  className="sticky top-0 z-20 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs shrink-0 select-none shadow-2xs grid"
                   style={{
-                    gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
+                    gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(185px, 1fr))`
                   }}
                 >
-                  <div className="p-3.5 text-[10.5px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
-                    Time (IST)
+                  <div className="sticky left-0 z-30 bg-slate-50/95 dark:bg-slate-900/95 p-3 text-[10px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center uppercase">
+                    IST
                   </div>
 
                   {displayedStylists.map(stylist => {
                     const stylistApptsCount = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                      const aIso = toLocalIsoDate(a.scheduledTime);
                       return aIso === selectedDayIso && a.stylistName === stylist.name;
                     }).length;
+                    const stStatus = stylist.status || 'available';
+                    const isAbsent = stStatus === 'off_duty';
 
                     return (
                       <div
                         key={stylist.id}
-                        className="p-3 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center"
+                        className={`p-2 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center gap-1 ${
+                          isAbsent ? 'bg-slate-100/70 dark:bg-slate-900/60 opacity-75' : ''
+                        }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              stStatus === 'in_chair'
+                                ? 'bg-slate-900 dark:bg-white'
+                                : isAbsent
+                                ? 'bg-slate-300 dark:bg-slate-600'
+                                : 'bg-teal-600'
+                            }`}
+                          />
+                          <span className={`text-xs font-bold ${isAbsent ? 'text-slate-400 line-through' : 'text-slate-900 dark:text-white'}`}>
                             {stylist.name}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                            {stylistApptsCount} Booked
+                          <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            {stylistApptsCount}
                           </span>
                         </div>
-                        <span className="text-[11px] text-slate-400 mt-0.5">
+                        <span className="text-[10px] text-slate-400 truncate max-w-full">
                           {stylist.specialty}
                         </span>
+                        {/* Stylist Availability Control directly inside Schedule Header */}
+                        <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[9.5px] font-semibold">
+                          {(
+                            [
+                              { id: 'available', label: 'Available' },
+                              { id: 'in_chair', label: 'On Chair' },
+                              { id: 'off_duty', label: 'Absent' }
+                            ] as const
+                          ).map(opt => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleUpdateStylistStatus(stylist, opt.id)}
+                              className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                stStatus === opt.id
+                                  ? opt.id === 'off_duty'
+                                    ? 'bg-slate-700 text-white dark:bg-slate-600 font-bold shadow-2xs'
+                                    : opt.id === 'in_chair'
+                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold shadow-2xs'
+                                    : 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
 
                 {/* Scrollable Hourly Day Grid */}
-                <div className="divide-y divide-slate-150 dark:divide-slate-800">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {OPERATING_HOURS.map(hour => {
+                    const isCurrentHour = selectedDayIso === todayIso && new Date().getHours() === hour;
+
                     return (
                       <div
                         key={hour}
-                        className="min-h-[105px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-slate-900/10 transition grid"
+                        className={`min-h-[88px] items-stretch group transition grid ${
+                          isCurrentHour
+                            ? 'bg-teal-50/25 dark:bg-teal-950/15'
+                            : 'hover:bg-slate-50/40 dark:hover:bg-slate-900/10'
+                        }`}
                         style={{
-                          gridTemplateColumns: `90px repeat(${displayedStylists.length}, minmax(260px, 1fr))`
+                          gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(185px, 1fr))`
                         }}
                       >
-                        {/* Column 1: Time Label */}
-                        <div className="p-3 border-r border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20 text-right select-none flex items-start justify-end">
-                          <span className="text-[11px] font-mono font-bold text-slate-400">
+                        {/* Column 1: Time Label (Sticky Left) */}
+                        <div
+                          className={`sticky left-0 z-10 p-2.5 border-r border-slate-200/80 dark:border-slate-800 text-right select-none flex flex-col items-end justify-start gap-1 ${
+                            isCurrentHour
+                              ? 'bg-teal-50/80 dark:bg-slate-900'
+                              : 'bg-slate-50/90 dark:bg-slate-900/80'
+                          }`}
+                        >
+                          <span
+                            className={`text-[11px] font-mono font-bold ${
+                              isCurrentHour ? 'text-teal-700 dark:text-teal-400' : 'text-slate-400'
+                            }`}
+                          >
                             {String(hour).padStart(2, '0')}:00
                           </span>
+                          {isCurrentHour && (
+                            <span className="px-1 py-0.2 rounded text-[8.5px] font-mono font-bold uppercase bg-teal-600 text-white">
+                              Now
+                            </span>
+                          )}
                         </div>
 
                         {/* Stylist Columns */}
                         {displayedStylists.map(stylist => {
-                          const cellAppts = filteredAppointments.filter(appt => {
-                            try {
+                          const cellAppts = filteredAppointments
+                            .filter(appt => {
                               const apptDate = new Date(appt.scheduledTime);
-                              const apptIso = apptDate.toISOString().split('T')[0];
+                              const apptIso = toLocalIsoDate(apptDate);
                               const matchesHour = apptIso === selectedDayIso && apptDate.getHours() === hour;
                               if (!matchesHour) return false;
                               return appt.stylistName === stylist.name;
-                            } catch {
-                              return false;
-                            }
-                          });
+                            })
+                            .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+
+                          const isStylistAbsent = stylist.status === 'off_duty';
 
                           return (
                             <div
                               key={stylist.id}
-                              className="p-2 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col justify-center gap-2"
+                              className={`p-1.5 border-r border-slate-200/70 dark:border-slate-800/80 last:border-r-0 flex flex-col justify-center gap-1.5 group/cell ${
+                                isStylistAbsent ? 'bg-slate-50/80 dark:bg-slate-900/40' : ''
+                              }`}
                             >
                               {cellAppts.length === 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenBooking(stylist.name, hour)}
-                                  className="w-full h-full min-h-[72px] rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 bg-slate-50/40 dark:bg-slate-900/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/30 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                  title={`Book ${stylist.name} at ${hour}:00`}
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>+ Book Slot ({String(hour).padStart(2, '0')}:00)</span>
-                                </button>
+                                isStylistAbsent ? (
+                                  <div className="w-full h-full min-h-[70px] rounded-xl flex items-center justify-center text-[10.5px] font-medium text-slate-400/80 select-none">
+                                    Absent
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenBooking(stylist.name, hour)}
+                                    className="w-full h-full min-h-[70px] rounded-xl border border-transparent hover:border-dashed hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1 opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition cursor-pointer"
+                                    title={`Book ${stylist.name} at ${String(hour).padStart(2, '0')}:00`}
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Book {String(hour).padStart(2, '0')}:00</span>
+                                  </button>
+                                )
                               ) : (
                                 cellAppts.map(appt => (
                                   <div
                                     key={appt._id}
                                     onClick={() => setSelectedAppointment(appt)}
-                                    className={`p-3 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] ${getEventCardStyles(appt.status)}`}
+                                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] ${getEventCardStyles(appt.status)}`}
                                   >
-                                    <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center justify-between gap-1.5">
                                       <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
                                         {appt.clientName}
                                       </span>
@@ -1144,26 +1673,25 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                       </span>
                                     </div>
 
-                                    <div className="mt-1 flex items-center justify-between text-[11px] gap-2">
+                                    <div className="mt-1 flex items-center justify-between text-[11px] gap-1.5">
                                       <span className="truncate font-medium text-slate-700 dark:text-slate-200">
                                         {appt.serviceName}
                                       </span>
-                                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                                        {appt.clientPhone}
+                                      <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                        ₹{appt.price}
                                       </span>
                                     </div>
 
-                                    <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10.5px]">
-                                      <span className="text-slate-500 font-medium truncate flex items-center gap-1">
-                                        <User className="w-3 h-3 text-slate-500" />
-                                        <span>{appt.stylistName}</span>
+                                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10px]">
+                                      <span className="text-slate-400 font-mono truncate">
+                                        {appt.durationMinutes}m
                                       </span>
 
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <span className="font-semibold capitalize text-slate-600 dark:text-slate-400 text-[10px]">
-                                          {appt.status.replace('_', ' ')}
-                                        </span>
-                                      </div>
+                                      <span
+                                        className={`px-1.5 py-0.2 rounded border text-[9.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(appt.status)}`}
+                                      >
+                                        {appt.status.replace('_', ' ')}
+                                      </span>
                                     </div>
                                   </div>
                                 ))
@@ -1178,37 +1706,69 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
 
               {/* 1B. MOBILE DAY VIEW (Zero Horizontal Sliding - Clean Vertical Timeline) */}
-              <div className="md:hidden p-3 space-y-3">
-                {/* Stylist Selector Filter Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+              <div className="md:hidden p-3 space-y-2.5">
+                {/* Clean View Subheader: Count + Booked Only Toggle */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {mobileSelectedStylist === 'all'
+                      ? `${dayAppointments.length} appointment${dayAppointments.length === 1 ? '' : 's'} · ${stylists.length} stylists`
+                      : `${dayAppointments.length} booking${dayAppointments.length === 1 ? '' : 's'} with ${mobileSelectedStylist}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileBookedOnly(!mobileBookedOnly)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 border ${
+                      mobileBookedOnly
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 font-bold'
+                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {mobileBookedOnly ? 'Booked Only' : 'All Hours'}
+                  </button>
+                </div>
+
+                {/* Stylist Selector Filter Pills (Edge-to-edge horizontal scroll) */}
+                <div className="-mx-3 px-3 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
                   <button
                     type="button"
                     onClick={() => setMobileSelectedStylist('all')}
-                    className={`px-3 py-1.5 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                    className={`h-8 px-3 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center ${
                       mobileSelectedStylist === 'all'
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    All Stylists ({dayAppointments.length})
+                    All ({selectedDayAllStylistAppts.length})
                   </button>
-                  {SALON_STYLISTS.map(s => {
-                    const sCount = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
-                      return aIso === selectedDayIso && a.stylistName === s.name;
-                    }).length;
+                  {stylists.map(s => {
+                    const sCount = selectedDayAllStylistAppts.filter(a => a.stylistName === s.name).length;
+                    const sAbsent = s.status === 'off_duty';
 
                     return (
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => setMobileSelectedStylist(s.name)}
-                        className={`px-3 py-1.5 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                        onClick={() => {
+                          setMobileSelectedStylist(s.name);
+                          setMobileStatusTarget(s.name);
+                        }}
+                        className={`h-8 px-3 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
                           mobileSelectedStylist === s.name
                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
+                            : sAbsent
+                            ? 'bg-slate-100/70 dark:bg-slate-900 text-slate-400 line-through'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            s.status === 'in_chair'
+                              ? 'bg-teal-400'
+                              : sAbsent
+                              ? 'bg-slate-300 dark:bg-slate-600'
+                              : 'bg-emerald-500'
+                          }`}
+                        />
                         <span>{s.name}</span>
                         {sCount > 0 && (
                           <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
@@ -1220,106 +1780,142 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   })}
                 </div>
 
-                {/* Vertical Timeline Hours (100% width, No Horizontal Scroll) */}
-                <div className="space-y-3 pt-1">
-                  {OPERATING_HOURS.map(hour => {
-                    const hourStr = `${String(hour).padStart(2, '0')}:00`;
-                    const apptsAtHour = dayAppointments.filter(a => {
-                      try {
-                        return new Date(a.scheduledTime).getHours() === hour;
-                      } catch {
-                        return false;
-                      }
-                    });
+                {/* Inline Stylist Status Control Bar on Mobile (Available | On Chair | Absent) */}
+                {(() => {
+                  const activeName = mobileSelectedStylist !== 'all' ? mobileSelectedStylist : mobileStatusTarget;
+                  const targetStylist = stylists.find(s => s.name === activeName) || stylists[0];
+                  if (!targetStylist) return null;
+                  const currSt = targetStylist.status || 'available';
 
-                    return (
-                      <div key={hour} className="space-y-1.5">
-                        {/* Hour Header */}
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono font-bold text-slate-400">
-                            {hourStr}
-                          </span>
-                          <div className="h-px bg-slate-100 dark:bg-slate-800 flex-1" />
-                        </div>
+                  return (
+                    <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
+                      {mobileSelectedStylist === 'all' ? (
+                        <select
+                          value={targetStylist.name}
+                          onChange={e => setMobileStatusTarget(e.target.value)}
+                          className="h-7 px-2 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none max-w-[125px] truncate"
+                        >
+                          {stylists.map(s => (
+                            <option key={s.id} value={s.name}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate pl-1">
+                          {targetStylist.name} Status
+                        </span>
+                      )}
 
-                        {/* Appointments or Empty Slot */}
-                        {apptsAtHour.length === 0 ? (
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[10px] font-semibold shrink-0">
+                        {(
+                          [
+                            { id: 'available', label: 'Available' },
+                            { id: 'in_chair', label: 'On Chair' },
+                            { id: 'off_duty', label: 'Absent' }
+                          ] as const
+                        ).map(opt => (
                           <button
+                            key={opt.id}
                             type="button"
-                            onClick={() => handleOpenBooking(mobileSelectedStylist !== 'all' ? mobileSelectedStylist : undefined, hour)}
-                            className="w-full py-2 px-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 hover:border-slate-400 text-slate-400 text-xs font-medium flex items-center justify-between transition cursor-pointer"
+                            onClick={() => handleUpdateStylistStatus(targetStylist, opt.id)}
+                            className={`h-6 px-2 rounded-md transition cursor-pointer ${
+                              currSt === opt.id
+                                ? opt.id === 'off_duty'
+                                  ? 'bg-slate-700 text-white font-bold'
+                                  : opt.id === 'in_chair'
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold'
+                                  : 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 font-bold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
                           >
-                            <span>+ Available at {hourStr}</span>
-                            <span className="text-[10px] font-mono">Book Slot</span>
+                            {opt.label}
                           </button>
-                        ) : (
-                          apptsAtHour.map(a => (
-                            <div
-                              key={a._id}
-                              onClick={() => setSelectedAppointment(a)}
-                              className={`p-3.5 rounded-2xl border text-left shadow-2xs space-y-2 cursor-pointer transition ${getEventCardStyles(a.status)}`}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-sm text-slate-900 dark:text-white">
-                                  {a.clientName}
-                                </span>
-                                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                  {formatTimeDisplay(a.scheduledTime)}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 font-medium">
-                                <span>{a.serviceName}</span>
-                                <span className="font-mono font-bold text-slate-900 dark:text-white">₹{a.price}</span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
-                                <span className="text-slate-500 font-medium">
-                                  Stylist: <strong className="text-slate-800 dark:text-slate-200">{a.stylistName}</strong>
-                                </span>
-                                <span className="font-semibold capitalize text-slate-600 dark:text-slate-400 text-[10px]">
-                                  {a.status.replace('_', ' ')}
-                                </span>
-                              </div>
-
-                              {/* Quick Actions Row */}
-                              <div className="flex items-center justify-end gap-2 pt-1" onClick={e => e.stopPropagation()}>
-                                {onNavigateToChats && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onNavigateToChats(a.clientPhone)}
-                                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                  >
-                                    <MessageSquare className="w-3 h-3" />
-                                    <span>WhatsApp</span>
-                                  </button>
-                                )}
-                                {a.status === 'confirmed' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateStatus(a._id, 'in_chair')}
-                                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
-                                  >
-                                    In Chair
-                                  </button>
-                                )}
-                                {a.status === 'in_chair' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateStatus(a._id, 'completed')}
-                                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
-                                  >
-                                    Complete
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))
-                        )}
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Vertical Timeline Hours (100% width, No Horizontal Scroll) */}
+                {mobileBookedOnly && dayAppointments.length === 0 ? (
+                  <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                    <p className="text-xs text-slate-500">No bookings for this selection.</p>
+                    <button
+                      type="button"
+                      onClick={() => setMobileBookedOnly(false)}
+                      className="text-xs font-bold text-slate-800 dark:text-white underline"
+                    >
+                      Show all hours to book
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2 pt-0.5">
+                    {OPERATING_HOURS.map(hour => {
+                      const hourStr = `${String(hour).padStart(2, '0')}:00`;
+                      const isCurrentHour = selectedDayIso === todayIso && new Date().getHours() === hour;
+                      const apptsAtHour = dayAppointments.filter(a => {
+                        try {
+                          return new Date(a.scheduledTime).getHours() === hour;
+                        } catch {
+                          return false;
+                        }
+                      });
+
+                      if (mobileBookedOnly && apptsAtHour.length === 0) {
+                        return null;
+                      }
+
+                      return (
+                        <div key={hour} className="space-y-1.5">
+                          {/* Hour Header */}
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-[11px] font-mono font-bold ${
+                                isCurrentHour ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400'
+                              }`}
+                            >
+                              {hourStr}
+                            </span>
+                            {isCurrentHour && (
+                              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold uppercase bg-teal-600 text-white">
+                                Now
+                              </span>
+                            )}
+                            <div
+                              className={`h-px flex-1 ${
+                                isCurrentHour ? 'bg-teal-300/70 dark:bg-teal-700/70' : 'bg-slate-100 dark:bg-slate-800'
+                              }`}
+                            />
+                          </div>
+
+                          {/* Appointments or Empty Slot */}
+                          {apptsAtHour.length === 0 ? (
+                            mobileSelectedStylist !== 'all' &&
+                            stylists.find(s => s.name === mobileSelectedStylist)?.status === 'off_duty' ? (
+                              <div className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-200/70 dark:border-slate-800 text-slate-400 text-[11px] font-medium flex items-center justify-between">
+                                <span>{mobileSelectedStylist} · Absent at {hourStr}</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenBooking(mobileSelectedStylist !== 'all' ? mobileSelectedStylist : undefined, hour)}
+                                className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-200/80 dark:border-slate-800 hover:border-slate-400 text-slate-400 text-[11px] font-medium flex items-center justify-between transition cursor-pointer"
+                              >
+                                <span>+ Available at {hourStr}</span>
+                                <span className="text-[10px] font-mono">Book</span>
+                              </button>
+                            )
+                          ) : (
+                            <div className="space-y-1.5">
+                              {apptsAtHour.map(a => renderMobileAppointmentCard(a, 'day'))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -1331,39 +1927,54 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="hidden md:block p-4">
                 <div className="grid grid-cols-7 gap-2.5">
                   {weekDays.map((dayDate, idx) => {
-                    const dayIso = dayDate.toISOString().split('T')[0];
-                    const isToday = dayIso === new Date().toISOString().split('T')[0];
-                    const dayAppts = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
-                      return aIso === dayIso;
-                    });
+                    const dayIso = toLocalIsoDate(dayDate);
+                    const isToday = dayIso === todayIso;
+                    const isSelected = dayIso === selectedDayIso;
+                    const dayAppts = filteredAppointments
+                      .filter(a => toLocalIsoDate(a.scheduledTime) === dayIso)
+                      .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
 
                     return (
                       <div
                         key={idx}
-                        className={`rounded-2xl p-3 border transition flex flex-col min-h-[360px] ${
+                        className={`rounded-2xl p-2.5 border transition flex flex-col min-h-[360px] ${
                           isToday
-                            ? 'bg-slate-100/60 dark:bg-slate-800/40 border-slate-400 dark:border-slate-700'
+                            ? 'bg-teal-50/30 dark:bg-slate-800/60 border-teal-500/50 dark:border-teal-500/40'
+                            : isSelected
+                            ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-400 dark:border-slate-600'
                             : 'bg-slate-50/50 dark:bg-slate-900/30 border-slate-200/80 dark:border-slate-800'
                         }`}
                       >
                         <div
                           onClick={() => {
-                            setCurrentCalendarDate(dayDate);
+                            updateCalendarDate(dayDate);
                             setCalendarScale('day');
                           }}
                           className="pb-2 mb-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between cursor-pointer group"
                           title="Click to view full day grid"
                         >
-                          <div>
-                            <span className="text-[11px] font-bold text-slate-500 uppercase block group-hover:text-slate-900 dark:group-hover:text-white transition">
-                              {dayDate.toLocaleDateString('en-US', { weekday: 'short' })}
-                            </span>
-                            <span className="text-sm font-black text-slate-900 dark:text-white font-mono">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`w-7 h-7 rounded-lg font-mono text-xs font-black flex items-center justify-center ${
+                                isToday
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                  : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
                               {dayDate.getDate()}
                             </span>
+                            <div>
+                              <span className="text-[10.5px] font-bold text-slate-500 uppercase block group-hover:text-slate-900 dark:group-hover:text-white transition">
+                                {dayDate.toLocaleDateString('en-US', { weekday: 'short' })}
+                              </span>
+                              {isToday && (
+                                <span className="text-[9px] font-bold text-teal-600 dark:text-teal-400 uppercase block leading-none">
+                                  Today
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
+                          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
                             {dayAppts.length}
                           </span>
                         </div>
@@ -1380,15 +1991,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 onClick={() => setSelectedAppointment(a)}
                                 className={`p-2 rounded-xl border text-left cursor-pointer transition text-xs shadow-2xs hover:scale-[1.01] ${getEventCardStyles(a.status)}`}
                               >
-                                <div className="flex items-center justify-between font-bold text-[11px]">
+                                <div className="flex items-center justify-between font-bold text-[11px] gap-1">
                                   <span className="truncate">{a.clientName}</span>
-                                  <span className="text-[10px] font-mono">{formatTimeDisplay(a.scheduledTime)}</span>
+                                  <span className="text-[9.5px] font-mono shrink-0">{formatTimeDisplay(a.scheduledTime)}</span>
                                 </div>
                                 <div className="text-[10px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
                                   {a.serviceName}
                                 </div>
-                                <div className="text-[9.5px] text-slate-500 font-semibold mt-1">
-                                  {a.stylistName}
+                                <div className="flex items-center justify-between text-[9.5px] text-slate-500 font-semibold mt-1">
+                                  <span className="truncate">{a.stylistName}</span>
+                                  <span className="font-mono text-slate-700 dark:text-slate-300">₹{a.price}</span>
                                 </div>
                               </div>
                             ))
@@ -1397,11 +2009,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => {
-                            setBookingForm(prev => ({ ...prev, date: dayIso }));
-                            handleOpenBooking();
-                          }}
-                          className="mt-2 w-full py-1 text-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-500 text-slate-500 text-[10px] font-semibold transition"
+                          onClick={() => handleOpenBooking(undefined, undefined, dayIso)}
+                          className="mt-2 w-full py-1 text-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-500 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 text-[10px] font-semibold transition cursor-pointer"
                         >
                           + Book on {dayDate.getDate()}
                         </button>
@@ -1416,22 +2025,21 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 {/* 7-Day Horizontal Date Ribbon */}
                 <div className="grid grid-cols-7 gap-1 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200/80 dark:border-slate-700">
                   {weekDays.map((dayDate, idx) => {
-                    const dayIso = dayDate.toISOString().split('T')[0];
+                    const dayIso = toLocalIsoDate(dayDate);
                     const isSelected = dayIso === selectedDayIso;
-                    const isToday = dayIso === new Date().toISOString().split('T')[0];
-                    const dayCount = filteredAppointments.filter(a => {
-                      const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
-                      return aIso === dayIso;
-                    }).length;
+                    const isToday = dayIso === todayIso;
+                    const dayCount = filteredAppointments.filter(a => toLocalIsoDate(a.scheduledTime) === dayIso).length;
 
                     return (
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => setCurrentCalendarDate(dayDate)}
+                        onClick={() => updateCalendarDate(dayDate)}
                         className={`py-2 px-1 rounded-xl text-center transition flex flex-col items-center justify-center cursor-pointer ${
                           isSelected
                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold shadow-2xs'
+                            : isToday
+                            ? 'border border-slate-900 dark:border-white text-slate-900 dark:text-white font-bold'
                             : 'hover:bg-slate-200/60 text-slate-700 dark:text-slate-300'
                         }`}
                       >
@@ -1441,9 +2049,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         <span className="text-xs font-mono font-extrabold mt-0.5">
                           {dayDate.getDate()}
                         </span>
-                        {dayCount > 0 && (
-                          <span className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-teal-400' : 'bg-slate-900 dark:bg-white'}`} />
-                        )}
+                        <div className="flex items-center gap-0.5 mt-1 h-1.5">
+                          {Array.from({ length: Math.min(dayCount, 3) }).map((_, dotIdx) => (
+                            <span
+                              key={dotIdx}
+                              className={`w-1 h-1 rounded-full ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-slate-200'}`}
+                            />
+                          ))}
+                        </div>
                       </button>
                     );
                   })}
@@ -1452,47 +2065,25 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 {/* Day Header Info */}
                 <div className="flex items-center justify-between px-1">
                   <span className="font-bold text-xs text-slate-900 dark:text-white">
-                    {dayHeadingLabel}
+                    {dayHeadingLabel} ({dayAppointments.length})
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBookingForm(prev => ({ ...prev, date: selectedDayIso }));
-                      handleOpenBooking();
-                    }}
-                    className="text-xs font-bold text-slate-800 dark:text-slate-200 underline"
+                    onClick={() => handleOpenBooking(undefined, undefined, selectedDayIso)}
+                    className="text-xs font-bold text-slate-800 dark:text-slate-200 underline cursor-pointer"
                   >
                     + Add Booking
                   </button>
                 </div>
 
                 {/* Vertical Agenda for Selected Date */}
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {dayAppointments.length === 0 ? (
                     <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-400 text-xs">
                       No appointments on this date.
                     </div>
                   ) : (
-                    dayAppointments.map(a => (
-                      <div
-                        key={a._id}
-                        onClick={() => setSelectedAppointment(a)}
-                        className={`p-3 rounded-2xl border text-left shadow-2xs space-y-1.5 cursor-pointer ${getEventCardStyles(a.status)}`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-slate-900 dark:text-white">{a.clientName}</span>
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{formatTimeDisplay(a.scheduledTime)}</span>
-                        </div>
-                        <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between">
-                          <span>{a.serviceName}</span>
-                          <span className="font-bold font-mono">₹{a.price}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-semibold pt-1 border-t border-slate-200/50 flex items-center justify-between">
-                          <span>Stylist: {a.stylistName}</span>
-                          <span className="capitalize">{a.status.replace('_', ' ')}</span>
-                        </div>
-                      </div>
-                    ))
+                    dayAppointments.map(a => renderMobileAppointmentCard(a, 'week'))
                   )}
                 </div>
               </div>
@@ -1518,16 +2109,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 {/* 42-Cell Month Day Grid */}
                 <div className="grid grid-cols-7 gap-px rounded-2xl overflow-hidden bg-slate-200/80 dark:border-slate-800 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
                   {monthGridDays.map((cell, idx) => {
-                    const isSelected = cell.iso === selectedDayIso;
-
                     return (
                       <div
                         key={idx}
                         onClick={() => {
-                          setCurrentCalendarDate(cell.date);
+                          updateCalendarDate(cell.date);
                           setCalendarScale('day');
                         }}
                         className={`min-h-[115px] p-2 flex flex-col justify-between transition cursor-pointer group relative ${
+                          cell.isSelected ? 'ring-1 ring-inset ring-teal-500/70' : ''
+                        } ${
                           cell.isCurrentMonth
                             ? 'bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-900/60'
                             : 'bg-slate-50/60 dark:bg-[#0a0f1d]/60 text-slate-400 dark:text-slate-600'
@@ -1558,10 +2149,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setBookingForm(prev => ({ ...prev, date: cell.iso }));
-                                handleOpenBooking();
+                                handleOpenBooking(undefined, undefined, cell.iso);
                               }}
-                              className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
+                              className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                               title={`Book appointment on ${cell.iso}`}
                             >
                               <Plus className="w-3 h-3" />
@@ -1578,7 +2168,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 e.stopPropagation();
                                 setSelectedAppointment(a);
                               }}
-                              className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 border-l-slate-800 dark:border-l-slate-300"
+                              className={`px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 ${
+                                a.status === 'confirmed'
+                                  ? 'border-l-teal-600 bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
+                                  : a.status === 'in_chair'
+                                  ? 'border-l-slate-900 dark:border-l-white bg-slate-200/80 dark:bg-slate-700 text-slate-900 dark:text-white'
+                                  : a.status === 'cancelled'
+                                  ? 'border-l-slate-300 bg-slate-100 dark:bg-slate-900 text-slate-400 line-through'
+                                  : 'border-l-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
                               title={`${a.clientName} (${a.serviceName}) with ${a.stylistName}`}
                             >
                               <span className="truncate font-semibold">{a.clientName}</span>
@@ -1622,7 +2220,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => setCurrentCalendarDate(cell.date)}
+                        onClick={() => updateCalendarDate(cell.date)}
                         className={`h-10 rounded-xl flex flex-col items-center justify-center transition cursor-pointer relative ${
                           isSelected
                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold shadow-2xs'
@@ -1634,9 +2232,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         }`}
                       >
                         <span className="font-mono text-xs leading-none">{cell.dayNumber}</span>
-                        {cell.appointments.length > 0 && (
-                          <span className={`w-1 h-1 rounded-full mt-1 ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-white'}`} />
-                        )}
+                        <div className="flex items-center gap-0.5 mt-1 h-1">
+                          {Array.from({ length: Math.min(cell.appointments.length, 3) }).map((_, dotIdx) => (
+                            <span
+                              key={dotIdx}
+                              className={`w-1 h-1 rounded-full ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-white'}`}
+                            />
+                          ))}
+                        </div>
                       </button>
                     );
                   })}
@@ -1650,11 +2253,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setBookingForm(prev => ({ ...prev, date: selectedDayIso }));
-                        handleOpenBooking();
-                      }}
-                      className="text-xs font-bold text-slate-800 dark:text-slate-200 underline"
+                      onClick={() => handleOpenBooking(undefined, undefined, selectedDayIso)}
+                      className="text-xs font-bold text-slate-800 dark:text-slate-200 underline cursor-pointer"
                     >
                       + Book on Date
                     </button>
@@ -1665,26 +2265,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       No appointments on this date.
                     </div>
                   ) : (
-                    dayAppointments.map(a => (
-                      <div
-                        key={a._id}
-                        onClick={() => setSelectedAppointment(a)}
-                        className={`p-3 rounded-2xl border text-left shadow-2xs space-y-1.5 cursor-pointer ${getEventCardStyles(a.status)}`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-slate-900 dark:text-white">{a.clientName}</span>
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{formatTimeDisplay(a.scheduledTime)}</span>
-                        </div>
-                        <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between">
-                          <span>{a.serviceName}</span>
-                          <span className="font-bold font-mono">₹{a.price}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-semibold pt-1 border-t border-slate-200/50 flex items-center justify-between">
-                          <span>Stylist: {a.stylistName}</span>
-                          <span className="capitalize">{a.status.replace('_', ' ')}</span>
-                        </div>
-                      </div>
-                    ))
+                    <div className="space-y-1.5">
+                      {dayAppointments.map(a => renderMobileAppointmentCard(a, 'month'))}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1695,31 +2278,31 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
       {viewMode === 'table' && (
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800/80">
-            <div className="relative flex-1 sm:w-64 min-w-[160px]">
+        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 p-3.5 sm:p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="relative flex-1 sm:w-64">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search client name/phone..."
+                placeholder="Search client name, phone, service..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <input
                 type="date"
                 value={selectedDateFilter}
                 onChange={e => setSelectedDateFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none font-mono"
+                className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none font-mono"
               />
 
               <select
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none"
+                className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none"
               >
                 <option value="all">All Status</option>
                 <option value="in_chair">In Chair</option>
@@ -1727,6 +2310,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
+
+              {(searchTerm || selectedDateFilter || statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSelectedDateFilter('');
+                    setStatusFilter('all');
+                  }}
+                  className="px-2 py-1 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
             </div>
           </div>
 
@@ -1780,7 +2377,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         ₹{appt.price}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
                           {appt.status.replace('_', ' ')}
                         </span>
                       </td>
@@ -1814,101 +2411,137 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </div>
 
           {/* Mobile Table Cards (Zero Horizontal Sliding) */}
-          <div className="md:hidden space-y-2.5">
+          <div className="md:hidden space-y-1.5">
             {filteredAppointments.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">
                 No appointments match your criteria.
               </div>
             ) : (
-              filteredAppointments.map(appt => (
-                <div
-                  key={appt._id}
-                  onClick={() => setSelectedAppointment(appt)}
-                  className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xs space-y-2 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-sm text-slate-900 dark:text-white">{appt.clientName}</div>
-                      <div className="text-[10px] font-mono text-slate-400">{appt.clientPhone}</div>
-                    </div>
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
-                      {formatTimeDisplay(appt.scheduledTime)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300">
-                    <span>{appt.serviceName}</span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹{appt.price}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Stylist: <strong>{appt.stylistName}</strong></span>
-                    <span className="capitalize font-semibold text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                      {appt.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                </div>
-              ))
+              filteredAppointments.map(appt => renderMobileAppointmentCard(appt, 'table'))
             )}
           </div>
         </div>
       )}
 
-      {/* ── MODAL 0: QUICK CLIENT BOOKING LINK DISPATCH ── */}
+      {/* ── MODAL 0: SEND REAL SALON SELF-BOOKING LINK ── */}
       {isQuickDispatchOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Send Booking Link
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Send WhatsApp self-booking invite to client.
+                  Send live self-booking link to client via WhatsApp.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsQuickDispatchOpen(false)}
-                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition"
+                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Client Name *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Priya Sharma"
-                  value={quickClientName}
-                  onChange={(e) => setQuickClientName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Client Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Priya Sharma"
+                    value={quickClientName}
+                    onChange={(e) => setQuickClientName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    WhatsApp Phone
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={quickClientPhone}
+                    onChange={(e) => setQuickClientPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Pre-select Service (Optional)
+                  </label>
+                  <select
+                    value={quickServiceId}
+                    onChange={(e) => setQuickServiceId(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                  >
+                    <option value="">Any Service</option>
+                    {ALL_SALON_SERVICES.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} (₹{s.price})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Pre-select Stylist (Optional)
+                  </label>
+                  <select
+                    value={quickStylistName}
+                    onChange={(e) => setQuickStylistName(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                  >
+                    <option value="all">Client Chooses Stylist</option>
+                    {stylists.map(s => (
+                      <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                        {s.name}{s.status === 'off_duty' ? ' (Absent)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  WhatsApp Phone *
-                </label>
-                <input
-                  type="tel"
-                  placeholder="+91 98765 43210"
-                  value={quickClientPhone}
-                  onChange={(e) => setQuickClientPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Booking Link
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Booking Link Preview
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(getPublicBookingUrl());
+                          showToast('Booking link copied to clipboard!');
+                        } catch {}
+                      }}
+                      className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </button>
+                    <a
+                      href={getPublicBookingUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Open</span>
+                    </a>
+                  </div>
+                </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-400 break-all select-all">
-                  {typeof window !== 'undefined' ? `${window.location.origin}/book/tharo-salon` : 'https://tharo.in/book/tharo-salon'}
+                  {getPublicBookingUrl()}
                 </div>
               </div>
 
@@ -1916,18 +2549,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsQuickDispatchOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    await handleSendBookingLink();
-                    setIsQuickDispatchOpen(false);
-                  }}
+                  onClick={handleSendBookingLink}
                   disabled={isSendingLink}
-                  className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white dark:bg-white dark:text-slate-900 text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                  className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white dark:bg-white dark:text-slate-900 text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
                 >
                   {isSendingLink ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1945,9 +2575,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       {/* ── MODAL 1: NEW SALON APPOINTMENT (Clean, Monochrome, All Services Visible, Live Availability Grid) ── */}
       {isBookingModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header (Clean, professional, zero emojis) */}
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Book Appointment
@@ -1965,9 +2595,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveBooking} className="p-4 space-y-4 text-xs">
+            <form onSubmit={handleSaveBooking} className="p-4 space-y-4 text-xs overflow-y-auto">
               {/* Client Info */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Client Name *
@@ -2051,9 +2681,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
                 >
-                  {SALON_STYLISTS.map(s => (
-                    <option key={s.id} value={s.name}>
-                      {s.name} ({s.specialty})
+                  {stylists.map(s => (
+                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                      {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
                     </option>
                   ))}
                 </select>
@@ -2069,8 +2699,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const today = new Date().toISOString().split('T')[0];
-                        setBookingForm({ ...bookingForm, date: today });
+                        setBookingForm({ ...bookingForm, date: toLocalIsoDate(new Date()) });
                       }}
                       className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900"
                     >
@@ -2081,7 +2710,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       onClick={() => {
                         const tmrw = new Date();
                         tmrw.setDate(tmrw.getDate() + 1);
-                        setBookingForm({ ...bookingForm, date: tmrw.toISOString().split('T')[0] });
+                        setBookingForm({ ...bookingForm, date: toLocalIsoDate(tmrw) });
                       }}
                       className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900"
                     >
@@ -2199,8 +2828,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       {/* ── MODAL 2: APPOINTMENT DETAILS ── */}
       {selectedAppointment && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-mono font-bold text-slate-500 uppercase">
                   Appointment Details
@@ -2218,7 +2847,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             </div>
 
-            <div className="p-4 space-y-3">
+            <div className="p-4 space-y-3 overflow-y-auto">
               {/* Service Info Card */}
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
@@ -2262,7 +2891,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     onChange={e => setAssignStylistVal(e.target.value)}
                     className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
                   >
-                    {SALON_STYLISTS.map(s => (
+                    {stylists.map(s => (
                       <option key={s.id} value={s.name}>
                         {s.name} ({s.specialty})
                       </option>

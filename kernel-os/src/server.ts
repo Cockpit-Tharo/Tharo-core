@@ -883,6 +883,7 @@ app.use((err: any, _req: any, res: any, _next: any) => {
 async function bootstrap() {
   try {
     let mongoUri = MONGO_URI;
+    const isPlaceholderUri = mongoUri.includes('<username>') || mongoUri.includes('cluster0.abcde.mongodb.net');
     const mongooseConnectionOptions: mongoose.ConnectOptions = {
       maxPoolSize: 50,
       minPoolSize: 10,
@@ -892,11 +893,14 @@ async function bootstrap() {
     };
 
     try {
+      if (isPlaceholderUri) {
+        throw new Error('Placeholder MongoDB URI in development');
+      }
       console.log(`[Kernel OS v2.0] Connecting to MongoDB (${mongoUri.includes('mongodb+srv') ? 'Atlas' : 'Local'})...`);
       await mongoose.connect(mongoUri, mongooseConnectionOptions);
       console.log(' [Database] MongoDB connection established.');
     } catch (connectErr: any) {
-      if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI) {
+      if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI || isPlaceholderUri) {
         console.warn(`️ [Database] Could not connect to "${mongoUri}". Spawning embedded dev MongoDB instance...`);
         const { MongoMemoryServer } = await import('mongodb-memory-server');
         const mongod = await MongoMemoryServer.create();

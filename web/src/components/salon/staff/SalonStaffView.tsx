@@ -136,6 +136,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   useEffect(() => {
     loadAllData();
+    const onStaffUpdated = () => fetchStaff();
+    window.addEventListener('salon-staff-updated', onStaffUpdated);
+    return () => window.removeEventListener('salon-staff-updated', onStaffUpdated);
   }, []);
 
   useEffect(() => {
@@ -237,6 +240,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       setIsStaffModalOpen(false);
       await fetchStaff();
       await fetchCommissions(selectedMonth);
+      window.dispatchEvent(new CustomEvent('salon-staff-updated'));
     } catch (err) {
       console.error('Save staff error:', err);
     } finally {
@@ -624,7 +628,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
                           }`}
                         >
-                          {st.status === 'in_chair' ? 'In Chair' : st.status === 'available' ? 'Available' : 'Off Duty'}
+                          {st.status === 'in_chair'
+                            ? 'On Chair'
+                            : st.status === 'available'
+                            ? 'Available'
+                            : st.status === 'break'
+                            ? 'Break'
+                            : 'Absent'}
                         </span>
                       </div>
 

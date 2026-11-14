@@ -182,6 +182,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
   useEffect(() => {
     fetchData();
+    const handleInventorySync = () => fetchData();
+    window.addEventListener('salon-inventory-updated', handleInventorySync);
+    return () => window.removeEventListener('salon-inventory-updated', handleInventorySync);
   }, [tenant]);
 
   // Filtered List

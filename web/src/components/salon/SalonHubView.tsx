@@ -474,6 +474,33 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return item.status === queueFilter;
   });
 
+  const [lowStockProducts, setLowStockProducts] = useState<Array<{
+    _id: string;
+    name: string;
+    category: string;
+    stockLevel: number;
+    lowStockThreshold: number;
+    volume?: string;
+  }>>([]);
+
+  useEffect(() => {
+    const loadDashboardInventoryAlerts = () => {
+      apiClient<{ success: boolean; products: any[] }>('/api/salon/products')
+        .then(res => {
+          if (res?.products) {
+            const low = res.products
+              .filter(p => Number(p.stockLevel ?? 0) <= Number(p.lowStockThreshold ?? 5))
+              .sort((a, b) => Number(a.stockLevel ?? 0) - Number(b.stockLevel ?? 0));
+            setLowStockProducts(low);
+          }
+        })
+        .catch(() => {});
+    };
+    loadDashboardInventoryAlerts();
+    window.addEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
+    return () => window.removeEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
+  }, [tenant?.id]);
+
   // Load saved custom Google Maps URL & stats if present in localStorage
   useEffect(() => {
     try {
@@ -1115,47 +1142,46 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                         <p className="text-[10px] text-slate-500 dark:text-slate-400">Reorder threshold reached</p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
-                      3 Items Low
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                      lowStockProducts.length > 0
+                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    }`}>
+                      {lowStockProducts.length > 0 ? `${lowStockProducts.length} Items Low` : 'All Healthy'}
                     </span>
                   </div>
 
                   <div className="space-y-2 text-xs">
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          L’Oréal Majirel 5.0 (Brown)
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">Salon Treatment Supply</div>
+                    {lowStockProducts.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                        All retail &amp; backbar SKUs are above reorder thresholds.
                       </div>
-                      <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 shrink-0 ml-2">
-                        1 Tube Left
-                      </span>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          MoroccanOil Treatment (100ml)
+                    ) : (
+                      lowStockProducts.slice(0, 3).map(item => (
+                        <div
+                          key={item._id}
+                          onClick={() => onSubTabChange?.('inventory')}
+                          className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between cursor-pointer hover:border-amber-400/50 transition"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[9.5px] text-slate-400">
+                              {item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product'}
+                              {item.volume ? ` • ${item.volume}` : ''}
+                            </div>
+                          </div>
+                          <span className={`text-[10px] font-black shrink-0 ml-2 ${
+                            item.stockLevel === 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}>
+                            {item.stockLevel === 0 ? 'Out of Stock' : `${item.stockLevel} Left`}
+                          </span>
                         </div>
-                        <div className="text-[9.5px] text-slate-400">Retail Serum</div>
-                      </div>
-                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                        2 Left
-                      </span>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white text-[11px] truncate">
-                          Olaplex No. 1 Bond Multiplier
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">Chemical Additive</div>
-                      </div>
-                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0 ml-2">
-                        2 Units Left
-                      </span>
-                    </div>
+                      ))
+                    )}
                   </div>
 
                   <div className="pt-1">
@@ -2009,6 +2035,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonScheduleView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            selectedDate={selectedDate}
+            onDateChange={setSelectedDate}
             onNavigateToChats={onNavigateToChats}
           />
         )}
@@ -2045,7 +2073,15 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonInventoryView
             tenant={tenant}
             isDarkMode={isDarkMode}
-            onNavigateToPOS={() => onSubTabChange?.('pos')}
+            onNavigateToPOS={(product) => {
+              if (product?._id) {
+                try {
+                  sessionStorage.setItem('tharo_salon_pos_preselect_product', product._id);
+                } catch {}
+              }
+              onSubTabChange?.('pos');
+            }}
+            onNavigateToExpenses={() => onSubTabChange?.('expenses')}
           />
         )}
 

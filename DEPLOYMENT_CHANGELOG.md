@@ -952,6 +952,42 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 49. Salon Inventory Ledger, Bulk Batch & Threshold Management, Mobile Multi-Select & Public Client Booking UX
+* **Author / Contributor**: KhushJ-17
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Stock Movement Ledger & Historical Audit (`SalonProduct.ts`, `salonRouter.ts`, `SalonInventoryView.tsx`)**:
+    * Added `stockHistory` array of `ISalonStockMovement` on `SalonProduct` schema to track every stock mutation (`restock`, `deduct`, `audit`, `pos_sale`) with exact timestamp, delta, previous stock, new stock, reason, and reference notes.
+    * Integrated product inspector modal displaying lifetime stock movement history, supplier metadata, barcode, and reorder velocity.
+  * **High-Density Bulk Inventory Management (`SalonInventoryView.tsx`, `salonRouter.ts`)**:
+    * Implemented unified bulk operations modal supporting both **Set Low Stock Limit** and **Set Restock Batch**:
+      * **Low Stock Limit Tab**: High-density 2-row layout with target scope selector (`All`, `Retail`, `Backbar`, `Selected`) and stepper with numeric presets (`2`, `3`, `4`, `5`, `10`).
+      * **Set Restock Batch Tab**: Single-tier compact row combining Restock Batch stepper (`[ − 10 + ] units`), Restock Date (`Keep`, `Set`, `Clear`), and a 3-dot options popover managing Target Scope and Auto Restock Trigger (`Keep`, `Auto`, `Manual`) with persistent multi-selection and dedicated `Done` action.
+    * Added backend bulk PATCH routes: `/products/bulk/threshold` and `/products/bulk/batch` supporting batch updates by category, scope, or explicit product IDs.
+  * **Zero-Collision Mobile Multi-Select Floating Dock (`SalonInventoryView.tsx`)**:
+    * Portaled selection bar directly to `document.body` via `createPortal` to escape CSS transform containing block traps (`#tharo-bento-viewport`), anchoring it at `bottom-[74px] sm:bottom-6`.
+    * Implemented `!isAnyModalActive` gating to automatically unmount the selection bar when dialogs open, completely preventing overlap over bottom modal actions.
+    * Restored signature teal branding (`bg-teal-700 hover:bg-teal-800 text-white`) for the primary **Low Stock Limit** action button.
+  * **Dedicated Salon Public Self-Booking Portal (`SalonPublicBookingPage.tsx`, `book/[slug]/page.tsx`)**:
+    * Built full-fledged client-facing salon booking page under `/book/:slug` with stylist selection, date/time slot picker with conflict prevention, service catalog, and WhatsApp confirmation.
+  * **Real-Time Cross-Module Sync & POS Auto-Deductions (`SalonPOSView.tsx`, `SalonExpensesView.tsx`, `SalonHubView.tsx`)**:
+    * Integrated `salon-inventory-updated` and `salon-staff-updated` custom events so POS invoice creation automatically deducts floor stock and updates inventory counters in real time without page reload.
+    * Linked Supply Expenses navigation directly from inventory tools.
+  * **LAN Mobile Development Configuration (`package.json`)**:
+    * Updated Next.js dev script to `"next dev -H 0.0.0.0"` for seamless local network testing across mobile devices.
+  * **Embedded Database Fallback (`server.ts`)**:
+    * Added graceful fallback to `MongoMemoryServer` when placeholder MongoDB URIs or offline environments are detected in development.
+* **Why it was added**:
+  * Salon managers needed a fast, bulk way to set alert limits and restock batch quantities across retail products and backbar consumables without clicking products individually.
+  * On mobile phones, fixed floating action bars were trapped inside scaled parent containers and hovered in the middle of the screen or blocked modal confirmation buttons.
+  * Clients needed a dedicated web booking link to self-schedule salon appointments without manual staff entry.
+* **Decision Rationale**:
+  * Using `createPortal(..., document.body)` with `!isAnyModalActive` ensures modal footers are never obstructed by background floating action bars.
+  * Condensing Restock Batch and Date side-by-side with secondary options inside a 3-dot popover preserves over 120px of vertical space, ensuring product preview checklists remain visible on small screens.
+  * Emitting native DOM custom events provides zero-overhead, multi-tab real-time state synchronization without requiring external WebSocket infrastructure for intra-client updates.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

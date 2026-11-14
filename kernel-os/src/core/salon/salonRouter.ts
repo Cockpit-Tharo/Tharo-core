@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import systemLogService from '../logging/systemLogService';
 import SalonService from '../../models/salon/SalonService';
 import SalonClient from '../../models/salon/SalonClient';
@@ -11,6 +12,11 @@ import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
+import Customer from '../messaging/Customer';
+import Message from '../messaging/Message';
+import Tenant from '../tenant/Tenant';
+import { broadcastRealtimeEvent } from '../events/pusherService';
+import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 
 const router = Router();
 
@@ -848,6 +854,9 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
  * Seed initial salon retail products if empty
  */
 const seedProductsIfEmpty = async (tenantId: string) => {
+  const existingCount = await SalonProduct.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+  if (existingCount > 0) return;
+
   const initialProducts = [
     {
       tenantId,
@@ -1581,6 +1590,325 @@ const seedAppointmentsIfEmpty = async (tenantId: string) => {
 };
 
 /**
+ * GET /api/salon/public/info
+ * Public endpoint for self-booking page (/book/tharo-salon): returns services, stylists, and booked slots.
+ */
+router.get('/public/info', async (req: Request, res: Response) => {
+  try {
+    const slug = ((req.query.slug as string) || 'tharo-salon').trim();
+    const headerTenant = (req.headers['x-tenant-id'] as string) || '';
+    const tenantDoc = headerTenant
+      ? (mongoose.Types.ObjectId.isValid(headerTenant) ? await Tenant.findById(headerTenant).lean() : await Tenant.findOne({ slug: headerTenant }).lean())
+      : (await Tenant.findOne({ slug }).lean()) || (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+    const tenantId = headerTenant || (tenantDoc ? (tenantDoc as any)._id.toString() : 'tharo-demo');
+    const tenantCandidates = Array.from(new Set([tenantId, 'tharo-demo']));
+
+    await seedStaffIfEmpty(tenantId);
+
+    const servicesCount = await SalonService.countDocuments({ tenantId: { $in: tenantCandidates }, isActive: true });
+    if (servicesCount === 0) {
+      await SalonService.insertMany(DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId })));
+    }
+
+    const [services, staff, appointments] = await Promise.all([
+      SalonService.find({ tenantId: { $in: tenantCandidates }, isActive: true }).sort({ category: 1, name: 1 }).lean(),
+      SalonStaff.find({ tenantId: { $in: tenantCandidates }, isActive: true }).sort({ name: 1 }).lean(),
+      (async () => {
+        const dateQuery = (req.query.date as string) || '';
+        const filter: any = { tenantId: { $in: tenantCandidates }, status: { $ne: 'cancelled' } };
+        if (dateQuery) {
+          const startOfDay = new Date(`${dateQuery}T00:00:00`);
+          const endOfDay = new Date(`${dateQuery}T23:59:59.999`);
+          if (!Number.isNaN(startOfDay.getTime())) {
+            filter.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
+          }
+        }
+        return SalonAppointment.find(filter)
+          .select('stylistName scheduledTime durationMinutes status')
+          .lean();
+      })()
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      salon: {
+        slug,
+        name: (tenantDoc as any)?.name || 'Tharo Salon & Spa',
+        workingHours: 'Mon - Sun: 08:00 AM - 08:00 PM',
+        services,
+        stylists: staff,
+        bookedSlots: appointments
+      }
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /public/info error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/public/book
+ * Public endpoint for self-booking link (/book/tharo-salon). Creates a real SalonAppointment.
+ */
+router.post('/public/book', async (req: Request, res: Response) => {
+  try {
+    const {
+      slug,
+      clientName,
+      clientPhone,
+      serviceId,
+      serviceName,
+      stylistName,
+      price,
+      durationMinutes,
+      date,
+      timeStr,
+      notes
+    } = req.body;
+
+    if (!clientName?.trim() || !clientPhone?.trim() || !serviceName?.trim() || !stylistName?.trim() || !date || !timeStr) {
+      return res.status(400).json({
+        success: false,
+        error: 'Client name, phone, service, stylist, date, and time slot are required.'
+      });
+    }
+
+    const headerTenant = (req.headers['x-tenant-id'] as string) || '';
+    const tenantDoc = headerTenant
+      ? (mongoose.Types.ObjectId.isValid(headerTenant) ? await Tenant.findById(headerTenant).lean() : await Tenant.findOne({ slug: headerTenant }).lean())
+      : (slug ? await Tenant.findOne({ slug }).lean() : null) || (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+    const tenantId = headerTenant || (tenantDoc ? (tenantDoc as any)._id.toString() : 'tharo-demo');
+
+    let cleanPhone = String(clientPhone).replace(/[^0-9+]/g, '').trim();
+    if (!cleanPhone.startsWith('+')) {
+      cleanPhone = cleanPhone.startsWith('91') && cleanPhone.length === 12
+        ? `+${cleanPhone}`
+        : `+91${cleanPhone.replace(/^0+/, '')}`;
+    }
+
+    const staffMember: any = await SalonStaff.findOne({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      name: stylistName.trim(),
+      isActive: true
+    }).lean();
+
+    if (staffMember && staffMember.status === 'off_duty') {
+      return res.status(409).json({
+        success: false,
+        error: `${stylistName} is currently marked Absent / Off Duty. Please select another stylist.`
+      });
+    }
+
+    const [hh, mm] = String(timeStr).split(':').map(Number);
+    const scheduledTime = new Date(`${date}T00:00:00`);
+    scheduledTime.setHours(hh || 10, mm || 0, 0, 0);
+
+    const dur = Number(durationMinutes) || 45;
+    const reqStartMin = (hh || 10) * 60 + (mm || 0);
+    const reqEndMin = reqStartMin + dur;
+
+    const dayStart = new Date(`${date}T00:00:00`);
+    const dayEnd = new Date(`${date}T23:59:59.999`);
+    const existingAppts = await SalonAppointment.find({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      stylistName: stylistName.trim(),
+      status: { $ne: 'cancelled' },
+      scheduledTime: { $gte: dayStart, $lte: dayEnd }
+    }).lean();
+
+    const conflict = existingAppts.find((a: any) => {
+      const d = new Date(a.scheduledTime);
+      const aStart = d.getHours() * 60 + d.getMinutes();
+      const aEnd = aStart + (a.durationMinutes || 45);
+      return reqStartMin < aEnd && reqEndMin > aStart;
+    });
+
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        error: `${stylistName} already has a booking around ${timeStr}. Please choose another slot.`
+      });
+    }
+
+    const appointment = await SalonAppointment.create({
+      tenantId: getTenantId(req) || tenantId,
+      clientName: clientName.trim(),
+      clientPhone: cleanPhone,
+      serviceId: serviceId || `srv_${Date.now()}`,
+      serviceName: serviceName.trim(),
+      stylistId: staffMember?._id?.toString() || stylistName.trim(),
+      stylistName: stylistName.trim(),
+      chairNumber: staffMember?.chairNumber || 'Floor Chair',
+      scheduledTime,
+      durationMinutes: dur,
+      price: Number(price) || 0,
+      status: 'confirmed',
+      notes: notes ? String(notes).trim() : undefined
+    });
+
+    // Ensure SalonClient CRM entry exists
+    try {
+      const existingClient = await SalonClient.findOne({ phone: cleanPhone, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+      if (!existingClient) {
+        await SalonClient.create({
+          tenantId: getTenantId(req) || tenantId,
+          name: clientName.trim(),
+          phone: cleanPhone,
+          segment: 'New',
+          membershipTier: 'None',
+          preferredStylist: stylistName.trim(),
+          tags: ['Online Booking']
+        });
+      }
+    } catch (clientErr) {
+      console.warn('[SalonRouter] Public book SalonClient upsert warning:', clientErr);
+    }
+
+    try {
+      await broadcastRealtimeEvent(tenantId, 'appointment:created', { appointment });
+    } catch {
+      // Realtime optional
+    }
+
+    return res.status(201).json({ success: true, appointment });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /public/book error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/appointments/send-booking-link
+ * Generates & dispatches the Salon self-booking link to a client via WhatsApp CRM / SmartInterceptor.
+ */
+router.post('/appointments/send-booking-link', async (req: Request, res: Response) => {
+  try {
+    const headerTenant = getTenantId(req);
+    const {
+      clientName,
+      clientPhone,
+      salonSlug,
+      serviceId,
+      serviceName,
+      stylistName,
+      date
+    } = req.body;
+
+    if (!clientPhone || String(clientPhone).trim().length < 8) {
+      return res.status(400).json({ success: false, error: 'Valid WhatsApp phone number is required.' });
+    }
+
+    let cleanPhone = String(clientPhone).replace(/[^0-9+]/g, '').trim();
+    if (!cleanPhone.startsWith('+')) {
+      cleanPhone = cleanPhone.startsWith('91') && cleanPhone.length === 12
+        ? `+${cleanPhone}`
+        : `+91${cleanPhone.replace(/^0+/, '')}`;
+    }
+
+    const slug = (salonSlug && String(salonSlug).trim()) || 'tharo-salon';
+    const baseUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || req.headers.origin || 'http://localhost:3000';
+    const params = new URLSearchParams();
+    if (serviceId) params.set('serviceId', String(serviceId));
+    if (serviceName) params.set('service', String(serviceName));
+    if (stylistName && stylistName !== 'all') params.set('stylist', String(stylistName));
+    if (date) params.set('date', String(date));
+    const queryStr = params.toString();
+    const bookingUrl = `${baseUrl}/book/${slug}${queryStr ? `?${queryStr}` : ''}`;
+
+    const name = clientName && String(clientName).trim() ? String(clientName).trim() : 'Valued Client';
+    const messageText = `Hello ${name}, thank you for choosing our salon! Please use this link to choose your service, stylist, and preferred time slot:\n\n${bookingUrl}\n\nYour appointment will be confirmed immediately.`;
+
+    let dispatchedViaSmart = false;
+    let wamid = `wamid.salon_booking_${Date.now()}`;
+
+    const tenantDoc = mongoose.Types.ObjectId.isValid(headerTenant)
+      ? await Tenant.findById(headerTenant).lean()
+      : (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+
+    if (tenantDoc) {
+      const mongoTenantId = (tenantDoc as any)._id.toString();
+      try {
+        let customer = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone });
+        if (!customer) {
+          customer = await Customer.create({
+            tenantId: new mongoose.Types.ObjectId(mongoTenantId),
+            name,
+            phone: cleanPhone,
+            tags: ['salon_client', 'link_sent'],
+            chatStatus: 'open',
+            leadStage: 'new_inquiry',
+            lastInteraction: new Date(),
+            slaBreached: false,
+            optOut: false,
+            isDeleted: false
+          });
+        } else {
+          if (name !== 'Valued Client' && (!customer.name || customer.name === customer.phone)) {
+            customer.name = name;
+          }
+          if (!customer.tags.includes('link_sent')) {
+            customer.tags.push('link_sent');
+          }
+          customer.lastInteraction = new Date();
+          await customer.save();
+        }
+
+        try {
+          const smartResult = await sendWhatsAppSmartMessage({
+            tenantId: mongoTenantId,
+            customerId: customer._id.toString(),
+            customText: messageText,
+            senderRole: 'agent'
+          });
+          if (smartResult?.wamid) {
+            wamid = smartResult.wamid;
+            dispatchedViaSmart = true;
+          }
+        } catch (smartErr: any) {
+          console.warn('[SalonRouter] SmartInterceptor notice:', smartErr.message);
+        }
+
+        if (!dispatchedViaSmart) {
+          const savedMsg = await Message.create({
+            tenantId: new mongoose.Types.ObjectId(mongoTenantId),
+            customerId: customer._id,
+            senderType: 'agent',
+            direction: 'outbound',
+            messageType: 'text',
+            status: 'sent',
+            content: messageText,
+            whatsappMessageId: wamid
+          });
+
+          customer.lastMessageSentAt = new Date();
+          customer.lastInteraction = new Date();
+          await customer.save();
+
+          await broadcastRealtimeEvent(mongoTenantId, 'message:new', {
+            customer: { id: customer._id, name: customer.name, phone: customer.phone },
+            message: savedMsg
+          });
+        }
+      } catch (crmErr) {
+        console.warn('[SalonRouter] Send booking link CRM log warning:', crmErr);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      bookingUrl,
+      cleanPhone,
+      wamid,
+      dispatchedViaSmart,
+      message: `Booking link sent to ${name} (${cleanPhone})`
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /appointments/send-booking-link error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * GET /api/salon/stylists
  * Return list of active stylists on duty with station assignments.
  */
@@ -1620,11 +1948,14 @@ router.get('/appointments', async (req: Request, res: Response) => {
     let filter: any = { tenantId };
 
     if (dateQuery) {
-      const startOfDay = new Date(dateQuery);
+      const isIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(dateQuery);
+      const startOfDay = isIsoDate ? new Date(`${dateQuery}T00:00:00`) : new Date(dateQuery);
       startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(dateQuery);
+      const endOfDay = isIsoDate ? new Date(`${dateQuery}T23:59:59.999`) : new Date(dateQuery);
       endOfDay.setHours(23, 59, 59, 999);
-      filter.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
+      if (!Number.isNaN(startOfDay.getTime())) {
+        filter.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
+      }
     }
 
     const appointments = await SalonAppointment.find(filter).sort({ scheduledTime: 1 });
@@ -1695,6 +2026,10 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     const tenantId = getTenantId(req);
     const { status, stylistName, stylistId, chairNumber } = req.body;
 
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    }
+
     const updateFields: any = {};
     if (status) updateFields.status = status;
     if (stylistName) updateFields.stylistName = stylistName;
@@ -1754,6 +2089,9 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
 router.delete('/appointments/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    }
     await SalonAppointment.findOneAndDelete({ _id: req.params.id, tenantId });
     return res.status(200).json({ success: true, message: 'Appointment removed.' });
   } catch (err: any) {
@@ -1852,6 +2190,51 @@ router.post('/staff', async (req: Request, res: Response) => {
 });
 
 /**
+ * PATCH /api/salon/staff/status
+ * Update a stylist's live floor status ('available' | 'in_chair' | 'break' | 'off_duty') from Schedule or Staff views.
+ */
+router.patch('/staff/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { staffId, name, stylistName, status } = req.body;
+    const allowedStatuses = ['available', 'in_chair', 'break', 'off_duty'];
+
+    if (!status || !allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, error: 'Valid status (available | in_chair | break | off_duty) is required.' });
+    }
+
+    const tenantCandidates = Array.from(new Set([tenantId, 'tharo-demo']));
+    let updated = null;
+
+    if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
+      updated = await SalonStaff.findOneAndUpdate(
+        { _id: staffId, tenantId: { $in: tenantCandidates } },
+        { $set: { status } },
+        { new: true }
+      );
+    }
+
+    const targetName = (name || stylistName || '').trim();
+    if (!updated && targetName) {
+      updated = await SalonStaff.findOneAndUpdate(
+        { name: targetName, tenantId: { $in: tenantCandidates } },
+        { $set: { status } },
+        { new: true }
+      );
+    }
+
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
+
+    return res.status(200).json({ success: true, staff: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PATCH /staff/status error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * PUT /api/salon/staff/:id
  * Update an existing staff member.
  */
@@ -1859,7 +2242,7 @@ router.put('/staff/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const updated = await SalonStaff.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
+      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
       { $set: req.body },
       { new: true }
     );
@@ -2135,7 +2518,9 @@ router.get('/products', async (req: Request, res: Response) => {
 
     let products = await SalonProduct.find(filter).sort({ name: 1 });
 
-    if (stockStatus === 'low_stock') {
+    if (stockStatus === 'critical') {
+      products = products.filter((p: any) => p.stockLevel <= p.lowStockThreshold);
+    } else if (stockStatus === 'low_stock') {
       products = products.filter((p: any) => p.stockLevel <= p.lowStockThreshold && p.stockLevel > 0);
     } else if (stockStatus === 'out_of_stock') {
       products = products.filter((p: any) => p.stockLevel === 0);
@@ -2209,6 +2594,121 @@ router.get('/inventory/stats', async (req: Request, res: Response) => {
 });
 
 /**
+ * Automatically replenishes a product if autoRestockEnabled is true
+ * and stockLevel is at or below lowStockThreshold.
+ */
+/**
+ * Automatically replenishes a product if eligible by stock threshold OR scheduled date.
+ * Stock threshold: autoRestockEnabled is true and stockLevel <= lowStockThreshold.
+ * Scheduled date: autoRestockDate is set and <= now.
+ */
+const applyAutoRestockIfEligible = async (product: any, triggerContext: string): Promise<number> => {
+  if (!product || (Number(product.autoRestockQuantity) || 0) <= 0) return 0;
+
+  const now = new Date();
+  const isThresholdEligible = Boolean(product.autoRestockEnabled) && product.stockLevel <= product.lowStockThreshold;
+  const isDateEligible = product.autoRestockDate && new Date(product.autoRestockDate) <= now;
+
+  if (isThresholdEligible || isDateEligible) {
+    const autoQty = Math.max(1, Number(product.autoRestockQuantity) || 5);
+    const preStock = product.stockLevel || 0;
+    const newStock = preStock + autoQty;
+    const hist = Array.isArray(product.stockHistory) ? product.stockHistory : [];
+
+    let reasonText = `Auto-Replenish (+${autoQty}): Stock reached threshold (${preStock} <= ${product.lowStockThreshold})`;
+    if (isDateEligible) {
+      const scheduledIso = new Date(product.autoRestockDate).toISOString().split('T')[0];
+      reasonText = `Auto-Replenish (+${autoQty}): Scheduled date restock (${scheduledIso})`;
+
+      // Advance recurring interval or clear one-time date
+      if (product.autoRestockInterval === 'weekly') {
+        const next = new Date(product.autoRestockDate);
+        next.setDate(next.getDate() + 7);
+        product.autoRestockDate = next;
+      } else if (product.autoRestockInterval === 'biweekly') {
+        const next = new Date(product.autoRestockDate);
+        next.setDate(next.getDate() + 14);
+        product.autoRestockDate = next;
+      } else if (product.autoRestockInterval === 'monthly') {
+        const next = new Date(product.autoRestockDate);
+        next.setMonth(next.getMonth() + 1);
+        product.autoRestockDate = next;
+      } else {
+        product.autoRestockDate = null;
+      }
+    }
+
+    product.stockLevel = newStock;
+    product.stockHistory = [
+      ...hist,
+      {
+        date: new Date(),
+        type: 'restock',
+        delta: autoQty,
+        previousStock: preStock,
+        newStock,
+        reason: reasonText,
+        notes: triggerContext
+      }
+    ].slice(-25);
+    await product.save();
+    return autoQty;
+  }
+  return 0;
+};
+
+/**
+ * POST /api/salon/inventory/auto-restock
+ * Evaluates all active products eligible by threshold OR scheduled restock date.
+ */
+router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const now = new Date();
+    const products = await SalonProduct.find({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      isActive: true,
+      autoRestockQuantity: { $gt: 0 },
+      $or: [
+        { autoRestockEnabled: true },
+        { autoRestockDate: { $ne: null, $lte: now } }
+      ]
+    });
+
+    const replenished: Array<{ id: string; name: string; sku: string; added: number; stock: number; reason?: string }> = [];
+
+    for (const p of products) {
+      const isThreshold = p.autoRestockEnabled && p.stockLevel <= p.lowStockThreshold;
+      const isDate = p.autoRestockDate && new Date(p.autoRestockDate) <= now;
+
+      if (isThreshold || isDate) {
+        const added = await applyAutoRestockIfEligible(p, 'Manual 1-Click Auto-Restock Trigger');
+        if (added > 0) {
+          replenished.push({
+            id: p._id.toString(),
+            name: p.name,
+            sku: p.sku,
+            added,
+            stock: p.stockLevel,
+            reason: isDate ? 'Scheduled Date' : 'Low Stock Threshold'
+          });
+        }
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Auto-restock complete. Replenished ${replenished.length} product(s).`,
+      count: replenished.length,
+      replenished
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /inventory/auto-restock error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/salon/products
  * Add a new product to inventory.
  */
@@ -2221,31 +2721,71 @@ router.post('/products', async (req: Request, res: Response) => {
       category,
       brand,
       volume,
+      supplierName,
       stockLevel,
       lowStockThreshold,
       price,
       costPrice,
       commissionRate,
-      description
+      description,
+      autoRestockEnabled,
+      autoRestockQuantity,
+      autoRestockDate,
+      autoRestockInterval
     } = req.body;
 
-    if (!name || price === undefined) {
-      return res.status(400).json({ success: false, error: 'Product name and price are required.' });
+    const trimmedName = String(name || '').trim();
+    const isBackbar = category === 'Professional_Supply';
+    if (!trimmedName || (!isBackbar && price === undefined)) {
+      return res.status(400).json({ success: false, error: 'Product name and selling price are required.' });
     }
+
+    const normalizedSku = String(sku || `SKU-${Date.now().toString().slice(-6)}`).trim();
+    const escapedSku = normalizedSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const duplicateSku = await SalonProduct.findOne({
+      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      isActive: true,
+      sku: { $regex: `^${escapedSku}$`, $options: 'i' }
+    });
+    if (duplicateSku) {
+      return res.status(409).json({
+        success: false,
+        error: `SKU "${normalizedSku}" already exists on "${duplicateSku.name}".`
+      });
+    }
+
+    const initialStock = stockLevel !== undefined ? Math.max(0, Number(stockLevel) || 0) : 20;
+    const initialHistory = initialStock > 0
+      ? [{
+          date: new Date(),
+          type: 'restock',
+          delta: initialStock,
+          previousStock: 0,
+          newStock: initialStock,
+          reason: 'Opening Stock / SKU Created',
+          notes: supplierName ? `Supplier: ${String(supplierName).trim()}` : undefined
+        }]
+      : [];
 
     const newProd = await SalonProduct.create({
       tenantId,
-      name,
-      sku: sku || `SKU-${Date.now().toString().slice(-6)}`,
+      name: trimmedName,
+      sku: normalizedSku,
       category: category || 'Retail',
-      brand: brand || 'Tharo Professional',
-      volume: volume || '250ml',
-      stockLevel: stockLevel !== undefined ? Number(stockLevel) : 20,
-      lowStockThreshold: lowStockThreshold !== undefined ? Number(lowStockThreshold) : 5,
-      price: Number(price),
-      costPrice: costPrice !== undefined ? Number(costPrice) : 0,
-      commissionRate: commissionRate !== undefined ? Number(commissionRate) : 10,
-      description,
+      brand: brand ? String(brand).trim() : 'Tharo Professional',
+      volume: volume ? String(volume).trim() : '250ml',
+      supplierName: supplierName ? String(supplierName).trim() : '',
+      stockLevel: initialStock,
+      lowStockThreshold: lowStockThreshold !== undefined ? Math.max(0, Number(lowStockThreshold) || 0) : 5,
+      price: Math.max(0, Number(price) || 0),
+      costPrice: costPrice !== undefined ? Math.max(0, Number(costPrice) || 0) : 0,
+      commissionRate: commissionRate !== undefined ? Math.min(100, Math.max(0, Number(commissionRate) || 0)) : (isBackbar ? 0 : 10),
+      description: description ? String(description).trim() : '',
+      autoRestockEnabled: Boolean(autoRestockEnabled),
+      autoRestockQuantity: autoRestockQuantity !== undefined ? Math.max(1, Number(autoRestockQuantity) || 10) : 10,
+      autoRestockDate: autoRestockDate ? new Date(autoRestockDate) : null,
+      autoRestockInterval: ['weekly', 'biweekly', 'monthly'].includes(autoRestockInterval) ? autoRestockInterval : 'none',
+      stockHistory: initialHistory,
       isActive: true
     });
 
@@ -2264,10 +2804,70 @@ router.put('/products/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
-    const updateData = req.body;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+    const existing = await SalonProduct.findOne({
+      _id: id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
 
-    // Filter out tenantId for safety
+    const updateData: Record<string, any> = { ...req.body };
+    delete updateData._id;
     delete updateData.tenantId;
+    delete updateData.stockHistory;
+    delete updateData.isActive;
+
+    if (updateData.name !== undefined) updateData.name = String(updateData.name).trim();
+    if (updateData.sku !== undefined) updateData.sku = String(updateData.sku).trim();
+    if (updateData.brand !== undefined) updateData.brand = String(updateData.brand).trim();
+    if (updateData.volume !== undefined) updateData.volume = String(updateData.volume).trim();
+    if (updateData.supplierName !== undefined) updateData.supplierName = String(updateData.supplierName).trim();
+    if (updateData.price !== undefined) updateData.price = Math.max(0, Number(updateData.price) || 0);
+    if (updateData.costPrice !== undefined) updateData.costPrice = Math.max(0, Number(updateData.costPrice) || 0);
+    if (updateData.lowStockThreshold !== undefined) {
+      updateData.lowStockThreshold = Math.max(0, Number(updateData.lowStockThreshold) || 0);
+    }
+    if (updateData.commissionRate !== undefined) {
+      updateData.commissionRate = Math.min(100, Math.max(0, Number(updateData.commissionRate) || 0));
+    }
+    if (updateData.autoRestockEnabled !== undefined) {
+      updateData.autoRestockEnabled = Boolean(updateData.autoRestockEnabled);
+    }
+    if (updateData.autoRestockQuantity !== undefined) {
+      updateData.autoRestockQuantity = Math.max(1, Number(updateData.autoRestockQuantity) || 10);
+    }
+    if (updateData.autoRestockDate !== undefined) {
+      updateData.autoRestockDate = updateData.autoRestockDate ? new Date(updateData.autoRestockDate) : null;
+    }
+    if (updateData.autoRestockInterval !== undefined) {
+      updateData.autoRestockInterval = ['weekly', 'biweekly', 'monthly'].includes(updateData.autoRestockInterval)
+        ? updateData.autoRestockInterval
+        : 'none';
+    }
+
+    if (updateData.stockLevel !== undefined) {
+      const nextStock = Math.max(0, Number(updateData.stockLevel) || 0);
+      const prevStock = existing.stockLevel || 0;
+      updateData.stockLevel = nextStock;
+      if (nextStock !== prevStock) {
+        const hist = Array.isArray(existing.stockHistory) ? existing.stockHistory : [];
+        updateData.stockHistory = [
+          ...hist,
+          {
+            date: new Date(),
+            type: 'audit',
+            delta: nextStock - prevStock,
+            previousStock: prevStock,
+            newStock: nextStock,
+            reason: 'SKU Edit Stock Update'
+          }
+        ].slice(-25);
+      }
+    }
 
     const updated = await SalonProduct.findOneAndUpdate(
       { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
@@ -2287,14 +2887,51 @@ router.put('/products/:id', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/products/:id/history
+ * Fetch stock movement history for a product.
+ */
+router.get('/products/:id/history', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+
+    const product = await SalonProduct.findOne({
+      _id: id,
+      tenantId: { $in: [tenantId, 'tharo-demo'] }
+    })
+      .select('name sku stockLevel stockHistory supplierName brand volume autoRestockDate autoRestockInterval autoRestockEnabled autoRestockQuantity lowStockThreshold')
+      .lean();
+
+    if (!product) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+
+    const history = Array.isArray((product as any).stockHistory)
+      ? [...(product as any).stockHistory].reverse()
+      : [];
+
+    return res.status(200).json({ success: true, product, history });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /products/:id/history error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * PATCH /api/salon/products/:id/stock
- * Adjust product stock level (increment, decrement, or set exact value).
+ * Adjust product stock level (increment, decrement, or set exact value), log stock movement, and optionally record a restock expense.
  */
 router.patch('/products/:id/stock', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
-    const { delta, newStockLevel, reason, notes } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
+    const { delta, newStockLevel, reason, notes, recordExpense, supplierName, unitCost, paymentMethod } = req.body;
 
     const product = await SalonProduct.findOne({
       _id: id,
@@ -2305,20 +2942,64 @@ router.patch('/products/:id/stock', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
 
-    let calculatedStock = product.stockLevel;
-    if (newStockLevel !== undefined) {
+    const previousStock = product.stockLevel || 0;
+    let calculatedStock = previousStock;
+    if (newStockLevel !== undefined && !Number.isNaN(Number(newStockLevel))) {
       calculatedStock = Math.max(0, Number(newStockLevel));
-    } else if (delta !== undefined) {
-      calculatedStock = Math.max(0, product.stockLevel + Number(delta));
+    } else if (delta !== undefined && !Number.isNaN(Number(delta))) {
+      calculatedStock = Math.max(0, previousStock + Number(delta));
     }
 
+    const actualDelta = calculatedStock - previousStock;
+    const movementType: 'restock' | 'deduct' | 'audit' =
+      newStockLevel !== undefined ? 'audit' : actualDelta >= 0 ? 'restock' : 'deduct';
+
+    const movement = {
+      date: new Date(),
+      type: movementType,
+      delta: actualDelta,
+      previousStock,
+      newStock: calculatedStock,
+      reason: String(reason || (actualDelta >= 0 ? 'Restock' : 'Manual Adjustment')).trim(),
+      notes: notes ? String(notes).trim() : undefined
+    };
+
+    const existingHistory = Array.isArray(product.stockHistory) ? product.stockHistory : [];
+    product.stockHistory = [...existingHistory, movement].slice(-25);
+    if (supplierName && String(supplierName).trim()) {
+      product.supplierName = String(supplierName).trim();
+    }
     product.stockLevel = calculatedStock;
     await product.save();
+
+    let createdExpense = null;
+    if (recordExpense && actualDelta > 0) {
+      const effectiveCost = unitCost !== undefined ? Number(unitCost) : Number(product.costPrice || 0);
+      const totalExpenseAmount = Math.max(0, actualDelta * effectiveCost);
+      if (totalExpenseAmount > 0) {
+        const expCount = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+        createdExpense = await SalonExpense.create({
+          tenantId,
+          expenseId: `EXP-SLN-${(expCount + 1001).toString()}`,
+          title: `Restock: ${product.name} (+${actualDelta} units)`,
+          category: 'Salon Supplies & Products',
+          amount: totalExpenseAmount,
+          paymentMethod: paymentMethod || 'bank_transfer',
+          paidTo: (supplierName || product.supplierName || product.brand || 'Wholesale Vendor').trim(),
+          invoiceRefNumber: notes ? String(notes).trim() : product.sku,
+          expenseDate: new Date(),
+          status: 'paid',
+          notes: `Auto-logged from Inventory restock (${product.sku} @ ₹${effectiveCost}/unit).`
+        });
+      }
+    }
 
     return res.status(200).json({
       success: true,
       product,
-      message: `Stock updated to ${calculatedStock} (${reason || 'Adjustment'})`
+      movement,
+      expense: createdExpense,
+      message: `Stock updated to ${calculatedStock} (${movement.reason})`
     });
   } catch (err: any) {
     console.error('[SalonRouter] PATCH /products/:id/stock error:', err);
@@ -2334,6 +3015,9 @@ router.delete('/products/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
+    }
 
     const deactivated = await SalonProduct.findOneAndUpdate(
       { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
@@ -2447,13 +3131,37 @@ router.post('/invoices', async (req: Request, res: Response) => {
       whatsappReceiptSent: false
     });
 
-    // 1. Deduct inventory stock for purchased retail products
+    // 1. Deduct inventory stock for purchased retail products (clamped >= 0, logged in stockHistory)
     for (const item of lineItems) {
-      if (item.itemType === 'product' && item.itemId) {
-        await SalonProduct.findOneAndUpdate(
-          { _id: item.itemId, tenantId },
-          { $inc: { stockLevel: -Math.max(1, item.quantity || 1) } }
-        );
+      if (item.itemType === 'product' && item.itemId && mongoose.Types.ObjectId.isValid(item.itemId)) {
+        const prod = await SalonProduct.findOne({
+          _id: item.itemId,
+          tenantId: { $in: [tenantId, 'tharo-demo'] }
+        });
+        if (prod) {
+          const prevStock = prod.stockLevel || 0;
+          const deductQty = Math.max(1, Number(item.quantity) || 1);
+          const nextStock = Math.max(0, prevStock - deductQty);
+          const actualDelta = nextStock - prevStock;
+          const hist = Array.isArray(prod.stockHistory) ? prod.stockHistory : [];
+          prod.stockHistory = [
+            ...hist,
+            {
+              date: new Date(),
+              type: 'pos_sale',
+              delta: actualDelta,
+              previousStock: prevStock,
+              newStock: nextStock,
+              reason: `POS Checkout (${invoiceId})`,
+              notes: clientName ? `Client: ${clientName}` : undefined
+            }
+          ].slice(-25);
+          prod.stockLevel = nextStock;
+          await prod.save();
+
+          // Auto-replenish if stock reached low-stock threshold
+          await applyAutoRestockIfEligible(prod, `POS Checkout (${invoiceId})`);
+        }
       }
     }
 

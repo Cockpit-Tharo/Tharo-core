@@ -610,6 +610,7 @@ function HomeContent() {
 
         {/* Main Bento View Shell with Depth-of-Field Rack Focus Entrance */}
         <main 
+          id="tharo-bento-viewport"
           key={activeTab}
           className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/70 dark:border-slate-800/80 shadow-bento ${
             isDarkMode ? 'bg-[#0f172a]' : 'bg-white'

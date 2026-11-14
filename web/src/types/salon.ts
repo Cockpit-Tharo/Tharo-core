@@ -173,20 +173,37 @@ export interface SalonCommissionReport {
   items: SalonCommissionItem[];
 }
 
+export interface SalonStockMovement {
+  date: string;
+  type: 'restock' | 'deduct' | 'audit' | 'pos_sale';
+  delta: number;
+  previousStock: number;
+  newStock: number;
+  reason: string;
+  notes?: string;
+}
+
 export interface SalonProduct {
   _id: string;
   tenantId: string;
   name: string;
   sku: string;
+  barcode?: string;
   category: 'Retail' | 'Professional_Supply';
   brand?: string;
   volume?: string;
+  supplierName?: string;
   stockLevel: number;
   lowStockThreshold: number;
   price: number;
   costPrice: number;
   commissionRate?: number;
   description?: string;
+  autoRestockEnabled?: boolean;
+  autoRestockQuantity?: number;
+  autoRestockDate?: string | null;
+  autoRestockInterval?: 'none' | 'weekly' | 'biweekly' | 'monthly';
+  stockHistory?: SalonStockMovement[];
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;

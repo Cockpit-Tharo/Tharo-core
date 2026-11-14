@@ -117,6 +117,18 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       }
       if (prodData && prodData.products && prodData.products.length > 0) {
         setProducts(prodData.products);
+        try {
+          const preselectId = sessionStorage.getItem('tharo_salon_pos_preselect_product');
+          if (preselectId) {
+            sessionStorage.removeItem('tharo_salon_pos_preselect_product');
+            const targetProd = prodData.products.find(p => p._id === preselectId);
+            if (targetProd && targetProd.stockLevel > 0) {
+              setCatalogTab('products');
+              handleAddToCart(targetProd, 'product', stData?.staff || staffList);
+              showNotification(`Loaded "${targetProd.name}" into POS Cart`);
+            }
+          }
+        } catch {}
       }
       if (cliData && cliData.clients && cliData.clients.length > 0) {
         setClients(cliData.clients);
@@ -133,6 +145,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   useEffect(() => {
     loadPOSData();
+    const handleInventorySync = () => {
+      apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
+        .then(d => d?.success && d.products && setProducts(d.products))
+        .catch(() => {});
+    };
+    window.addEventListener('salon-inventory-updated', handleInventorySync);
+    return () => window.removeEventListener('salon-inventory-updated', handleInventorySync);
   }, []);
 
   // Filter Catalog Items
@@ -149,14 +168,34 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     if (catalogTab === 'services') return [];
     return products.filter(
       p =>
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.brand && p.brand.toLowerCase().includes(searchQuery.toLowerCase()))
+        p.category === 'Retail' &&
+        (p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          p.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (p.brand && p.brand.toLowerCase().includes(searchQuery.toLowerCase())))
     );
   }, [products, catalogTab, searchQuery]);
 
   // Cart Operations
-  const handleAddToCart = (item: SalonService | SalonProduct, itemType: 'service' | 'product') => {
+  const handleAddToCart = (
+    item: SalonService | SalonProduct,
+    itemType: 'service' | 'product',
+    staffOverride?: SalonStaff[]
+  ) => {
+    if (itemType === 'product') {
+      const prod = item as SalonProduct;
+      if (prod.stockLevel <= 0) {
+        showNotification(`"${prod.name}" is out of stock. Restock in Inventory first.`);
+        return;
+      }
+      const existing = cartItems.find(ci => ci.itemId === prod._id && ci.itemType === 'product');
+      if (existing && existing.quantity >= prod.stockLevel) {
+        showNotification(`Only ${prod.stockLevel} unit(s) of "${prod.name}" available in stock.`);
+        return;
+      }
+    }
+
+    const activeStaff = staffOverride || staffList;
     setCartItems(prev => {
       const existingIdx = prev.findIndex(ci => ci.itemId === item._id && ci.itemType === itemType);
       if (existingIdx >= 0) {
@@ -167,8 +206,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       }
 
       // Default stylist attribution: pick first available stylist
-      const defaultStylist = staffList[0]?.name || 'Rahul M.';
-      const defaultStylistId = staffList[0]?._id;
+      const defaultStylist = activeStaff[0]?.name || 'Rahul M.';
+      const defaultStylistId = activeStaff[0]?._id;
 
       const newItem: SalonCartItem = {
         id: `cart_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -189,6 +228,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   };
 
   const handleUpdateQty = (cartId: string, delta: number) => {
+    const currentItem = cartItems.find(ci => ci.id === cartId);
+    if (currentItem && delta > 0 && currentItem.itemType === 'product') {
+      const prod = products.find(p => p._id === currentItem.itemId);
+      if (prod && currentItem.quantity + delta > prod.stockLevel) {
+        showNotification(`Only ${prod.stockLevel} unit(s) of "${prod.name}" available in stock.`);
+        return;
+      }
+    }
     setCartItems(prev => {
       return prev
         .map(ci => {
@@ -320,10 +367,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         setAppliedCoupon(null);
         setCustomDiscountValue(0);
         showNotification(`Bill #${data.invoice.invoiceId} generated successfully!`);
-        // Refresh products to show updated stock
+        // Refresh products & broadcast inventory sync so Inventory tab reflects deductions
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
           .then(d => d.success && setProducts(d.products))
           .catch(() => {});
+        if (payload.lineItems.some((li: any) => li.itemType === 'product')) {
+          window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
+        }
       }
     } catch (err) {
       console.error('POS Checkout error:', err);
@@ -519,11 +569,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {/* Render Products */}
               {filteredProducts.map(prod => {
                 const inCart = cartItems.find(ci => ci.itemId === prod._id && ci.itemType === 'product');
+                const isOutOfStock = prod.stockLevel <= 0;
                 return (
                   <div
                     key={`prod_${prod._id}`}
                     onClick={() => handleAddToCart(prod, 'product')}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group"
+                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs transition flex flex-col justify-between space-y-2.5 relative group ${
+                      isOutOfStock
+                        ? 'opacity-60 cursor-not-allowed'
+                        : 'hover:border-teal-500/40 hover:shadow-sm cursor-pointer'
+                    }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1.5 mb-1.5">
