@@ -33,6 +33,8 @@ interface NotificationDrawerProps {
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onClearAll: () => void;
+  onDismissNotification?: (id: string) => void;
+  onDismissStack?: (ids: string[]) => void;
   onSelectCustomer?: (customerPhoneOrId: string) => void;
   onTestNotification: () => void;
   isDarkMode?: boolean;
@@ -59,6 +61,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onMarkAsRead,
   onMarkAllAsRead,
   onClearAll,
+  onDismissNotification,
+  onDismissStack,
   onSelectCustomer,
   onTestNotification,
   isDarkMode
@@ -234,16 +238,24 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     scrollContainerRef.current?.scrollBy({ top: 160, behavior: 'smooth' });
   };
 
-  // Dismiss a single notification
+  // Dismiss / Clear a single notification
   const handleDismissNotification = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    onMarkAsRead(id);
+    if (onDismissNotification) {
+      onDismissNotification(id);
+    } else {
+      onMarkAsRead(id);
+    }
   };
 
-  // Dismiss all notifications in a stack
+  // Dismiss / Clear all notifications in a stack
   const handleDismissStack = (e: React.MouseEvent, group: NotificationStackGroup) => {
     e.stopPropagation();
-    group.items.forEach((item) => onMarkAsRead(item.id));
+    if (onDismissStack) {
+      onDismissStack(group.items.map((item) => item.id));
+    } else {
+      group.items.forEach((item) => onMarkAsRead(item.id));
+    }
   };
 
   if (!shouldRender) return null;
@@ -254,6 +266,20 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       <div
         className="fixed inset-0 z-40 bg-transparent transition-opacity"
         onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* ── AMBIENT FULL-BLEED GAUSSIAN BLUR FIELD (Zero hardware clipping seams, uniform diffusion) ── */}
+      <div
+        className={`fixed inset-0 z-45 pointer-events-none transition-opacity duration-300 ${isSlidingIn ? 'opacity-100' : 'opacity-0'
+          }`}
+        style={{
+          backdropFilter: 'blur(36px)',
+          WebkitBackdropFilter: 'blur(36px)',
+          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.40)' : 'rgba(255, 255, 255, 0.45)',
+          WebkitMaskImage: 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 280px, rgba(0,0,0,0.45) 420px, rgba(0,0,0,0.10) 520px, transparent 620px)',
+          maskImage: 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 280px, rgba(0,0,0,0.45) 420px, rgba(0,0,0,0.10) 520px, transparent 620px)',
+        }}
         aria-hidden="true"
       />
 
@@ -420,10 +446,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             </div>
           )}
 
-          {/* Scrollable Area for Stacks: 95px ultra-generous transparent buffer so shadows never hit the clipping boundary */}
+          {/* Scrollable Area for Stacks: 95px ultra-generous transparent buffer & deep bottom padding so shadows never hit boundaries */}
           <div
             ref={scrollContainerRef}
-            className="overflow-y-auto space-y-4 max-h-[72vh] px-6 sm:px-20 py-4 scrollbar-none"
+            className="overflow-y-auto space-y-4 max-h-[78vh] px-6 sm:px-20 pt-2 pb-24 sm:pb-32 scrollbar-none"
           >
             {stackedGroups.length === 0 ? (
               /* Empty State Liquid Glass Box */
@@ -471,23 +497,25 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <div
                             key={item.id}
                             onClick={() => onMarkAsRead(item.id)}
-                            className={`relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
+                            className={`group/card relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out cursor-pointer hover:-translate-y-0.5 active:translate-y-0 border-white/60 dark:border-white/10 ${isDarkMode
                               ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/92 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_32px_-2px_rgba(0,0,0,0.6),0_24px_52px_-4px_rgba(0,0,0,0.75),0_44px_88px_-8px_rgba(0,0,0,0.9)]'
                               : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]'
                               }`}
                           >
-                            {/* Card Header: Upper Left Cross (X) Sign + App Info + Timestamp */}
+                            {/* Curved Corner Dismiss (X) Pill: Appears on hover over the card */}
+                            <button
+                              type="button"
+                              onClick={(e) => handleDismissNotification(e, item.id)}
+                              className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/card:opacity-100 scale-90 group-hover/card:scale-100 border border-white/40 active:scale-90"
+                              title="Clear notification"
+                              aria-label="Clear notification"
+                            >
+                              <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                            </button>
+
+                            {/* Card Header: App Info + Timestamp */}
                             <div className="flex items-center justify-between pb-1 text-[10px]">
                               <div className="flex items-center gap-1.5">
-                                {/* Individual Cross Sign (X) in Left Upper Corner */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDismissNotification(e, item.id)}
-                                  className="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200/80 dark:bg-white/15 text-slate-400 hover:bg-rose-500 hover:text-white transition-all cursor-pointer shadow-2xs mr-0.5 shrink-0"
-                                  title="Dismiss notification"
-                                >
-                                  <X className="w-2.5 h-2.5" />
-                                </button>
                                 <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
                                   {getIconForType(item.type)}
                                 </div>
@@ -577,18 +605,20 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                             : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]'
                             }`}
                         >
-                          {/* Card Header: Upper Left Cross Sign (X) + App Info + Timestamp */}
+                          {/* Curved Corner Dismiss (X) Pill: Appears on hover over stack to clear */}
+                          <button
+                            type="button"
+                            onClick={(e) => hasMultiple ? handleDismissStack(e, group) : handleDismissNotification(e, topItem.id)}
+                            className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/stack:opacity-100 scale-90 group-hover/stack:scale-100 border border-white/40 active:scale-90"
+                            title={hasMultiple ? "Clear all notifications in stack" : "Clear notification"}
+                            aria-label="Clear notification stack"
+                          >
+                            <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                          </button>
+
+                          {/* Card Header: App Info + Timestamp */}
                           <div className="flex items-center justify-between pb-1 text-[10px]">
                             <div className="flex items-center gap-1.5">
-                              {/* Individual Cross Sign in Left Upper Corner */}
-                              <button
-                                type="button"
-                                onClick={(e) => hasMultiple ? handleDismissStack(e, group) : handleDismissNotification(e, topItem.id)}
-                                className="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200/80 dark:bg-white/15 text-slate-400 hover:bg-rose-500 hover:text-white transition-all cursor-pointer shadow-2xs mr-0.5 shrink-0"
-                                title={hasMultiple ? 'Dismiss stack' : 'Dismiss notification'}
-                              >
-                                <X className="w-2.5 h-2.5" />
-                              </button>
                               <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
                                 {getIconForType(topItem.type)}
                               </div>

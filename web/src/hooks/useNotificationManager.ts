@@ -237,6 +237,15 @@ export function useNotificationManager() {
     setNotifications([]);
   }, []);
 
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const dismissNotifications = useCallback((ids: string[]) => {
+    const set = new Set(ids);
+    setNotifications((prev) => prev.filter((n) => !set.has(n.id)));
+  }, []);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return {
@@ -250,6 +259,8 @@ export function useNotificationManager() {
     markAsRead,
     markAllAsRead,
     clearAll,
+    dismissNotification,
+    dismissNotifications,
     playChime: playSyntheticChime
   };
 }

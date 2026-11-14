@@ -986,6 +986,8 @@ function HomeContent() {
           onMarkAsRead={notificationManager.markAsRead}
           onMarkAllAsRead={notificationManager.markAllAsRead}
           onClearAll={notificationManager.clearAll}
+          onDismissNotification={notificationManager.dismissNotification}
+          onDismissStack={notificationManager.dismissNotifications}
           onSelectCustomer={(_idOrPhone) => {
             setActiveTab('chats');
           }}

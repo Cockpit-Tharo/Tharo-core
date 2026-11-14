@@ -1457,6 +1457,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Providing 95px of transparent runway gives complete optical cushion against any browser clipping, while 64px Gaussian blur (`backdrop-blur-3xl`) delivers authentic Apple macOS Sequoia frosted glass aesthetics.
 
+### 68. Ambient Gaussian Blur Field, Expanded Bottom Runway, & Curved Corner Hover Dismiss Button
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 November 2026
+* **What was added**:
+  * **Ambient Full-Bleed Gaussian Blur Layer (`fixed inset-0 z-45 pointer-events-none`)**:
+    * Added a full-bleed ambient frosted glass field spanning the entire screen with `backdrop-filter: blur(36px)` and horizontal linear gradient mask (`linear-gradient(to left, ...)`).
+    * Bypasses Chromium RenderLayer quad clipping boundaries so underlying workspace text softly blurs and fades seamlessly with zero visible vertical seams or hard split lines.
+    * Allows Notification Center header, pills, filter badges, and stacked cards to float with high visual contrast and crisp legibility.
+  * **Expanded Scroll Container Bottom Runway (`pt-2 pb-24 sm:pb-32 max-h-[78vh]`)**:
+    * Increased bottom padding from standard padding to `pb-24 sm:pb-32` (96px–128px of transparent bottom clearance).
+    * Eliminates bottom container boundary truncation of ambient drop shadows on the lowest notification card.
+  * **Curved Corner Hover Dismiss (X) Pill with State Purging**:
+    * Relocated notification dismiss button from inside the card header row to `absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full` directly pinned over the top-left curved corner.
+    * Added smooth hover transition (`opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100`).
+    * Connected dismiss action to `dismissNotification(id)` and `dismissNotifications(ids)` in `useNotificationManager.ts` to actively purge dismissed cards/stacks from state rather than merely marking them as read.
+  * **Production Compilation**:
+    * `npx tsc --noEmit` and `npm run build` compiled cleanly in 95ms with 0 errors.
+* **Why it was added**:
+  * User requested:
+    1. An ambient Gaussian blur spread across the notification center so pills and cards are highlighted cleanly against the transparent workspace background without concentration hot-spots.
+    2. Extending bottom container clearance so drop shadows on the bottom stack are completely unconstrained.
+    3. Moving the (X) dismiss button directly to the curved corner of cards/stacks, revealing on hover, with dismissal behavior that clears/purges items rather than marking as read.
+* **Decision Rationale**:
+  * Full-bleed `fixed inset-0` with `pointer-events-none` prevents any GPU clipping seams while keeping the underlying workspace 100% interactable outside the notification envelope. Dedicated dismissal functions cleanly separate "mark as read" from "clear from center".
+
 ---
 
 ## Pre-Deployment Verification Protocol
