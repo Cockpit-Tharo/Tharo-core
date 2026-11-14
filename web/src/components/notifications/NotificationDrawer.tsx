@@ -285,23 +285,23 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── AMBIENT GAUSSIAN BLUR FIELD (Variable center between pills and stack, fading out smoothly on all sides) ── */}
+      {/* ── AMBIENT GAUSSIAN BLUR FIELD (Even spread across entire notification center column, fading out smoothly to the left) ── */}
       <div
         className={`fixed inset-0 z-45 pointer-events-none transition-opacity duration-300 ${isSlidingIn ? 'opacity-100' : 'opacity-0'
           }`}
         style={{
-          backdropFilter: 'blur(36px)',
-          WebkitBackdropFilter: 'blur(36px)',
-          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.50)' : 'rgba(255, 255, 255, 0.60)',
-          WebkitMaskImage: 'radial-gradient(ellipse 260px 480px at calc(100% - 195px) 320px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0.4) 80%, transparent 100%)',
-          maskImage: 'radial-gradient(ellipse 260px 480px at calc(100% - 195px) 320px, rgba(0,0,0,1) 0%, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0.4) 80%, transparent 100%)',
+          backdropFilter: 'blur(40px)',
+          WebkitBackdropFilter: 'blur(40px)',
+          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.70)' : 'rgba(255, 255, 255, 0.75)',
+          WebkitMaskImage: 'radial-gradient(ellipse 460px 88% at right 48%, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 65%, rgba(0,0,0,0.35) 86%, transparent 100%)',
+          maskImage: 'radial-gradient(ellipse 460px 88% at right 48%, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 65%, rgba(0,0,0,0.35) 86%, transparent 100%)',
         }}
         aria-hidden="true"
       />
 
       {/* ── FLOATING NOTIFICATION CENTER (Right-anchored with minimal but comfortable gap) ── */}
       <div
-        className={`fixed top-14 sm:top-16 right-2 sm:right-3.5 z-50 w-full sm:w-[380px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
+        className={`fixed top-14 sm:top-16 right-2 sm:right-3.5 z-50 w-full sm:w-[410px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
           ? 'translate-x-0 opacity-100'
           : 'translate-x-[115%] opacity-0'
           }`}
@@ -465,13 +465,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           {/* Scrollable Area for Stacks: Transparent buffer & deep bottom runway */}
           <div
             ref={scrollContainerRef}
-            className="overflow-y-auto space-y-4 max-h-[78vh] px-2 sm:px-3 pt-2 pb-24 sm:pb-32 scrollbar-none"
+            className="overflow-y-auto space-y-4 max-h-[78vh] px-3.5 sm:px-4 pt-2 pb-28 sm:pb-36 scrollbar-none"
           >
             {stackedGroups.length === 0 ? (
               /* Empty State Liquid Glass Box */
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`pointer-events-auto w-full max-w-[370px] ml-auto mr-1 rounded-2xl p-6 border shadow-lg backdrop-blur-3xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
+                className={`pointer-events-auto w-full max-w-[360px] ml-auto mr-1.5 rounded-2xl p-6 border shadow-lg backdrop-blur-3xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
                   ? 'bg-[#151e28]/85 border-white/10 text-slate-300'
                   : 'bg-white/85 border-white/70 text-slate-600'
                   }`}
@@ -491,7 +491,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 const topItem = group.items[0];
 
                 return (
-                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[370px] ml-auto mr-1">
+                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[360px] ml-auto mr-1.5">
                     {/* Day / Time Label Header with Show Less Pill (Per User Request) */}
                     <div className="px-1.5 pb-1 flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none">
                       <span>{group.dayLabel}</span>
@@ -526,7 +526,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                             <button
                               type="button"
                               onClick={(e) => handleDismissNotification(e, item.id)}
-                              className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/card:opacity-100 scale-90 group-hover/card:scale-100 border border-white/40 active:scale-90"
+                              className="absolute -top-2 -left-2 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-900/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-lg transition-all duration-200 cursor-pointer opacity-0 group-hover/card:opacity-100 scale-90 group-hover/card:scale-100 border border-white/60 active:scale-90"
                               title="Clear notification"
                               aria-label="Clear notification"
                             >
@@ -633,7 +633,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <button
                             type="button"
                             onClick={(e) => hasMultiple ? handleDismissStack(e, group) : handleDismissNotification(e, topItem.id)}
-                            className="absolute -top-2.5 -left-2.5 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-800/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-md transition-all duration-200 cursor-pointer opacity-0 group-hover/deck:opacity-100 scale-90 group-hover/deck:scale-100 border border-white/40 active:scale-90"
+                            className="absolute -top-2 -left-2 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-900/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-lg transition-all duration-200 cursor-pointer opacity-0 group-hover/deck:opacity-100 scale-90 group-hover/deck:scale-100 border border-white/60 active:scale-90"
                             title={hasMultiple ? "Clear all notifications in stack" : "Clear notification"}
                             aria-label="Clear notification stack"
                           >

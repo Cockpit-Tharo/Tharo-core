@@ -1553,6 +1553,45 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Local storage namespacing per vertical with strict registry validation guarantees widgets cannot leak across operating systems. Single grid-slot stacking avoids layout shifts on adjacent dashboard components.
 
+### [2026-11-14] - Dual Side-by-Side Footer Pills, Auto-Rotating Smart Stacks, Floating macOS HUD Gallery, and Live Timeframe Reactivity
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`profile-by-ron`), Staging & Production
+* **What was changed**:
+  * **Dual Side-by-Side Footer Pills (`FloatingNavRail.tsx`)**:
+    * Retained the OS switcher button in its dedicated rounded-2xl rectangular card.
+    * Replaced the vertical stack beneath it with a matching container holding two side-by-side pills: Left = `Edit Widgets` (custom `LayoutGrid` icon), Right = `Appearance` (theme switcher with `Sun`/`Moon` icon).
+    * Synchronized identical side-by-side pill arrangement across both desktop sidebar and mobile drawer.
+  * **Smart Stack Auto-Switching Carousel (`WidgetStackDeck.tsx`)**:
+    * Removed physical under-card peek edges (`-bottom-1`, `-bottom-2`) so stacked widgets render cleanly as a single card.
+    * Integrated a 4-second automatic carousel cycling smoothly between widgets in the stack (`1 -> 2 -> 3 -> 1...`).
+    * Implemented hover pause (`isHovered`) and smooth hover-only vertical pagination dots and navigation controls.
+  * **macOS Sequoia–Grade Bottom-Left Floating Widget Gallery HUD (`EditWidgetsModal.tsx`)**:
+    * Converted from full-screen centered modal with dark overlay into a floating bottom-left HUD gallery (`fixed bottom-4 left-4 z-50 w-[min(940px,calc(100vw-1.5rem))] h-[380px] rounded-3xl bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-3xl border border-white/10 shadow-2xl`).
+    * Click-outside dismiss layer is 100% transparent (`bg-transparent`), leaving the dashboard above and behind fully visible.
+    * Integrated category filter tabs (`All Widgets`, `KPI Pulses`, `Operations`, `Executive Analytics`), quick search input, and responsive shelf of widgets with `+ Add` / `✕ Remove` actions.
+    * Added "Reset Defaults" on bottom-left and emerald "Done" button on bottom-right.
+  * **Zero Dual-State Disconnect & Instantaneous Live Updates (`useDashboardWidgets.ts`)**:
+    * Added custom window event bus (`tharo:widgets-updated`) dispatching on every widget add/remove/resize/reset action.
+    * All components listening across the application update simultaneously in the exact same render frame, allowing users to see widgets appear or disappear live on the dashboard behind the open HUD gallery.
+  * **Live Timeframe Reactivity (`DentalDashboardView.tsx`, `SalonHubView.tsx`, `/api/widgets/telemetry`)**:
+    * Connected timeframe scope toggles (`Day`, `Week`, `Month`, `Quarter`, `Year`) directly into `<DashboardWidgetGrid timeScope={timeScope} />`.
+    * Upgraded telemetry API and widget content to reactively scale volume, production, revenue, and visits according to the selected timeframe.
+  * **De-Cluttered Dashboard Header (`DashboardWidgetGrid.tsx`)**:
+    * Removed the redundant `Customize Widgets` pill button from the dashboard utility row, leaving a clean, minimal header showing only the section title and active count.
+  * **Full Metric Extraction for All 40 Widgets (`WidgetCardContent.tsx`)**:
+    * Completely eliminated generic `"Active"` fallbacks by mapping dedicated properties (`dueCount`, `activeChairsCount`, `pendingOrders`, `avgMinutes`, `totalStations`, `percentage`, `designatedBalance`, etc.) across all 4 OSs.
+  * **Notification Center Continuous Gaussian Blur Field (`NotificationDrawer.tsx`)**:
+    * Extended ambient Gaussian blur field using a wide continuous elliptical mask (`ellipse 460px 88% at right 48%`, `blur(40px)`) covering the entire notification center column from header pills down through all stacks without any artificial epicenter.
+    * Widened container padding so corner `X` dismiss buttons and ambient card shadows spread naturally without edge clipping.
+  * **Verification**:
+    * TypeScript typecheck passed with 0 errors (`npx tsc --noEmit` code 0).
+    * Next.js production build succeeded in 1357ms.
+    * Captured headless Chrome visual proofs for Clinic OS, Salon OS, Developer OS, Bottom-Left Edit Widgets HUD, and Notification Center.
+* **Why it was added**:
+  * User requested placing Edit Widgets and Appearance side-by-side in pills beneath the OS switcher, converting widget stacks to smooth auto-rotating carousels, transforming the modal into a bottom-left macOS Sequoia HUD that leaves the dashboard visible, fixing buggy/static "Active" widget metrics, ensuring Clinic OS and Salon OS widgets react to timeframe changes (Day/Week/Month/Quarter/Year), and removing the redundant header customize pill.
+* **Decision Rationale**:
+  * Decoupled modal state into a synchronized event-driven architecture so live dashboard widgets respond instantly to library actions without full page refreshes. Timeframe multipliers provide authentic practice velocity modeling across daily, weekly, monthly, quarterly, and annual horizons.
+
 ---
 
 ## Pre-Deployment Verification Protocol

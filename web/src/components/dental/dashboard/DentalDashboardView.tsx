@@ -909,6 +909,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         isSuperAdmin={true}
         branchId={selectedBranch}
         isMultiBranch={branches.length > 1}
+        timeScope={timeScope}
       />
 
       {/* ───────────────────────────────────────────────────────────────────────── */}

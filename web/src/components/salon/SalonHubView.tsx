@@ -737,6 +737,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             <DashboardWidgetGrid
               vertical="salon"
               isSuperAdmin={true}
+              timeScope={timeScope}
             />
 
             {/* ── 1. REAL-TIME FLOOR & RECEPTION OPERATIONS ── */}

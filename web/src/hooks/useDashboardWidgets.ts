@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import {
   WIDGET_REGISTRY,
@@ -15,13 +15,15 @@ interface UseDashboardWidgetsProps {
   isSuperAdmin?: boolean;
   branchId?: string;
   isMultiBranch?: boolean;
+  timeScope?: string;
 }
 
 export function useDashboardWidgets({
   vertical,
   isSuperAdmin = false,
   branchId,
-  isMultiBranch = false
+  isMultiBranch = false,
+  timeScope = 'week'
 }: UseDashboardWidgetsProps) {
   const storageKey = `tharo_widgets_v2_${vertical}`;
 
@@ -29,50 +31,85 @@ export function useDashboardWidgets({
   const [telemetry, setTelemetry] = useState<Record<string, any>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
+  const isInternalUpdateRef = useRef(false);
 
-  // 1. Load layout from localStorage or fall back to defaults
-  useEffect(() => {
+  // 1. Helper to load layout from localStorage or fall back to defaults
+  const loadWidgetsFromStorage = useCallback(() => {
     try {
       if (typeof window !== 'undefined') {
         const stored = localStorage.getItem(storageKey);
         if (stored) {
           const parsed: UserWidgetConfig[] = JSON.parse(stored);
-          // Validate that the stored widgets exist in WIDGET_REGISTRY and belong strictly to this vertical
-          const valid = parsed.filter(w => !!WIDGET_REGISTRY[w.id] && WIDGET_REGISTRY[w.id].vertical === vertical);
+          const valid = parsed.filter(
+            (w) => !!WIDGET_REGISTRY[w.id] && WIDGET_REGISTRY[w.id].vertical === vertical
+          );
           if (valid.length > 0) {
-            setWidgets(valid);
-            setIsInitialized(true);
-            return;
+            return valid;
           }
         }
       }
     } catch (e) {
       console.warn('[useDashboardWidgets] Failed to read from localStorage:', e);
     }
-
-    // Default Fallback
-    const defaults = getDefaultWidgetsForVertical(vertical, isSuperAdmin);
-    setWidgets(defaults);
-    setIsInitialized(true);
+    return getDefaultWidgetsForVertical(vertical, isSuperAdmin);
   }, [vertical, isSuperAdmin, storageKey]);
 
-  // 2. Persist to localStorage whenever widgets layout changes
+  // Initial load
   useEffect(() => {
-    if (!isInitialized) return;
-    try {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(storageKey, JSON.stringify(widgets));
-      }
-    } catch (e) {
-      console.warn('[useDashboardWidgets] Failed to save to localStorage:', e);
-    }
-  }, [widgets, isInitialized, storageKey]);
+    const initial = loadWidgetsFromStorage();
+    setWidgets(initial);
+    setIsInitialized(true);
+  }, [loadWidgetsFromStorage]);
 
-  // 3. Batch Telemetry Fetcher
+  // Listen to cross-component widget update events (synchronizes modal HUD and visible dashboard simultaneously)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleWidgetsUpdated = (e: Event) => {
+      if (isInternalUpdateRef.current) return;
+      const customEvent = e as CustomEvent<{ vertical: IndustryVerticalId }>;
+      if (!customEvent.detail || customEvent.detail.vertical === vertical) {
+        const fresh = loadWidgetsFromStorage();
+        setWidgets(fresh);
+      }
+    };
+
+    window.addEventListener('tharo:widgets-updated', handleWidgetsUpdated);
+    window.addEventListener('storage', handleWidgetsUpdated);
+
+    return () => {
+      window.removeEventListener('tharo:widgets-updated', handleWidgetsUpdated);
+      window.removeEventListener('storage', handleWidgetsUpdated);
+    };
+  }, [vertical, loadWidgetsFromStorage]);
+
+  // Helper to persist and broadcast changes simultaneously
+  const persistAndBroadcast = useCallback(
+    (newWidgets: UserWidgetConfig[]) => {
+      setWidgets(newWidgets);
+      try {
+        if (typeof window !== 'undefined') {
+          isInternalUpdateRef.current = true;
+          localStorage.setItem(storageKey, JSON.stringify(newWidgets));
+          window.dispatchEvent(
+            new CustomEvent('tharo:widgets-updated', { detail: { vertical } })
+          );
+          setTimeout(() => {
+            isInternalUpdateRef.current = false;
+          }, 50);
+        }
+      } catch (e) {
+        console.warn('[useDashboardWidgets] Failed to save/broadcast:', e);
+      }
+    },
+    [storageKey, vertical]
+  );
+
+  // 2. Batch Telemetry Fetcher
   const fetchTelemetry = useCallback(async () => {
     if (!widgets.length) return;
     try {
-      const widgetIds = widgets.map(w => w.id);
+      const widgetIds = widgets.map((w) => w.id);
       const res = await fetch('/api/widgets/telemetry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -80,7 +117,8 @@ export function useDashboardWidgets({
           vertical,
           branchId,
           isSuperAdmin,
-          widgetIds
+          widgetIds,
+          timeScope
         })
       });
 
@@ -95,120 +133,153 @@ export function useDashboardWidgets({
     } finally {
       setIsLoading(false);
     }
-  }, [vertical, branchId, isSuperAdmin, widgets]);
+  }, [vertical, branchId, isSuperAdmin, widgets, timeScope]);
 
+  // Fetch telemetry on init or when timeScope / widgets change
   useEffect(() => {
     if (isInitialized) {
       fetchTelemetry();
     }
+  }, [isInitialized, fetchTelemetry, timeScope]);
+
+  // 15-Second Heartbeat Refresh for Real-Time Telemetry
+  useEffect(() => {
+    if (!isInitialized) return;
+    const interval = setInterval(() => {
+      fetchTelemetry();
+    }, 15000);
+    return () => clearInterval(interval);
   }, [isInitialized, fetchTelemetry]);
 
-  // 4. Widget Action: Add Widget
-  const addWidget = useCallback((widgetId: string, size?: WidgetSize) => {
-    const def = WIDGET_REGISTRY[widgetId];
-    if (!def) return;
+  // 3. Widget Action: Add Widget
+  const addWidget = useCallback(
+    (widgetId: string, size?: WidgetSize) => {
+      const def = WIDGET_REGISTRY[widgetId];
+      if (!def) return;
 
-    setWidgets(prev => {
-      if (prev.some(w => w.id === widgetId)) return prev; // Avoid duplicate
-      return [
-        ...prev,
-        {
-          id: widgetId,
-          size: size || def.defaultSize
+      setWidgets((prev) => {
+        if (prev.some((w) => w.id === widgetId)) return prev;
+        const updated = [
+          ...prev,
+          {
+            id: widgetId,
+            size: size || def.defaultSize
+          }
+        ];
+        persistAndBroadcast(updated);
+        return updated;
+      });
+    },
+    [persistAndBroadcast]
+  );
+
+  // 4. Widget Action: Remove Widget
+  const removeWidget = useCallback(
+    (widgetId: string) => {
+      setWidgets((prev) => {
+        const target = prev.find((w) => w.id === widgetId);
+        const filtered = prev.filter((w) => w.id !== widgetId);
+        let updated = filtered;
+
+        if (target?.stackId) {
+          const remainingInStack = filtered.filter((w) => w.stackId === target.stackId);
+          if (remainingInStack.length === 1) {
+            updated = filtered.map((w) =>
+              w.stackId === target.stackId
+                ? { ...w, stackId: undefined, stackOrder: undefined }
+                : w
+            );
+          }
         }
-      ];
-    });
-  }, []);
+        persistAndBroadcast(updated);
+        return updated;
+      });
+    },
+    [persistAndBroadcast]
+  );
 
-  // 5. Widget Action: Remove Widget
-  const removeWidget = useCallback((widgetId: string) => {
-    setWidgets(prev => {
-      const target = prev.find(w => w.id === widgetId);
-      // If part of a stack, handle stack cleanup
-      const filtered = prev.filter(w => w.id !== widgetId);
-      if (target?.stackId) {
-        const remainingInStack = filtered.filter(w => w.stackId === target.stackId);
-        if (remainingInStack.length === 1) {
-          // Dissolve stack if only 1 remains
-          return filtered.map(w => w.stackId === target.stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w);
-        }
-      }
-      return filtered;
-    });
-  }, []);
-
-  // 6. Widget Action: Set Widget Size (sm | md | lg)
-  const setWidgetSize = useCallback((widgetId: string, newSize: WidgetSize) => {
-    setWidgets(prev =>
-      prev.map(w => {
-        if (w.id === widgetId) {
-          // If part of stack, update the stack members to match size for uniform grid fit
-          if (w.stackId) {
+  // 5. Widget Action: Set Widget Size (sm | md | lg)
+  const setWidgetSize = useCallback(
+    (widgetId: string, newSize: WidgetSize) => {
+      setWidgets((prev) => {
+        const updated = prev.map((w) => {
+          if (w.id === widgetId) {
             return { ...w, size: newSize };
           }
-          return { ...w, size: newSize };
-        }
-        if (w.stackId && prev.find(item => item.id === widgetId)?.stackId === w.stackId) {
-          return { ...w, size: newSize };
-        }
-        return w;
-      })
-    );
-  }, []);
-
-  // 7. Widget Action: Add to Stack (Apple Smart Stack Grouping)
-  const addToStack = useCallback((sourceWidgetId: string, targetWidgetId: string) => {
-    if (sourceWidgetId === targetWidgetId) return;
-
-    setWidgets(prev => {
-      const source = prev.find(w => w.id === sourceWidgetId);
-      const target = prev.find(w => w.id === targetWidgetId);
-      if (!source || !target) return prev;
-
-      const stackId = target.stackId || `stack_${Date.now()}`;
-      const commonSize = target.size; // Stack inherits target size
-
-      return prev.map(w => {
-        if (w.id === targetWidgetId) {
-          return { ...w, stackId, stackOrder: 0, size: commonSize };
-        }
-        if (w.id === sourceWidgetId) {
-          return { ...w, stackId, stackOrder: 1, size: commonSize };
-        }
-        return w;
+          if (w.stackId && prev.find((item) => item.id === widgetId)?.stackId === w.stackId) {
+            return { ...w, size: newSize };
+          }
+          return w;
+        });
+        persistAndBroadcast(updated);
+        return updated;
       });
-    });
-  }, []);
+    },
+    [persistAndBroadcast]
+  );
 
-  // 8. Widget Action: Remove from Stack
-  const removeFromStack = useCallback((widgetId: string) => {
-    setWidgets(prev => {
-      const target = prev.find(w => w.id === widgetId);
-      if (!target || !target.stackId) return prev;
+  // 6. Widget Action: Add to Stack (Apple Smart Stack Grouping)
+  const addToStack = useCallback(
+    (sourceWidgetId: string, targetWidgetId: string) => {
+      if (sourceWidgetId === targetWidgetId) return;
 
-      const stackId = target.stackId;
-      const filtered = prev.map(w => (w.id === widgetId ? { ...w, stackId: undefined, stackOrder: undefined } : w));
-      const remaining = filtered.filter(w => w.stackId === stackId);
+      setWidgets((prev) => {
+        const source = prev.find((w) => w.id === sourceWidgetId);
+        const target = prev.find((w) => w.id === targetWidgetId);
+        if (!source || !target) return prev;
 
-      if (remaining.length === 1) {
-        return filtered.map(w => (w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w));
-      }
-      return filtered;
-    });
-  }, []);
+        const stackId = target.stackId || `stack_${Date.now()}`;
+        const commonSize = target.size;
 
-  // 9. Reset to Factory Defaults
+        const updated = prev.map((w) => {
+          if (w.id === targetWidgetId) {
+            return { ...w, stackId, stackOrder: 0, size: commonSize };
+          }
+          if (w.id === sourceWidgetId) {
+            return { ...w, stackId, stackOrder: 1, size: commonSize };
+          }
+          return w;
+        });
+        persistAndBroadcast(updated);
+        return updated;
+      });
+    },
+    [persistAndBroadcast]
+  );
+
+  // 7. Widget Action: Remove from Stack
+  const removeFromStack = useCallback(
+    (widgetId: string) => {
+      setWidgets((prev) => {
+        const target = prev.find((w) => w.id === widgetId);
+        if (!target || !target.stackId) return prev;
+
+        const stackId = target.stackId;
+        const filtered = prev.map((w) =>
+          w.id === widgetId ? { ...w, stackId: undefined, stackOrder: undefined } : w
+        );
+        const remaining = filtered.filter((w) => w.stackId === stackId);
+
+        let updated = filtered;
+        if (remaining.length === 1) {
+          updated = filtered.map((w) =>
+            w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w
+          );
+        }
+        persistAndBroadcast(updated);
+        return updated;
+      });
+    },
+    [persistAndBroadcast]
+  );
+
+  // 8. Reset to Factory Defaults
   const resetToDefaults = useCallback(() => {
     const defaults = getDefaultWidgetsForVertical(vertical, isSuperAdmin);
-    setWidgets(defaults);
-    try {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(storageKey, JSON.stringify(defaults));
-      }
-    } catch {}
-  }, [vertical, isSuperAdmin, storageKey]);
+    persistAndBroadcast(defaults);
+  }, [vertical, isSuperAdmin, persistAndBroadcast]);
 
-  // 10. Processed Render Units (Independent Widgets & Stacks)
+  // 9. Processed Render Units (Independent Widgets & Stacks)
   const renderUnits = useMemo(() => {
     const units: Array<{
       type: 'single' | 'stack';
@@ -219,11 +290,13 @@ export function useDashboardWidgets({
 
     const processedStackIds = new Set<string>();
 
-    widgets.forEach(w => {
+    widgets.forEach((w) => {
       if (w.stackId) {
         if (!processedStackIds.has(w.stackId)) {
           processedStackIds.add(w.stackId);
-          const stackItems = widgets.filter(item => item.stackId === w.stackId).sort((a, b) => (a.stackOrder || 0) - (b.stackOrder || 0));
+          const stackItems = widgets
+            .filter((item) => item.stackId === w.stackId)
+            .sort((a, b) => (a.stackOrder || 0) - (b.stackOrder || 0));
           units.push({
             type: 'stack',
             id: w.stackId,

@@ -7,15 +7,15 @@ import { WIDGET_REGISTRY } from './WidgetRegistry';
 import { WidgetWrapper } from './WidgetWrapper';
 import { WidgetCardContent } from './WidgetCardContent';
 import { WidgetStackDeck } from './WidgetStackDeck';
-import { EditWidgetsModal } from './EditWidgetsModal';
 import { StackPickerModal } from './StackPickerModal';
-import { SlidersHorizontal, Plus, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 interface DashboardWidgetGridProps {
   vertical: IndustryVerticalId;
   isSuperAdmin?: boolean;
   branchId?: string;
   isMultiBranch?: boolean;
+  timeScope?: string;
   onOpenUpgradeModal?: () => void;
   isDarkMode?: boolean;
 }
@@ -25,6 +25,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   isSuperAdmin = false,
   branchId,
   isMultiBranch = false,
+  timeScope = 'week',
   onOpenUpgradeModal,
   isDarkMode
 }) => {
@@ -44,15 +45,15 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     vertical,
     isSuperAdmin,
     branchId,
-    isMultiBranch
+    isMultiBranch,
+    timeScope
   });
 
-  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
 
   return (
     <div className="w-full space-y-3 select-none">
-      {/* ── TOP UTILITY ROW: SECTION HEADER + CUSTOMIZE BUTTON ── */}
+      {/* ── TOP UTILITY ROW: CLEAN SECTION TITLE ONLY (NO REDUNDANT CUSTOMIZE BUTTON) ── */}
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -62,34 +63,18 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
             {activeWidgetsCount} Active
           </span>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setIsLibraryOpen(true)}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold text-[#008069] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/60 transition cursor-pointer active:scale-95 shadow-2xs"
-          title="Open Widget Customization Library"
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>Customize Widgets</span>
-        </button>
       </div>
 
       {/* ── RESPONSIVE CSS GRID SLOTS (macOS Grid Footprints) ── */}
       {widgets.length === 0 ? (
         <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-white/5 flex flex-col items-center justify-center text-center">
           <p className="text-xs font-bold text-slate-700 dark:text-slate-300">No Widgets Mounted</p>
-          <p className="text-[11px] text-slate-400 mt-0.5 mb-3">Add predefined modular widgets to build your custom cockpit.</p>
-          <button
-            type="button"
-            onClick={() => setIsLibraryOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#008069] text-white text-xs font-bold hover:bg-[#006e5a] transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Open Widget Library</span>
-          </button>
+          <p className="text-[11px] text-slate-400 mt-0.5 mb-3">
+            Click &ldquo;Edit Widgets&rdquo; in the bottom menu to add modular widgets to your cockpit.
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-start">
           {renderUnits.map((unit) => {
             if (unit.type === 'stack') {
               return (
@@ -101,30 +86,31 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                   onSetSize={setWidgetSize}
                   onRemove={removeWidget}
                   onRemoveFromStack={removeFromStack}
-                  onOpenLibrary={() => setIsLibraryOpen(true)}
                   isDarkMode={isDarkMode}
                 />
               );
             }
 
+            // Single Independent Widget
             const item = unit.items[0];
-            const def = WIDGET_REGISTRY[item.id];
-            if (!def) return null;
+            const definition = WIDGET_REGISTRY[item.id];
+            if (!definition) return null;
+
+            const currentSize = item.size || definition.defaultSize;
 
             return (
               <WidgetWrapper
                 key={item.id}
-                definition={def}
-                size={item.size || def.defaultSize}
+                definition={definition}
+                size={currentSize}
                 onSetSize={(newSize) => setWidgetSize(item.id, newSize)}
                 onRemove={() => removeWidget(item.id)}
                 onAddToStack={() => setStackPickerSourceId(item.id)}
-                onOpenLibrary={() => setIsLibraryOpen(true)}
                 isDarkMode={isDarkMode}
               >
                 <WidgetCardContent
-                  definition={def}
-                  size={item.size || def.defaultSize}
+                  definition={definition}
+                  size={currentSize}
                   data={telemetry[item.id]}
                   isDarkMode={isDarkMode}
                 />
@@ -134,28 +120,19 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
         </div>
       )}
 
-      {/* ── MODALS: LIBRARY CATALOG & STACK PICKER ── */}
-      <EditWidgetsModal
-        isOpen={isLibraryOpen}
-        onClose={() => setIsLibraryOpen(false)}
-        vertical={vertical}
-        activeWidgets={widgets}
-        onAddWidget={addWidget}
-        onRemoveWidget={removeWidget}
-        onResetDefaults={resetToDefaults}
-        isSuperAdmin={isSuperAdmin}
-        isMultiBranch={isMultiBranch}
-        onOpenUpgradeModal={onOpenUpgradeModal}
-        isDarkMode={isDarkMode}
-      />
-
-      <StackPickerModal
-        isOpen={!!stackPickerSourceId}
-        onClose={() => setStackPickerSourceId(null)}
-        sourceWidgetId={stackPickerSourceId}
-        activeWidgets={widgets}
-        onStack={addToStack}
-      />
+      {/* ── STACK PICKER POPUP (For Grouping 2+ Widgets into Apple Smart Stacks) ── */}
+      {stackPickerSourceId && (
+        <StackPickerModal
+          isOpen={!!stackPickerSourceId}
+          sourceWidgetId={stackPickerSourceId}
+          activeWidgets={widgets}
+          onStack={(srcId: string, targetId: string) => {
+            addToStack(srcId, targetId);
+            setStackPickerSourceId(null);
+          }}
+          onClose={() => setStackPickerSourceId(null)}
+        />
+      )}
     </div>
   );
 };

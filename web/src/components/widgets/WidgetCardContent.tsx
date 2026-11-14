@@ -38,6 +38,76 @@ interface WidgetCardContentProps {
   isDarkMode?: boolean;
 }
 
+// Comprehensive metric extractor that guarantees a rich, live display for all 40 widgets
+function extractWidgetPrimaryMetric(d: any, definition: WidgetDefinition): string {
+  if (!d) return '—';
+
+  // Explicit formatted value if provided
+  if (d.formatted) return d.formatted;
+
+  // Financial amounts
+  if (d.amount !== undefined && d.amount !== null) {
+    if (d.amount >= 10000000) {
+      return `₹ ${(d.amount / 10000000).toFixed(2)} Cr`;
+    } else if (d.amount >= 100000) {
+      return `₹ ${(d.amount / 100000).toFixed(2)} L`;
+    }
+    return `₹ ${d.amount.toLocaleString('en-IN')}`;
+  }
+
+  // Common count/metric properties
+  if (d.total !== undefined) return `${d.total} ${d.unit || ''}`.trim();
+  if (d.totalAvailable !== undefined) return `${d.totalAvailable} Avail`;
+  if (d.activeChairsCount !== undefined) return `${d.activeChairsCount} Chairs`;
+  if (d.dueCount !== undefined) return `${d.dueCount} Recalls`;
+  if (d.pendingOrders !== undefined) return `${d.pendingOrders} Orders`;
+  if (d.totalVisits !== undefined) return `${d.totalVisits} Visits`;
+  if (d.scheduledShowings !== undefined) return `${d.scheduledShowings} Showings`;
+  if (d.activeBrokers !== undefined) return `${d.activeBrokers} Brokers`;
+  if (d.pendingSignatures !== undefined) return `${d.pendingSignatures} Pending`;
+  if (d.lowStockCount !== undefined) return `${d.lowStockCount} SKUs`;
+  if (d.totalPayoutsDue !== undefined) return `₹ ${d.totalPayoutsDue.toLocaleString('en-IN')}`;
+  if (d.totalCommissionsDue !== undefined) return `₹ ${d.totalCommissionsDue.toLocaleString('en-IN')}`;
+  if (d.designatedBalance !== undefined) return d.designatedBalance;
+  if (d.tokenedGrossValue !== undefined) return `₹ ${d.tokenedGrossValue}`;
+  if (d.monthlyRecurringRevenue !== undefined) return `₹ ${d.monthlyRecurringRevenue.toLocaleString('en-IN')}`;
+  if (d.percentage !== undefined) return `${d.percentage}%`;
+  if (d.payoutClearancePercent !== undefined) return `${d.payoutClearancePercent}%`;
+  if (d.completionRate !== undefined) return d.completionRate;
+  if (d.conversionRate !== undefined) return d.conversionRate;
+  if (d.utilizationRate !== undefined) return d.utilizationRate;
+  if (d.avgMinutes !== undefined) return `${d.avgMinutes} Mins`;
+  if (d.chairs && Array.isArray(d.chairs)) return `${d.chairs.length} Chairs`;
+  if (d.units && Array.isArray(d.units)) return `${d.units.length} Units`;
+  if (d.deals && Array.isArray(d.deals)) return `${d.deals.length} Deals`;
+  if (d.picks && Array.isArray(d.picks)) return `${d.picks.length} Picks`;
+  if (d.agents && Array.isArray(d.agents)) return `${d.agents.length} Agents`;
+  if (d.branches && Array.isArray(d.branches)) return `${d.branches.length} Branches`;
+  if (d.outlets && Array.isArray(d.outlets)) return `${d.outlets.length} Outlets`;
+  if (d.projects && Array.isArray(d.projects)) return `${d.projects.length} Sites`;
+  if (d.offices && Array.isArray(d.offices)) return `${d.offices.length} Desks`;
+
+  return 'Online';
+}
+
+function extractWidgetSecondaryMetric(d: any): { text: string; positive?: boolean } {
+  if (!d) return { text: 'Optimal' };
+
+  if (d.change) return { text: d.change, positive: !d.change.includes('-') };
+  if (d.onTimeRate) return { text: `On-Time: ${d.onTimeRate}`, positive: true };
+  if (d.absorptionRate) return { text: d.absorptionRate, positive: true };
+  if (d.realizationRate) return { text: `Realized: ${d.realizationRate}`, positive: true };
+  if (d.velocity) return { text: d.velocity, positive: true };
+  if (d.sla) return { text: `SLA: ${d.sla}`, positive: true };
+  if (d.avgSla) return { text: `SLA: ${d.avgSla}`, positive: true };
+  if (d.status) return { text: d.status, positive: true };
+  if (d.occupancyRate) return { text: `Occ: ${d.occupancyRate}`, positive: true };
+  if (d.margin) return { text: `Margin: ${d.margin}`, positive: true };
+  if (d.percentOfGross) return { text: `${d.percentOfGross} Gross`, positive: true };
+
+  return { text: 'Live Telemetry' };
+}
+
 export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   definition,
   size,
@@ -75,8 +145,9 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
     }
   };
 
-  // Safe fallback if data is still loading
   const d = data || {};
+  const primaryMetric = extractWidgetPrimaryMetric(d, definition);
+  const secondaryMetric = extractWidgetSecondaryMetric(d);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 1. SMALL FOOTPRINT (1x1 Compact Apple KPI Pulse)
@@ -95,14 +166,12 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
         <div className="my-auto py-1">
           <div className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
-            {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total} ${d.unit || ''}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
+            {primaryMetric}
           </div>
-          {d.change && (
-            <div className="flex items-center gap-1 mt-1.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
-              <ArrowUpRight className="w-3 h-3" />
-              <span>{d.change}</span>
-            </div>
-          )}
+          <div className="flex items-center gap-1 mt-1.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+            <ArrowUpRight className="w-3 h-3" />
+            <span>{secondaryMetric.text}</span>
+          </div>
           {d.avgWaitTime && (
             <div className="text-[10px] text-blue-600 dark:text-blue-400 font-medium mt-1">
               Avg Wait: {d.avgWaitTime}
@@ -152,13 +221,13 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         <div className="grid grid-cols-2 gap-3 my-auto py-1">
           <div>
             <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
-              {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total}` : (d.totalAvailable !== undefined ? `${d.totalAvailable} Avail` : 'Active')))}
+              {primaryMetric}
             </div>
             <div className="text-[10px] text-slate-400 font-medium">Primary Measure</div>
           </div>
           <div className="border-l border-slate-100 dark:border-white/5 pl-3">
             <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
-              {d.change || d.onTimeRate || d.absorptionRate || d.realizationRate || '100% Active'}
+              {secondaryMetric.text}
             </div>
             <div className="text-[10px] text-slate-400 font-medium">Target Variance</div>
           </div>
@@ -178,16 +247,27 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           </div>
         )}
 
+        {d.stations && (
+          <div className="grid grid-cols-6 gap-1 pt-1.5 border-t border-slate-100 dark:border-white/5 text-[9px]">
+            {d.stations.map((st: any) => (
+              <div key={st.station} className="p-0.5 rounded bg-slate-50 dark:bg-white/5 text-center truncate">
+                <span className="font-bold text-slate-700 dark:text-slate-200 block text-[8.5px]">St {st.station}</span>
+                <span className="text-[8px] text-emerald-600 truncate">{st.remaining}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {d.breakdown && (
           <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1.5 border-t border-slate-100 dark:border-white/5">
             <span>Done: <strong className="text-emerald-600">{d.breakdown.done}</strong></span>
             <span>In-Chair: <strong className="text-amber-600">{d.breakdown.inChair}</strong></span>
             <span>Pending: <strong className="text-blue-600">{d.breakdown.pending}</strong></span>
-            <span>Cancelled: <strong className="text-rose-500">{d.breakdown.cancelled}</strong></span>
+            <span>Canc: <strong className="text-rose-500">{d.breakdown.cancelled}</strong></span>
           </div>
         )}
 
-        {!d.chairs && !d.breakdown && (
+        {!d.chairs && !d.stations && !d.breakdown && (
           <div className="pt-1.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-400">
             <span className="truncate pr-2">{definition.description.slice(0, 48)}...</span>
             <ExternalLink className="w-2.5 h-2.5 text-slate-400 shrink-0" />
@@ -262,14 +342,14 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           <div className="p-4 rounded-xl bg-slate-50/60 dark:bg-white/5 border border-dashed border-slate-200 dark:border-white/10 flex items-center justify-around text-center">
             <div>
               <div className="text-2xl font-black text-slate-900 dark:text-white">
-                {d.formatted || (d.amount !== undefined ? `₹${d.amount.toLocaleString()}` : (d.total !== undefined ? `${d.total}` : 'Active'))}
+                {primaryMetric}
               </div>
               <div className="text-[10px] text-slate-400 mt-0.5">Primary Output</div>
             </div>
-            <div className="h-8 w-px bg-slate-200 dark:bg-white/10" />
+            <div className="h-8 w-px bg-slate-200 dark:border-white/10" />
             <div>
               <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                {d.change || d.absorptionRate || d.realizationRate || 'Optimal'}
+                {secondaryMetric.text}
               </div>
               <div className="text-[10px] text-slate-400 mt-0.5">Velocity</div>
             </div>
