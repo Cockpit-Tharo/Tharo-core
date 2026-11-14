@@ -952,39 +952,70 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 49. Salon Inventory Ledger, Bulk Batch & Threshold Management, Mobile Multi-Select & Public Client Booking UX
+### 49. Salon ERP Full-Stack Overhaul: Public Client Booking, Real-Time POS Stock Deductions, Inventory Audit Ledger, Bulk Batch Operations & Mobile Ergonomics
 * **Author / Contributor**: KhushJ-17
-* **Date**: 14 November 2026
+* **Date**: 06 November 2026 – 14 November 2026
 * **What was added**:
-  * **Stock Movement Ledger & Historical Audit (`SalonProduct.ts`, `salonRouter.ts`, `SalonInventoryView.tsx`)**:
-    * Added `stockHistory` array of `ISalonStockMovement` on `SalonProduct` schema to track every stock mutation (`restock`, `deduct`, `audit`, `pos_sale`) with exact timestamp, delta, previous stock, new stock, reason, and reference notes.
-    * Integrated product inspector modal displaying lifetime stock movement history, supplier metadata, barcode, and reorder velocity.
-  * **High-Density Bulk Inventory Management (`SalonInventoryView.tsx`, `salonRouter.ts`)**:
-    * Implemented unified bulk operations modal supporting both **Set Low Stock Limit** and **Set Restock Batch**:
-      * **Low Stock Limit Tab**: High-density 2-row layout with target scope selector (`All`, `Retail`, `Backbar`, `Selected`) and stepper with numeric presets (`2`, `3`, `4`, `5`, `10`).
+  * **Dedicated Public Client Self-Booking Portal (`SalonPublicBookingPage.tsx`, `book/[slug]/page.tsx`, `salonRouter.ts`)**:
+    * Created dedicated client self-booking portal under `/book/:slug` (e.g. `/book/tharo-salon`) for online appointment booking via WhatsApp marketing and social bio links.
+    * Integrated query parameter pre-selection (`?serviceId=...&stylist=...&date=...`), automatically locking the client's chosen specialist or treatment upon arrival.
+    * Added two public unauthenticated endpoints in `salonRouter.ts`:
+      * `GET /api/salon/public/info`: Serves salon brand identity, operating hours, active service catalog, staff roster, and live booked time slots.
+      * `POST /api/salon/public/book`: Direct validation and booking creation engine with client phone normalization (+91 default) and conflict-free slot verification.
+    * Designed an interactive 08:00–20:00 availability grid that dims booked overlapping slots in real time and provides immediate WhatsApp booking confirmation details.
+  * **Stylist Roster Live Sync, IST Date Safety & Schedule UX Polish (`SalonScheduleView.tsx`, `salonRouter.ts`)**:
+    * Implemented `toLocalIsoDate` helper utility across date calculations to eliminate UTC off-by-one calendar shifts in Indian Standard Time (IST).
+    * Decoupled hard-coded schedule specialists: the Schedule calendar and booking drawers now query `/api/salon/staff` dynamically so newly added stylists and shifts immediately appear on the floor grid.
+    * Enhanced mobile schedule view with single-stylist focus toggle bar (`mobileStatusTarget`), a "Booked Only" toggle to filter out idle floor hours, and expandable appointment detail cards (`expandedMobileApptKey`).
+    * Upgraded WhatsApp Dispatch Modal (`isQuickDispatchOpen`) to generate personalized booking links pre-loaded with specific services and preferred stylists.
+    * Added `PATCH /api/salon/staff/status` endpoint to support real-time stylist status transitions (`available`, `in_chair`, `break`, `off_duty`).
+  * **Salon Cockpit Live Telemetry & Real-Time Low-Stock Monitor (`SalonHubView.tsx`)**:
+    * Replaced static dummy stock cards with live telemetry queried from `/api/salon/products`.
+    * Built an automated low-stock sensor identifying products at or below their reorder threshold (`stockLevel <= lowStockThreshold`), displaying critical out-of-stock items in rose and low-stock items in amber.
+    * Added an "All Healthy" visual state when all retail and backbar supplies are fully stocked.
+    * Added 1-click cross-navigation from flagged dashboard inventory items directly into the Inventory Workspace Sheet.
+    * Bidirectionally bound header navigation dates between the central cockpit and the stylist schedule.
+  * **Stock-Aware POS Billing, Floor Stock Guards & Automatic Deductions (`SalonPOSView.tsx`, `salonRouter.ts`)**:
+    * Isolated retail products from professional service consumables in POS catalog searches (`category === 'Retail'`).
+    * Built real-time floor stock guards:
+      * Disables and dims out-of-stock products (`stockLevel <= 0`) with visual alerts.
+      * Prevents cart quantity increments past available floor inventory (`quantity + delta > stockLevel`).
+    * Added session handoff from Inventory to POS (`tharo_salon_pos_preselect_product`): clicking "Sell at POS" in Inventory auto-switches to the POS screen, loads the item into the checkout cart, and selects the first active stylist.
+    * Upgraded `POST /api/salon/invoices` in `salonRouter.ts` to automatically deduct floor inventory upon checkout, recording a `pos_sale` transaction in the product's historical ledger.
+  * **Enterprise Inventory Overhaul, Audit Ledger & Movement Tracking (`SalonInventoryView.tsx`, `SalonProduct.ts`, `salonRouter.ts`)**:
+    * Overhauled `SalonProduct` schema with `stockHistory` array of `ISalonStockMovement` tracking every stock change (`restock`, `deduct`, `audit`, `pos_sale`) with delta, previous stock, new stock, reason, and notes.
+    * Added barcode support, volume units, vendor metadata (`supplierName`), cost valuations, and potential retail profit margins.
+    * Built comprehensive Product Workspace Sheet with:
+      * **Overview Tab**: Visual stock level gauge (Amber for low stock, Rose for depleted, Teal for healthy), cost-to-retail pricing breakdown, margin analytics, and restock configuration.
+      * **History Tab**: Complete chronological audit trail showing badge classifications (`Restock`, `POS Sale`, `Deduction`, `Audit Set`), date stamps, and user notes.
+    * Added granular Manual Adjustment Modal supporting stock additions (PO shipments received), stock deductions (breakage, backbar consumption, client exchanges), and physical audit corrections.
+    * Built automated restock engine (`POST /api/salon/inventory/auto-restock`) that evaluates all products with `autoRestockEnabled=true` at or below thresholds or reaching scheduled restock dates, auto-replenishing inventory and logging expense transactions.
+  * **High-Density Bulk Operations: Low Stock Limit & Compact Restock Batch (`SalonInventoryView.tsx`, `salonRouter.ts`)**:
+    * Developed unified bulk settings modal supporting two operational modes:
+      * **Set Low Stock Limit Tab**: High-density 2-row layout with target scope selector (`All`, `Retail`, `Backbar`, `Selected`) and numeric stepper with clean presets (`2`, `3`, `4`, `5`, `10`).
       * **Set Restock Batch Tab**: Single-tier compact row combining Restock Batch stepper (`[ − 10 + ] units`), Restock Date (`Keep`, `Set`, `Clear`), and a 3-dot options popover managing Target Scope and Auto Restock Trigger (`Keep`, `Auto`, `Manual`) with persistent multi-selection and dedicated `Done` action.
-    * Added backend bulk PATCH routes: `/products/bulk/threshold` and `/products/bulk/batch` supporting batch updates by category, scope, or explicit product IDs.
-  * **Zero-Collision Mobile Multi-Select Floating Dock (`SalonInventoryView.tsx`)**:
-    * Portaled selection bar directly to `document.body` via `createPortal` to escape CSS transform containing block traps (`#tharo-bento-viewport`), anchoring it at `bottom-[74px] sm:bottom-6`.
+    * Added backend bulk PATCH endpoints `/products/bulk/threshold` and `/products/bulk/batch` supporting batch updates by category, scope, or explicit product IDs.
+  * **Zero-Collision Mobile Multi-Select Dock & Modal Gating (`SalonInventoryView.tsx`, `page.tsx`)**:
+    * Added `#tharo-bento-viewport` ID to main layout shell and portaled floating selection bars directly to `document.body` via `createPortal` to escape CSS transform containing block traps.
+    * Positioned selection bar at `bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50` docking cleanly above mobile navigation.
     * Implemented `!isAnyModalActive` gating to automatically unmount the selection bar when dialogs open, completely preventing overlap over bottom modal actions.
     * Restored signature teal branding (`bg-teal-700 hover:bg-teal-800 text-white`) for the primary **Low Stock Limit** action button.
-  * **Dedicated Salon Public Self-Booking Portal (`SalonPublicBookingPage.tsx`, `book/[slug]/page.tsx`)**:
-    * Built full-fledged client-facing salon booking page under `/book/:slug` with stylist selection, date/time slot picker with conflict prevention, service catalog, and WhatsApp confirmation.
-  * **Real-Time Cross-Module Sync & POS Auto-Deductions (`SalonPOSView.tsx`, `SalonExpensesView.tsx`, `SalonHubView.tsx`)**:
-    * Integrated `salon-inventory-updated` and `salon-staff-updated` custom events so POS invoice creation automatically deducts floor stock and updates inventory counters in real time without page reload.
-    * Linked Supply Expenses navigation directly from inventory tools.
-  * **LAN Mobile Development Configuration (`package.json`)**:
-    * Updated Next.js dev script to `"next dev -H 0.0.0.0"` for seamless local network testing across mobile devices.
-  * **Embedded Database Fallback (`server.ts`)**:
-    * Added graceful fallback to `MongoMemoryServer` when placeholder MongoDB URIs or offline environments are detected in development.
+  * **Real-Time Cross-Module Event Architecture (`SalonHubView.tsx`, `SalonPOSView.tsx`, `SalonExpensesView.tsx`, `SalonStaffView.tsx`)**:
+    * Integrated custom DOM window events (`salon-inventory-updated`, `salon-staff-updated`) providing zero-latency state synchronization across POS, Dashboard, Inventory, Staff, and Expenses modules without requiring page reloads or full network polling.
+  * **Infrastructure, Mobile LAN Testing & Embedded DB Resilience (`package.json`, `server.ts`, `api.ts`)**:
+    * Configured Next.js dev server with `-H 0.0.0.0` in `package.json` to enable testing on physical iOS and Android devices connected to the local Wi-Fi subnet.
+    * Added auto-detection and fallback to `MongoMemoryServer` in `server.ts` when offline or placeholder database URIs are detected.
+    * Enhanced `apiClient` in `web/src/lib/api.ts` with user-friendly fallback messaging for server startup and proxy recovery states.
 * **Why it was added**:
+  * Real-world salon operations require seamless interoperability between front-desk POS billing, treatment room inventory consumption, and stockroom replenishments. Previously, stock deductions were manual, leading to discrepancies between physical stock and software counts.
   * Salon managers needed a fast, bulk way to set alert limits and restock batch quantities across retail products and backbar consumables without clicking products individually.
-  * On mobile phones, fixed floating action bars were trapped inside scaled parent containers and hovered in the middle of the screen or blocked modal confirmation buttons.
-  * Clients needed a dedicated web booking link to self-schedule salon appointments without manual staff entry.
+  * Clients requested a direct self-booking link via WhatsApp so receptionists wouldn't need to manually enter every phone appointment.
+  * On mobile devices, fixed floating action bars were trapped inside scaled parent containers, hovering in the middle of screens and blocking confirmation buttons.
 * **Decision Rationale**:
+  * Emitting native DOM custom events provides zero-overhead, multi-tab real-time state synchronization without requiring external WebSocket infrastructure for intra-client updates.
   * Using `createPortal(..., document.body)` with `!isAnyModalActive` ensures modal footers are never obstructed by background floating action bars.
   * Condensing Restock Batch and Date side-by-side with secondary options inside a 3-dot popover preserves over 120px of vertical space, ensuring product preview checklists remain visible on small screens.
-  * Emitting native DOM custom events provides zero-overhead, multi-tab real-time state synchronization without requiring external WebSocket infrastructure for intra-client updates.
+  * Using local calendar date string conversions (`toLocalIsoDate`) prevents midnight off-by-one date bugs in UTC-shifted timezones such as IST (+05:30).
 
 ---
 
