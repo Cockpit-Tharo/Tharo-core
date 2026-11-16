@@ -513,7 +513,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(topSurface)}
-            className="pointer-events-none uppercase tracking-wider font-mono"
+            className="pointer-events-none font-mono font-semibold"
           >
             {topSurfaceKey}
           </text>
@@ -545,7 +545,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(bottomSurface)}
-            className="pointer-events-none uppercase tracking-wider font-mono"
+            className="pointer-events-none font-mono font-semibold"
           >
             {bottomSurfaceKey}
           </text>
@@ -577,7 +577,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(leftSurface)}
-            className="pointer-events-none uppercase tracking-wider font-mono"
+            className="pointer-events-none font-mono font-semibold"
           >
             {leftSurfaceKey}
           </text>
@@ -609,7 +609,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(rightSurface)}
-            className="pointer-events-none uppercase tracking-wider font-mono"
+            className="pointer-events-none font-mono font-semibold"
           >
             {rightSurfaceKey}
           </text>
@@ -644,7 +644,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="11" 
             fontWeight="900" 
             fill={getTextColor(surfaces.occlusal)}
-            className="pointer-events-none uppercase tracking-wider font-mono"
+            className="pointer-events-none font-mono font-semibold"
           >
             OCCLUSAL
           </text>
@@ -836,7 +836,6 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between shadow-2xs cursor-pointer hover:border-teal-500 transition"
               >
                 <div className="flex items-center gap-2 truncate">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                   <span className="truncate">Patient: {activePatient.patientName}</span>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -844,7 +843,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
               {isPatientDropdownOpen && queuedPatients.length > 0 && (
                 <div className="absolute left-0 right-0 mt-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-50 animate-in fade-in">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="px-3 py-1 text-xs font-semibold text-slate-400">
                     Switch Patient Chart
                   </div>
                   {queuedPatients.map((p) => (
@@ -875,25 +874,25 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
           {/* Quick Legend & Mobile Density Mode Toggle */}
           <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-red-500" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-red-500" />
                 <span>Caries</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-blue-500" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
                 <span>Fill</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
                 <span>RCT</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
                 <span>Crown</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-purple-500" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-purple-500" />
                 <span>Implant</span>
               </span>
             </div>
@@ -975,7 +974,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* Molars & 2nd Premolar (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Posterior (Molars & Premolars)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -985,7 +984,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* 1st Premolar, Canine, Incisors (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Anterior (Canine & Incisors)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -994,15 +993,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   </div>
                 </div>
 
-                {/* Midline Visual Separator */}
-                <div className="relative flex items-center justify-center my-1">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-dashed border-teal-500/40" />
-                  </div>
-                  <div className="relative px-3 py-0.5 bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800 rounded-full text-[9.5px] font-mono uppercase tracking-wider font-bold text-teal-700 dark:text-teal-300">
-                    Incisor Midline Divider
-                  </div>
-                </div>
+                {/* Midline Separator */}
+                <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
 
                 {/* Upper Left Quadrant 2 */}
                 <div className="space-y-2">
@@ -1013,7 +1005,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* Incisors, Canine, 1st Premolar (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Anterior (Incisors & Canine)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1023,7 +1015,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* 2nd Premolar & Molars (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Posterior (Premolars & Molars)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1043,7 +1035,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* Molars & 2nd Premolar (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Posterior (Molars & Premolars)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1053,7 +1045,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* 1st Premolar, Canine, Incisors (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Anterior (Canine & Incisors)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1062,15 +1054,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   </div>
                 </div>
 
-                {/* Midline Visual Separator */}
-                <div className="relative flex items-center justify-center my-1">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-dashed border-teal-500/40" />
-                  </div>
-                  <div className="relative px-3 py-0.5 bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800 rounded-full text-[9.5px] font-mono uppercase tracking-wider font-bold text-teal-700 dark:text-teal-300">
-                    Incisor Midline Divider
-                  </div>
-                </div>
+                {/* Midline Separator */}
+                <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
 
                 {/* Lower Left Quadrant 3 */}
                 <div className="space-y-2">
@@ -1081,7 +1066,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* Incisors, Canine, 1st Premolar (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Anterior (Incisors & Canine)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1091,7 +1076,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                   {/* 2nd Premolar & Molars (4 in row) */}
                   <div>
-                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider mb-1 px-0.5">
+                    <div className="text-xs font-medium text-slate-500 mb-1 px-0.5">
                       Posterior (Premolars & Molars)
                     </div>
                     <div className="grid grid-cols-4 gap-2 w-full">
@@ -1110,7 +1095,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
                     <span>Upper Right (Quad {archMode === 'permanent' ? '1' : '5'})</span>
-                    <span className="text-teal-600 dark:text-teal-400 uppercase tracking-wider">Towards Midline →</span>
+                    <span className="text-teal-600 dark:text-teal-400">Towards Midline →</span>
                   </div>
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
                     {currentQuad1.map(renderCompactToothSvg)}
@@ -1121,14 +1106,14 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-dashed border-teal-500/30" />
                   </div>
-                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[9.5px] font-mono uppercase tracking-wider font-bold text-teal-600 dark:text-teal-400">
+                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[10px] font-mono font-medium text-teal-600 dark:text-teal-400">
                     Center Incisors Midline
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
-                    <span className="text-teal-600 dark:text-teal-400 uppercase tracking-wider">← From Midline</span>
+                    <span className="text-teal-600 dark:text-teal-400">← From Midline</span>
                     <span>Upper Left (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                   </div>
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
@@ -1141,7 +1126,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
                     <span>Lower Right (Quad {archMode === 'permanent' ? '4' : '8'})</span>
-                    <span className="text-teal-600 dark:text-teal-400 uppercase tracking-wider">Towards Midline →</span>
+                    <span className="text-teal-600 dark:text-teal-400">Towards Midline →</span>
                   </div>
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
                     {currentQuad4.map(renderCompactToothSvg)}
@@ -1152,14 +1137,14 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-dashed border-teal-500/30" />
                   </div>
-                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[9.5px] font-mono uppercase tracking-wider font-bold text-teal-600 dark:text-teal-400">
+                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[10px] font-mono font-medium text-teal-600 dark:text-teal-400">
                     Center Incisors Midline
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
-                    <span className="text-teal-600 dark:text-teal-400 uppercase tracking-wider">← From Midline</span>
+                    <span className="text-teal-600 dark:text-teal-400">← From Midline</span>
                     <span>Lower Left (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                   </div>
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
@@ -1232,7 +1217,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               <div className="flex-1 overflow-y-auto p-4 space-y-4 overscroll-contain">
                 {/* 1. Set Clinical Condition */}
                 <div>
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
                     Select Clinical Condition
                   </span>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
@@ -1267,7 +1252,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 {/* 2. Interactive Anatomical 5-Surface Mapper */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       5-Surface Anatomical Chart
                     </span>
                     <div className="flex items-center gap-1">
@@ -1333,7 +1318,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 {/* 3. Quick Procedures Add to Billing Tray */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Add Procedure to Billing Tray
                     </span>
                     {traySuccessMsg && (
@@ -1374,7 +1359,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
                 {/* 4. Clinical Diagnosis Notes */}
                 <div>
-                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Clinical Notes
                   </span>
                   <textarea
@@ -1466,7 +1451,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               {/* Surface Paint Mode Selector */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Paint Surface Condition:
                   </span>
                   <button
@@ -1595,7 +1580,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     </button>
                     {isPatientDropdownOpen && queuedPatients.length > 0 && (
                       <div className="absolute left-0 mt-1 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-50 animate-in fade-in">
-                        <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <div className="px-3 py-1 text-xs font-semibold text-slate-500">
                           Switch Patient Chart
                         </div>
                         {queuedPatients.map((p) => (
@@ -1685,10 +1670,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <div className="space-y-4 my-2 w-full min-w-0">
               {/* UPPER ARCH (Maxilla) */}
               <div className="w-full min-w-0">
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
-                  <span>UPPER RIGHT (Quad {archMode === 'permanent' ? '1' : '5'})</span>
-                  <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
-                  <span>UPPER LEFT (Quad {archMode === 'permanent' ? '2' : '6'})</span>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1">
+                  <span>Upper Right (Quad {archMode === 'permanent' ? '1' : '5'})</span>
+                  <span className="text-xs text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
+                  <span>Upper Left (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
@@ -1702,10 +1687,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
               {/* LOWER ARCH (Mandible) */}
               <div className="w-full min-w-0">
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-1">
-                  <span>LOWER RIGHT (Quad {archMode === 'permanent' ? '4' : '8'})</span>
-                  <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
-                  <span>LOWER LEFT (Quad {archMode === 'permanent' ? '3' : '7'})</span>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-1">
+                  <span>Lower Right (Quad {archMode === 'permanent' ? '4' : '8'})</span>
+                  <span className="text-xs text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
+                  <span>Lower Left (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
@@ -1754,7 +1739,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
               {/* 1. Condition Selector */}
               <div>
-                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1.5 uppercase tracking-wider">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Clinical Condition
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1786,7 +1771,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               {/* 2. Interactive 5-Surface Mapper (Desktop Zoom Visual) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Anatomical Surfaces
                   </label>
                   <div className="flex items-center gap-1">
@@ -1894,8 +1879,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
               {/* 3. Clinical Treatment Notes */}
               <div>
-                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1 uppercase tracking-wider">
-                  Clinical Diagnosis & Plan
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Clinical Diagnosis and Plan
                 </label>
                 <textarea
                   value={editingNotes}
@@ -1914,7 +1899,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               {/* 4. Link Treatment to Unbilled Invoice Tray */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-xs font-semibold text-slate-500">
                     Treatment-to-Billing Linkage
                   </span>
                   {traySuccessMsg && (

@@ -113,7 +113,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
             Total Net Salary Outflow
           </span>
           <div className="text-xl font-bold font-mono text-slate-900 dark:text-white mt-1">
@@ -122,7 +122,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-teal-600 dark:text-teal-400 block tracking-wider">
+          <span className="text-xs font-medium text-teal-600 dark:text-teal-400 block">
             Doctor Procedure Commissions
           </span>
           <div className="text-xl font-bold font-mono text-teal-700 dark:text-teal-300 mt-1">
@@ -131,7 +131,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block tracking-wider">
+          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 block">
             Disbursed Payslips
           </span>
           <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
@@ -140,7 +140,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-amber-500 block tracking-wider">
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
             Pending Approval
           </span>
           <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">
@@ -163,7 +163,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-xs font-mono">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-xs">
             <Calendar className="w-3.5 h-3.5 text-teal-600" />
             <input
               type="month"
@@ -188,20 +188,36 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <tr>
-                <th className="py-3 px-4">Staff / Doctor</th>
-                <th className="py-3 px-4">Base Salary</th>
-                <th className="py-3 px-4">Procedure Commissions</th>
-                <th className="py-3 px-4">Bonus / Inc</th>
-                <th className="py-3 px-4">Deductions</th>
-                <th className="py-3 px-4">Net Payout</th>
-                <th className="py-3 px-4">Payout Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">Staff or Doctor</th>
+                <th className="py-3 px-4 font-semibold">Base Salary</th>
+                <th className="py-3 px-4 font-semibold">Procedure Commissions</th>
+                <th className="py-3 px-4 font-semibold">Bonus or Incentive</th>
+                <th className="py-3 px-4 font-semibold">Deductions</th>
+                <th className="py-3 px-4 font-semibold">Net Payout</th>
+                <th className="py-3 px-4 font-semibold">Payout Status</th>
+                <th className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {filteredPayroll.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 px-4">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-28 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-16" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-12" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-12" /></td>
+                    <td className="py-3 px-4"><div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-20" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-24 ml-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredPayroll.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-slate-400">
                     No payroll records generated for {selectedMonth}.
@@ -245,11 +261,11 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
 
                     <td className="py-3 px-4">
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        className={`px-2 py-0.5 rounded-md text-xs font-medium capitalize ${
                           rec.status === 'paid'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                             : rec.status === 'pending_approval'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                         }`}
                       >
@@ -316,7 +332,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                 <div className="text-[11px] text-slate-400">{selectedPayslip.role}</div>
               </div>
               <div className="text-right">
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${selectedPayslip.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                <span className={`px-2 py-0.5 rounded-md text-xs font-medium capitalize ${selectedPayslip.status === 'paid' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'}`}>
                   {selectedPayslip.status.replace('_', ' ')}
                 </span>
                 {selectedPayslip.transactionRef && (
@@ -405,7 +421,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                 <select
                   value={paymentMode}
                   onChange={e => setPaymentMode(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer uppercase"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer"
                 >
                   <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>
                   <option value="upi">UPI Transfer</option>

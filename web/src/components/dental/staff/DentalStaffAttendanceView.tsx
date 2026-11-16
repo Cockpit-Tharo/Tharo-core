@@ -15,7 +15,8 @@ import {
   User,
   Shield,
   AlertCircle,
-  FileText
+  FileText,
+  Download
 } from 'lucide-react';
 
 interface DentalStaffAttendanceViewProps {
@@ -106,6 +107,29 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
   const lateCount = records.filter(r => r.status === 'late').length;
   const leaveCount = records.filter(r => r.status === 'on_leave' || r.status === 'absent').length;
 
+  const handleExportCSV = () => {
+    if (records.length === 0) return;
+    const headers = ['Staff Name', 'Role', 'Date', 'Shift In', 'Shift Out', 'Total Hours', 'Status', 'Notes'];
+    const rows = records.map(r => [
+      `"${r.staffName || ''}"`,
+      `"${r.role || ''}"`,
+      `"${r.date || selectedDate}"`,
+      `"${r.checkInTime || ''}"`,
+      `"${r.checkOutTime || ''}"`,
+      r.totalHours || 0,
+      `"${r.status || 'present'}"`,
+      `"${(r.notes || '').replace(/"/g, '""')}"`
+    ]);
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `clinic_attendance_${selectedDate}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const filteredRecords = records.filter(rec => {
     const q = searchQuery.toLowerCase().trim();
     return (
@@ -120,8 +144,8 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">
-            Total Clinic Staff
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+            Total Staff
           </span>
           <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
             {totalCount} Staff
@@ -129,7 +153,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block tracking-wider">
+          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 block">
             Present in Clinic
           </span>
           <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
@@ -138,8 +162,8 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-amber-500 block tracking-wider">
-            Late Check-Ins
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
+            Late Arrivals
           </span>
           <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">
             {lateCount} Shift
@@ -147,8 +171,8 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-rose-500 block tracking-wider">
-            On Leave / Absent
+          <span className="text-xs font-medium text-rose-600 dark:text-rose-400 block">
+            On Leave or Absent
           </span>
           <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1">
             {leaveCount} Personnel
@@ -170,7 +194,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-xs font-mono">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-xs">
             <Calendar className="w-3.5 h-3.5 text-teal-600" />
             <input
               type="date"
@@ -179,6 +203,16 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               className="bg-transparent text-slate-900 dark:text-white focus:outline-none cursor-pointer"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            disabled={records.length === 0}
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition cursor-pointer disabled:opacity-40"
+            title="Export CSV Report"
+          >
+            <Download className="w-4 h-4" />
+          </button>
 
           <button
             type="button"
@@ -195,19 +229,34 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <tr>
-                <th className="py-3 px-4">Staff Member & Designation</th>
-                <th className="py-3 px-4">Shift In</th>
-                <th className="py-3 px-4">Shift Out</th>
-                <th className="py-3 px-4">Total Hours</th>
-                <th className="py-3 px-4">Attendance Status</th>
-                <th className="py-3 px-4">Clinical Notes</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">Staff Member</th>
+                <th className="py-3 px-4 font-semibold">Shift In</th>
+                <th className="py-3 px-4 font-semibold">Shift Out</th>
+                <th className="py-3 px-4 font-semibold">Total Hours</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold">Clinical Notes</th>
+                <th className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {filteredRecords.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 px-4">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-28 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-16" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-12" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-12" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-10" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-32" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-20 ml-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredRecords.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No attendance records logged for {selectedDate}.
@@ -220,11 +269,11 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                     className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition"
                   >
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <User className="w-3.5 h-3.5 text-teal-600" />
                         <span>{rec.staffName}</span>
                       </div>
-                      <div className="text-[10.5px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {rec.role}
                       </div>
                     </td>
@@ -243,21 +292,21 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
 
                     <td className="py-3 px-4">
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        className={`px-2 py-0.5 rounded-md text-xs font-medium capitalize ${
                           rec.status === 'present'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                             : rec.status === 'late'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                             : rec.status === 'half_day'
-                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                         }`}
                       >
                         {rec.status.replace('_', ' ')}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-slate-400 truncate max-w-xs text-[11px]">
+                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400 truncate max-w-xs text-[11px]">
                       {rec.notes || 'Normal clinic roster'}
                     </td>
 
@@ -337,7 +386,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                 <select
                   value={clockForm.status}
                   onChange={e => setClockForm({ ...clockForm, status: e.target.value as any })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer uppercase"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer"
                 >
                   <option value="present">Present (Full Day)</option>
                   <option value="late">Late Arrival</option>

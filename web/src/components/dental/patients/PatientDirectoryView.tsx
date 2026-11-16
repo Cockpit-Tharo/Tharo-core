@@ -898,14 +898,14 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             {/* Clinical Overview Grid */}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
-                <div className="text-slate-400 text-[10.5px] font-semibold uppercase">Total Invoiced</div>
+                <div className="text-slate-500 text-xs font-medium">Total Invoiced</div>
                 <div className="text-base font-mono font-bold text-slate-900 dark:text-white">
                   ₹{selectedPatientModal.totalBilled.toLocaleString('en-IN')}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
-                <div className="text-slate-400 text-[10.5px] font-semibold uppercase">Pending Due</div>
+                <div className="text-slate-500 text-xs font-medium">Pending Due</div>
                 <div className="text-base font-mono font-bold text-amber-600 dark:text-amber-400">
                   ₹{selectedPatientModal.pendingDue.toLocaleString('en-IN')}
                 </div>

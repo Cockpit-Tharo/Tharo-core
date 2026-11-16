@@ -204,7 +204,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
             Total Inventory Items
           </span>
           <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
@@ -213,7 +213,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-amber-500 block tracking-wider flex items-center gap-1">
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Low Stock Alerts</span>
           </span>
@@ -223,9 +223,9 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-rose-500 block tracking-wider flex items-center gap-1">
+          <span className="text-xs font-medium text-rose-600 dark:text-rose-400 block flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" />
-            <span>Expiring &lt; 30 Days</span>
+            <span>Expiring within 30 Days</span>
           </span>
           <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1">
             {expiringSoonCount} Batches
@@ -233,7 +233,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-teal-600 dark:text-teal-400 block tracking-wider">
+          <span className="text-xs font-medium text-teal-600 dark:text-teal-400 block">
             Total Stock Valuation
           </span>
           <div className="text-xl font-bold font-mono text-teal-700 dark:text-teal-300 mt-1">
@@ -259,11 +259,11 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
           <select
             value={selectedCategory}
             onChange={e => setSelectedCategory(e.target.value)}
-            className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none"
+            className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none capitalize"
           >
             {INVENTORY_CATEGORIES.map(c => (
-              <option key={c} value={c}>
-                {c.toUpperCase()}
+              <option key={c} value={c} className="capitalize">
+                {c === 'All' ? 'All Categories' : c.replace('_', ' ')}
               </option>
             ))}
           </select>
@@ -292,19 +292,34 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <tr>
-                <th className="py-3 px-4">Item & SKU</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Current Stock</th>
-                <th className="py-3 px-4">Cost / Unit</th>
-                <th className="py-3 px-4">Batch & Expiry</th>
-                <th className="py-3 px-4">Storage Location</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">Item and SKU</th>
+                <th className="py-3 px-4 font-semibold">Category</th>
+                <th className="py-3 px-4 font-semibold">Current Stock</th>
+                <th className="py-3 px-4 font-semibold">Cost per Unit</th>
+                <th className="py-3 px-4 font-semibold">Batch and Expiry</th>
+                <th className="py-3 px-4 font-semibold">Storage Location</th>
+                <th className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {filteredItems.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 px-4">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-36 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-24" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-20" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-14" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-20" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-28" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-16 ml-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredItems.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No inventory records found.

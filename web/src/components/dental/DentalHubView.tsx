@@ -821,55 +821,51 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     }
   };
 
-  // Status Badge Pill for Live Queue (Observational Only)
+  // Status Badge for Live Queue (Observational Only)
   const getQueueStatusPill = (status: DentalAppointmentStatus, appt: DentalAppointment) => {
     switch (status) {
       case 'in_process':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5 animate-pulse">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>In Chair ({appt.chairId.replace('_', ' ')})</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+            In Chair ({appt.chairId.replace('_', ' ')})
           </span>
         );
       case 'checked_in':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-            <span>Checked In (Lobby)</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
+            Checked In
           </span>
         );
       case 'completed':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
             <span>Completed</span>
           </span>
         );
       case 'cancelled':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500">
             Cancelled
           </span>
         );
       case 'requested':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>Slot Requested ({appt.preferredSlot || 'Any'})</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+            Slot Requested ({appt.preferredSlot || 'Any'})
           </span>
         );
       case 'confirmed':
       case 'booked':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-            <span>{status === 'confirmed' ? 'Confirmed' : 'Booked'}</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
+            {status === 'confirmed' ? 'Confirmed' : 'Booked'}
           </span>
         );
       case 'pending':
       default:
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
             Pending
           </span>
         );
@@ -929,7 +925,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             {activeSubTab === 'lab_tracker' && <Truck className="w-4 h-4" />}
           </div>
           <div className="min-w-0">
-            <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+            <h1 className="font-semibold text-sm text-slate-900 dark:text-white leading-tight truncate">
               {activeSubTab === 'dashboard' && 'Dashboard'}
               {activeSubTab === 'patients' && 'Patients'}
               {activeSubTab === 'services' && 'Services & Treatment Catalog'}
@@ -1134,13 +1130,13 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                       <Sparkles className="w-3.5 h-3.5" />
                     </span>
                     <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
+                      <h4 className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-2">
                         <span>Unbilled Clinical Procedures Tray</span>
-                        <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200">
+                        <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">
                           {unbilledTreatments.length} Pending
                         </span>
                       </h4>
-                      <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         Procedures completed or charted on the Odontogram. Ready for zero-leakage invoicing.
                       </p>
                     </div>
@@ -1148,7 +1144,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
 
                   <div className="flex items-center gap-2">
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-400 font-semibold uppercase">Tray Total</div>
+                      <div className="text-xs text-slate-500 font-medium">Tray Total</div>
                       <div className="text-sm font-mono font-black text-teal-700 dark:text-teal-300">
                         ₹{unbilledTreatments.reduce((sum, t) => sum + t.price, 0).toLocaleString('en-IN')}
                       </div>
@@ -1328,12 +1324,12 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded-md text-xs font-medium ${
                                   inv.status === 'paid'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                                     : inv.status === 'partial'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
                                 }`}
                               >
                                 {inv.status}
@@ -1423,7 +1419,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
                   <Truck className="w-4 h-4 text-teal-600" />
                   <span>Dental Lab Orders & Prosthetics Logistics</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     {labOrders.length} Orders
                   </span>
                 </h3>
@@ -1605,13 +1601,13 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                               <div className="flex items-center justify-center gap-1.5">
                                 {order.status === 'sent_to_lab' && (
                                   <>
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                    <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
                                       Sent to Lab
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => handleUpdateLabOrderStatus(orderId, 'in_fabrication')}
-                                      className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition cursor-pointer"
+                                      className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium transition cursor-pointer"
                                     >
                                       Start Fab
                                     </button>
@@ -1619,13 +1615,13 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                                 )}
                                 {order.status === 'in_fabrication' && (
                                   <>
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                                    <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
                                       In Fabrication
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => handleUpdateLabOrderStatus(orderId, 'received_at_clinic')}
-                                      className="px-2 py-0.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
+                                      className="px-2 py-0.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium transition cursor-pointer flex items-center gap-1"
                                     >
                                       <PackageCheck className="w-3 h-3" />
                                       <span>Received</span>
@@ -1634,20 +1630,20 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                                 )}
                                 {order.status === 'received_at_clinic' && (
                                   <>
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300">
                                       Ready for Trial
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => handleUpdateLabOrderStatus(orderId, 'cemented_fitted')}
-                                      className="px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold transition cursor-pointer"
+                                      className="px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium transition cursor-pointer"
                                     >
                                       Fitted & Cemented
                                     </button>
                                   </>
                                 )}
                                 {order.status === 'cemented_fitted' && (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 flex items-center gap-1">
+                                  <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
                                     <CheckCircle2 className="w-3 h-3" />
                                     <span>Fitted to Patient</span>
                                   </span>

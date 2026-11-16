@@ -760,35 +760,33 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     switch (status) {
       case 'in_process':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1.5 animate-pulse">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>In Chair ({appt.chairId.replace('_', ' ')})</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+            In Chair ({appt.chairId.replace('_', ' ')})
           </span>
         );
       case 'checked_in':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-            <span>Checked In (Lobby)</span>
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
+            Checked In
           </span>
         );
       case 'completed':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
             <span>Completed</span>
           </span>
         );
       case 'cancelled':
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500">
             Cancelled
           </span>
         );
       case 'pending':
       default:
         return (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
             Pending
           </span>
         );
@@ -808,10 +806,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                 Welcome, {tenant?.name || 'Max Dental Studio'}
               </h2>
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+              <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
                 {currentBranchName}
               </span>
             </div>
@@ -826,44 +824,40 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => { setTimeScope('week'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'week'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'week'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Week
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('month'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'month'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'month'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Month
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('quarter'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'quarter'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'quarter'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Quarter
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('year'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'year'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'year'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Year
               </button>
@@ -881,21 +875,17 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* Operational Micro-Telemetry */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-xs">
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>Operatories: <strong className="text-slate-800 dark:text-slate-200">4 Active Chairs</strong></span>
           </div>
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span className="w-2 h-2 rounded-full bg-teal-500" />
             <span>Doctors on Duty: <strong className="text-slate-800 dark:text-slate-200">3 Specialists</strong></span>
           </div>
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span className="w-2 h-2 rounded-full bg-sky-500" />
             <span>Turnover Speed: <strong className="text-slate-800 dark:text-slate-200">5.5 Mins</strong></span>
           </div>
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span className="w-2 h-2 rounded-full bg-purple-500" />
             <span>Prosthetic Lab: <strong className="text-slate-800 dark:text-slate-200">{labOrders.length} Cases In-Flight</strong></span>
           </div>
         </div>
@@ -923,11 +913,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-emerald-600" />
               <div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>Currently Working: Operatory Chairs Live Matrix</span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
+                  Currently Working: Operatory Chairs Live Matrix
                 </h3>
-                <p className="text-[11px] text-slate-400">Real-time operatory chair occupancy, live procedures, and changeover speed</p>
+                <p className="text-xs text-slate-400">Real-time operatory chair occupancy, live procedures, and changeover speed</p>
               </div>
             </div>
 
@@ -945,27 +934,25 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
             {operatoryChairs.map(chair => (
               <div
                 key={chair.id}
-                className={`p-3.5 rounded-xl border transition flex flex-col justify-between ${
-                  chair.statusLabel === 'in_procedure'
-                    ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/30 dark:bg-amber-950/20'
-                    : chair.statusLabel === 'patient_waiting'
+                className={`p-3.5 rounded-xl border transition flex flex-col justify-between ${chair.statusLabel === 'in_procedure'
+                  ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/30 dark:bg-amber-950/20'
+                  : chair.statusLabel === 'patient_waiting'
                     ? 'border-sky-200 dark:border-sky-800/80 bg-sky-50/30 dark:bg-sky-950/20'
                     : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40'
-                }`}
+                  }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="font-black text-xs text-slate-900 dark:text-white tracking-wide">
+                    <span className="font-semibold text-xs text-slate-900 dark:text-white">
                       {chair.name}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
-                        chair.statusLabel === 'in_procedure'
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200 animate-pulse'
-                          : chair.statusLabel === 'patient_waiting'
+                      className={`px-2 py-0.5 rounded-md text-xs font-medium ${chair.statusLabel === 'in_procedure'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+                        : chair.statusLabel === 'patient_waiting'
                           ? 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200'
                           : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                      }`}
+                        }`}
                     >
                       {chair.statusLabel === 'in_procedure' ? 'In Chair' : chair.statusLabel === 'patient_waiting' ? 'Lobby Waiting' : 'Available'}
                     </span>
@@ -1030,11 +1017,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
             <div>
               <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-teal-500 animate-pulse" />
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                  <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
                     Appointments (Live Operatory Queue)
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-400">
+                  <span className="text-xs text-slate-400">
                     {liveQueue.length} Active Patients
                   </span>
                 </div>
@@ -1149,7 +1135,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                     Specialists On Duty
                   </h3>
                 </div>
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
                   Active
                 </span>
               </div>
@@ -1165,11 +1151,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                         {doc.name}
                       </div>
                       <span
-                        className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
-                          doc.status === 'in_chair'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium ${doc.status === 'in_chair'
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
                       >
                         {doc.status === 'in_chair' ? 'In Chair' : 'Available'}
                       </span>
@@ -1227,22 +1212,20 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setChartMetricView('revenue')}
-                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${
-                  chartMetricView === 'revenue'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
+                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${chartMetricView === 'revenue'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900'
+                  }`}
               >
                 Revenue (₹)
               </button>
               <button
                 type="button"
                 onClick={() => setChartMetricView('volume')}
-                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${
-                  chartMetricView === 'volume'
-                    ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
+                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${chartMetricView === 'volume'
+                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-900'
+                  }`}
               >
                 Visits (Patients)
               </button>
@@ -1260,7 +1243,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                   <span className="font-bold text-sm text-slate-900 dark:text-white">
                     {chartMetricView === 'revenue' ? 'Production vs Collections Velocity' : 'Patient Visit Throughput'}
                   </span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 capitalize">
+                  <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 capitalize">
                     {timeScope} Horizon
                   </span>
                 </div>
@@ -1284,7 +1267,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                   </>
                 ) : (
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-teal-500" />
+                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-500" />
                     <span className="text-slate-500 text-[11px]">Patient Visits</span>
                   </div>
                 )}
@@ -1304,11 +1287,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                     <div
                       key={pt.label}
                       onClick={() => setSelectedPointIndex(isSelected ? null : idx)}
-                      className={`flex-1 flex flex-col items-center justify-end h-full transition p-1 rounded-xl cursor-pointer ${
-                        isSelected
-                          ? 'bg-teal-50/90 dark:bg-teal-950/50 ring-1 ring-teal-500'
-                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-900/60'
-                      }`}
+                      className={`flex-1 flex flex-col items-center justify-end h-full transition p-1 rounded-xl cursor-pointer ${isSelected
+                        ? 'bg-teal-50/90 dark:bg-teal-950/50 ring-1 ring-teal-500'
+                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-900/60'
+                        }`}
                     >
                       {/* Metric Indicator Top */}
                       <div className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 mb-1.5 truncate max-w-full text-center">
@@ -1324,11 +1306,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                             {/* Billed Bar */}
                             <div
                               style={{ height: `${heightBilled}%` }}
-                              className={`w-1/2 max-w-[24px] rounded-t-md transition-all duration-300 ${
-                                pt.isPeak
-                                  ? 'bg-teal-600 dark:bg-teal-500'
-                                  : 'bg-teal-500/80 dark:bg-teal-600/70'
-                              }`}
+                              className={`w-1/2 max-w-[24px] rounded-t-md transition-all duration-300 ${pt.isPeak
+                                ? 'bg-teal-600 dark:bg-teal-500'
+                                : 'bg-teal-500/80 dark:bg-teal-600/70'
+                                }`}
                               title={`${pt.label}: Billed ₹${pt.billed.toLocaleString('en-IN')}`}
                             />
                             {/* Collected Bar */}
@@ -1342,11 +1323,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                           /* Patient Volume Bar */
                           <div
                             style={{ height: `${heightVisits}%` }}
-                            className={`w-full max-w-[28px] rounded-t-md transition-all duration-300 ${
-                              pt.isPeak
-                                ? 'bg-teal-600 dark:bg-teal-500'
-                                : 'bg-teal-500/80 dark:bg-teal-600/70'
-                            }`}
+                            className={`w-full max-w-[28px] rounded-t-md transition-all duration-300 ${pt.isPeak
+                              ? 'bg-teal-600 dark:bg-teal-500'
+                              : 'bg-teal-500/80 dark:bg-teal-600/70'
+                              }`}
                             title={`${pt.label}: ${pt.visits} patient visits`}
                           />
                         )}
@@ -1440,7 +1420,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                     <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
                       ₹{Math.round(serviceDistribution.totalRev / 1000)}k
                     </span>
-                    <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider">
+                    <span className="text-xs font-medium text-slate-400">
                       {hoveredService ? 'Selected' : 'Total Clinical'}
                     </span>
                   </div>
@@ -1456,12 +1436,11 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                       key={slice.id}
                       onMouseEnter={() => setHoveredService(slice.name)}
                       onMouseLeave={() => setHoveredService(null)}
-                      className={`p-1.5 rounded-lg transition flex items-center justify-between text-xs cursor-pointer ${
-                        isHovered ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
-                      }`}
+                      className={`p-1.5 rounded-lg transition flex items-center justify-between text-xs cursor-pointer ${isHovered ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
+                        }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: slice.color }} />
+                        <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: slice.color }} />
                         <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
                           {slice.name}
                         </span>
@@ -1513,13 +1492,12 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                   <div className="flex-1 h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative">
                     <div
                       style={{ width: `${slot.occupancy}%` }}
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        slot.occupancy >= 85
-                          ? 'bg-rose-500'
-                          : slot.occupancy >= 60
+                      className={`h-full rounded-full transition-all duration-500 ${slot.occupancy >= 85
+                        ? 'bg-rose-500'
+                        : slot.occupancy >= 60
                           ? 'bg-amber-500'
                           : 'bg-teal-500'
-                      }`}
+                        }`}
                     />
                   </div>
 
