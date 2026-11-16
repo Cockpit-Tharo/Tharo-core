@@ -1,22 +1,48 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import {
-  FileCheck,
-  Search,
-  Plus,
-  ArrowRight,
-  ShieldCheck,
-  DollarSign,
-  Calendar,
-  MessageSquare,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  History
-} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { RealEstateDeal, CountryCode } from '@/types/realEstate';
+import { RealEstateDeal, RealEstatePaymentDemand } from '@/types/realEstate';
+import {
+  ArrowRight,
+  Briefcase,
+  CheckCircle2,
+  Download,
+  Edit3,
+  FileCheck2,
+  LayoutGrid,
+  List,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  UserCheck,
+  Wallet
+} from 'lucide-react';
+import {
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY,
+  RE_CARD,
+  RE_INPUT,
+  RE_LABEL,
+  RE_PILL_ACTIVE,
+  RE_PILL_BAR,
+  RE_PILL_IDLE,
+  RE_SURFACE,
+  ReConfirmDialog,
+  ReEmptyState,
+  ReModal,
+  ReToastBanner,
+  useReToast
+} from '../shared/RealEstatePrimitives';
+import {
+  escapeHtml,
+  exportSafeCsv,
+  extractErrorMessage,
+  formatCompactMoney,
+  formatMoney,
+  openPrintableHtml
+} from '../shared/realEstateUtils';
 
 const STAGES: RealEstateDeal['stage'][] = [
   'Qualified',
@@ -28,439 +54,894 @@ const STAGES: RealEstateDeal['stage'][] = [
 ];
 
 export const RealEstateDealsView: React.FC = () => {
+  const { toast, showToast, clearToast } = useReToast();
   const [deals, setDeals] = useState<RealEstateDeal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedDealForOffer, setSelectedDealForOffer] = useState<RealEstateDeal | null>(null);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
 
-  // Counter-offer state
-  const [offerBy, setOfferBy] = useState<'Buyer' | 'Developer' | 'Seller'>('Buyer');
-  const [offerAmount, setOfferAmount] = useState(53000000);
-  const [offerTerms, setOfferTerms] = useState('Payment linked 20:80 scheme with 1 car park waived');
+  const [viewMode, setViewMode] = useState<'kanban' | 'ledger'>('kanban');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState('all');
 
-  // New Deal state
-  const [formClient, setFormClient] = useState('');
-  const [formPhone, setFormPhone] = useState('');
-  const [formAgent, setFormAgent] = useState('Vikram Singhania');
-  const [formProperty, setFormProperty] = useState('');
-  const [formValue, setFormValue] = useState(55000000);
-  const [formCountry, setFormCountry] = useState<CountryCode>('IN');
+  // Create / Edit Deal Modal
+  const [dealModalOpen, setDealModalOpen] = useState(false);
+  const [editingDeal, setEditingDeal] = useState<RealEstateDeal | null>(null);
+  const [savingDeal, setSavingDeal] = useState(false);
+  const [dealForm, setDealForm] = useState({
+    dealNumber: '',
+    clientName: '',
+    clientPhone: '',
+    clientEmail: '',
+    agentName: 'Aarav Mehta',
+    channelPartnerName: '',
+    projectName: 'Skyline Elysium Towers',
+    unitNumber: '',
+    propertyOrUnitTitle: '',
+    dealType: 'Off-Plan Booking' as RealEstateDeal['dealType'],
+    dealValue: 42000000,
+    totalPaid: 1000000,
+    commissionPercentage: 2.0,
+    country: 'IN' as 'IN' | 'AE' | 'GLOBAL',
+    stage: 'Negotiation' as RealEstateDeal['stage'],
+    bbaStatus: 'Pending' as NonNullable<RealEstateDeal['bbaStatus']>,
+    expectedCloseDate: '',
+    notes: ''
+  });
 
-  const fetchDeals = async () => {
+  // Deal Room Details / Offer / Linked Demands Modal
+  const [activeDeal, setActiveDeal] = useState<RealEstateDeal | null>(null);
+  const [dealDemands, setDealDemands] = useState<RealEstatePaymentDemand[]>([]);
+  const [loadingDemands, setLoadingDemands] = useState(false);
+  const [offerAmount, setOfferAmount] = useState('');
+  const [offerTerms, setOfferTerms] = useState('');
+  const [offeredBy, setOfferedBy] = useState<'Buyer' | 'Developer'>('Buyer');
+  const [submittingAction, setSubmittingAction] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<RealEstateDeal | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchDeals = useCallback(async (showSpinner = true) => {
     try {
-      setLoading(true);
-      const res = await apiClient('/api/real-estate/deals');
+      if (showSpinner) setLoading(true);
+      const res = await apiClient<{ success: boolean; deals: RealEstateDeal[] }>('/api/real-estate/deals');
       if (res?.deals) setDeals(res.deals);
-    } catch {
-      // Fallback
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to load deals pipeline.'), 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    fetchDeals();
-  }, []);
+    void Promise.resolve().then(() => fetchDeals(false));
+  }, [fetchDeals]);
+
+  const filteredDeals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return deals.filter((d) => {
+      if (stageFilter !== 'all' && d.stage !== stageFilter) return false;
+      if (q) {
+        const hay = `${d.dealNumber} ${d.clientName} ${d.propertyOrUnitTitle} ${d.agentName} ${d.allotmentNumber || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [deals, stageFilter, searchQuery]);
+
+  const openCreateModal = () => {
+    setEditingDeal(null);
+    setDealForm({
+      dealNumber: `DL-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+      clientName: '',
+      clientPhone: '',
+      clientEmail: '',
+      agentName: 'Aarav Mehta',
+      channelPartnerName: '',
+      projectName: 'Skyline Elysium Towers',
+      unitNumber: '',
+      propertyOrUnitTitle: '',
+      dealType: 'Off-Plan Booking',
+      dealValue: 42000000,
+      totalPaid: 500000,
+      commissionPercentage: 2.0,
+      country: 'IN',
+      stage: 'Token Received',
+      bbaStatus: 'Pending',
+      expectedCloseDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+      notes: ''
+    });
+    setDealModalOpen(true);
+  };
+
+  const openEditModal = (d: RealEstateDeal) => {
+    setEditingDeal(d);
+    setDealForm({
+      dealNumber: d.dealNumber,
+      clientName: d.clientName,
+      clientPhone: d.clientPhone,
+      clientEmail: d.clientEmail || '',
+      agentName: d.agentName,
+      channelPartnerName: d.channelPartnerName || '',
+      projectName: d.projectName || 'Skyline Elysium Towers',
+      unitNumber: d.unitNumber || '',
+      propertyOrUnitTitle: d.propertyOrUnitTitle,
+      dealType: d.dealType,
+      dealValue: d.dealValue,
+      totalPaid: d.totalPaid || 0,
+      commissionPercentage: d.commissionPercentage,
+      country: d.country,
+      stage: d.stage,
+      bbaStatus: d.bbaStatus || 'Pending',
+      expectedCloseDate: d.expectedCloseDate ? new Date(d.expectedCloseDate).toISOString().slice(0, 10) : '',
+      notes: d.notes || ''
+    });
+    setDealModalOpen(true);
+  };
+
+  const handleSaveDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dealForm.clientName.trim() || !dealForm.propertyOrUnitTitle.trim()) {
+      showToast('Client name and property/unit title are required.', 'error');
+      return;
+    }
+    try {
+      setSavingDeal(true);
+      const currency = dealForm.country === 'AE' ? 'AED' : 'INR';
+      const payload = {
+        ...dealForm,
+        currency,
+        grossCommission: Math.round(dealForm.dealValue * (dealForm.commissionPercentage / 100)),
+        expectedCloseDate: dealForm.expectedCloseDate || new Date(Date.now() + 30 * 86400000).toISOString()
+      };
+      if (editingDeal) {
+        const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
+          `/api/real-estate/deals/${editingDeal._id}`,
+          { method: 'PUT', body: JSON.stringify(payload) }
+        );
+        if (res?.deal) {
+          setDeals((prev) => prev.map((d) => (d._id === editingDeal._id ? res.deal : d)));
+          if (activeDeal?._id === editingDeal._id) setActiveDeal(res.deal);
+        }
+        showToast(`Updated booking "${dealForm.dealNumber}".`);
+      } else {
+        const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>('/api/real-estate/deals', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (res?.deal) setDeals((prev) => [res.deal, ...prev]);
+        showToast(`Created booking deal "${dealForm.dealNumber}".`);
+      }
+      setDealModalOpen(false);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to save booking deal.'), 'error');
+    } finally {
+      setSavingDeal(false);
+    }
+  };
+
+  const openDealInspection = async (d: RealEstateDeal) => {
+    setActiveDeal(d);
+    setOfferAmount(String(d.dealValue));
+    setOfferTerms('');
+    try {
+      setLoadingDemands(true);
+      const res = await apiClient<{ success: boolean; demands: RealEstatePaymentDemand[] }>(
+        `/api/real-estate/demands?dealNumber=${encodeURIComponent(d.dealNumber)}`
+      );
+      setDealDemands(res?.demands || []);
+    } catch {
+      setDealDemands([]);
+    } finally {
+      setLoadingDemands(false);
+    }
+  };
+
+  const handleAdvanceStage = async (d: RealEstateDeal) => {
+    const idx = STAGES.indexOf(d.stage);
+    const nextStage = idx >= 0 && idx < STAGES.length - 1 ? STAGES[idx + 1] : 'Closed Won';
+    try {
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(`/api/real-estate/deals/${d._id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ stage: nextStage })
+      });
+      if (res?.deal) {
+        setDeals((prev) => prev.map((item) => (item._id === d._id ? res.deal : item)));
+        if (activeDeal?._id === d._id) setActiveDeal(res.deal);
+      }
+      showToast(`${d.dealNumber} advanced to "${nextStage}".`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to update deal stage.'), 'error');
+    }
+  };
+
+  const handleGenerateAllotment = async (d: RealEstateDeal, markExecuted: boolean) => {
+    try {
+      setSubmittingAction(true);
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
+        `/api/real-estate/deals/${d._id}/generate-allotment`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ markExecuted })
+        }
+      );
+      if (res?.deal) {
+        setDeals((prev) => prev.map((item) => (item._id === d._id ? res.deal : item)));
+        setActiveDeal(res.deal);
+        showToast(
+          markExecuted
+            ? `Executed BBA & Allotment ${res.deal.allotmentNumber}!`
+            : `Issued Allotment ${res.deal.allotmentNumber} for buyer e-sign.`
+        );
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to generate allotment.'), 'error');
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handlePrintAllotment = (d: RealEstateDeal) => {
+    const ok = openPrintableHtml(
+      `Allotment Letter · ${d.allotmentNumber || d.dealNumber}`,
+      `<div class="doc-header">
+        <div>
+          <div class="doc-brand">PROVISIONAL RERA ALLOTMENT &amp; BOOKING ADVICE</div>
+          <div class="doc-sub">Allotment #: ${escapeHtml(d.allotmentNumber || d.dealNumber)} · ${escapeHtml(d.projectName || d.propertyOrUnitTitle)}</div>
+        </div>
+        <div class="doc-meta">
+          <div>BBA Status: <span class="badge">${escapeHtml(d.bbaStatus || d.stage)}</span></div>
+          <div>Date: ${escapeHtml(new Date().toLocaleDateString())}</div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div><strong>Primary Allottee:</strong> ${escapeHtml(d.clientName)}</div>
+        <div><strong>Contact Phone:</strong> ${escapeHtml(d.clientPhone)}</div>
+        <div><strong>Allotted Unit:</strong> ${escapeHtml(d.propertyOrUnitTitle)}</div>
+        <div><strong>Sales RM / CP:</strong> ${escapeHtml(d.agentName)}${d.channelPartnerName ? ` (${escapeHtml(d.channelPartnerName)})` : ''}</div>
+      </div>
+      <table>
+        <thead><tr><th>Consideration &amp; Collection Summary</th><th class="text-right">Value (${escapeHtml(d.currency)})</th></tr></thead>
+        <tbody>
+          <tr><td>Total Agreement Value</td><td class="text-right">${escapeHtml(formatMoney(d.dealValue, d.currency))}</td></tr>
+          <tr><td>Booking Token / Receipts Posted</td><td class="text-right">${escapeHtml(formatMoney(d.totalPaid || 0, d.currency))}</td></tr>
+          <tr class="total-row"><td>Balance Construction-Linked Receivable</td><td class="text-right">${escapeHtml(formatMoney(Math.max(0, d.dealValue - (d.totalPaid || 0)), d.currency))}</td></tr>
+        </tbody>
+      </table>
+      <div class="footer-note">Issued under statutory RERA / DLD Escrow Governance. All stage payments route 70% into the Designated Project Construction Account.</div>`
+    );
+    if (!ok) showToast('Popup blocked — enable popups to print Allotment Letter.', 'info');
+  };
 
   const handleAddOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDealForOffer) return;
+    if (!activeDeal || !offerAmount) return;
     try {
-      await apiClient(`/api/real-estate/deals/${selectedDealForOffer._id}/offer`, {
-        method: 'POST',
-        body: JSON.stringify({
-          offeredBy: offerBy,
-          amount: Number(offerAmount),
-          terms: offerTerms
-        })
-      });
-      setSelectedDealForOffer(null);
-      fetchDeals();
-    } catch (err: any) {
-      alert(`Error recording offer: ${err.message}`);
+      setSubmittingAction(true);
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
+        `/api/real-estate/deals/${activeDeal._id}/offer`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ offeredBy, amount: Number(offerAmount), terms: offerTerms })
+        }
+      );
+      if (res?.deal) {
+        setDeals((prev) => prev.map((d) => (d._id === activeDeal._id ? res.deal : d)));
+        setActiveDeal(res.deal);
+        setOfferTerms('');
+        showToast('Logged formal offer into Deal Room history.');
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to submit offer.'), 'error');
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  const handleCreateDeal = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDeleteDeal = async () => {
+    if (!deleteTarget) return;
     try {
-      const grossComm = Math.round(Number(formValue) * 0.02);
-      const payload = {
-        dealNumber: `DL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
-        clientName: formClient,
-        clientPhone: formPhone,
-        agentName: formAgent,
-        propertyOrUnitTitle: formProperty,
-        dealType: 'Sale',
-        dealValue: Number(formValue),
-        commissionPercentage: 2,
-        grossCommission: grossComm,
-        currency: formCountry === 'AE' ? 'AED' : 'INR',
-        stage: 'Qualified',
-        country: formCountry,
-        expectedCloseDate: new Date(Date.now() + 30 * 86400000),
-        offers: [
-          {
-            offeredBy: 'Buyer',
-            amount: Number(formValue),
-            terms: 'Standard terms',
-            date: new Date(),
-            status: 'Pending'
-          }
-        ]
-      };
-
-      await apiClient('/api/real-estate/deals', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      setIsCreateOpen(false);
-      fetchDeals();
-    } catch (err: any) {
-      alert(`Error creating deal: ${err.message}`);
+      setDeleting(true);
+      await apiClient(`/api/real-estate/deals/${deleteTarget._id}`, { method: 'DELETE' });
+      setDeals((prev) => prev.filter((d) => d._id !== deleteTarget._id));
+      if (activeDeal?._id === deleteTarget._id) setActiveDeal(null);
+      setDeleteTarget(null);
+      showToast(`Deleted booking deal "${deleteTarget.dealNumber}".`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to delete deal.'), 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const formatPrice = (val: number, cur: string = 'INR') => {
-    if (cur === 'AED') return `AED ${val.toLocaleString()}`;
-    if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
-    if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
-    return `₹${val.toLocaleString()}`;
+  const handleExportCsv = () => {
+    exportSafeCsv(
+      'developer-booking-deals',
+      ['Deal #', 'Allotment #', 'Client', 'Phone', 'Property / Unit', 'Stage', 'BBA Status', 'Value', 'Paid', 'Currency', 'Agent', 'CP Agency'],
+      filteredDeals.map((d) => [
+        d.dealNumber,
+        d.allotmentNumber || '',
+        d.clientName,
+        d.clientPhone,
+        d.propertyOrUnitTitle,
+        d.stage,
+        d.bbaStatus || 'Pending',
+        d.dealValue,
+        d.totalPaid || 0,
+        d.currency,
+        d.agentName,
+        d.channelPartnerName || ''
+      ])
+    );
+    showToast('Exported safe Bookings & BBA CSV.');
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-      {/* ── HEADER ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Sales Pipeline, Deals & Negotiation Kanban
-          </h2>
-          <p className="text-xs text-slate-500">
-            Multi-stage deal flow, counter-offer history, escrow milestones, and broker commissions.
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
+            <Briefcase className="w-6 h-6 text-emerald-500 shrink-0" />
+            Bookings Pipeline, Allotment Letters &amp; BBA Desk
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            Kanban Closing Stages · Statutory Form-A Allotments · Counter-Offer Ledger &amp; Linked Demands
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setFormClient('');
-            setFormPhone('');
-            setFormProperty('');
-            setIsCreateOpen(true);
-          }}
-          className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Deal Pipeline</span>
-        </button>
-      </div>
-
-      {/* ── KANBAN COLUMNS ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        {STAGES.map((stage) => {
-          const stageDeals = deals.filter((d) => d.stage === stage);
-          const stageTotal = stageDeals.reduce((acc, d) => acc + (d.dealValue || 0), 0);
-
-          return (
-            <div
-              key={stage}
-              className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 p-3 flex flex-col space-y-2.5 min-h-[450px]"
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={RE_PILL_BAR}>
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'kanban' ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
             >
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
-                <span className="font-bold text-xs text-slate-800 dark:text-slate-200 truncate">
-                  {stage}
-                </span>
-                <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-center">
-                  {stageDeals.length}
-                </span>
-              </div>
-
-              <div className="text-[10px] text-slate-500 font-medium">
-                {stageTotal > 0 ? formatPrice(stageTotal, 'INR') : '₹0'}
-              </div>
-
-              <div className="flex-1 space-y-2 overflow-y-auto">
-                {stageDeals.map((deal) => (
-                  <div
-                    key={deal._id}
-                    onClick={() => setSelectedDealForOffer(deal)}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xs hover:shadow-md transition cursor-pointer space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
-                        {deal.dealNumber}
-                      </span>
-                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
-                        {deal.dealType}
-                      </span>
-                    </div>
-
-                    <div className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
-                      {deal.propertyOrUnitTitle}
-                    </div>
-
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
-                      Buyer: {deal.clientName}
-                    </div>
-
-                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {formatPrice(deal.dealValue, deal.currency)}
-                      </span>
-                      <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                        Comm: {formatPrice(deal.grossCommission, deal.currency)}
-                      </span>
-                    </div>
-
-                    {deal.offers && deal.offers.length > 0 && (
-                      <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                        <History className="w-3 h-3" />
-                        <span>{deal.offers.length} offer revisions</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
+              <LayoutGrid className="w-3.5 h-3.5" /> Kanban
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('ledger')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'ledger' ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
+            >
+              <List className="w-3.5 h-3.5" /> Ledger
+            </button>
+          </div>
+          <button type="button" onClick={handleExportCsv} className={RE_BTN_SECONDARY}>
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+          <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+            <Plus className="w-3.5 h-3.5" /> New Booking Deal
+          </button>
+        </div>
       </div>
 
-      {/* ── COUNTER-OFFER & OBJECTION LOG MODAL ── */}
-      {selectedDealForOffer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div>
-                <span className="text-[10px] font-bold text-blue-600 uppercase">
-                  Negotiation Deal Room
-                </span>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                  {selectedDealForOffer.dealNumber} · {selectedDealForOffer.propertyOrUnitTitle}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Client: {selectedDealForOffer.clientName} ({selectedDealForOffer.clientPhone})
-                </p>
-              </div>
+      {/* Filters */}
+      <div className={`${RE_SURFACE} p-3.5 flex flex-col sm:flex-row gap-3`}>
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search deal #, allotment #, client, unit or RM..."
+            className={`${RE_INPUT} pl-9`}
+          />
+        </div>
+        <select
+          value={stageFilter}
+          onChange={(e) => setStageFilter(e.target.value)}
+          className={`${RE_INPUT} sm:w-48`}
+        >
+          <option value="all">All Deal Stages</option>
+          {STAGES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+          <option value="Closed Lost">Closed Lost</option>
+        </select>
+      </div>
 
+      {loading ? (
+        <div className={`${RE_CARD} h-72 animate-pulse`} />
+      ) : filteredDeals.length === 0 ? (
+        <ReEmptyState
+          icon={<Briefcase className="w-5 h-5" />}
+          title="No booking deals match filters"
+          description="Create a booking deal or convert a qualified lead from Sales Leads CRM."
+          action={
+            <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+              <Plus className="w-3.5 h-3.5" /> Create Booking Deal
+            </button>
+          }
+        />
+      ) : viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {STAGES.filter((s) => stageFilter === 'all' || stageFilter === s).map((stage) => {
+            const items = filteredDeals.filter((d) => d.stage === stage);
+            const inrTotal = items
+              .filter((d) => d.currency !== 'AED')
+              .reduce((acc, d) => acc + (d.dealValue || 0), 0);
+            const aedTotal = items
+              .filter((d) => d.currency === 'AED')
+              .reduce((acc, d) => acc + (d.dealValue || 0), 0);
+            const stageLabel =
+              inrTotal > 0 && aedTotal > 0
+                ? `${formatCompactMoney(inrTotal, 'INR')} · ${formatCompactMoney(aedTotal, 'AED')}`
+                : aedTotal > 0
+                ? formatCompactMoney(aedTotal, 'AED')
+                : formatCompactMoney(inrTotal, 'INR');
+            return (
+              <div key={stage} className={`${RE_SURFACE} p-3.5 flex flex-col gap-3`}>
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{stage}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/[0.08] text-[10px] font-bold text-slate-600 dark:text-zinc-300 shrink-0">
+                      {items.length}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    {stageLabel}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {items.length === 0 ? (
+                    <div className="p-6 text-center text-[11px] text-slate-400 dark:text-zinc-500 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl">
+                      No deals in {stage}
+                    </div>
+                  ) : (
+                    items.map((d) => (
+                      <div key={d._id} className={`${RE_CARD} p-3.5 space-y-2.5`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                              <span>{d.dealNumber}</span>
+                              {d.allotmentNumber && (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                  · {d.allotmentNumber}
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-xs font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                              {d.clientName}
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                              {d.propertyOrUnitTitle}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(d)}
+                            aria-label={`Edit ${d.dealNumber}`}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs pt-1">
+                          <span className="font-extrabold text-slate-900 dark:text-white">
+                            {formatCompactMoney(d.dealValue, d.currency)}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                            <UserCheck className="w-3 h-3" /> {d.agentName}
+                          </span>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDealInspection(d)}
+                            className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Allotment &amp; Room
+                          </button>
+                          {d.stage !== 'Closed Won' && (
+                            <button
+                              type="button"
+                              onClick={() => handleAdvanceStage(d)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-500/15 text-slate-700 hover:text-emerald-700 dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:text-emerald-400 text-[10px] font-bold transition-colors cursor-pointer"
+                            >
+                              Advance <ArrowRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className={`${RE_CARD} overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#121216] text-[10px] uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  <th className="py-3 px-4 font-bold">Deal / Allotment #</th>
+                  <th className="py-3 px-4 font-bold">Buyer &amp; Unit</th>
+                  <th className="py-3 px-4 font-bold">Stage</th>
+                  <th className="py-3 px-4 font-bold">BBA</th>
+                  <th className="py-3 px-4 font-bold text-right">Deal Value</th>
+                  <th className="py-3 px-4 font-bold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                {filteredDeals.map((d) => (
+                  <tr key={d._id} className="hover:bg-slate-50/60 dark:hover:bg-white/[0.02]">
+                    <td className="py-3 px-4">
+                      <p className="font-mono font-bold text-slate-900 dark:text-white">{d.dealNumber}</p>
+                      {d.allotmentNumber && (
+                        <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                          {d.allotmentNumber}
+                        </p>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="font-bold text-slate-800 dark:text-zinc-100">{d.clientName}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-zinc-400">{d.propertyOrUnitTitle}</p>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                        {d.stage}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">{d.bbaStatus || 'Pending'}</td>
+                    <td className="py-3 px-4 text-right font-bold text-slate-900 dark:text-white">
+                      {formatMoney(d.dealValue, d.currency)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button type="button" onClick={() => openDealInspection(d)} className={RE_BTN_SECONDARY}>
+                          Deal Room
+                        </button>
+                        <button type="button" onClick={() => openEditModal(d)} className={RE_BTN_SECONDARY}>
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(d)}
+                          className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Deal Modal */}
+      <ReModal
+        open={dealModalOpen}
+        onClose={() => setDealModalOpen(false)}
+        title={editingDeal ? `Edit Deal · ${editingDeal.dealNumber}` : 'Create Booking Deal'}
+        subtitle="RERA Booking Sheet & Commission Allocation"
+        footer={
+          <>
+            <button type="button" onClick={() => setDealModalOpen(false)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="deal-form" disabled={savingDeal} className={RE_BTN_PRIMARY}>
+              {savingDeal ? 'Saving...' : editingDeal ? 'Save Deal' : 'Create Deal'}
+            </button>
+          </>
+        }
+      >
+        <form id="deal-form" onSubmit={handleSaveDeal} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Deal Reference #</label>
+              <input
+                type="text"
+                value={dealForm.dealNumber}
+                onChange={(e) => setDealForm({ ...dealForm, dealNumber: e.target.value })}
+                className={RE_INPUT}
+                required
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Closing Stage</label>
+              <select
+                value={dealForm.stage}
+                onChange={(e) => setDealForm({ ...dealForm, stage: e.target.value as RealEstateDeal['stage'] })}
+                className={RE_INPUT}
+              >
+                {STAGES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+                <option value="Closed Lost">Closed Lost</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Buyer Full Name *</label>
+              <input
+                type="text"
+                required
+                value={dealForm.clientName}
+                onChange={(e) => setDealForm({ ...dealForm, clientName: e.target.value })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Buyer Phone *</label>
+              <input
+                type="text"
+                required
+                value={dealForm.clientPhone}
+                onChange={(e) => setDealForm({ ...dealForm, clientPhone: e.target.value })}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={RE_LABEL}>Project &amp; Unit Title *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Skyline Elysium · Unit A-2401 (3BHK Sea View)"
+              value={dealForm.propertyOrUnitTitle}
+              onChange={(e) => setDealForm({ ...dealForm, propertyOrUnitTitle: e.target.value })}
+              className={RE_INPUT}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label className={RE_LABEL}>Deal Value</label>
+              <input
+                type="number"
+                min={1000}
+                value={dealForm.dealValue}
+                onChange={(e) => setDealForm({ ...dealForm, dealValue: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Paid So Far</label>
+              <input
+                type="number"
+                min={0}
+                value={dealForm.totalPaid}
+                onChange={(e) => setDealForm({ ...dealForm, totalPaid: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Market</label>
+              <select
+                value={dealForm.country}
+                onChange={(e) => setDealForm({ ...dealForm, country: e.target.value as 'IN' | 'AE' })}
+                className={RE_INPUT}
+              >
+                <option value="IN">India (INR)</option>
+                <option value="AE">Dubai (AED)</option>
+              </select>
+            </div>
+            <div>
+              <label className={RE_LABEL}>CP Slab %</label>
+              <input
+                type="number"
+                step={0.1}
+                min={0}
+                max={25}
+                value={dealForm.commissionPercentage}
+                onChange={(e) => setDealForm({ ...dealForm, commissionPercentage: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Closing RM Name</label>
+              <input
+                type="text"
+                value={dealForm.agentName}
+                onChange={(e) => setDealForm({ ...dealForm, agentName: e.target.value })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Channel Partner (Optional)</label>
+              <input
+                type="text"
+                value={dealForm.channelPartnerName}
+                onChange={(e) => setDealForm({ ...dealForm, channelPartnerName: e.target.value })}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+        </form>
+      </ReModal>
+
+      {/* Deal Room, Allotment, Offers & Demands Inspection Modal */}
+      <ReModal
+        open={Boolean(activeDeal)}
+        onClose={() => setActiveDeal(null)}
+        title={`Deal Room · ${activeDeal?.dealNumber}`}
+        subtitle={`${activeDeal?.clientName} · ${activeDeal?.propertyOrUnitTitle}`}
+        maxWidthClass="max-w-2xl"
+        footer={
+          activeDeal && (
+            <>
+              <button type="button" onClick={() => setDeleteTarget(activeDeal)} className="mr-auto text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
+                Delete Deal
+              </button>
+              <button type="button" onClick={() => handlePrintAllotment(activeDeal)} className={RE_BTN_SECONDARY}>
+                <Printer className="w-3.5 h-3.5" /> Print Allotment
+              </button>
               <button
                 type="button"
-                onClick={() => setSelectedDealForOffer(null)}
-                className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                disabled={submittingAction}
+                onClick={() => handleGenerateAllotment(activeDeal, false)}
+                className={RE_BTN_SECONDARY}
               >
-                Close ✕
+                <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" /> Issue Allotment
               </button>
-            </div>
-
-            {/* Offer History Log */}
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Offer & Counter-Offer Trail:
-              </div>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {selectedDealForOffer.offers.map((off, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 flex items-start justify-between text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          By: {off.offeredBy}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {new Date(off.date).toLocaleDateString()}
-                        </span>
-                      </div>
-                      <p className="text-slate-600 dark:text-slate-400 mt-0.5 text-[11px]">
-                        Terms: {off.terms || 'Standard conditions'}
-                      </p>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="font-bold text-slate-900 dark:text-white">
-                        {formatPrice(off.amount, selectedDealForOffer.currency)}
-                      </div>
-                      <span className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded ${
-                        off.status === 'Accepted' ? 'bg-emerald-100 text-emerald-800' :
-                        off.status === 'Countered' ? 'bg-amber-100 text-amber-800' :
-                        'bg-slate-200 text-slate-700'
-                      }`}>
-                        {off.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Log New Counter-Offer Form */}
-            <form onSubmit={handleAddOffer} className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
-              <div className="font-bold text-slate-900 dark:text-white">Log Counter-Offer</div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Offered By
-                  </label>
-                  <select
-                    value={offerBy}
-                    onChange={(e) => setOfferBy(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="Buyer">Buyer</option>
-                    <option value="Developer">Developer / Builder</option>
-                    <option value="Seller">Secondary Seller</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Offer Amount ({selectedDealForOffer.currency})
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    value={offerAmount}
-                    onChange={(e) => setOfferAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
+              <button
+                type="button"
+                disabled={submittingAction}
+                onClick={() => handleGenerateAllotment(activeDeal, true)}
+                className={RE_BTN_PRIMARY}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" /> Execute BBA
+              </button>
+            </>
+          )
+        }
+      >
+        {activeDeal && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06]">
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Payment Milestone Terms & Inclusions
-                </label>
+                <p className="text-[10px] text-slate-500 dark:text-zinc-400">Agreement Value</p>
+                <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {formatCompactMoney(activeDeal.dealValue, activeDeal.currency)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-500 dark:text-zinc-400">Collected</p>
+                <p className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                  {formatCompactMoney(activeDeal.totalPaid || 0, activeDeal.currency)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-500 dark:text-zinc-400">Allotment #</p>
+                <p className="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">
+                  {activeDeal.allotmentNumber || 'Pending Issue'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-500 dark:text-zinc-400">BBA Status</p>
+                <p className="text-xs font-bold text-sky-600 dark:text-sky-400 mt-0.5">
+                  {activeDeal.bbaStatus || 'Pending'}
+                </p>
+              </div>
+            </div>
+
+            {/* Counter-Offer Log */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-zinc-200">
+                Formal Offers &amp; Negotiation Ledger ({activeDeal.offers?.length || 0})
+              </h4>
+              <form onSubmit={handleAddOffer} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <select
+                  value={offeredBy}
+                  onChange={(e) => setOfferedBy(e.target.value as 'Buyer' | 'Developer')}
+                  className={RE_INPUT}
+                >
+                  <option value="Buyer">Buyer Offer</option>
+                  <option value="Developer">Developer Counter</option>
+                </select>
+                <input
+                  type="number"
+                  value={offerAmount}
+                  onChange={(e) => setOfferAmount(e.target.value)}
+                  placeholder="Amount"
+                  className={RE_INPUT}
+                  required
+                />
                 <input
                   type="text"
                   value={offerTerms}
                   onChange={(e) => setOfferTerms(e.target.value)}
-                  placeholder="e.g. 10% token, 40% on casting, 50% on handover"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  placeholder="Terms (e.g. 20:80 + Floor Rise Waiver)"
+                  className={RE_INPUT}
                 />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedDealForOffer(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
+                <button type="submit" disabled={submittingAction} className={RE_BTN_PRIMARY}>
+                  Log Offer
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs cursor-pointer"
-                >
-                  Submit Counter-Offer
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </form>
 
-      {/* ── CREATE DEAL MODAL ── */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
-            <h3 className="font-bold text-base text-slate-900 dark:text-white">
-              Initiate New Deal Pipeline
-            </h3>
-
-            <form onSubmit={handleCreateDeal} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Buyer Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formClient}
-                  onChange={(e) => setFormClient(e.target.value)}
-                  placeholder="e.g. Aditi Sharma"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Buyer Contact Phone *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
-                    placeholder="+91 98201 12345"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
+              {(activeDeal.offers || []).length > 0 && (
+                <div className="max-h-32 overflow-y-auto space-y-1.5 pt-1">
+                  {activeDeal.offers.map((off, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06] text-xs"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-800 dark:text-zinc-100">{off.offeredBy}</span>
+                        <span className="text-slate-500 dark:text-zinc-400 ml-2">{off.terms || 'Standard'}</span>
+                      </div>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                        {formatCompactMoney(off.amount, activeDeal.currency)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Country Jurisdiction
-                  </label>
-                  <select
-                    value={formCountry}
-                    onChange={(e) => setFormCountry(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="IN">India (RERA)</option>
-                    <option value="AE">Dubai (DLD)</option>
-                  </select>
+              )}
+            </div>
+
+            {/* Linked Demand Notices */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-emerald-500" />
+                Linked Payment Demands ({dealDemands.length})
+              </h4>
+              {loadingDemands ? (
+                <p className="text-xs text-slate-400">Loading linked demands...</p>
+              ) : dealDemands.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  No demand notices issued specifically against {activeDeal.dealNumber} yet. Issue batch milestone demands from Construction or Deal Room Escrow Vault.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {dealDemands.map((dm) => (
+                    <div
+                      key={dm._id}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06] text-xs"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">{dm.demandNumber}</span>
+                        <span className="text-slate-500 dark:text-zinc-400 ml-2">{dm.milestoneName}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {formatMoney(dm.totalDue, dm.currency)}
+                        </span>
+                        <span className="ml-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          {dm.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Property or Unit Specification *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formProperty}
-                  onChange={(e) => setFormProperty(e.target.value)}
-                  placeholder="e.g. Skyline Elysium A-1002 (3BHK)"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Target Deal Value ({formCountry === 'AE' ? 'AED' : 'INR'}) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  value={formValue}
-                  onChange={(e) => setFormValue(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs cursor-pointer"
-                >
-                  Create Deal Pipeline
-                </button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ReModal>
+
+      <ReConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Booking Deal"
+        description={`Remove booking "${deleteTarget?.dealNumber}" for ${deleteTarget?.clientName}? Any locked unit will return to Available unless already Sold.`}
+        confirmLabel="Delete Deal"
+        destructive
+        loading={deleting}
+        onConfirm={handleDeleteDeal}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ReToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 };

@@ -94,11 +94,11 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
 
       {/* ── MACOS SEQUOIA BOTTOM-LEFT FLOATING WIDGET GALLERY HUD ── */}
       <div
-        className="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-50 w-[min(940px,calc(100vw-1.5rem))] h-[380px] max-h-[420px] bg-white/95 dark:bg-[#0f172a]/95 border border-slate-200/90 dark:border-white/10 rounded-3xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] backdrop-blur-3xl flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 select-none animate-in slide-in-from-bottom-6 duration-200"
+        className="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-50 w-[min(940px,calc(100vw-1.5rem))] h-[380px] max-h-[420px] bg-white/95 dark:bg-[#121215]/95 border border-slate-200/90 dark:border-white/10 rounded-3xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] backdrop-blur-3xl flex flex-col overflow-hidden text-slate-800 dark:text-zinc-100 select-none animate-in slide-in-from-bottom-6 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* HUD Header */}
-        <div className="px-5 py-3 border-b border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
+        <div className="px-5 py-3 border-b border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-white/[0.02]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
               <LayoutGrid className="w-4 h-4" />
@@ -129,7 +129,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
         </div>
 
         {/* Filter Toolbar & Search */}
-        <div className="px-5 py-2.5 border-b border-slate-100 dark:border-white/5 flex flex-wrap items-center justify-between gap-2.5 bg-white/50 dark:bg-slate-900/20 shrink-0">
+        <div className="px-5 py-2.5 border-b border-slate-100 dark:border-white/5 flex flex-wrap items-center justify-between gap-2.5 bg-white/50 dark:bg-white/[0.02] shrink-0">
           {/* Category Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
             {[
@@ -259,7 +259,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
         </div>
 
         {/* HUD Footer */}
-        <div className="px-5 py-2.5 border-t border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
+        <div className="px-5 py-2.5 border-t border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-white/[0.02]">
           <button
             type="button"
             onClick={() => {

@@ -11,12 +11,182 @@ import RealEstateCommission from '../../models/real_estate/RealEstateCommission'
 import RealEstateLease from '../../models/real_estate/RealEstateLease';
 import RealEstateSociety from '../../models/real_estate/RealEstateSociety';
 
+import { requireAuth } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
+import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
+import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
+import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannelPartner';
+import RealEstateDemand from '../../models/real_estate/RealEstateDemand';
+import RealEstateCampaign from '../../models/real_estate/RealEstateCampaign';
+import developerModulesRouter from './developerModulesRouter';
+import { ensureDeveloperModulesSeeded } from './developerDefaults';
+import {
+  clampNumber,
+  escapeRegex,
+  pickFields,
+  requireValidObjectId,
+  resolvePublicDemoTenantId,
+  resolveTenantId
+} from './realEstateSecurity';
+
 const router = Router();
 
-// Helper to extract tenantId from request
-const getTenantId = (req: Request): string => {
-  return (req.headers['x-tenant-id'] as string) || (req as any).tenantId || 'tharo-demo';
-};
+// ── PUBLIC DYNAMIC MICRO-LISTING ROUTES (BEFORE ZERO-TRUST AUTH GUARD) ────────
+
+router.get('/public/units/:unitIdOrSlug', async (req: Request, res: Response) => {
+  try {
+    const rawKey = typeof req.params.unitIdOrSlug === 'string' ? req.params.unitIdOrSlug.trim().slice(0, 120) : '';
+    if (!rawKey) {
+      return res.status(400).json({ success: false, error: 'Invalid unit identifier.' });
+    }
+
+    const demoTenantId = await resolvePublicDemoTenantId();
+    await ensureSeeded(demoTenantId);
+
+    let unit = null;
+    if (mongoose.Types.ObjectId.isValid(rawKey)) {
+      unit = await RealEstateUnit.findById(rawKey);
+    }
+
+    if (!unit) {
+      unit = await RealEstateUnit.findOne({
+        $or: [{ slug: rawKey }, { unitNumber: rawKey }]
+      });
+    }
+
+    if (!unit) {
+      return res.status(404).json({ success: false, error: 'Unit micro-listing not found or expired.' });
+    }
+
+    let project = await RealEstateProject.findOne({
+      tenantId: unit.tenantId,
+      $or: [{ projectCode: unit.projectId }, { name: unit.projectName }, { slug: unit.projectSlug }]
+    });
+
+    if (!project) {
+      project = await RealEstateProject.findOne({ tenantId: unit.tenantId });
+    }
+
+    const similarUnits = await RealEstateUnit.find({
+      tenantId: unit.tenantId,
+      projectId: unit.projectId,
+      _id: { $ne: unit._id }
+    }).limit(4);
+
+    res.json({
+      success: true,
+      unit,
+      project,
+      similarUnits
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/public/units/:unitIdOrSlug/inquire', async (req: Request, res: Response) => {
+  try {
+    const rawKey = typeof req.params.unitIdOrSlug === 'string' ? req.params.unitIdOrSlug.trim().slice(0, 120) : '';
+    if (!rawKey) {
+      return res.status(400).json({ success: false, error: 'Invalid unit identifier.' });
+    }
+
+    const body = pickFields<any>(req.body, [
+      'name',
+      'phone',
+      'email',
+      'type',
+      'preferredDate',
+      'preferredTime',
+      'message',
+      'agentPhone'
+    ]);
+
+    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : '';
+    if (!phone || phone.replace(/\D/g, '').length < 6) {
+      return res.status(400).json({ success: false, error: 'Valid contact phone number is required.' });
+    }
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : 'Prospective Buyer';
+
+    let unit = null;
+    if (mongoose.Types.ObjectId.isValid(rawKey)) {
+      unit = await RealEstateUnit.findById(rawKey);
+    }
+    if (!unit) {
+      unit = await RealEstateUnit.findOne({
+        $or: [{ slug: rawKey }, { unitNumber: rawKey }]
+      });
+    }
+
+    const tenantId = unit?.tenantId || (await resolvePublicDemoTenantId());
+
+    let lead = await RealEstateLead.findOne({ tenantId, phone });
+    if (!lead) {
+      lead = new RealEstateLead({
+        tenantId,
+        name,
+        phone,
+        email: typeof body.email === 'string' ? body.email.trim().slice(0, 120) : '',
+        country: unit?.currency === 'AED' ? 'AE' : 'IN',
+        source: 'Dynamic Micro-Listing',
+        stage: body.type === 'site_visit' ? 'Site Visit Scheduled' : 'New',
+        score: 88,
+        budgetMin: unit ? Math.round(unit.totalAgreementValue * 0.9) : 5000000,
+        budgetMax: unit ? Math.round(unit.totalAgreementValue * 1.1) : 7000000,
+        currency: unit?.currency || 'INR',
+        preferredType: unit?.unitType || 'Apartment',
+        preferredLocations: [unit?.projectName || 'Prime Location'],
+        interestedProject: unit?.projectName || undefined,
+        assignedAgent: 'STF-RE-001',
+        assignedAgentName: unit?.salesContact?.agentName || 'Vikram Singhania',
+        slaStatus: 'healthy',
+        pipoInsight: `Direct WhatsApp visitor explored Unit ${unit?.unitNumber || ''} at ${unit?.projectName || ''}. High intent engagement.`,
+        notes: `Inquiry via public micro-listing for Unit ${unit?.unitNumber || ''}. ${String(body.message || '').slice(0, 500)}`
+      });
+      await lead.save();
+    }
+
+    if (body.type === 'site_visit') {
+      const parsedDate = body.preferredDate ? new Date(String(body.preferredDate)) : null;
+      const scheduledAt = parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate
+        : new Date(Date.now() + 86400000);
+
+      const siteVisit = new RealEstateSiteVisit({
+        tenantId,
+        clientName: lead.name,
+        clientPhone: lead.phone,
+        agentName: unit?.salesContact?.agentName || 'Vikram Singhania',
+        projectNameOrProperty: `${unit?.projectName || 'Project'} · Unit ${unit?.unitNumber || ''}`,
+        scheduledAt,
+        status: 'Scheduled',
+        cabPickupLocation: 'Buyer Residence / Airport Concierge',
+        nextStep: 'Send Cost Sheet'
+      });
+      await siteVisit.save();
+    }
+
+    const targetAgentPhone = String(body.agentPhone || unit?.salesContact?.agentPhone || '919876588001').replace(/\D/g, '');
+    const waText = encodeURIComponent(
+      `Hello ${unit?.salesContact?.agentName || 'Team'}, I am viewing Unit ${unit?.unitNumber || ''} at ${unit?.projectName || ''}. My name is ${name}. I would like to ${body.type === 'site_visit' ? `schedule a viewing on ${body.preferredDate || 'this weekend'}` : 'discuss pricing and availability'}.`
+    );
+    const waDeepLink = `https://wa.me/${targetAgentPhone}?text=${waText}`;
+
+    res.json({
+      success: true,
+      message: 'Inquiry received successfully.',
+      leadId: lead._id,
+      whatsappUrl: waDeepLink
+    });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// ── ZERO-TRUST AUTH & TENANT ISOLATION FIREWALL ─────────────────────────────
+router.use(requireAuth);
+router.use(enforceTenantScope);
+router.use('/', developerModulesRouter);
 
 // ── DEFAULT SEED DATA ────────────────────────────────────────────────────────
 
@@ -890,36 +1060,65 @@ const DEFAULT_SOCIETIES = [
 
 // ── SEEDING ENDPOINT ─────────────────────────────────────────────────────────
 
-router.get('/seed-mock', async (req: Request, res: Response) => {
+const seedingInFlight = new Map<string, Promise<void>>();
+
+const handleSeedMock = async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     const reset = req.query.reset === 'true';
 
-    if (reset) {
-      await Promise.all([
-        RealEstateLead.deleteMany({ tenantId }),
-        RealEstateProperty.deleteMany({ tenantId }),
-        RealEstateProject.deleteMany({ tenantId }),
-        RealEstateUnit.deleteMany({ tenantId }),
-        RealEstateDeal.deleteMany({ tenantId }),
-        RealEstateSiteVisit.deleteMany({ tenantId }),
-        RealEstateCommission.deleteMany({ tenantId }),
-        RealEstateLease.deleteMany({ tenantId }),
-        RealEstateSociety.deleteMany({ tenantId })
-      ]);
-    }
+    const existingJob = seedingInFlight.get(tenantId);
+    if (existingJob) await existingJob;
 
-    await Promise.all([
-      RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
-      RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
-      RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
-      RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
-      RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
-      RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
-      RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
-      RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
-      RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
-    ]);
+    const job = (async () => {
+      if (reset) {
+        await Promise.all([
+          RealEstateLead.deleteMany({ tenantId }),
+          RealEstateProperty.deleteMany({ tenantId }),
+          RealEstateProject.deleteMany({ tenantId }),
+          RealEstateUnit.deleteMany({ tenantId }),
+          RealEstateDeal.deleteMany({ tenantId }),
+          RealEstateSiteVisit.deleteMany({ tenantId }),
+          RealEstateCommission.deleteMany({ tenantId }),
+          RealEstateLease.deleteMany({ tenantId }),
+          RealEstateSociety.deleteMany({ tenantId }),
+          RealEstateMilestone.deleteMany({ tenantId }),
+          RealEstateSnag.deleteMany({ tenantId }),
+          RealEstateChannelPartner.deleteMany({ tenantId }),
+          RealEstateDemand.deleteMany({ tenantId }),
+          RealEstateCampaign.deleteMany({ tenantId })
+        ]);
+      }
+
+      const [existingProjects, existingProps] = await Promise.all([
+        RealEstateProject.countDocuments({ tenantId }),
+        RealEstateProperty.countDocuments({ tenantId })
+      ]);
+
+      if ((existingProjects === 0 && existingProps === 0) || reset) {
+        await Promise.all([
+          RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
+          RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
+          RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
+          RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
+          RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
+          RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
+          RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
+          RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
+          RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
+        ]);
+      }
+
+      await ensureDeveloperModulesSeeded(tenantId);
+    })();
+
+    seedingInFlight.set(tenantId, job);
+    try {
+      await job;
+    } finally {
+      seedingInFlight.delete(tenantId);
+    }
 
     systemLogService.logInfo(
       'REAL_ESTATE',
@@ -939,23 +1138,46 @@ router.get('/seed-mock', async (req: Request, res: Response) => {
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
-});
+};
 
-// Auto-seed helper
+router.get('/seed-mock', handleSeedMock);
+router.post('/seed-mock', handleSeedMock);
+
+// Auto-seed helper (strictly isolated to single tenantId + concurrency locked)
 const ensureSeeded = async (tenantId: string) => {
-  const count = await RealEstateProperty.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
-  if (count === 0) {
-    await Promise.all([
-      RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
-      RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
-      RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
-      RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
-      RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
-      RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
-      RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
-      RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
-      RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
+  const inflight = seedingInFlight.get(tenantId);
+  if (inflight) {
+    await inflight;
+    return;
+  }
+
+  const runSeed = async () => {
+    const [propCount, projCount] = await Promise.all([
+      RealEstateProperty.countDocuments({ tenantId }),
+      RealEstateProject.countDocuments({ tenantId })
     ]);
+    if (propCount === 0 && projCount === 0) {
+      await Promise.all([
+        RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
+        RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
+        RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
+        RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
+        RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
+        RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
+        RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
+        RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
+        RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
+      ]);
+    }
+    await ensureDeveloperModulesSeeded(tenantId);
+  };
+
+  const p = runSeed();
+  seedingInFlight.set(tenantId, p);
+  try {
+    await p;
+  } finally {
+    seedingInFlight.delete(tenantId);
   }
 };
 
@@ -963,14 +1185,18 @@ const ensureSeeded = async (tenantId: string) => {
 
 router.get('/kpis', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
 
-    const [leads, units, deals, visits] = await Promise.all([
-      RealEstateLead.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }),
-      RealEstateUnit.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }),
-      RealEstateDeal.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }),
-      RealEstateSiteVisit.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } })
+    const [leads, units, deals, visits, demands, snags, cps] = await Promise.all([
+      RealEstateLead.find({ tenantId }),
+      RealEstateUnit.find({ tenantId }),
+      RealEstateDeal.find({ tenantId }),
+      RealEstateSiteVisit.find({ tenantId }),
+      RealEstateDemand.find({ tenantId }),
+      RealEstateSnag.find({ tenantId, status: { $ne: 'Verified Closed' } }),
+      RealEstateChannelPartner.countDocuments({ tenantId, verificationStatus: 'Verified' })
     ]);
 
     const activeLeadsCount = leads.filter(l => l.stage !== 'Lost' && l.stage !== 'Booked').length;
@@ -978,6 +1204,7 @@ router.get('/kpis', async (req: Request, res: Response) => {
     const unitsBookedCount = units.filter(u => u.status === 'Booked' || u.status === 'Sold').length;
     const totalPipelineValue = deals.reduce((acc, d) => acc + (d.dealValue || 0), 0);
     const grossCommissionEarned = deals.reduce((acc, d) => acc + (d.grossCommission || 0), 0);
+    const escrowCollected = demands.reduce((acc, d) => acc + (d.paidAmount || 0), 0);
 
     res.json({
       success: true,
@@ -985,10 +1212,14 @@ router.get('/kpis', async (req: Request, res: Response) => {
         activeLeadsCount,
         unitsAvailableCount,
         unitsBookedCount,
+        totalUnitsCount: units.length,
         totalPipelineValue,
         grossCommissionEarned,
         siteVisitsThisMonth: visits.length,
-        salesVelocityUnitsPerMonth: 14.5
+        salesVelocityUnitsPerMonth: unitsBookedCount > 0 ? Number((unitsBookedCount * 2.5).toFixed(1)) : 0,
+        escrowProtectedBalance: Math.round(escrowCollected * 0.7),
+        openSnagsCount: snags.length,
+        verifiedChannelPartners: cps
       }
     });
   } catch (error: any) {
@@ -998,21 +1229,51 @@ router.get('/kpis', async (req: Request, res: Response) => {
 
 // ── 2. LEADS CRUD & PIPELINE ─────────────────────────────────────────────────
 
+const ALLOWED_LEAD_FIELDS = [
+  'name',
+  'phone',
+  'email',
+  'country',
+  'source',
+  'stage',
+  'score',
+  'budgetMin',
+  'budgetMax',
+  'currency',
+  'preferredType',
+  'preferredLocations',
+  'interestedProject',
+  'channelPartnerName',
+  'eoiAmount',
+  'eoiReceiptNumber',
+  'assignedAgent',
+  'assignedAgentName',
+  'slaStatus',
+  'slaDueAt',
+  'pipoInsight',
+  'notes',
+  'lastContactedAt'
+] as const;
+
 router.get('/leads', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
 
-    const { search, stage, country } = req.query;
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const { search, stage, country, source } = req.query;
+    const query: Record<string, any> = { tenantId };
 
-    if (stage && stage !== 'all') query.stage = stage;
-    if (country && country !== 'all') query.country = country;
+    if (stage && stage !== 'all') query.stage = String(stage).slice(0, 40);
+    if (country && country !== 'all') query.country = String(country).slice(0, 10);
+    if (source && source !== 'all') query.source = String(source).slice(0, 40);
     if (search) {
+      const safeSearch = escapeRegex(search);
       query.$or = [
-        { name: { $regex: String(search), $options: 'i' } },
-        { phone: { $regex: String(search), $options: 'i' } },
-        { email: { $regex: String(search), $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { phone: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } },
+        { interestedProject: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 
@@ -1025,8 +1286,18 @@ router.get('/leads', async (req: Request, res: Response) => {
 
 router.post('/leads', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const lead = new RealEstateLead({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_LEAD_FIELDS);
+    clean.score = clampNumber(clean.score, 0, 100, 75);
+    clean.budgetMin = clampNumber(clean.budgetMin, 0, 100000000000, 0);
+    clean.budgetMax = clampNumber(clean.budgetMax, clean.budgetMin, 100000000000, clean.budgetMin);
+    if (clean.eoiAmount !== undefined) {
+      clean.eoiAmount = clampNumber(clean.eoiAmount, 0, 1000000000, 0);
+    }
+
+    const lead = new RealEstateLead({ ...clean, tenantId });
     await lead.save();
     res.status(201).json({ success: true, lead });
   } catch (error: any) {
@@ -1036,11 +1307,20 @@ router.post('/leads', async (req: Request, res: Response) => {
 
 router.put('/leads/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'lead ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_LEAD_FIELDS);
+    if (clean.score !== undefined) clean.score = clampNumber(clean.score, 0, 100, 75);
+    if (clean.budgetMin !== undefined) clean.budgetMin = clampNumber(clean.budgetMin, 0, 100000000000, 0);
+    if (clean.budgetMax !== undefined) clean.budgetMax = clampNumber(clean.budgetMax, 0, 100000000000, 0);
+    if (clean.eoiAmount !== undefined) clean.eoiAmount = clampNumber(clean.eoiAmount, 0, 1000000000, 0);
+
     const lead = await RealEstateLead.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      req.body,
-      { new: true }
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
     );
     if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
     res.json({ success: true, lead });
@@ -1049,10 +1329,57 @@ router.put('/leads/:id', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/leads/:id/activity', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'lead ID')) return;
+
+    const lead = await RealEstateLead.findOne({ _id: req.params.id, tenantId });
+    if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
+
+    const allowedTypes = ['Note', 'Call', 'WhatsApp', 'Site Visit', 'EOI Token', 'Recovery Nudge'];
+    const activityType = allowedTypes.includes(req.body?.type) ? req.body.type : 'Note';
+    const summary = String(req.body?.summary || '').trim().slice(0, 600);
+    if (!summary) {
+      return res.status(400).json({ success: false, error: 'Activity summary is required.' });
+    }
+
+    lead.activities = lead.activities || [];
+    lead.activities.push({
+      type: activityType,
+      summary,
+      actor: String(req.body?.actor || req.user?.email || 'Sales Desk').slice(0, 80),
+      createdAt: new Date()
+    });
+    lead.lastContactedAt = new Date();
+    lead.slaStatus = 'healthy';
+
+    if (activityType === 'EOI Token') {
+      const eoiAmount = clampNumber(req.body?.eoiAmount, 1000, 500000000, 500000);
+      lead.eoiAmount = (lead.eoiAmount || 0) + eoiAmount;
+      lead.eoiReceiptNumber = String(req.body?.eoiReceiptNumber || `EOI-${Date.now().toString().slice(-6)}`).slice(0, 40);
+      if (lead.stage === 'New' || lead.stage === 'Contacted') {
+        lead.stage = 'Negotiation';
+      }
+      lead.score = Math.min(100, Math.max(lead.score || 0, 92));
+    }
+
+    await lead.save();
+    res.status(201).json({ success: true, lead });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
 router.delete('/leads/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    await RealEstateLead.findOneAndDelete({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'lead ID')) return;
+
+    const deleted = await RealEstateLead.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Lead not found' });
     res.json({ success: true, message: 'Lead deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1061,22 +1388,45 @@ router.delete('/leads/:id', async (req: Request, res: Response) => {
 
 // ── 3. PROPERTIES CRUD ───────────────────────────────────────────────────────
 
+const ALLOWED_PROPERTY_FIELDS = [
+  'title',
+  'propertyCode',
+  'country',
+  'city',
+  'community',
+  'propertyType',
+  'listingType',
+  'bedrooms',
+  'bathrooms',
+  'carpetAreaSqFt',
+  'price',
+  'currency',
+  'status',
+  'reraPermitNumber',
+  'ownerName',
+  'ownerPhone',
+  'amenities',
+  'description'
+] as const;
+
 router.get('/properties', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
 
     const { search, country, propertyType, status } = req.query;
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const query: Record<string, any> = { tenantId };
 
-    if (country && country !== 'all') query.country = country;
-    if (propertyType && propertyType !== 'all') query.propertyType = propertyType;
-    if (status && status !== 'all') query.status = status;
+    if (country && country !== 'all') query.country = String(country).slice(0, 10);
+    if (propertyType && propertyType !== 'all') query.propertyType = String(propertyType).slice(0, 40);
+    if (status && status !== 'all') query.status = String(status).slice(0, 40);
     if (search) {
+      const safe = escapeRegex(search);
       query.$or = [
-        { title: { $regex: String(search), $options: 'i' } },
-        { community: { $regex: String(search), $options: 'i' } },
-        { city: { $regex: String(search), $options: 'i' } }
+        { title: { $regex: safe, $options: 'i' } },
+        { community: { $regex: safe, $options: 'i' } },
+        { city: { $regex: safe, $options: 'i' } }
       ];
     }
 
@@ -1089,8 +1439,12 @@ router.get('/properties', async (req: Request, res: Response) => {
 
 router.post('/properties', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const property = new RealEstateProperty({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_PROPERTY_FIELDS);
+    clean.price = clampNumber(clean.price, 0, 100000000000, 0);
+    const property = new RealEstateProperty({ ...clean, tenantId });
     await property.save();
     res.status(201).json({ success: true, property });
   } catch (error: any) {
@@ -1100,11 +1454,17 @@ router.post('/properties', async (req: Request, res: Response) => {
 
 router.put('/properties/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'property ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_PROPERTY_FIELDS);
+    if (clean.price !== undefined) clean.price = clampNumber(clean.price, 0, 100000000000, 0);
+
     const property = await RealEstateProperty.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      req.body,
-      { new: true }
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
     );
     if (!property) return res.status(404).json({ success: false, error: 'Property not found' });
     res.json({ success: true, property });
@@ -1115,8 +1475,12 @@ router.put('/properties/:id', async (req: Request, res: Response) => {
 
 router.delete('/properties/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    await RealEstateProperty.findOneAndDelete({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'property ID')) return;
+
+    const deleted = await RealEstateProperty.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Property not found' });
     res.json({ success: true, message: 'Property removed' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1125,11 +1489,51 @@ router.delete('/properties/:id', async (req: Request, res: Response) => {
 
 // ── 4. DEVELOPER PROJECTS CRUD & FEASIBILITY ─────────────────────────────────
 
+const ALLOWED_PROJECT_FIELDS = [
+  'name',
+  'slug',
+  'projectCode',
+  'developerName',
+  'country',
+  'city',
+  'location',
+  'reraNumber',
+  'projectType',
+  'launchDate',
+  'completionDate',
+  'status',
+  'totalUnits',
+  'availableUnits',
+  'totalLandAreaAcres',
+  'grossDevelopmentValue',
+  'estimatedConstructionCost',
+  'projectedProfitMargin',
+  'phases',
+  'heroImage',
+  'neighborhoodProfile'
+] as const;
+
 router.get('/projects', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const projects = await RealEstateProject.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ createdAt: -1 });
+
+    const { country, status, search } = req.query;
+    const query: Record<string, any> = { tenantId };
+    if (country && country !== 'all') query.country = String(country).slice(0, 10);
+    if (status && status !== 'all') query.status = String(status).slice(0, 40);
+    if (search) {
+      const safe = escapeRegex(search);
+      query.$or = [
+        { name: { $regex: safe, $options: 'i' } },
+        { projectCode: { $regex: safe, $options: 'i' } },
+        { location: { $regex: safe, $options: 'i' } },
+        { reraNumber: { $regex: safe, $options: 'i' } }
+      ];
+    }
+
+    const projects = await RealEstateProject.find(query).sort({ createdAt: -1 });
     res.json({ success: true, projects });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1138,8 +1542,22 @@ router.get('/projects', async (req: Request, res: Response) => {
 
 router.post('/projects', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const project = new RealEstateProject({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_PROJECT_FIELDS);
+    clean.totalUnits = clampNumber(clean.totalUnits, 1, 100000, 100);
+    clean.availableUnits = clampNumber(clean.availableUnits, 0, clean.totalUnits, clean.totalUnits);
+    clean.grossDevelopmentValue = clampNumber(clean.grossDevelopmentValue, 0, 1000000000000, 0);
+    clean.estimatedConstructionCost = clampNumber(clean.estimatedConstructionCost, 0, 1000000000000, 0);
+    if (!clean.slug && clean.name) {
+      clean.slug = String(clean.name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+    }
+
+    const project = new RealEstateProject({ ...clean, tenantId });
     await project.save();
     res.status(201).json({ success: true, project });
   } catch (error: any) {
@@ -1149,11 +1567,26 @@ router.post('/projects', async (req: Request, res: Response) => {
 
 router.put('/projects/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'project ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_PROJECT_FIELDS);
+    if (clean.totalUnits !== undefined) clean.totalUnits = clampNumber(clean.totalUnits, 1, 100000, 100);
+    if (clean.availableUnits !== undefined) {
+      clean.availableUnits = clampNumber(clean.availableUnits, 0, clean.totalUnits ?? 100000, 0);
+    }
+    if (clean.grossDevelopmentValue !== undefined) {
+      clean.grossDevelopmentValue = clampNumber(clean.grossDevelopmentValue, 0, 1000000000000, 0);
+    }
+    if (clean.estimatedConstructionCost !== undefined) {
+      clean.estimatedConstructionCost = clampNumber(clean.estimatedConstructionCost, 0, 1000000000000, 0);
+    }
+
     const project = await RealEstateProject.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      req.body,
-      { new: true }
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
     );
     if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
     res.json({ success: true, project });
@@ -1164,29 +1597,38 @@ router.put('/projects/:id', async (req: Request, res: Response) => {
 
 router.delete('/projects/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    await RealEstateProject.findOneAndDelete({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'project ID')) return;
+
+    const deleted = await RealEstateProject.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Project not found' });
     res.json({ success: true, message: 'Project removed' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
-// Feasibility calculation endpoint
+// Feasibility calculation endpoint (bounds-clamped)
 router.post('/calculate-feasibility', (req: Request, res: Response) => {
   try {
-    const { plotAreaSqMtrs, permissibleFSI, avgSellingRatePerSqFt, constructionCostPerSqFt, approvalCostPercent = 8 } = req.body;
+    const plotAreaSqMtrs = clampNumber(req.body?.plotAreaSqMtrs, 50, 10000000, 3000);
+    const permissibleFSI = clampNumber(req.body?.permissibleFSI, 0.2, 25, 3.0);
+    const avgSellingRatePerSqFt = clampNumber(req.body?.avgSellingRatePerSqFt, 100, 1000000, 25000);
+    const constructionCostPerSqFt = clampNumber(req.body?.constructionCostPerSqFt, 100, 500000, 4500);
+    const approvalCostPercent = clampNumber(req.body?.approvalCostPercent, 0, 50, 8);
+    const loadingPercent = clampNumber(req.body?.loadingPercent, 0, 60, 25);
 
     const plotAreaSqFt = plotAreaSqMtrs * 10.7639;
     const totalBuiltUpAreaSqFt = Math.round(plotAreaSqFt * permissibleFSI);
-    const saleableAreaSqFt = Math.round(totalBuiltUpAreaSqFt * 1.25); // with 25% balcony/common loading
+    const saleableAreaSqFt = Math.round(totalBuiltUpAreaSqFt * (1 + loadingPercent / 100));
 
-    const grossDevelopmentValue = saleableAreaSqFt * avgSellingRatePerSqFt;
-    const baseConstructionCost = totalBuiltUpAreaSqFt * constructionCostPerSqFt;
+    const grossDevelopmentValue = Math.round(saleableAreaSqFt * avgSellingRatePerSqFt);
+    const baseConstructionCost = Math.round(totalBuiltUpAreaSqFt * constructionCostPerSqFt);
     const approvalAndStatutoryCost = Math.round(baseConstructionCost * (approvalCostPercent / 100));
     const totalDevelopmentCost = baseConstructionCost + approvalAndStatutoryCost;
     const projectedProfit = grossDevelopmentValue - totalDevelopmentCost;
-    const profitMarginPct = grossDevelopmentValue > 0 ? ((projectedProfit / grossDevelopmentValue) * 100).toFixed(1) : '0';
+    const profitMarginPct = grossDevelopmentValue > 0 ? Number(((projectedProfit / grossDevelopmentValue) * 100).toFixed(1)) : 0;
 
     res.json({
       success: true,
@@ -1199,7 +1641,7 @@ router.post('/calculate-feasibility', (req: Request, res: Response) => {
         approvalAndStatutoryCost,
         totalDevelopmentCost,
         projectedProfit,
-        profitMarginPct: Number(profitMarginPct)
+        profitMarginPct
       }
     });
   } catch (error: any) {
@@ -1209,147 +1651,46 @@ router.post('/calculate-feasibility', (req: Request, res: Response) => {
 
 // ── 5. INVENTORY & COST SHEET ENGINE ─────────────────────────────────────────
 
-// ── DYNAMIC MICRO-LISTING & PUBLIC AIRBNB-STYLE ROUTES ───────────────────────
-
-router.get('/public/units/:unitIdOrSlug', async (req: Request, res: Response) => {
-  try {
-    const { unitIdOrSlug } = req.params;
-    await ensureSeeded('tharo-demo');
-
-    let unit = null;
-
-    if (mongoose.Types.ObjectId.isValid(unitIdOrSlug)) {
-      unit = await RealEstateUnit.findById(unitIdOrSlug);
-    }
-
-    if (!unit) {
-      unit = await RealEstateUnit.findOne({
-        $or: [
-          { slug: unitIdOrSlug },
-          { unitNumber: unitIdOrSlug }
-        ]
-      });
-    }
-
-    if (!unit) {
-      return res.status(404).json({ success: false, error: 'Unit micro-listing not found or expired.' });
-    }
-
-    let project = await RealEstateProject.findOne({
-      $or: [
-        { projectCode: unit.projectId },
-        { name: unit.projectName },
-        { slug: unit.projectSlug }
-      ]
-    });
-
-    if (!project) {
-      project = await RealEstateProject.findOne();
-    }
-
-    const similarUnits = await RealEstateUnit.find({
-      projectId: unit.projectId,
-      _id: { $ne: unit._id }
-    }).limit(4);
-
-    res.json({
-      success: true,
-      unit,
-      project,
-      similarUnits
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-router.post('/public/units/:unitIdOrSlug/inquire', async (req: Request, res: Response) => {
-  try {
-    const { unitIdOrSlug } = req.params;
-    const { name, phone, email, type, preferredDate, preferredTime, message, agentPhone } = req.body;
-
-    let unit = null;
-    if (mongoose.Types.ObjectId.isValid(unitIdOrSlug)) {
-      unit = await RealEstateUnit.findById(unitIdOrSlug);
-    }
-    if (!unit) {
-      unit = await RealEstateUnit.findOne({
-        $or: [{ slug: unitIdOrSlug }, { unitNumber: unitIdOrSlug }]
-      });
-    }
-
-    const tenantId = unit?.tenantId || 'tharo-demo';
-
-    let lead = await RealEstateLead.findOne({ tenantId, phone });
-    if (!lead) {
-      lead = new RealEstateLead({
-        tenantId,
-        name: name || 'Prospective Buyer',
-        phone,
-        email: email || '',
-        country: unit?.currency === 'AED' ? 'AE' : 'IN',
-        source: 'Dynamic Micro-Listing',
-        stage: type === 'site_visit' ? 'Site Visit Scheduled' : 'Qualified',
-        score: 88,
-        budgetMin: unit ? unit.totalAgreementValue * 0.9 : 5000000,
-        budgetMax: unit ? unit.totalAgreementValue * 1.1 : 7000000,
-        currency: unit?.currency || 'INR',
-        preferredType: unit?.unitType || 'Apartment',
-        preferredLocations: [unit?.projectName || 'Prime Location'],
-        assignedAgent: 'STF-RE-001',
-        assignedAgentName: unit?.salesContact?.agentName || 'Vikram Singhania',
-        slaStatus: 'healthy',
-        pipoInsight: `Direct WhatsApp visitor explored Unit ${unit?.unitNumber || ''} at ${unit?.projectName || ''}. High intent engagement.`,
-        notes: `Inquiry via public micro-listing for Unit ${unit?.unitNumber || ''}. ${message || ''}`
-      });
-      await lead.save();
-    }
-
-    if (type === 'site_visit') {
-      const siteVisit = new RealEstateSiteVisit({
-        tenantId,
-        leadId: lead._id.toString(),
-        leadName: lead.name,
-        leadPhone: lead.phone,
-        propertyTitle: `${unit?.projectName || 'Project'} · Unit ${unit?.unitNumber || ''}`,
-        propertyCode: unit?.unitNumber || 'UNIT-VISIT',
-        agentName: unit?.salesContact?.agentName || 'Vikram Singhania',
-        agentPhone: unit?.salesContact?.agentPhone || '+91 98765 88001',
-        visitDate: preferredDate ? new Date(preferredDate) : new Date(Date.now() + 86400000),
-        timeSlot: preferredTime || '11:00 AM - 12:30 PM',
-        cabRequested: true,
-        pickupAddress: 'Customer residence',
-        status: 'Scheduled',
-        feedbackRating: 5
-      });
-      await siteVisit.save();
-    }
-
-    const targetAgentPhone = (agentPhone || unit?.salesContact?.agentPhone || '919876588001').replace(/\D/g, '');
-    const waText = encodeURIComponent(
-      `Hello ${unit?.salesContact?.agentName || 'Team'}, I am viewing Unit ${unit?.unitNumber || ''} at ${unit?.projectName || ''}. My name is ${name}. I would like to ${type === 'site_visit' ? `schedule a viewing on ${preferredDate || 'this weekend'}` : 'discuss pricing and availability'}.`
-    );
-    const waDeepLink = `https://wa.me/${targetAgentPhone}?text=${waText}`;
-
-    res.json({
-      success: true,
-      message: 'Inquiry received successfully.',
-      leadId: lead._id,
-      whatsappUrl: waDeepLink
-    });
-  } catch (error: any) {
-    res.status(400).json({ success: false, error: error.message });
-  }
-});
+const ALLOWED_UNIT_FIELDS = [
+  'projectId',
+  'projectName',
+  'projectSlug',
+  'unitNumber',
+  'slug',
+  'tower',
+  'floor',
+  'unitType',
+  'carpetAreaSqFt',
+  'superBuiltUpSqFt',
+  'balconyAreaSqFt',
+  'orientation',
+  'facing',
+  'scenicViews',
+  'baseRatePerSqFt',
+  'floorRisePerSqFt',
+  'plcCharge',
+  'carParkingCost',
+  'totalAgreementValue',
+  'currency',
+  'status',
+  'vastu',
+  'comparativeInsights',
+  'pricingDetails',
+  'assets',
+  'salesContact'
+] as const;
 
 router.get('/units/:id/share-preview', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const unit = await RealEstateUnit.findOne({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'unit ID')) return;
+
+    const unit = await RealEstateUnit.findOne({ _id: req.params.id, tenantId });
     if (!unit) return res.status(404).json({ success: false, error: 'Unit not found' });
 
     const project = await RealEstateProject.findOne({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      tenantId,
       $or: [{ projectCode: unit.projectId }, { name: unit.projectName }]
     });
 
@@ -1385,32 +1726,34 @@ Tap below to view the interactive Airbnb-style 3D gallery, verified floor plans,
   }
 });
 
-router.put('/inventory/:id', async (req: Request, res: Response) => {
-  try {
-    const tenantId = getTenantId(req);
-    const unit = await RealEstateUnit.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      { $set: req.body },
-      { new: true }
-    );
-    if (!unit) return res.status(404).json({ success: false, error: 'Unit not found' });
-    res.json({ success: true, unit });
-  } catch (error: any) {
-    res.status(400).json({ success: false, error: error.message });
-  }
-});
-
 router.get('/inventory', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
 
-    const { projectId, tower, status } = req.query;
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    // Lazily expire stale timed holds in DB so grid reflects true live availability
+    await RealEstateUnit.updateMany(
+      { tenantId, status: 'Held', holdExpiresAt: { $lte: new Date() } },
+      { $set: { status: 'Available' }, $unset: { heldByBuyerName: '', heldByAgentName: '', holdExpiresAt: '' } }
+    );
 
-    if (projectId && projectId !== 'all') query.projectId = projectId;
-    if (tower && tower !== 'all') query.tower = tower;
-    if (status && status !== 'all') query.status = status;
+    const { projectId, projectName, tower, status, search } = req.query;
+    const query: Record<string, any> = { tenantId };
+
+    if (projectId && projectId !== 'all') query.projectId = String(projectId).slice(0, 60);
+    if (projectName && projectName !== 'all') query.projectName = String(projectName).slice(0, 120);
+    if (tower && tower !== 'all') query.tower = String(tower).slice(0, 80);
+    if (status && status !== 'all') query.status = String(status).slice(0, 30);
+    if (search) {
+      const safe = escapeRegex(search);
+      query.$or = [
+        { unitNumber: { $regex: safe, $options: 'i' } },
+        { projectName: { $regex: safe, $options: 'i' } },
+        { tower: { $regex: safe, $options: 'i' } },
+        { unitType: { $regex: safe, $options: 'i' } }
+      ];
+    }
 
     const units = await RealEstateUnit.find(query).sort({ floor: -1, unitNumber: 1 });
     res.json({ success: true, units });
@@ -1421,8 +1764,28 @@ router.get('/inventory', async (req: Request, res: Response) => {
 
 router.post('/inventory', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const unit = new RealEstateUnit({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_UNIT_FIELDS);
+    clean.floor = clampNumber(clean.floor, 0, 200, 1);
+    clean.carpetAreaSqFt = clampNumber(clean.carpetAreaSqFt, 50, 100000, 1000);
+    clean.superBuiltUpSqFt = clampNumber(clean.superBuiltUpSqFt, clean.carpetAreaSqFt, 200000, Math.round(clean.carpetAreaSqFt * 1.3));
+    clean.baseRatePerSqFt = clampNumber(clean.baseRatePerSqFt, 100, 1000000, 25000);
+    clean.floorRisePerSqFt = clampNumber(clean.floorRisePerSqFt, 0, 100000, 100);
+    clean.plcCharge = clampNumber(clean.plcCharge, 0, 100000000, 0);
+    clean.carParkingCost = clampNumber(clean.carParkingCost, 0, 50000000, 0);
+    const computedAgreement =
+      clean.carpetAreaSqFt * (clean.baseRatePerSqFt + Math.max(0, clean.floor - 1) * clean.floorRisePerSqFt) +
+      clean.plcCharge +
+      clean.carParkingCost;
+    clean.totalAgreementValue = clampNumber(clean.totalAgreementValue, 0, 100000000000, Math.round(computedAgreement));
+
+    if (!clean.slug && clean.unitNumber) {
+      clean.slug = `unit-${String(clean.unitNumber).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    }
+
+    const unit = new RealEstateUnit({ ...clean, tenantId });
     await unit.save();
     res.status(201).json({ success: true, unit });
   } catch (error: any) {
@@ -1430,30 +1793,181 @@ router.post('/inventory', async (req: Request, res: Response) => {
   }
 });
 
+// Bulk Tower Floor/Series Unit Generator (Sell.do Stacking Grid Builder)
+router.post('/inventory/bulk-generate', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const projectId = String(req.body?.projectId || 'PRJ-MUM-01').slice(0, 60);
+    const projectName = String(req.body?.projectName || 'Skyline Elysium Towers').slice(0, 120);
+    const projectSlug = String(req.body?.projectSlug || projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')).slice(0, 120);
+    const tower = String(req.body?.tower || 'Tower A').slice(0, 60);
+    const startFloor = clampNumber(req.body?.startFloor, 1, 150, 1);
+    const endFloor = clampNumber(req.body?.endFloor, startFloor, Math.min(150, startFloor + 24), startFloor + 2);
+    const unitsPerFloor = clampNumber(req.body?.unitsPerFloor, 1, 8, 4);
+    const prefix = String(req.body?.prefix || tower.replace(/[^A-Z0-9]/gi, '').slice(0, 2).toUpperCase() || 'A');
+    const unitType = String(req.body?.unitType || '3BHK').slice(0, 30);
+    const carpetAreaSqFt = clampNumber(req.body?.carpetAreaSqFt, 150, 30000, 1450);
+    const baseRatePerSqFt = clampNumber(req.body?.baseRatePerSqFt, 100, 1000000, 32000);
+    const floorRisePerSqFt = clampNumber(req.body?.floorRisePerSqFt, 0, 50000, 150);
+    const plcCharge = clampNumber(req.body?.plcCharge, 0, 50000000, 250000);
+    const carParkingCost = clampNumber(req.body?.carParkingCost, 0, 20000000, 1000000);
+    const currency = req.body?.currency === 'AED' ? 'AED' : 'INR';
+    const facingOptions = ['North', 'East', 'West', 'Sea View'] as const;
+
+    const docs = [];
+    for (let floor = startFloor; floor <= endFloor; floor++) {
+      for (let series = 1; series <= unitsPerFloor; series++) {
+        if (docs.length >= 100) break;
+        const unitNumber = `${prefix}-${floor}${String(series).padStart(2, '0')}`;
+        const agreementVal =
+          carpetAreaSqFt * (baseRatePerSqFt + Math.max(0, floor - 1) * floorRisePerSqFt) + plcCharge + carParkingCost;
+
+        docs.push({
+          tenantId,
+          projectId,
+          projectName,
+          projectSlug,
+          unitNumber,
+          slug: `unit-${unitNumber.toLowerCase()}`,
+          tower,
+          floor,
+          unitType,
+          carpetAreaSqFt,
+          superBuiltUpSqFt: Math.round(carpetAreaSqFt * 1.32),
+          orientation: 'North-East',
+          facing: facingOptions[(series - 1) % facingOptions.length],
+          baseRatePerSqFt,
+          floorRisePerSqFt,
+          plcCharge,
+          carParkingCost,
+          totalAgreementValue: Math.round(agreementVal),
+          currency,
+          status: 'Available'
+        });
+      }
+    }
+
+    const created = await RealEstateUnit.insertMany(docs);
+    res.status(201).json({ success: true, count: created.length, units: created });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.put('/inventory/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'unit ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_UNIT_FIELDS);
+    if (clean.floor !== undefined) clean.floor = clampNumber(clean.floor, 0, 200, 1);
+    if (clean.carpetAreaSqFt !== undefined) clean.carpetAreaSqFt = clampNumber(clean.carpetAreaSqFt, 50, 100000, 1000);
+    if (clean.baseRatePerSqFt !== undefined) clean.baseRatePerSqFt = clampNumber(clean.baseRatePerSqFt, 100, 1000000, 25000);
+    if (clean.totalAgreementValue !== undefined) {
+      clean.totalAgreementValue = clampNumber(clean.totalAgreementValue, 0, 100000000000, 0);
+    }
+
+    const unit = await RealEstateUnit.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
+    );
+    if (!unit) return res.status(404).json({ success: false, error: 'Unit not found' });
+    res.json({ success: true, unit });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.delete('/inventory/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'unit ID')) return;
+
+    const existing = await RealEstateUnit.findOne({ _id: req.params.id, tenantId });
+    if (!existing) return res.status(404).json({ success: false, error: 'Unit not found' });
+    if (existing.status === 'Sold') {
+      return res.status(400).json({ success: false, error: 'Cannot delete a Sold unit with active title conveyance.' });
+    }
+
+    await RealEstateUnit.deleteOne({ _id: req.params.id, tenantId });
+    res.json({ success: true, message: 'Unit deleted from inventory' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Atomic Hold / Status Transition (prevents double-hold race condition)
 router.put('/inventory/:id/status', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const { status, buyerName, agentName, holdDurationMinutes = 60 } = req.body;
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'unit ID')) return;
 
-    const unit = await RealEstateUnit.findOne({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const allowedStatuses = ['Available', 'Held', 'Reserved', 'Booked', 'Sold'] as const;
+    const status = req.body?.status;
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, error: 'Invalid unit status.' });
+    }
+
+    const buyerName = typeof req.body?.buyerName === 'string' ? req.body.buyerName.trim().slice(0, 100) : undefined;
+    const agentName = typeof req.body?.agentName === 'string' ? req.body.agentName.trim().slice(0, 100) : undefined;
+    const holdDurationMinutes = clampNumber(req.body?.holdDurationMinutes, 5, 10080, 60);
+    const now = new Date();
+
+    if (status === 'Held') {
+      // Atomic conditional acquire: succeeds ONLY if Available OR hold has already expired
+      const locked = await RealEstateUnit.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          tenantId,
+          $or: [
+            { status: 'Available' },
+            { status: 'Held', holdExpiresAt: { $lte: now } },
+            { status: 'Held', holdExpiresAt: { $exists: false } }
+          ]
+        },
+        {
+          $set: {
+            status: 'Held',
+            heldByBuyerName: buyerName || 'Prospective Buyer',
+            heldByAgentName: agentName || req.user?.email || 'Sales Desk',
+            holdExpiresAt: new Date(now.getTime() + holdDurationMinutes * 60000)
+          }
+        },
+        { new: true }
+      );
+
+      if (!locked) {
+        const current = await RealEstateUnit.findOne({ _id: req.params.id, tenantId });
+        if (!current) return res.status(404).json({ success: false, error: 'Unit not found' });
+        return res.status(409).json({
+          success: false,
+          error: `Unit ${current.unitNumber} is currently ${current.status}${current.heldByBuyerName ? ` for ${current.heldByBuyerName}` : ''}. Release it before placing another hold.`
+        });
+      }
+      return res.json({ success: true, unit: locked });
+    }
+
+    const unit = await RealEstateUnit.findOne({ _id: req.params.id, tenantId });
     if (!unit) return res.status(404).json({ success: false, error: 'Unit not found' });
 
     if (unit.status === 'Sold' && status !== 'Available') {
-      return res.status(400).json({ success: false, error: 'Cannot modify a sold unit without super-admin unbinding.' });
+      return res.status(400).json({ success: false, error: 'Cannot modify a sold unit without releasing it first.' });
     }
 
     unit.status = status;
-    if (status === 'Held') {
-      unit.heldByBuyerName = buyerName;
-      unit.heldByAgentName = agentName;
-      unit.holdExpiresAt = new Date(Date.now() + holdDurationMinutes * 60000);
-    } else if (status === 'Reserved' || status === 'Booked' || status === 'Sold') {
-      unit.heldByBuyerName = buyerName;
-      unit.heldByAgentName = agentName;
-      unit.holdExpiresAt = undefined;
-    } else {
+    if (status === 'Available') {
       unit.heldByBuyerName = undefined;
       unit.heldByAgentName = undefined;
+      unit.holdExpiresAt = undefined;
+    } else {
+      unit.heldByBuyerName = buyerName || unit.heldByBuyerName || 'Allottee';
+      unit.heldByAgentName = agentName || unit.heldByAgentName || 'Sales Desk';
       unit.holdExpiresAt = undefined;
     }
 
@@ -1464,37 +1978,35 @@ router.put('/inventory/:id/status', async (req: Request, res: Response) => {
   }
 });
 
-// Dynamic Cost Sheet calculation
+// Dynamic Cost Sheet calculation (synchronized floor-rise formula + CLP schedule)
 router.post('/calculate-cost-sheet', (req: Request, res: Response) => {
   try {
-    const {
-      carpetAreaSqFt,
-      baseRatePerSqFt,
-      floor = 1,
-      floorRisePerSqFt = 0,
-      plcCharge = 0,
-      carParkingCost = 0,
-      country = 'IN',
-      projectName = 'Project',
-      tower = 'Tower A',
-      unitNumber = '101'
-    } = req.body;
+    const carpetAreaSqFt = clampNumber(req.body?.carpetAreaSqFt, 100, 100000, 1450);
+    const baseRatePerSqFt = clampNumber(req.body?.baseRatePerSqFt, 100, 1000000, 35000);
+    const floor = clampNumber(req.body?.floor, 0, 200, 1);
+    const floorRisePerSqFt = clampNumber(req.body?.floorRisePerSqFt, 0, 50000, 0);
+    const plcCharge = clampNumber(req.body?.plcCharge, 0, 100000000, 0);
+    const carParkingCost = clampNumber(req.body?.carParkingCost, 0, 50000000, 0);
+    const clubhouseCharges = clampNumber(req.body?.clubhouseCharges, 0, 25000000, 0);
+    const discountAmount = clampNumber(req.body?.discountAmount, 0, carpetAreaSqFt * baseRatePerSqFt * 0.5, 0);
+    const country = req.body?.country === 'AE' ? 'AE' : 'IN';
+    const projectName = String(req.body?.projectName || 'Project').slice(0, 120);
+    const tower = String(req.body?.tower || 'Tower A').slice(0, 60);
+    const unitNumber = String(req.body?.unitNumber || '101').slice(0, 40);
 
-    const basePrice = carpetAreaSqFt * baseRatePerSqFt;
-    const floorRise = carpetAreaSqFt * (floor * floorRisePerSqFt);
-    const netAgreementValue = basePrice + floorRise + plcCharge + carParkingCost;
+    const basePrice = Math.round(carpetAreaSqFt * baseRatePerSqFt);
+    const floorRise = Math.round(carpetAreaSqFt * Math.max(0, floor - 1) * floorRisePerSqFt);
+    const netAgreementValue = Math.max(0, basePrice + floorRise + plcCharge + carParkingCost + clubhouseCharges - discountAmount);
 
-    let statutoryCharges = [];
-    let otherCharges = [];
+    const statutoryCharges = [];
+    const otherCharges = [];
 
     if (country === 'AE') {
-      // Dubai DLD 4% + Oqood registration
       const dldFee = Math.round(netAgreementValue * 0.04);
       statutoryCharges.push({ label: 'DLD (Dubai Land Dept) 4%', percentage: 4, amount: dldFee });
       statutoryCharges.push({ label: 'Oqood Admin / Registration Fee', percentage: 0, amount: 4200 });
       otherCharges.push({ label: 'Title Deed Issuance Fee', amount: 580 });
     } else {
-      // India: Stamp Duty (6%), GST (5%), Registration (1% max 30k)
       const stampDuty = Math.round(netAgreementValue * 0.06);
       const gst = Math.round(netAgreementValue * 0.05);
       const registration = Math.min(30000, Math.round(netAgreementValue * 0.01));
@@ -1509,6 +2021,14 @@ router.post('/calculate-cost-sheet', (req: Request, res: Response) => {
     const otherTotal = otherCharges.reduce((acc, c) => acc + c.amount, 0);
     const grandTotal = netAgreementValue + statutoryTotal + otherTotal;
 
+    const paymentSchedule = [
+      { milestone: 'Booking Token / EOI Allotment', percentage: 10, amount: Math.round(netAgreementValue * 0.1) },
+      { milestone: 'Plinth & Agreement Execution (BBA)', percentage: 15, amount: Math.round(netAgreementValue * 0.15) },
+      { milestone: 'Superstructure Slabs (Construction-Linked)', percentage: 35, amount: Math.round(netAgreementValue * 0.35) },
+      { milestone: 'MEP, Glazing & Internal Finishing', percentage: 25, amount: Math.round(netAgreementValue * 0.25) },
+      { milestone: 'Occupancy Certificate (OC) & Key Handover', percentage: 15, amount: netAgreementValue - Math.round(netAgreementValue * 0.85) }
+    ];
+
     res.json({
       success: true,
       costSheet: {
@@ -1520,10 +2040,13 @@ router.post('/calculate-cost-sheet', (req: Request, res: Response) => {
         floorRise,
         plcCharge,
         carParkingCost,
+        clubhouseCharges,
+        discountAmount,
         netAgreementValue,
         statutoryCharges,
         otherCharges,
         grandTotal,
+        paymentSchedule,
         currency: country === 'AE' ? 'AED' : 'INR'
       }
     });
@@ -1534,11 +2057,39 @@ router.post('/calculate-cost-sheet', (req: Request, res: Response) => {
 
 // ── 6. DEALS & NEGOTIATION CRUD ──────────────────────────────────────────────
 
+const ALLOWED_DEAL_FIELDS = [
+  'dealNumber',
+  'allotmentNumber',
+  'bbaStatus',
+  'unitId',
+  'projectId',
+  'projectName',
+  'unitNumber',
+  'clientName',
+  'clientPhone',
+  'clientEmail',
+  'agentName',
+  'channelPartnerName',
+  'propertyOrUnitTitle',
+  'dealType',
+  'dealValue',
+  'totalPaid',
+  'commissionPercentage',
+  'grossCommission',
+  'currency',
+  'stage',
+  'country',
+  'offers',
+  'expectedCloseDate',
+  'notes'
+] as const;
+
 router.get('/deals', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const deals = await RealEstateDeal.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ createdAt: -1 });
+    const deals = await RealEstateDeal.find({ tenantId }).sort({ createdAt: -1 });
     res.json({ success: true, deals });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1547,8 +2098,36 @@ router.get('/deals', async (req: Request, res: Response) => {
 
 router.post('/deals', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const deal = new RealEstateDeal({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_DEAL_FIELDS);
+    clean.dealValue = clampNumber(clean.dealValue, 1000, 100000000000, 0);
+    clean.commissionPercentage = clampNumber(clean.commissionPercentage, 0, 25, 2);
+    clean.grossCommission = clampNumber(
+      clean.grossCommission,
+      0,
+      clean.dealValue,
+      Math.round(clean.dealValue * (clean.commissionPercentage / 100))
+    );
+    clean.totalPaid = clampNumber(clean.totalPaid, 0, clean.dealValue, 0);
+
+    // Sync unit booking lock if unitId provided and valid
+    if (clean.unitId && mongoose.Types.ObjectId.isValid(clean.unitId)) {
+      const unit = await RealEstateUnit.findOne({ _id: clean.unitId, tenantId });
+      if (unit && unit.status !== 'Sold') {
+        unit.status = clean.stage === 'Closed Won' || clean.stage === 'Agreement Executed' ? 'Booked' : 'Reserved';
+        unit.heldByBuyerName = clean.clientName;
+        unit.heldByAgentName = clean.agentName;
+        unit.holdExpiresAt = undefined;
+        await unit.save();
+        if (!clean.projectName) clean.projectName = unit.projectName;
+        if (!clean.projectId) clean.projectId = unit.projectId;
+        if (!clean.unitNumber) clean.unitNumber = unit.unitNumber;
+      }
+    }
+
+    const deal = new RealEstateDeal({ ...clean, tenantId });
     await deal.save();
     res.status(201).json({ success: true, deal });
   } catch (error: any) {
@@ -1556,12 +2135,89 @@ router.post('/deals', async (req: Request, res: Response) => {
   }
 });
 
+router.put('/deals/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'deal ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_DEAL_FIELDS);
+    if (clean.dealValue !== undefined) clean.dealValue = clampNumber(clean.dealValue, 1000, 100000000000, 0);
+    if (clean.commissionPercentage !== undefined) {
+      clean.commissionPercentage = clampNumber(clean.commissionPercentage, 0, 25, 2);
+    }
+    if (clean.grossCommission !== undefined) {
+      clean.grossCommission = clampNumber(clean.grossCommission, 0, 100000000000, 0);
+    }
+    if (clean.totalPaid !== undefined) {
+      clean.totalPaid = clampNumber(clean.totalPaid, 0, 100000000000, 0);
+    }
+
+    const deal = await RealEstateDeal.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
+    );
+    if (!deal) return res.status(404).json({ success: false, error: 'Deal not found' });
+
+    if (deal.unitId && mongoose.Types.ObjectId.isValid(deal.unitId)) {
+      if (deal.stage === 'Closed Lost') {
+        await RealEstateUnit.findOneAndUpdate(
+          { _id: deal.unitId, tenantId, status: { $ne: 'Sold' } },
+          { $set: { status: 'Available' }, $unset: { heldByBuyerName: '', heldByAgentName: '', holdExpiresAt: '' } }
+        );
+      } else if (deal.stage === 'Agreement Executed' || deal.stage === 'Closed Won') {
+        await RealEstateUnit.findOneAndUpdate(
+          { _id: deal.unitId, tenantId },
+          { $set: { status: 'Booked', heldByBuyerName: deal.clientName, heldByAgentName: deal.agentName } }
+        );
+      }
+    }
+
+    res.json({ success: true, deal });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/deals/:id/generate-allotment', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'deal ID')) return;
+
+    const deal = await RealEstateDeal.findOne({ _id: req.params.id, tenantId });
+    if (!deal) return res.status(404).json({ success: false, error: 'Deal not found' });
+
+    if (!deal.allotmentNumber) {
+      deal.allotmentNumber = `ALT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+    }
+    deal.bbaStatus = req.body?.markExecuted ? 'Executed' : 'Sent for Signature';
+    if (req.body?.markExecuted) {
+      deal.stage = 'Agreement Executed';
+    } else if (deal.stage === 'Qualified' || deal.stage === 'Proposal' || deal.stage === 'Negotiation') {
+      deal.stage = 'Token Received';
+    }
+    await deal.save();
+
+    res.json({ success: true, deal });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
 router.post('/deals/:id/offer', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const { offeredBy, amount, terms } = req.body;
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'deal ID')) return;
 
-    const deal = await RealEstateDeal.findOne({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const allowedOfferedBy = ['Buyer', 'Developer', 'Seller'] as const;
+    const offeredBy = allowedOfferedBy.includes(req.body?.offeredBy) ? req.body.offeredBy : 'Buyer';
+    const amount = clampNumber(req.body?.amount, 1000, 100000000000, 0);
+    const terms = String(req.body?.terms || 'Standard terms').slice(0, 400);
+
+    const deal = await RealEstateDeal.findOne({ _id: req.params.id, tenantId });
     if (!deal) return res.status(404).json({ success: false, error: 'Deal not found' });
 
     deal.offers.push({
@@ -1580,13 +2236,63 @@ router.post('/deals/:id/offer', async (req: Request, res: Response) => {
   }
 });
 
+router.delete('/deals/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'deal ID')) return;
+
+    const deal = await RealEstateDeal.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deal) return res.status(404).json({ success: false, error: 'Deal not found' });
+
+    if (deal.unitId && mongoose.Types.ObjectId.isValid(deal.unitId)) {
+      await RealEstateUnit.findOneAndUpdate(
+        { _id: deal.unitId, tenantId, status: { $ne: 'Sold' } },
+        { $set: { status: 'Available' }, $unset: { heldByBuyerName: '', heldByAgentName: '', holdExpiresAt: '' } }
+      );
+    }
+
+    res.json({ success: true, message: 'Deal deleted' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ── 7. SITE VISITS CRUD ──────────────────────────────────────────────────────
+
+const ALLOWED_VISIT_FIELDS = [
+  'clientName',
+  'clientPhone',
+  'agentName',
+  'projectNameOrProperty',
+  'scheduledAt',
+  'status',
+  'driverAssigned',
+  'cabPickupLocation',
+  'feedbackRating',
+  'feedbackNotes',
+  'nextStep'
+] as const;
 
 router.get('/site-visits', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const visits = await RealEstateSiteVisit.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ scheduledAt: -1 });
+
+    const { status, search } = req.query;
+    const query: Record<string, any> = { tenantId };
+    if (status && status !== 'all') query.status = String(status).slice(0, 30);
+    if (search) {
+      const safe = escapeRegex(search);
+      query.$or = [
+        { clientName: { $regex: safe, $options: 'i' } },
+        { clientPhone: { $regex: safe, $options: 'i' } },
+        { projectNameOrProperty: { $regex: safe, $options: 'i' } }
+      ];
+    }
+
+    const visits = await RealEstateSiteVisit.find(query).sort({ scheduledAt: -1 });
     res.json({ success: true, visits });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1595,8 +2301,15 @@ router.get('/site-visits', async (req: Request, res: Response) => {
 
 router.post('/site-visits', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const visit = new RealEstateSiteVisit({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_VISIT_FIELDS);
+    if (clean.feedbackRating !== undefined) {
+      clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
+    }
+
+    const visit = new RealEstateSiteVisit({ ...clean, tenantId });
     await visit.save();
     res.status(201).json({ success: true, visit });
   } catch (error: any) {
@@ -1606,11 +2319,19 @@ router.post('/site-visits', async (req: Request, res: Response) => {
 
 router.put('/site-visits/:id', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'site visit ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_VISIT_FIELDS);
+    if (clean.feedbackRating !== undefined) {
+      clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
+    }
+
     const visit = await RealEstateSiteVisit.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      req.body,
-      { new: true }
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
     );
     if (!visit) return res.status(404).json({ success: false, error: 'Site visit not found' });
     res.json({ success: true, visit });
@@ -1619,29 +2340,85 @@ router.put('/site-visits/:id', async (req: Request, res: Response) => {
   }
 });
 
+router.delete('/site-visits/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'site visit ID')) return;
+
+    const deleted = await RealEstateSiteVisit.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Site visit not found' });
+    res.json({ success: true, message: 'Site visit cancelled & removed' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ── 8. COMMISSIONS CRUD & CALCULATIONS ───────────────────────────────────────
 
 router.get('/commissions', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const commissions = await RealEstateCommission.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ createdAt: -1 });
+    const commissions = await RealEstateCommission.find({ tenantId }).sort({ createdAt: -1 });
     res.json({ success: true, commissions });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
+router.post('/commissions', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, [
+      'dealNumber',
+      'clientName',
+      'propertyTitle',
+      'dealValue',
+      'grossCommission',
+      'agentName',
+      'agentSharePercentage',
+      'agentPayout',
+      'teamLeadOverride',
+      'brokerageRetention',
+      'tdsDeduction',
+      'currency',
+      'payoutStatus'
+    ] as const);
+
+    clean.dealValue = clampNumber(clean.dealValue, 1000, 100000000000, 10000000);
+    clean.grossCommission = clampNumber(clean.grossCommission, 0, clean.dealValue, Math.round(clean.dealValue * 0.02));
+    clean.agentSharePercentage = clampNumber(clean.agentSharePercentage, 0, 100, 50);
+    clean.agentPayout = clampNumber(clean.agentPayout, 0, clean.grossCommission, Math.round(clean.grossCommission * 0.5));
+    clean.teamLeadOverride = clampNumber(clean.teamLeadOverride, 0, clean.grossCommission, 0);
+    clean.tdsDeduction = clampNumber(clean.tdsDeduction, 0, clean.agentPayout, Math.round(clean.agentPayout * 0.05));
+    clean.brokerageRetention = Math.max(0, clean.grossCommission - clean.agentPayout - clean.teamLeadOverride);
+
+    const commission = await RealEstateCommission.create({ ...clean, tenantId });
+    res.status(201).json({ success: true, commission });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
 router.post('/calculate-commission', (req: Request, res: Response) => {
   try {
-    const { dealValue, grossCommissionPct = 2, agentSharePct = 50, teamLeadOverridePct = 5, tdsPct = 5 } = req.body;
+    const dealValue = clampNumber(req.body?.dealValue, 0, 100000000000, 50000000);
+    const grossCommissionPct = clampNumber(req.body?.grossCommissionPct, 0, 25, 2);
+    const agentSharePct = clampNumber(req.body?.agentSharePct, 0, 100, 50);
+    const maxOverride = Math.max(0, 100 - agentSharePct);
+    const teamLeadOverridePct = clampNumber(req.body?.teamLeadOverridePct, 0, maxOverride, Math.min(5, maxOverride));
+    const tdsPct = clampNumber(req.body?.tdsPct, 0, 35, 5);
 
     const grossCommission = Math.round(dealValue * (grossCommissionPct / 100));
     const agentPayoutBeforeTax = Math.round(grossCommission * (agentSharePct / 100));
     const tdsDeduction = Math.round(agentPayoutBeforeTax * (tdsPct / 100));
     const agentNetPayout = agentPayoutBeforeTax - tdsDeduction;
     const teamLeadOverride = Math.round(grossCommission * (teamLeadOverridePct / 100));
-    const brokerageRetention = grossCommission - agentPayoutBeforeTax - teamLeadOverride;
+    const brokerageRetention = Math.max(0, grossCommission - agentPayoutBeforeTax - teamLeadOverride);
 
     res.json({
       success: true,
@@ -1662,10 +2439,17 @@ router.post('/calculate-commission', (req: Request, res: Response) => {
 
 router.put('/commissions/:id/status', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const { payoutStatus } = req.body;
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'commission ID')) return;
 
-    const comm = await RealEstateCommission.findOne({ _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const allowed = ['Pending Approval', 'Approved', 'Disbursed'] as const;
+    const payoutStatus = req.body?.payoutStatus;
+    if (!allowed.includes(payoutStatus)) {
+      return res.status(400).json({ success: false, error: 'Invalid payoutStatus' });
+    }
+
+    const comm = await RealEstateCommission.findOne({ _id: req.params.id, tenantId });
     if (!comm) return res.status(404).json({ success: false, error: 'Commission record not found' });
 
     comm.payoutStatus = payoutStatus;
@@ -1680,13 +2464,48 @@ router.put('/commissions/:id/status', async (req: Request, res: Response) => {
   }
 });
 
+router.delete('/commissions/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'commission ID')) return;
+
+    const deleted = await RealEstateCommission.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Commission record not found' });
+    res.json({ success: true, message: 'Commission record deleted' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ── 9. PROPERTY MANAGEMENT & LEASES ──────────────────────────────────────────
+
+const ALLOWED_LEASE_FIELDS = [
+  'leaseNumber',
+  'propertyTitle',
+  'tenantName',
+  'tenantPhone',
+  'tenantEmail',
+  'ownerName',
+  'monthlyRent',
+  'securityDeposit',
+  'leaseStartDate',
+  'leaseEndDate',
+  'currency',
+  'status',
+  'ejariOrRegistrationNumber',
+  'rentPaymentFrequency',
+  'arrearsAmount',
+  'nextRentDueDate',
+  'workOrdersCount'
+] as const;
 
 router.get('/leases', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const leases = await RealEstateLease.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ createdAt: -1 });
+    const leases = await RealEstateLease.find({ tenantId }).sort({ createdAt: -1 });
     res.json({ success: true, leases });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1695,8 +2514,15 @@ router.get('/leases', async (req: Request, res: Response) => {
 
 router.post('/leases', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const lease = new RealEstateLease({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_LEASE_FIELDS);
+    clean.monthlyRent = clampNumber(clean.monthlyRent, 0, 100000000, 0);
+    clean.securityDeposit = clampNumber(clean.securityDeposit, 0, 1000000000, 0);
+    clean.arrearsAmount = clampNumber(clean.arrearsAmount, 0, 1000000000, 0);
+
+    const lease = new RealEstateLease({ ...clean, tenantId });
     await lease.save();
     res.status(201).json({ success: true, lease });
   } catch (error: any) {
@@ -1704,13 +2530,47 @@ router.post('/leases', async (req: Request, res: Response) => {
   }
 });
 
+router.put('/leases/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'lease ID')) return;
+
+    const clean = pickFields<any>(req.body, ALLOWED_LEASE_FIELDS);
+    const lease = await RealEstateLease.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: clean },
+      { new: true, runValidators: true }
+    );
+    if (!lease) return res.status(404).json({ success: false, error: 'Lease not found' });
+    res.json({ success: true, lease });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.delete('/leases/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'lease ID')) return;
+
+    const deleted = await RealEstateLease.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) return res.status(404).json({ success: false, error: 'Lease not found' });
+    res.json({ success: true, message: 'Lease removed' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ── 10. REDEVELOPMENT & SOCIETIES ────────────────────────────────────────────
 
 router.get('/societies', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const societies = await RealEstateSociety.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } }).sort({ createdAt: -1 });
+    const societies = await RealEstateSociety.find({ tenantId }).sort({ createdAt: -1 });
     res.json({ success: true, societies });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1719,8 +2579,38 @@ router.get('/societies', async (req: Request, res: Response) => {
 
 router.post('/societies', async (req: Request, res: Response) => {
   try {
-    const tenantId = getTenantId(req);
-    const society = new RealEstateSociety({ ...req.body, tenantId });
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const clean = pickFields<any>(req.body, [
+      'societyName',
+      'societyRegistrationNumber',
+      'location',
+      'city',
+      'totalMembers',
+      'consentedMembers',
+      'plotAreaSqMtrs',
+      'existingBuiltUpSqFt',
+      'baseFSI',
+      'sanctionableFSI',
+      'totalSaleableComponentSqFt',
+      'minimumCarpetEntitlementPct',
+      'hardshipAllowancePerSqFtMonth',
+      'corpusFundPerMember',
+      'status',
+      'members'
+    ] as const);
+
+    clean.totalMembers = clampNumber(clean.totalMembers, 1, 10000, 20);
+    clean.consentedMembers = clampNumber(clean.consentedMembers, 0, clean.totalMembers, 0);
+    clean.consentPercentage = Number(((clean.consentedMembers / clean.totalMembers) * 100).toFixed(1));
+    clean.plotAreaSqMtrs = clampNumber(clean.plotAreaSqMtrs, 50, 10000000, 1500);
+    clean.existingBuiltUpSqFt = clampNumber(clean.existingBuiltUpSqFt, 500, 50000000, 18000);
+    clean.baseFSI = clampNumber(clean.baseFSI, 0.5, 20, 1.33);
+    clean.sanctionableFSI = clampNumber(clean.sanctionableFSI, clean.baseFSI, 30, 3.0);
+    clean.totalSaleableComponentSqFt = clampNumber(clean.totalSaleableComponentSqFt, 0, 100000000, 45000);
+
+    const society = new RealEstateSociety({ ...clean, tenantId });
     await society.save();
     res.status(201).json({ success: true, society });
   } catch (error: any) {

@@ -877,7 +877,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   // When viewing Appointments, render the dedicated clean minimalist Split View (Appointments List + Month Calendar)
   if (activeSubTab === 'appointments') {
     return (
-      <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
+      <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
         <AppointmentsSplitView
           appointments={allAppointments.length > 0 ? allAppointments : liveQueue}
           services={dentalServices}
@@ -902,9 +902,9 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
       {/* ── UNIFIED DENTAL CLINIC ACTION BAR (Sleek, contextual, zero duplicate tabs) ── */}
-      <header className="px-4 sm:px-6 py-2.5 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+      <header className="px-4 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
         {/* Left: Active Module Identity */}
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">

@@ -41,8 +41,11 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Agent skills cache & generated agent files
-.agents/
+# Agent skills cache & generated agent files (commit shared workspace design rules)
+.agents/*
+!.agents/rules/
+.agents/rules/*
+!.agents/rules/*.md
 skills-lock.json
 AGENTS.md
 **/AGENTS.md

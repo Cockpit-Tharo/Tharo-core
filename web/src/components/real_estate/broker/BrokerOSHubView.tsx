@@ -40,7 +40,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
       {/* Zero Upper Bar - Full Height Subtab Rendering for Broker OS */}
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {currentSubTab === 'dashboard' && (

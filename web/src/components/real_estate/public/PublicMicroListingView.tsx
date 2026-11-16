@@ -63,7 +63,7 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
   // Site Visit Booking Form
   const [visitName, setVisitName] = useState('');
   const [visitPhone, setVisitPhone] = useState('');
-  const [visitDate, setVisitDate] = useState(
+  const [visitDate, setVisitDate] = useState(() =>
     new Date(Date.now() + 86400000).toISOString().split('T')[0]
   );
   const [visitTime, setVisitTime] = useState('11:00 AM - 12:30 PM');
@@ -82,8 +82,8 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
           throw new Error(json.error || 'Failed to load micro-listing');
         }
         setData(json);
-      } catch (err: any) {
-        setError(err.message || 'Micro-listing not available');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Micro-listing not available');
       } finally {
         setLoading(false);
       }
@@ -127,8 +127,8 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
       if (resJson.success) {
         setVisitSuccess(true);
       }
-    } catch (err: any) {
-      alert('Could not schedule site visit: ' + err.message);
+    } catch (err: unknown) {
+      alert('Could not schedule site visit: ' + (err instanceof Error ? err.message : 'Unknown error'));
     } finally {
       setIsSubmittingVisit(false);
     }

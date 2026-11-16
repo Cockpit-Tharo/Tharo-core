@@ -22,16 +22,16 @@
   --wa-green: #00a884;
   --wa-green-dark: #008069;
   --wa-teal: #00a884;
-  --wa-chat-bg: #0b141a;
+  --wa-chat-bg: #0e0e11;
   --wa-bubble-out: #005c4b;
-  --wa-bubble-in: #202c33;
+  --wa-bubble-in: #1c1c21;
   --wa-check-blue: #53bdeb;
-  --bg-app: #090d16;
-  --bg-panel: #0f172a;
-  --border-light: #1e293b;
-  --border-strong: #334155;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
+  --bg-app: #0a0a0c;
+  --bg-panel: #131316;
+  --border-light: #222226;
+  --border-strong: #323238;
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
 }
 
 html,
@@ -48,6 +48,7 @@ body {
 
 /* On desktop, keep window locked without bounce */
 @media (min-width: 1024px) {
+
   html,
   body {
     overflow: hidden;
@@ -57,6 +58,7 @@ body {
 
 /* On mobile phones, allow natural overscroll for pull-to-refresh */
 @media (max-width: 1023px) {
+
   html,
   body {
     overflow-y: auto;
@@ -77,15 +79,128 @@ body:has(.public-scroll-page) {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(11, 20, 26, 0.2);
   border-radius: 3px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(11, 20, 26, 0.3);
+}
+
+/* ── OPTION 1: DUAL-AURA AMBIENT MESH & MICRO-DOT GRID CANVAS ── */
+.canvas-dot-grid {
+  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.065) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 0 0;
+}
+
+.dark .canvas-dot-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+}
+
+/* ── MACOS GOLDEN GATE LIQUID GLASS ENGINE ── */
+.glass-card {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 10px 30px -4px rgba(15, 23, 42, 0.05),
+    0 2px 8px -2px rgba(15, 23, 42, 0.03);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+}
+
+.glass-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 1px 0 rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 18px 36px -6px rgba(15, 23, 42, 0.08),
+    0 4px 12px -2px rgba(15, 23, 42, 0.04);
+}
+
+/* Zero Blue-Tint: Pure Neutral Carbon/Obsidian OLED Liquid Glass */
+.dark .glass-card {
+  background: rgba(18, 18, 22, 0.76);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 14px 40px -6px rgba(0, 0, 0, 0.65),
+    0 4px 14px -2px rgba(0, 0, 0, 0.45);
+}
+
+.dark .glass-card:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 20px 48px -8px rgba(0, 0, 0, 0.75),
+    0 6px 18px -2px rgba(0, 0, 0, 0.5);
+}
+
+/* Glass Panel for Floating Sidebars & Top Navigation Headers */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.95),
+    0 12px 36px -4px rgba(15, 23, 42, 0.05),
+    0 2px 10px -2px rgba(15, 23, 42, 0.03);
+}
+
+.dark .glass-panel {
+  background: rgba(16, 16, 19, 0.82);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    0 16px 44px -8px rgba(0, 0, 0, 0.72),
+    0 4px 16px -2px rgba(0, 0, 0, 0.5);
+}
+
+/* Interactive macOS Glass Segmented Controls & Pills */
+.glass-pill {
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.dark .glass-pill {
+  background: rgba(24, 24, 28, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.glass-pill-active {
+  background: #ffffff !important;
+  color: #0d9488 !important;
+  border-color: rgba(255, 255, 255, 1) !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+.dark .glass-pill-active {
+  background: #242429 !important;
+  color: #2dd4bf !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
 }
 
 /* ── SOFT MINIMALIST BENTO & STUDIO UI SYSTEM ── */
@@ -113,6 +228,7 @@ body:has(.public-scroll-page) {
     opacity: 0.3;
     transform: scale(1.015);
   }
+
   100% {
     filter: blur(0px);
     opacity: 1;
@@ -130,6 +246,7 @@ body:has(.public-scroll-page) {
     opacity: 0;
     transform: translateY(10px) scale(0.99);
   }
+
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -141,7 +258,9 @@ body:has(.public-scroll-page) {
 }
 
 /* ── DIAGONAL SLIDE THEME TRANSITION (W3C View Transitions API) ── */
-@media (max-width: 1024px), (pointer: coarse) {
+@media (max-width: 1024px),
+(pointer: coarse) {
+
   ::view-transition-group(root),
   ::view-transition-old(root),
   ::view-transition-new(root) {
@@ -184,6 +303,7 @@ body:has(.public-scroll-page) {
   0% {
     clip-path: polygon(160% -60%, 160% -60%, 160% -60%, 160% -60%);
   }
+
   100% {
     clip-path: polygon(-160% -60%, 160% 260%, 160% -60%, 160% -60%);
   }
@@ -193,6 +313,7 @@ body:has(.public-scroll-page) {
   0% {
     clip-path: polygon(-60% 160%, -60% 160%, -60% 160%, -60% 160%);
   }
+
   100% {
     clip-path: polygon(260% 160%, -60% -160%, -60% 160%, -60% 160%);
   }
@@ -217,6 +338,7 @@ body {
 .dark ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.08);
 }
+
 .dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.14);
 }
@@ -226,6 +348,7 @@ body {
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
   }
+
   .mb-safe {
     margin-bottom: env(safe-area-inset-bottom);
   }
@@ -245,19 +368,26 @@ body {
 
 /* Page-level fade-in on load */
 @keyframes pageFadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
+
 .animate-page-in {
   animation: pageFadeIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Accessibility: respect user preferences for reduced motion */
 @media (prefers-reduced-motion: reduce) {
+
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none !important;
   }
 }
-
-

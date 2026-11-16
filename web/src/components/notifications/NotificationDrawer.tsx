@@ -1,763 +1,1130 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AppNotification } from '@/hooks/useNotificationManager';
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  useSyncExternalStore,
+} from 'react';
+import {
+  AnimatePresence,
+  LayoutGroup,
+  MotionConfig,
+  motion,
+} from 'framer-motion';
 import {
   X,
   Bell,
-  Volume2,
-  VolumeX,
-  CheckCircle2,
-  AlertTriangle,
+  BellOff,
+  Check,
   MessageSquare,
-  Phone,
+  PhoneMissed,
+  AlertTriangle,
   Wallet,
   Sparkles,
+  Volume2,
+  VolumeX,
+  Shield,
   ShieldCheck,
-  ExternalLink,
-  ChevronDown,
-  ChevronUp,
-  CheckCheck,
-  Layers
+  Trash2,
 } from 'lucide-react';
+import type { AppNotification } from '@/hooks/useNotificationManager';
+import {
+  buildNotificationSections,
+  formatNotificationTimestamp,
+  getSourceDisplayName,
+  type DateSectionKey,
+  type NotificationFilterTab,
+  type NotificationGroup,
+} from './notificationGrouping';
+import styles from './NotificationDrawer.module.css';
 
-interface NotificationDrawerProps {
+export interface NotificationDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   notifications: AppNotification[];
   unreadCount: number;
   permission: NotificationPermission;
   isSoundEnabled: boolean;
-  onRequestPermission: () => Promise<string>;
+  isPushPaused?: boolean;
+  onRequestPermission: () => void;
+  onTogglePushEnabled?: () => void;
   onToggleSound: () => void;
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onClearAll: () => void;
-  onDismissNotification?: (id: string) => void;
+  onDismissNotification: (id: string) => void;
   onDismissStack?: (ids: string[]) => void;
-  onSelectCustomer?: (customerPhoneOrId: string) => void;
   onNotificationClick?: (notification: AppNotification) => void;
-  onTestNotification: () => void;
+  onSelectCustomer?: (idOrPhone: string) => void;
+  onTestNotification?: () => void;
   isDarkMode?: boolean;
 }
 
-interface NotificationStackGroup {
-  id: string;
-  dayLabel: string;
-  categoryLabel: string;
-  appKey: string;
-  icon: React.ReactNode;
-  items: AppNotification[];
+const FILTER_TABS: Array<{ id: NotificationFilterTab; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'chats', label: 'Chats' },
+  { id: 'sla', label: 'SLA' },
+  { id: 'system', label: 'System' },
+];
+
+const DRAWER_SPRING = {
+  type: 'spring',
+  stiffness: 440,
+  damping: 38,
+  mass: 0.85,
+} as const;
+
+const STACK_SPRING = {
+  type: 'spring',
+  stiffness: 380,
+  damping: 32,
+  mass: 0.8,
+} as const;
+
+const TAB_SPRING = {
+  type: 'spring',
+  stiffness: 500,
+  damping: 36,
+} as const;
+
+const emptySubscribe = () => () => {};
+
+interface ChannelVisuals {
+  displayName: string;
+  solidSquircleClass: string;
+  Icon: React.ComponentType<{ className?: string }>;
 }
 
-export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
+/**
+ * Layer 3 left anchor: solid, vibrant 36x36px app squircle (never translucent)
+ * so the eye anchors immediately against Liquid Glass surfaces.
+ */
+function getChannelVisuals(type: AppNotification['type']): ChannelVisuals {
+  switch (type) {
+    case 'message':
+      return {
+        displayName: getSourceDisplayName(type),
+        solidSquircleClass: 'bg-[#25D366] text-white shadow-[0_2px_6px_rgba(37,211,102,0.28)]',
+        Icon: MessageSquare,
+      };
+    case 'call':
+      return {
+        displayName: getSourceDisplayName(type),
+        solidSquircleClass: 'bg-rose-600 text-white shadow-[0_2px_6px_rgba(225,29,72,0.28)]',
+        Icon: PhoneMissed,
+      };
+    case 'sla_breach':
+      return {
+        displayName: getSourceDisplayName(type),
+        solidSquircleClass: 'bg-amber-500 text-white shadow-[0_2px_6px_rgba(245,158,11,0.28)]',
+        Icon: AlertTriangle,
+      };
+    case 'wallet':
+      return {
+        displayName: getSourceDisplayName(type),
+        solidSquircleClass: 'bg-sky-500 text-white shadow-[0_2px_6px_rgba(14,165,233,0.28)]',
+        Icon: Wallet,
+      };
+    case 'system':
+    default:
+      return {
+        displayName: getSourceDisplayName(type),
+        solidSquircleClass: 'bg-slate-600 text-white shadow-[0_2px_6px_rgba(71,85,105,0.25)]',
+        Icon: Bell,
+      };
+  }
+}
+
+function getTier4CapsuleClasses(
+  isDark: boolean,
+  tone: 'neutral' | 'solidDestructive' = 'neutral'
+): string {
+  const base =
+    'inline-flex items-center justify-center gap-1 h-[26px] px-3 rounded-full text-[11.5px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed';
+
+  if (tone === 'solidDestructive') {
+    return `${base} bg-rose-600 hover:bg-rose-700 text-white border border-rose-400/40 shadow-xs`;
+  }
+
+  return isDark
+    ? `${base} ${styles.pillGlassDark} text-white/95`
+    : `${base} ${styles.pillGlassLight} text-slate-800`;
+}
+
+function getTier4IconCircleClasses(isDark: boolean, size: '24' | '26' = '26'): string {
+  const dims = size === '24' ? 'w-6 h-6' : 'w-[26px] h-[26px]';
+  const glass = isDark ? `${styles.pillGlassDark} text-white/95` : `${styles.pillGlassLight} text-slate-800`;
+  return `${styles.iconLens} ${dims} rounded-full flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] active:scale-95 ${glass}`;
+}
+
+function getTier2CardClasses(isDark: boolean, isUnread: boolean, isUrgent: boolean): string {
+  const base = 'relative rounded-[20px] p-3 transition-colors duration-150 select-none';
+  const densityClass = isDark
+    ? isUnread
+      ? styles.cardGlassDarkUnread
+      : styles.cardGlassDarkRead
+    : isUnread
+      ? styles.cardGlassLightUnread
+      : styles.cardGlassLightRead;
+
+  return `${base} ${densityClass} ${isUrgent ? styles.cardUrgentRing : ''}`;
+}
+
+function getCornerDismissClasses(isDark: boolean): string {
+  const glass = isDark
+    ? `${styles.pillGlassDark} text-white/95 hover:bg-rose-500/85 hover:text-white`
+    : `${styles.pillGlassLight} text-slate-700 hover:bg-rose-600 hover:text-white`;
+  return `${styles.cornerDismiss} absolute -top-1.5 -left-1.5 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${glass}`;
+}
+
+function formatCardLines(notif: AppNotification, displayName: string): {
+  primaryTitle: string;
+  secondaryContext: string | null;
+  previewBody: string;
+} {
+  const customerName = notif.customerName?.trim() || '';
+  const rawTitle = notif.title?.trim() || displayName;
+  const rawBody = notif.body?.trim() || '';
+
+  const primaryTitle = customerName || rawTitle;
+  const secondaryContext =
+    customerName && rawTitle.toLowerCase() !== customerName.toLowerCase()
+      ? rawTitle
+      : !customerName && rawTitle.toLowerCase() !== displayName.toLowerCase()
+        ? displayName
+        : null;
+
+  let previewBody = rawBody;
+  if (customerName && previewBody.toLowerCase().startsWith(`${customerName.toLowerCase()}:`)) {
+    previewBody = previewBody.slice(customerName.length + 1).trim();
+  }
+
+  return { primaryTitle, secondaryContext, previewBody };
+}
+
+export function NotificationDrawer({
   isOpen,
   onClose,
   notifications,
-  unreadCount,
   permission,
   isSoundEnabled,
+  isPushPaused = false,
   onRequestPermission,
+  onTogglePushEnabled,
   onToggleSound,
   onMarkAsRead,
   onMarkAllAsRead,
   onClearAll,
   onDismissNotification,
   onDismissStack,
-  onSelectCustomer,
   onNotificationClick,
+  onSelectCustomer,
   onTestNotification,
-  isDarkMode
-}) => {
-  const [filter, setFilter] = useState<'all' | 'message' | 'sla_breach' | 'system'>('all');
-  const [shouldRender, setShouldRender] = useState(isOpen);
-  const [isSlidingIn, setIsSlidingIn] = useState(false);
-  const [expandedStackIds, setExpandedStackIds] = useState<Record<string, boolean>>({});
+  isDarkMode = false,
+}: NotificationDrawerProps) {
+  const hasMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const [activeFilter, setActiveFilter] = useState<NotificationFilterTab>('all');
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
+  const [isConfirmingClear, setIsConfirmingClear] = useState<boolean>(false);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [canScrollUp, setCanScrollUp] = useState<boolean>(false);
+  const [canScrollDown, setCanScrollDown] = useState<boolean>(false);
 
-  // Hover expansion state for header pills (expanding on hover into "Read All" and "Clear All")
-  const [isHoveringReadAll, setIsHoveringReadAll] = useState(false);
-  const [isHoveringClearAll, setIsHoveringClearAll] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const clearConfirmRef = useRef<HTMLDivElement>(null);
 
-  // Scroll detection
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [canScrollUp, setCanScrollUp] = useState(false);
-  const [canScrollDown, setCanScrollDown] = useState(false);
+  const isVisibleConfirm = isConfirmingClear && notifications.length > 0 && isOpen;
 
-  // Slide-in and slide-out lifecycle transition (Apple fluid physical motion)
-  useEffect(() => {
-    if (isOpen) {
-      setShouldRender(true);
-      const frame = requestAnimationFrame(() => {
-        setIsSlidingIn(true);
-      });
-      return () => cancelAnimationFrame(frame);
-    } else {
-      setIsSlidingIn(false);
-      const timer = setTimeout(() => {
-        setShouldRender(false);
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen]);
-
-  // Close on Escape key press
+  // Refresh clock asynchronously on open and every 60s while drawer stays visible
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
+    const raf = window.requestAnimationFrame(() => {
+      setNow(new Date());
+    });
+    const interval = window.setInterval(() => {
+      setNow(new Date());
+    }, 60_000);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearInterval(interval);
+    };
+  }, [isOpen]);
+
+  // Revert two-step Clear All confirmation on outside click or 6s inactivity
+  useEffect(() => {
+    if (!isVisibleConfirm) return;
+
+    const timer = window.setTimeout(() => {
+      setIsConfirmingClear(false);
+    }, 6000);
+
+    const handleInternalPointer = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (target && clearConfirmRef.current?.contains(target)) return;
+      if (target && panelRef.current?.contains(target)) {
+        setIsConfirmingClear(false);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
-  // Toggle stack expansion / collapse
-  const toggleStack = (groupId: string) => {
-    setExpandedStackIds((prev) => ({
-      ...prev,
-      [groupId]: !prev[groupId]
-    }));
-  };
+    document.addEventListener('mousedown', handleInternalPointer);
+    document.addEventListener('touchstart', handleInternalPointer, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('mousedown', handleInternalPointer);
+      document.removeEventListener('touchstart', handleInternalPointer);
+    };
+  }, [isVisibleConfirm]);
 
-  // Filter notifications by selected tab
-  const filtered = useMemo(() => {
-    return notifications.filter((n) => {
-      if (filter === 'all') return true;
-      if (filter === 'message') return n.type === 'message';
-      if (filter === 'sla_breach') return n.type === 'sla_breach';
-      if (filter === 'system') return n.type === 'system' || n.type === 'wallet' || n.type === 'call';
-      return true;
-    });
-  }, [notifications, filter]);
+  // Outside click and Escape key handling for tray dismissal
+  useEffect(() => {
+    if (!isOpen) return;
 
-  const getIconForType = (type: AppNotification['type']) => {
-    switch (type) {
-      case 'message':
-        return <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />;
-      case 'sla_breach':
-        return <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />;
-      case 'call':
-        return <Phone className="w-3.5 h-3.5 text-indigo-500" />;
-      case 'wallet':
-        return <Wallet className="w-3.5 h-3.5 text-teal-500" />;
-      default:
-        return <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />;
-    }
-  };
-
-  const getAppKeyForType = (type: AppNotification['type']) => {
-    switch (type) {
-      case 'message':
-        return 'WHATSAPP';
-      case 'sla_breach':
-        return 'SLA ALERT';
-      case 'call':
-        return 'VOICE LOG';
-      case 'wallet':
-        return 'BILLING';
-      default:
-        return 'SYSTEM';
-    }
-  };
-
-  const formatRelativeTime = (date: Date) => {
-    const diffSeconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
-    if (diffSeconds < 60) return 'Just now';
-    const diffMinutes = Math.floor(diffSeconds / 60);
-    if (diffMinutes < 60) return `${diffMinutes}m ago`;
-    const diffHours = Math.floor(diffMinutes / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return new Date(date).toLocaleDateString([], { month: 'short', day: 'numeric' });
-  };
-
-  const formatDayHeader = (date: Date) => {
-    const now = new Date();
-    const d = new Date(date);
-    if (now.toDateString() === d.toDateString()) {
-      return 'Today';
-    }
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    if (yesterday.toDateString() === d.toDateString()) {
-      return 'Yesterday';
-    }
-    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  };
-
-  // Group notifications into Stacks by Day & Channel
-  const stackedGroups = useMemo<NotificationStackGroup[]>(() => {
-    const groupsMap = new Map<string, NotificationStackGroup>();
-
-    filtered.forEach((item) => {
-      const day = formatDayHeader(item.timestamp);
-      const appKey = getAppKeyForType(item.type);
-      const groupKey = `${day}__${appKey}`;
-
-      if (!groupsMap.has(groupKey)) {
-        groupsMap.set(groupKey, {
-          id: groupKey,
-          dayLabel: day,
-          categoryLabel: appKey,
-          appKey,
-          icon: getIconForType(item.type),
-          items: []
-        });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (isVisibleConfirm) {
+          setIsConfirmingClear(false);
+        } else {
+          onClose();
+        }
       }
+    };
 
-      groupsMap.get(groupKey)!.items.push(item);
-    });
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('button[aria-label="Notifications"]')) return;
+      setIsConfirmingClear(false);
+      onClose();
+    };
 
-    return Array.from(groupsMap.values());
-  }, [filtered]);
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown, { passive: true });
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [isOpen, isVisibleConfirm, onClose]);
 
-  // Scroll overflow check
-  const checkScroll = () => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const hasOverflow = el.scrollHeight > el.clientHeight + 4;
-    setCanScrollUp(hasOverflow && el.scrollTop > 12);
-    setCanScrollDown(hasOverflow && el.scrollTop + el.clientHeight < el.scrollHeight - 12);
-  };
+  const sections = useMemo(
+    () => buildNotificationSections(notifications, activeFilter, now),
+    [notifications, activeFilter, now]
+  );
+
+  const visibleUnreadCount = useMemo(
+    () => sections.reduce((sum, sec) => sum + sec.unreadCount, 0),
+    [sections]
+  );
+
+  // Compute dynamic Scroll Edge Effect masks cleanly via ResizeObserver
+  const checkScrollBounds = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) {
+      setCanScrollUp(false);
+      setCanScrollDown(false);
+      return;
+    }
+    const { scrollTop, scrollHeight, clientHeight } = el;
+    setCanScrollUp(scrollTop > 8);
+    setCanScrollDown(scrollHeight - scrollTop - clientHeight > 8);
+  }, []);
 
   useEffect(() => {
-    checkScroll();
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    el.addEventListener('scroll', checkScroll);
-    window.addEventListener('resize', checkScroll);
+    if (!isOpen) return;
+    const raf = window.requestAnimationFrame(checkScrollBounds);
+    const el = scrollRef.current;
+    if (!el) return () => window.cancelAnimationFrame(raf);
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => checkScrollBounds())
+        : null;
+    observer?.observe(el);
+    window.addEventListener('resize', checkScrollBounds, { passive: true });
+
     return () => {
-      el.removeEventListener('scroll', checkScroll);
-      window.removeEventListener('resize', checkScroll);
+      window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+      window.removeEventListener('resize', checkScrollBounds);
     };
-  }, [filtered, shouldRender, isSlidingIn, expandedStackIds]);
+  }, [isOpen, sections, expandedGroupIds, checkScrollBounds]);
 
-  const handleScrollUp = () => {
-    scrollContainerRef.current?.scrollBy({ top: -160, behavior: 'smooth' });
-  };
+  const toggleGroupExpanded = useCallback((groupId: string) => {
+    setExpandedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
+  }, []);
 
-  const handleScrollDown = () => {
-    scrollContainerRef.current?.scrollBy({ top: 160, behavior: 'smooth' });
-  };
+  const handleDismissGroup = useCallback(
+    (group: NotificationGroup) => {
+      const itemIds = group.items.map((item) => item.id);
+      if (onDismissStack) {
+        onDismissStack(itemIds);
+      } else {
+        itemIds.forEach((id) => onDismissNotification(id));
+      }
+      setExpandedGroupIds((prev) => {
+        if (!prev.has(group.id)) return prev;
+        const next = new Set(prev);
+        next.delete(group.id);
+        return next;
+      });
+    },
+    [onDismissNotification, onDismissStack]
+  );
 
-  // Dismiss / Clear a single notification
-  const handleDismissNotification = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    if (onDismissNotification) {
-      onDismissNotification(id);
+  const handleNotificationActivate = useCallback(
+    (notif: AppNotification) => {
+      if (!notif.read) onMarkAsRead(notif.id);
+      onNotificationClick?.(notif);
+    },
+    [onMarkAsRead, onNotificationClick]
+  );
+
+  const handleOpenChat = useCallback(
+    (event: React.MouseEvent, notif: AppNotification) => {
+      event.stopPropagation();
+      if (!notif.read) onMarkAsRead(notif.id);
+      if (onNotificationClick && (notif.type === 'message' || notif.type === 'sla_breach')) {
+        onNotificationClick(notif);
+      } else {
+        const customerKey = notif.customerId || notif.phone;
+        if (customerKey) {
+          onSelectCustomer?.(customerKey);
+        } else {
+          onNotificationClick?.(notif);
+        }
+      }
+      onClose();
+    },
+    [onMarkAsRead, onSelectCustomer, onNotificationClick, onClose]
+  );
+
+  const handlePushButtonClick = () => {
+    if (onTogglePushEnabled) {
+      onTogglePushEnabled();
     } else {
-      onMarkAsRead(id);
+      onRequestPermission();
     }
   };
 
-  // Dismiss / Clear all notifications in a stack
-  const handleDismissStack = (e: React.MouseEvent, group: NotificationStackGroup) => {
-    e.stopPropagation();
-    if (onDismissStack) {
-      onDismissStack(group.items.map((item) => item.id));
-    } else {
-      group.items.forEach((item) => onMarkAsRead(item.id));
-    }
-  };
+  if (!hasMounted) return null;
 
-  // Open target lead or page for a notification (Per Image 3)
-  const handleOpenNotificationTarget = (e: React.MouseEvent, item: AppNotification) => {
-    e.stopPropagation();
-    onMarkAsRead(item.id);
-    onClose();
-    if (onNotificationClick) {
-      onNotificationClick(item);
-    } else if (onSelectCustomer) {
-      onSelectCustomer(item.customerId || item.phone || item.customerName || '');
-    } else if (item.actionUrl) {
-      window.location.href = item.actionUrl;
-    }
-  };
+  const isPushGrantedAndActive = permission === 'granted' && !isPushPaused;
+  const pushTitle =
+    permission === 'denied'
+      ? 'Desktop notifications blocked in browser settings. Click to retry.'
+      : isPushGrantedAndActive
+        ? 'Desktop push alerts active. Click to pause.'
+        : permission === 'granted'
+          ? 'Desktop push alerts paused. Click to resume.'
+          : 'Enable desktop push alerts';
+  const PushIcon = isPushGrantedAndActive
+    ? ShieldCheck
+    : permission === 'granted' && isPushPaused
+      ? BellOff
+      : Shield;
 
-  if (!shouldRender) return null;
+  const hasVisibleNotifications = sections.length > 0;
+  const showDateLabels =
+    sections.length > 1 || (sections.length === 1 && sections[0].key !== 'today');
+
+  let groupRenderIndex = 0;
 
   return (
-    <>
-      {/* ── CLICK-OUTSIDE DISMISS LAYER (Transparent, keeps workspace 100% visible) ── */}
-      <div
-        className="fixed inset-0 z-40 bg-transparent transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* ── AMBIENT GAUSSIAN BLUR FIELD (Even spread across entire notification center column, fading out smoothly to the left) ── */}
-      <div
-        className={`fixed inset-0 z-45 pointer-events-none transition-opacity duration-300 ${isSlidingIn ? 'opacity-100' : 'opacity-0'
-          }`}
-        style={{
-          backdropFilter: 'blur(40px)',
-          WebkitBackdropFilter: 'blur(40px)',
-          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.70)' : 'rgba(255, 255, 255, 0.75)',
-          WebkitMaskImage: 'radial-gradient(ellipse 460px 88% at right 48%, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 65%, rgba(0,0,0,0.35) 86%, transparent 100%)',
-          maskImage: 'radial-gradient(ellipse 460px 88% at right 48%, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 65%, rgba(0,0,0,0.35) 86%, transparent 100%)',
-        }}
-        aria-hidden="true"
-      />
-
-      {/* ── FLOATING NOTIFICATION CENTER (Right-anchored with minimal but comfortable gap) ── */}
-      <div
-        className={`fixed top-14 sm:top-16 right-2 sm:right-3.5 z-50 w-full sm:w-[410px] max-w-[calc(100vw-1rem)] flex flex-col gap-2.5 transition-all duration-300 cubic-bezier(0.16, 1, 0.3, 1) pointer-events-none transform ${isSlidingIn
-          ? 'translate-x-0 opacity-100'
-          : 'translate-x-[115%] opacity-0'
-          }`}
-      >
-        {/* ── 1. HEADER ROW (Permanently written OUTSIDE of the boxes with count badge & expanding pills) ── */}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between px-1.5 pt-1 select-none shrink-0"
-        >
-          {/* Notification Center Title + Pill Badge */}
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white drop-shadow-xs">
-              Notification Center
-            </h2>
-            {notifications.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#008069] text-white shadow-xs animate-in zoom-in-95 duration-150">
-                {unreadCount > 0 ? `${unreadCount} new` : `${notifications.length}`}
-              </span>
-            )}
-          </div>
-
-          {/* Right Action Pills: Read All & Clear All (Smooth hover expansion) */}
-          <div className="flex items-center gap-1.5">
-            {/* Double Check: Expands on hover into "Read All" */}
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onMouseEnter={() => setIsHoveringReadAll(true)}
-                onMouseLeave={() => setIsHoveringReadAll(false)}
-                onClick={onMarkAllAsRead}
-                className={`h-7 rounded-full flex items-center justify-center border shadow-2xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringReadAll
-                  ? 'px-2.5 gap-1.5 bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                  : 'w-7 bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
-                  }`}
-                title="Mark all as read"
-                aria-label="Read All"
-              >
-                <CheckCheck className="w-3.5 h-3.5 shrink-0" />
-                {isHoveringReadAll && (
-                  <span className="text-[11px] font-bold whitespace-nowrap animate-in fade-in duration-150">
-                    Read All
-                  </span>
-                )}
-              </button>
-            )}
-
-            {/* Clear All X Pill: Expands on hover into "Clear All" (matching Apple recording) */}
-            <button
-              type="button"
-              onMouseEnter={() => setIsHoveringClearAll(true)}
-              onMouseLeave={() => setIsHoveringClearAll(false)}
-              onClick={() => {
-                if (notifications.length > 0) {
-                  onClearAll();
-                } else {
-                  onClose();
-                }
-              }}
-              className={`h-7 rounded-full flex items-center justify-center border shadow-2xs transition-all duration-200 cursor-pointer backdrop-blur-xl ${isHoveringClearAll && notifications.length > 0
-                ? 'px-2.5 gap-1.5 bg-white dark:bg-slate-800 border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400'
-                : 'w-7 bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
-                }`}
-              title={notifications.length > 0 ? 'Clear all notifications' : 'Close'}
-              aria-label="Clear All"
+    <MotionConfig reducedMotion="user">
+      <LayoutGroup id="tharo-notification-center">
+        <AnimatePresence initial={false}>
+          {isOpen && (
+            <motion.aside
+              key="notification-drawer"
+              ref={panelRef}
+              role="region"
+              aria-label="Notification Center"
+              data-state="open"
+              data-testid="notification-drawer"
+              initial={{ x: 'calc(100% + 24px)', opacity: 0.98 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 'calc(100% + 24px)', opacity: 0.98 }}
+              transition={DRAWER_SPRING}
+              className="fixed z-50 top-3 right-3 left-3 sm:left-auto sm:w-[392px] sm:max-w-[calc(100vw-1.5rem)] h-fit max-h-[calc(100dvh-1.5rem)] flex flex-col font-sans"
             >
-              <X className="w-3.5 h-3.5 shrink-0" />
-              {isHoveringClearAll && notifications.length > 0 && (
-                <span className="text-[11px] font-bold whitespace-nowrap animate-in fade-in duration-150">
-                  Clear All
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* ── 2. ROW 2: ENABLE PUSH (LEFT) & CHIME ON (RIGHT) PILLS ── */}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between gap-2 px-1 select-none shrink-0"
-        >
-          {/* Enable Push Status Pill */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700/80 backdrop-blur-xl bg-white/95 dark:bg-slate-800/95 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-2xs">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            {permission === 'granted' ? (
-              <span className="text-emerald-700 dark:text-emerald-400 font-bold truncate">Push Active</span>
-            ) : (
-              <button
-                type="button"
-                onClick={onRequestPermission}
-                className="font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer truncate"
-              >
-                Enable Push
-              </button>
-            )}
-          </div>
-
-          {/* Chime Sound Toggle Pill */}
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border backdrop-blur-xl text-[11px] font-semibold transition cursor-pointer shadow-2xs active:scale-95 ${isSoundEnabled
-              ? 'border-emerald-300 dark:border-emerald-700 bg-white/95 dark:bg-slate-800/95 text-emerald-700 dark:text-emerald-300'
-              : 'border-slate-200/80 dark:border-slate-700/80 bg-white/95 dark:bg-slate-800/95 text-slate-500'
-              }`}
-          >
-            {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-600" /> : <VolumeX className="w-3.5 h-3.5" />}
-            <span>{isSoundEnabled ? 'Chime ON' : 'Muted'}</span>
-          </button>
-        </div>
-
-        {/* ── 3. ROW 3: CATEGORY FILTER PILLS + TEST BUTTON ALONGSIDE ── */}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 flex items-center justify-between gap-1.5 px-1 pb-1 select-none shrink-0"
-        >
-          {/* Category Filter Pills */}
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
-            {(['all', 'message', 'sla_breach', 'system'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilter(tab)}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition cursor-pointer capitalize shrink-0 border active:scale-95 ${filter === tab
-                  ? 'bg-[#008069] text-white border-transparent shadow-xs font-bold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-750'
-                  }`}
-              >
-                {tab === 'all' ? 'All' : tab === 'message' ? 'Chats' : tab === 'sla_breach' ? 'SLA' : 'System'}
-              </button>
-            ))}
-          </div>
-
-          {/* Test Trigger Button Alongside */}
-          <button
-            type="button"
-            onClick={onTestNotification}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200/80 dark:border-slate-700/80 backdrop-blur-xl bg-white dark:bg-slate-800 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:bg-slate-50 dark:hover:bg-slate-750 transition cursor-pointer shadow-2xs active:scale-95 shrink-0"
-            title="Dispatch simulated lead alert"
-          >
-            <Sparkles className="w-3 h-3" />
-            <span>Test</span>
-          </button>
-        </div>
-
-        {/* ── 4. NOTIFICATION STACKS CONTAINER WITH SCROLL BUTTONS & GENIE HOVER ── */}
-        <div className="relative flex-1 min-h-0 flex flex-col w-full">
-          {/* Scroll Up Floating Button */}
-          {canScrollUp && (
-            <div className="absolute top-1 inset-x-0 flex justify-center z-30 pointer-events-none animate-in fade-in duration-150">
-              <button
-                type="button"
-                onClick={handleScrollUp}
-                className="pointer-events-auto flex items-center gap-1 px-3 py-1 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 shadow-md text-slate-700 dark:text-slate-200 text-[10.5px] font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer backdrop-blur-2xl"
-              >
-                <ChevronUp className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                <span>Scroll Up</span>
-              </button>
-            </div>
-          )}
-
-          {/* Scrollable Area for Stacks: Transparent buffer & deep bottom runway */}
-          <div
-            ref={scrollContainerRef}
-            className="overflow-y-auto space-y-4 max-h-[78vh] px-3.5 sm:px-4 pt-2 pb-28 sm:pb-36 scrollbar-none"
-          >
-            {stackedGroups.length === 0 ? (
-              /* Empty State Liquid Glass Box */
+              {/* LAYER 1: Feathered, Ultra-Transparent Outer Glass Surface (Dissolves seamlessly at perimeter) */}
               <div
-                onClick={(e) => e.stopPropagation()}
-                className={`pointer-events-auto w-full max-w-[360px] ml-auto mr-1.5 rounded-2xl p-6 border shadow-lg backdrop-blur-3xl flex flex-col items-center justify-center text-center transition-all ${isDarkMode
-                  ? 'bg-[#151e28]/85 border-white/10 text-slate-300'
-                  : 'bg-white/85 border-white/70 text-slate-600'
-                  }`}
-              >
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2 shadow-2xs">
-                  <Bell className="w-5 h-5" />
-                </div>
-                <p className="text-xs font-bold text-slate-800 dark:text-white">All Caught Up</p>
-                <p className="text-[10.5px] text-slate-400 dark:text-slate-500 max-w-xs mt-0.5">
-                  New WhatsApp leads, urgent SLA alerts and system notices will stack here automatically.
-                </p>
-              </div>
-            ) : (
-              stackedGroups.map((group) => {
-                const isExpanded = !!expandedStackIds[group.id];
-                const hasMultiple = group.items.length > 1;
-                const topItem = group.items[0];
+                aria-hidden="true"
+                data-testid="notification-tray-glass"
+                className={`pointer-events-none absolute -top-2.5 -right-2.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
+                  isDarkMode ? styles.trayGlassDark : styles.trayGlassLight
+                }`}
+              />
 
-                return (
-                  <div key={group.id} className="relative group/stack pointer-events-auto w-full max-w-[360px] ml-auto mr-1.5">
-                    {/* Day / Time Label Header with Show Less Pill (Per User Request) */}
-                    <div className="px-1.5 pb-1 flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none">
-                      <span>{group.dayLabel}</span>
-                      {isExpanded && hasMultiple && (
+              {/* Foreground Stack */}
+              <div className="relative z-10 flex flex-col max-h-[calc(100dvh-1.5rem)]">
+                {/* LAYER 2: Unboxed Header & Top Controls (Floating Directly on Tier-1 Glass) */}
+                <header className="shrink-0 px-4 pt-3.5 pb-1 flex flex-col gap-2.5">
+                  {/* Row 1: Bare Heading (left) + Four 26px Circular Tier-4 Glass Icon Lenses (right) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <h2
+                      className={`text-[17px] font-semibold tracking-normal truncate pl-0.5 ${
+                        isDarkMode ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
+                      Notification Center
+                    </h2>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handlePushButtonClick}
+                        data-testid="push-toggle-btn"
+                        aria-pressed={isPushGrantedAndActive}
+                        aria-label={pushTitle}
+                        title={pushTitle}
+                        className={getTier4IconCircleClasses(isDarkMode, '26')}
+                      >
+                        <PushIcon
+                          className={`w-3.5 h-3.5 ${
+                            isPushGrantedAndActive
+                              ? isDarkMode
+                                ? 'text-[#25D366]'
+                                : 'text-[#008069]'
+                              : permission === 'denied'
+                                ? 'text-rose-500'
+                                : ''
+                          }`}
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onToggleSound}
+                        data-testid="sound-toggle-btn"
+                        aria-pressed={isSoundEnabled}
+                        aria-label={isSoundEnabled ? 'Mute notification chime' : 'Enable notification chime'}
+                        title={isSoundEnabled ? 'Chime ON — click to mute' : 'Muted — click to enable chime'}
+                        className={getTier4IconCircleClasses(isDarkMode, '26')}
+                      >
+                        {isSoundEnabled ? (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <VolumeX className="w-3.5 h-3.5 opacity-65" />
+                        )}
+                      </button>
+
+                      {onTestNotification && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleStack(group.id);
-                          }}
-                          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/90 dark:bg-slate-800/90 border border-emerald-300 dark:border-emerald-700/60 text-[#008069] dark:text-emerald-400 shadow-2xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all cursor-pointer flex items-center gap-1 active:scale-95 select-none"
-                          title="Fold stack"
+                          onClick={onTestNotification}
+                          data-testid="test-notification-btn"
+                          aria-label="Send sample notification"
+                          title="Send sample notification"
+                          className={getTier4IconCircleClasses(isDarkMode, '26')}
                         >
-                          <span>Show Less</span>
-                          <ChevronUp className="w-2.5 h-2.5" />
+                          <Sparkles className="w-3.5 h-3.5" />
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsConfirmingClear(false);
+                          onClose();
+                        }}
+                        data-testid="drawer-close-btn"
+                        aria-label="Close Notification Center"
+                        title="Close Notification Center"
+                        className={getTier4IconCircleClasses(isDarkMode, '26')}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
+                  </div>
 
-                    {/* ── IF EXPANDED: Show all notifications in that group unfolded ── */}
-                    {isExpanded && hasMultiple ? (
-                      <div className="flex flex-col gap-2.5 animate-in fade-in zoom-in-95 duration-200">
-                        {group.items.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`group/card relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out border-white/60 dark:border-white/10 ${isDarkMode
-                              ? 'bg-[#151e28]/85 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)]'
-                              : 'bg-white/85 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)]'
-                              }`}
-                          >
-                            {/* Curved Corner Dismiss (X) Pill: Appears on hover over the card */}
-                            <button
-                              type="button"
-                              onClick={(e) => handleDismissNotification(e, item.id)}
-                              className="absolute -top-2 -left-2 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-900/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-lg transition-all duration-200 cursor-pointer opacity-0 group-hover/card:opacity-100 scale-90 group-hover/card:scale-100 border border-white/60 active:scale-90"
-                              title="Clear notification"
-                              aria-label="Clear notification"
-                            >
-                              <X className="w-2.5 h-2.5 stroke-[2.5]" />
-                            </button>
-
-                            {/* Card Header: App Info + Timestamp - Clicking here folds stack back (Per Image 2) */}
-                            <div
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleStack(group.id);
-                              }}
-                              className="flex items-center justify-between pb-1.5 text-[10px] cursor-pointer group/header select-none hover:opacity-85 transition-opacity"
-                              title="Click header row to fold stack back"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
-                                  {getIconForType(item.type)}
-                                </div>
-                                <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400 group-hover/header:text-[#008069] dark:group-hover/header:text-emerald-400 transition-colors">
-                                  {group.appKey}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-slate-400 text-[9.5px]">
-                                  {formatRelativeTime(item.timestamp)}
-                                </span>
-                                <span className="w-4 h-4 rounded-full flex items-center justify-center bg-slate-100 dark:bg-white/10 text-slate-400 group-hover/header:bg-emerald-100 dark:group-hover/header:bg-emerald-950/60 group-hover/header:text-emerald-600 dark:group-hover/header:text-emerald-400 transition-all">
-                                  <ChevronUp className="w-2.5 h-2.5" />
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Card Content & Lead Target - Clicking here opens that particular page and lead (Per Image 3) */}
-                            <div
-                              onClick={(e) => handleOpenNotificationTarget(e, item)}
-                              className="cursor-pointer group/body pt-0.5 rounded-xl hover:bg-black/[0.025] dark:hover:bg-white/[0.025] transition-colors -mx-1 px-1"
-                              title={`Open lead: ${item.customerName || item.title}`}
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight group-hover/body:text-[#008069] dark:group-hover/body:text-emerald-400 transition-colors">
-                                  {item.title}
-                                </h3>
-                                {!item.read && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                )}
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-relaxed">
-                                {item.body}
-                              </p>
-
-                              {/* Card Action Footer */}
-                              {item.customerName && (
-                                <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px]">
-                                  <span className="font-mono text-slate-400 truncate group-hover/body:text-slate-600 dark:group-hover/body:text-slate-300">
-                                    {item.customerName}
-                                  </span>
-                                  <div className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 group-hover/body:underline">
-                                    <span>Open Chat</span>
-                                    <ExternalLink className="w-2.5 h-2.5" />
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      /* ── IF COLLAPSED: Apple Stack Deck with Ambient Shadow Below Layers (Per Point 3) ── */
-                      <div className="relative group/deck">
-                        {/* Stacked Edge 2 (Bottom layer peeking out - 3+ items: holds multi-tier ambient shadow) */}
-                        {group.items.length >= 3 && (
-                          <div
-                            className={`absolute -bottom-2.5 inset-x-3.5 h-5 rounded-2xl backdrop-blur-2xl -z-20 transition-all duration-200 border border-white/40 dark:border-white/5 ${isDarkMode
-                              ? 'bg-[#151e28]/70 shadow-[0_8px_24px_-2px_rgba(0,0,0,0.5),0_18px_40px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)]'
-                              : 'bg-white/75 shadow-[0_8px_24px_-2px_rgba(15,23,42,0.08),0_18px_40px_-4px_rgba(15,23,42,0.11),0_32px_64px_-8px_rgba(15,23,42,0.13)]'
-                              }`}
-                          />
-                        )}
-
-                        {/* Stacked Edge 1 (Middle layer peeking out - 2+ items: holds ambient shadow if only 2 items) */}
-                        {group.items.length >= 2 && (
-                          <div
-                            className={`absolute -bottom-1.25 inset-x-2 h-4.5 rounded-2xl backdrop-blur-2xl -z-10 transition-all duration-200 border border-white/50 dark:border-white/10 ${isDarkMode
-                              ? `bg-[#151e28]/80 ${group.items.length === 2 ? 'shadow-[0_8px_24px_-2px_rgba(0,0,0,0.5),0_18px_40px_-4px_rgba(0,0,0,0.65),0_32px_64px_-8px_rgba(0,0,0,0.8)]' : 'shadow-xs'}`
-                              : `bg-white/85 ${group.items.length === 2 ? 'shadow-[0_8px_24px_-2px_rgba(15,23,42,0.08),0_18px_40px_-4px_rgba(15,23,42,0.11),0_32px_64px_-8px_rgba(15,23,42,0.13)]' : 'shadow-xs'}`
-                              }`}
-                          />
-                        )}
-
-                        {/* Top Card in Stack (Zero heavy downward shadow when stacked so under-cards remain bright) */}
-                        <div
-                          className={`relative rounded-2xl p-3 border backdrop-blur-3xl transition-all duration-200 ease-out border-white/60 dark:border-white/10 ${
-                            hasMultiple
-                              ? (isDarkMode
-                                  ? 'bg-[#151e28]/90 text-slate-100 shadow-xs'
-                                  : 'bg-white/90 text-[#111b21] shadow-xs')
-                              : (isDarkMode
-                                  ? 'bg-[#151e28]/85 hover:bg-[#1a2533]/92 text-slate-100 shadow-[0_4px_24px_-2px_rgba(0,0,0,0.5),0_16px_40px_-4px_rgba(0,0,0,0.65),0_32px_68px_-8px_rgba(0,0,0,0.8)] hover:shadow-[0_8px_32px_-2px_rgba(0,0,0,0.6),0_24px_52px_-4px_rgba(0,0,0,0.75),0_44px_88px_-8px_rgba(0,0,0,0.9)]'
-                                  : 'bg-white/85 hover:bg-white/92 text-[#111b21] shadow-[0_4px_24px_-2px_rgba(15,23,42,0.08),0_14px_36px_-4px_rgba(15,23,42,0.11),0_28px_60px_-8px_rgba(15,23,42,0.13)] hover:shadow-[0_8px_32px_-2px_rgba(15,23,42,0.10),0_22px_48px_-4px_rgba(15,23,42,0.15),0_40px_80px_-8px_rgba(15,23,42,0.17)]')
+                  {/* Row 2: Floating Tier-4 Liquid Glass Segmented Capsule (All | Chats | SLA | System) */}
+                  <div
+                    role="tablist"
+                    aria-label="Filter notifications by category"
+                    className={`grid grid-cols-4 p-0.5 rounded-full ${
+                      isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
+                    }`}
+                  >
+                    {FILTER_TABS.map((tab) => {
+                      const isSelected = activeFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          onClick={() => setActiveFilter(tab.id)}
+                          data-testid={`filter-tab-${tab.id}`}
+                          className={`relative h-[26px] rounded-full text-[12px] tracking-normal transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${
+                            isSelected
+                              ? isDarkMode
+                                ? 'font-semibold text-white'
+                                : 'font-semibold text-slate-900'
+                              : isDarkMode
+                                ? 'font-medium text-white/65 hover:text-white'
+                                : 'font-medium text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          {/* Curved Corner Dismiss (X) Pill: Appears on hover over stack to clear */}
-                          <button
-                            type="button"
-                            onClick={(e) => hasMultiple ? handleDismissStack(e, group) : handleDismissNotification(e, topItem.id)}
-                            className="absolute -top-2 -left-2 z-30 w-5.5 h-5.5 rounded-full flex items-center justify-center bg-slate-900/90 dark:bg-slate-700/90 text-white hover:bg-rose-600 dark:hover:bg-rose-500 shadow-lg transition-all duration-200 cursor-pointer opacity-0 group-hover/deck:opacity-100 scale-90 group-hover/deck:scale-100 border border-white/60 active:scale-90"
-                            title={hasMultiple ? "Clear all notifications in stack" : "Clear notification"}
-                            aria-label="Clear notification stack"
-                          >
-                            <X className="w-2.5 h-2.5 stroke-[2.5]" />
-                          </button>
-
-                          {/* Card Header: App Info + Timestamp - Clicking header toggles/expands stack */}
-                          <div
-                            onClick={(e) => {
-                              if (hasMultiple) {
-                                e.stopPropagation();
-                                toggleStack(group.id);
-                              }
-                            }}
-                            className={`flex items-center justify-between pb-1 text-[10px] select-none ${hasMultiple ? 'cursor-pointer hover:opacity-85' : ''}`}
-                            title={hasMultiple ? 'Click header to toggle stack' : undefined}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <div className="w-4.5 h-4.5 rounded-md bg-emerald-500/15 flex items-center justify-center shrink-0">
-                                {getIconForType(topItem.type)}
-                              </div>
-                              <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                                {group.appKey}
-                              </span>
-                            </div>
-                            <span className="text-slate-400 text-[9.5px]">
-                              {formatRelativeTime(topItem.timestamp)}
-                            </span>
-                          </div>
-
-                          {/* Card Content & Lead Target - Clicking here opens that particular page and lead (Per Image 3) */}
-                          <div
-                            onClick={(e) => handleOpenNotificationTarget(e, topItem)}
-                            className="cursor-pointer group/body pt-0.5 rounded-xl hover:bg-black/[0.025] dark:hover:bg-white/[0.025] transition-colors -mx-1 px-1"
-                            title={`Open lead: ${topItem.customerName || topItem.title}`}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate group-hover/body:text-[#008069] dark:group-hover/body:text-emerald-400 transition-colors">
-                                {topItem.title}
-                              </h3>
-                              {!topItem.read && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-relaxed">
-                              {topItem.body}
-                            </p>
-                          </div>
-
-                          {/* Footer Action Row: Stack expansion indicator or Single Notification customer link */}
-                          {hasMultiple ? (
-                            <div
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleStack(group.id);
-                              }}
-                              className="pt-2 mt-1.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-[#008069] dark:text-emerald-400 font-bold select-none cursor-pointer hover:opacity-85"
-                            >
-                              <div className="flex items-center gap-1">
-                                <Layers className="w-3 h-3 text-emerald-500" />
-                                <span>{group.items.length - 1} more {group.items.length - 1 === 1 ? 'notification' : 'notifications'}</span>
-                              </div>
-                              <span className="hover:underline">Unfold Stack</span>
-                            </div>
-                          ) : (
-                            topItem.customerName && (
-                              <div
-                                onClick={(e) => handleOpenNotificationTarget(e, topItem)}
-                                className="pt-1.5 mt-1 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] cursor-pointer"
-                              >
-                                <span className="font-mono text-slate-400 truncate">
-                                  {topItem.customerName}
-                                </span>
-                                <div className="flex items-center gap-1 font-bold text-[#008069] dark:text-emerald-400 hover:underline">
-                                  <span>Open Chat</span>
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                </div>
-                              </div>
-                            )
+                          {isSelected && (
+                            <motion.span
+                              layoutId="notif-tab-pill"
+                              transition={TAB_SPRING}
+                              className={`absolute inset-0 rounded-full ${
+                                isDarkMode ? styles.pillGlassDark : styles.pillGlassLight
+                              }`}
+                            />
                           )}
-                        </div>
-                      </div>
-                    )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })
-            )}
 
-            {/* ── 5. BOTTOM "X MORE NOTIFICATIONS" PILL ── */}
-            {filtered.length > 5 && (
-              <div className="pointer-events-auto w-full max-w-[370px] ml-auto mr-1 pt-2 pb-1 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Expand all stacks
-                    const allExpanded: Record<string, boolean> = {};
-                    stackedGroups.forEach((g) => {
-                      allExpanded[g.id] = true;
-                    });
-                    setExpandedStackIds(allExpanded);
-                  }}
-                  className="px-4 py-1.5 rounded-full bg-white/75 dark:bg-white/10 backdrop-blur-2xl border border-white/60 dark:border-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-md hover:bg-white/95 dark:hover:bg-white/20 transition-all cursor-pointer active:scale-95"
+                  {/* Row 3: Compact Top Action Row (Read All / Morphing Clear All) */}
+                  {hasVisibleNotifications && (
+                    <div className="flex items-center justify-end pt-0.5">
+                      <motion.div
+                        layout="position"
+                        ref={clearConfirmRef}
+                        className="flex items-center gap-1.5"
+                      >
+                        {!isVisibleConfirm ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={onMarkAllAsRead}
+                              disabled={visibleUnreadCount === 0}
+                              data-testid="read-all-btn"
+                              title={
+                                visibleUnreadCount > 0
+                                  ? 'Mark all visible notifications as read'
+                                  : 'All visible notifications are read'
+                              }
+                              className={getTier4CapsuleClasses(isDarkMode)}
+                            >
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>Read All</span>
+                            </button>
+
+                            <motion.button
+                              layoutId="clear-all-morph"
+                              type="button"
+                              onClick={() => setIsConfirmingClear(true)}
+                              data-testid="clear-all-btn"
+                              title="Clear all notifications"
+                              className={getTier4CapsuleClasses(isDarkMode)}
+                            >
+                              <span>Clear All</span>
+                            </motion.button>
+                          </>
+                        ) : (
+                          <div
+                            role="group"
+                            aria-label="Confirm clearing all notifications"
+                            className="flex items-center gap-1.5"
+                          >
+                            <motion.button
+                              layoutId="clear-all-morph"
+                              type="button"
+                              onClick={() => {
+                                setIsConfirmingClear(false);
+                                onClearAll();
+                              }}
+                              data-testid="confirm-clear-all-btn"
+                              className={getTier4CapsuleClasses(isDarkMode, 'solidDestructive')}
+                            >
+                              <Trash2 className="w-3 h-3 shrink-0" />
+                              <span>Confirm Clear</span>
+                            </motion.button>
+
+                            <button
+                              type="button"
+                              onClick={() => setIsConfirmingClear(false)}
+                              data-testid="cancel-clear-all-btn"
+                              className={getTier4CapsuleClasses(isDarkMode)}
+                            >
+                              <span>Cancel</span>
+                            </button>
+                          </div>
+                        )}
+                      </motion.div>
+                    </div>
+                  )}
+                </header>
+
+                {/* Scrollable Body: pt-3 px-4 guarantees -top-1.5 -left-1.5 cross & hover bridge never clip on Card #1 */}
+                <div
+                  ref={scrollRef}
+                  onScroll={checkScrollBounds}
+                  data-testid="notification-scroll-viewport"
+                  data-scroll-top={canScrollUp ? 'true' : 'false'}
+                  data-scroll-bottom={canScrollDown ? 'true' : 'false'}
+                  className={`${styles.scrollViewport} ${
+                    isDarkMode ? styles.scrollViewportDark : ''
+                  } flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-4`}
                 >
-                  {filtered.length} more notifications
-                </button>
+                  {!hasVisibleNotifications ? (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      data-testid="notification-empty-state"
+                      className={`rounded-[20px] py-8 px-4 text-center flex flex-col items-center justify-center ${
+                        isDarkMode ? styles.cardGlassDarkRead : styles.cardGlassLightRead
+                      }`}
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full mb-2.5 flex items-center justify-center ${
+                          isDarkMode ? styles.pillGlassDark : styles.pillGlassLight
+                        } ${isDarkMode ? 'text-white/85' : 'text-slate-700'}`}
+                      >
+                        <Bell className="w-[18px] h-[18px]" />
+                      </div>
+                      <p
+                        className={`text-[13.5px] font-semibold ${
+                          isDarkMode ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        {activeFilter === 'all'
+                          ? 'No Notifications'
+                          : `No ${FILTER_TABS.find((t) => t.id === activeFilter)?.label ?? ''} alerts`}
+                      </p>
+                      <p
+                        className={`mt-1 text-[12px] leading-relaxed max-w-[230px] ${
+                          isDarkMode ? 'text-white/65' : 'text-slate-600'
+                        }`}
+                      >
+                        {activeFilter === 'all'
+                          ? 'Incoming messages, SLA warnings, and updates appear here.'
+                          : 'Switch to All to see notifications from other categories.'}
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {sections.map((section) => (
+                        <section
+                          key={section.key}
+                          aria-label={section.label}
+                          data-testid={`notification-section-${section.key}`}
+                          className="flex flex-col"
+                        >
+                          {showDateLabels && (
+                            <h3
+                              className={`text-[12px] font-semibold tracking-normal px-1 pb-1.5 ${
+                                isDarkMode ? 'text-white/75' : 'text-slate-700'
+                              }`}
+                            >
+                              {section.label}
+                            </h3>
+                          )}
+
+                          <div className="flex flex-col gap-2">
+                            <AnimatePresence mode="popLayout" initial={false}>
+                              {section.groups.map((group) => {
+                                const currentIndex = groupRenderIndex++;
+                                const enterDelay = Math.min(currentIndex * 0.025, 0.14);
+                                const isStack = group.items.length > 1;
+                                const isExpanded = isStack && expandedGroupIds.has(group.id);
+                                const latest = group.latest;
+                                const displayTitle =
+                                  group.contextLabel || getSourceDisplayName(latest.type);
+
+                                return (
+                                  <motion.div
+                                    key={group.id}
+                                    layout="position"
+                                    data-testid={
+                                      isStack
+                                        ? isExpanded
+                                          ? `notification-group-${group.id}`
+                                          : `notification-stack-${group.id}`
+                                        : `notification-item-${latest.id}`
+                                    }
+                                    initial={{ opacity: 0, y: 8 }}
+                                    animate={{
+                                      opacity: 1,
+                                      y: 0,
+                                      transition: {
+                                        opacity: { duration: 0.18, delay: enterDelay },
+                                        y: { ...STACK_SPRING, delay: enterDelay },
+                                      },
+                                    }}
+                                    exit={{
+                                      opacity: 0,
+                                      x: 24,
+                                      transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                                    }}
+                                    transition={{ layout: STACK_SPRING }}
+                                    className="relative flex flex-col"
+                                  >
+                                    {/* Smooth Accordion Header (Expanded Stacks Only — zero Card #1 scaleY stretch) */}
+                                    <AnimatePresence initial={false}>
+                                      {isStack && isExpanded && (
+                                        <motion.div
+                                          key="expanded-header"
+                                          initial={{ height: 0, opacity: 0, marginBottom: 0 }}
+                                          animate={{ height: 'auto', opacity: 1, marginBottom: 8 }}
+                                          exit={{ height: 0, opacity: 0, marginBottom: 0 }}
+                                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                                          className="overflow-hidden"
+                                        >
+                                          <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+                                            <button
+                                              type="button"
+                                              aria-expanded={true}
+                                              data-testid={`expanded-group-header-${group.id}`}
+                                              onClick={() => toggleGroupExpanded(group.id)}
+                                              className={`text-left text-[15px] font-semibold tracking-normal truncate cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${
+                                                isDarkMode ? 'text-white' : 'text-slate-900'
+                                              }`}
+                                            >
+                                              {displayTitle}
+                                            </button>
+
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleGroupExpanded(group.id)}
+                                                data-testid={`show-less-btn-${group.id}`}
+                                                className={getTier4CapsuleClasses(isDarkMode)}
+                                              >
+                                                <span>Show less</span>
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDismissGroup(group)}
+                                                data-testid={`clear-group-btn-${group.id}`}
+                                                aria-label={`Dismiss all ${group.items.length} notifications in ${displayTitle}`}
+                                                title={`Dismiss all (${group.items.length})`}
+                                                className={getTier4IconCircleClasses(isDarkMode, '24')}
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </motion.div>
+                                      )}
+                                    </AnimatePresence>
+
+                                    {/* Persistent Lead Card #1 (Always 1:1 height, zero vertical FLIP stretch!) */}
+                                    <div
+                                      className={`relative transition-[padding] duration-200 ${
+                                        isStack && !isExpanded ? 'pb-3.5' : 'pb-0'
+                                      }`}
+                                    >
+                                      <AnimatePresence initial={false}>
+                                        {isStack && !isExpanded && (
+                                          <>
+                                            {group.items.length >= 3 && (
+                                              <motion.div
+                                                key="deck-layer-3"
+                                                aria-hidden="true"
+                                                initial={{ opacity: 0, y: 0 }}
+                                                animate={{ opacity: 0.7, y: 11 }}
+                                                exit={{ opacity: 0, y: 0 }}
+                                                transition={{ duration: 0.18 }}
+                                                onClick={() => toggleGroupExpanded(group.id)}
+                                                className={`absolute inset-x-0 top-0 bottom-3.5 rounded-[20px] cursor-pointer z-[1] origin-bottom scale-[0.92] ${
+                                                  isDarkMode
+                                                    ? styles.cardGlassDarkRead
+                                                    : styles.cardGlassLightRead
+                                                }`}
+                                              />
+                                            )}
+
+                                            <motion.div
+                                              key="deck-layer-2"
+                                              aria-hidden="true"
+                                              initial={{ opacity: 0, y: 0 }}
+                                              animate={{ opacity: 0.85, y: 6 }}
+                                              exit={{ opacity: 0, y: 0 }}
+                                              transition={{ duration: 0.18 }}
+                                              onClick={() => toggleGroupExpanded(group.id)}
+                                              className={`absolute inset-x-0 top-0 bottom-3.5 rounded-[20px] cursor-pointer z-[2] origin-bottom scale-[0.96] ${
+                                                isDarkMode
+                                                  ? styles.cardGlassDarkRead
+                                                  : styles.cardGlassLightRead
+                                              }`}
+                                            />
+                                          </>
+                                        )}
+                                      </AnimatePresence>
+
+                                      <div className="relative z-[3]">
+                                        <SingleNotificationCard
+                                          notif={latest}
+                                          now={now}
+                                          sectionKey={section.key}
+                                          isDarkMode={isDarkMode}
+                                          onActivate={
+                                            isStack && !isExpanded
+                                              ? () => toggleGroupExpanded(group.id)
+                                              : () => handleNotificationActivate(latest)
+                                          }
+                                          onDismiss={() =>
+                                            isStack && !isExpanded
+                                              ? handleDismissGroup(group)
+                                              : onDismissNotification(latest.id)
+                                          }
+                                          onOpenChat={(e) => handleOpenChat(e, latest)}
+                                          isStackSummary={isStack && !isExpanded}
+                                          stackCount={group.items.length}
+                                          stackUnreadCount={
+                                            isExpanded ? (latest.read ? 0 : 1) : group.unreadCount
+                                          }
+                                          hasUrgentInStack={
+                                            isExpanded
+                                              ? latest.priority === 'urgent'
+                                              : group.hasUrgent
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {/* Accordion Card-Deck Peel for Cards #2..N (glides neatly tucked behind Card #1) */}
+                                    <AnimatePresence initial={false}>
+                                      {isStack && isExpanded && (
+                                        <motion.div
+                                          key="expanded-rest"
+                                          initial={{ height: 0, opacity: 0 }}
+                                          animate={{ height: 'auto', opacity: 1 }}
+                                          exit={{ height: 0, opacity: 0 }}
+                                          transition={{
+                                            height: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                                            opacity: { duration: 0.18 },
+                                          }}
+                                          className="-mx-4 px-4 overflow-hidden"
+                                        >
+                                          <div className="flex flex-col gap-2 pt-2">
+                                            {group.items.slice(1).map((item, childIdx) => (
+                                              <motion.div
+                                                key={item.id}
+                                                initial={{ y: -12, opacity: 0 }}
+                                                animate={{
+                                                  y: 0,
+                                                  opacity: 1,
+                                                  transition: {
+                                                    ...STACK_SPRING,
+                                                    delay: childIdx * 0.025,
+                                                  },
+                                                }}
+                                                exit={{
+                                                  y: -10,
+                                                  opacity: 0,
+                                                  transition: {
+                                                    duration: 0.15,
+                                                    ease: [0.4, 0, 1, 1],
+                                                  },
+                                                }}
+                                              >
+                                                <SingleNotificationCard
+                                                  notif={item}
+                                                  now={now}
+                                                  sectionKey={section.key}
+                                                  isDarkMode={isDarkMode}
+                                                  onActivate={() => handleNotificationActivate(item)}
+                                                  onDismiss={() => onDismissNotification(item.id)}
+                                                  onOpenChat={(e) => handleOpenChat(e, item)}
+                                                  isStackSummary={false}
+                                                  stackCount={0}
+                                                  stackUnreadCount={0}
+                                                />
+                                              </motion.div>
+                                            ))}
+                                          </div>
+                                        </motion.div>
+                                      )}
+                                    </AnimatePresence>
+                                  </motion.div>
+                                );
+                              })}
+                            </AnimatePresence>
+                          </div>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
+            </motion.aside>
+          )}
+        </AnimatePresence>
+      </LayoutGroup>
+    </MotionConfig>
+  );
+}
+
+interface SingleNotificationCardProps {
+  notif: AppNotification;
+  now: Date;
+  sectionKey: DateSectionKey;
+  isDarkMode: boolean;
+  onActivate: () => void;
+  onDismiss: () => void;
+  onOpenChat: (event: React.MouseEvent) => void;
+  isStackSummary: boolean;
+  stackCount: number;
+  stackUnreadCount: number;
+  hasUrgentInStack?: boolean;
+}
+
+function SingleNotificationCard({
+  notif,
+  now,
+  sectionKey,
+  isDarkMode,
+  onActivate,
+  onDismiss,
+  onOpenChat,
+  isStackSummary,
+  stackCount,
+  stackUnreadCount,
+  hasUrgentInStack = false,
+}: SingleNotificationCardProps) {
+  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type);
+  const isUnread = isStackSummary ? stackUnreadCount > 0 : !notif.read;
+  const isUrgent = notif.priority === 'urgent' || (isStackSummary && hasUrgentInStack);
+  const formattedTime = formatNotificationTimestamp(notif.timestamp, now, sectionKey);
+  const canOpenChat = !isStackSummary && Boolean(notif.phone || notif.customerId);
+  const { primaryTitle, secondaryContext, previewBody } = formatCardLines(notif, displayName);
+  const actionLabel = notif.type === 'message' || notif.type === 'call' ? 'Reply' : 'Open';
+
+  return (
+    <div
+      data-testid={isStackSummary ? `collapsed-stack-card-${notif.id}` : `card-${notif.id}`}
+      data-unread={isUnread ? 'true' : 'false'}
+      data-has-action={canOpenChat ? 'true' : 'false'}
+      className={`${styles.cardWrapper} ${getTier2CardClasses(isDarkMode, isUnread, isUrgent)}`}
+    >
+      {/* Top-Left Tier-4 Specular Glass Corner Dismiss X (sibling, never nested) */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDismiss();
+        }}
+        data-testid={`dismiss-btn-${notif.id}`}
+        aria-label={
+          isStackSummary
+            ? `Dismiss all ${stackCount} notifications in this stack`
+            : `Dismiss notification: ${primaryTitle}`
+        }
+        title={isStackSummary ? `Dismiss stack (${stackCount})` : 'Dismiss notification'}
+        className={getCornerDismissClasses(isDarkMode)}
+      >
+        <X className="w-3 h-3 stroke-[2.25]" />
+      </button>
+
+      {/* Primary Interactive Card Surface (z-10 cleanly above ::before corner bridge) */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={isStackSummary ? false : undefined}
+        aria-label={
+          isStackSummary
+            ? `${primaryTitle}, ${stackCount} grouped notifications. Click to expand stack.`
+            : `${isUnread ? 'Unread: ' : ''}${primaryTitle}${secondaryContext ? `, ${secondaryContext}` : ''}`
+        }
+        onClick={onActivate}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onActivate();
+          }
+        }}
+        className="relative z-10 flex items-start gap-3 cursor-pointer rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884]"
+      >
+        {/* Solid Vibrant 36x36px App Squircle Icon (never translucent) */}
+        <div
+          aria-hidden="true"
+          className={`w-9 h-9 rounded-[9px] flex items-center justify-center shrink-0 mt-0.5 ${solidSquircleClass}`}
+        >
+          <Icon className="w-[18px] h-[18px]" />
+        </div>
+
+        {/* Strict 3-Tier Content Hierarchy */}
+        <div className="flex-1 min-w-0">
+          {/* Tier 1: Sender/Title + Muted Relative/Clock Timestamp */}
+          <div className="flex items-center justify-between gap-2 min-h-[20px]">
+            <h4
+              className={`text-[13.5px] leading-tight tracking-normal truncate ${
+                isUnread
+                  ? isDarkMode
+                    ? 'font-semibold text-white'
+                    : 'font-semibold text-slate-900'
+                  : isDarkMode
+                    ? 'font-medium text-white/85'
+                    : 'font-medium text-slate-700'
+              }`}
+            >
+              {primaryTitle}
+            </h4>
+
+            <span
+              className={`${styles.timeLabel} text-[11.5px] font-normal whitespace-nowrap shrink-0 min-w-[54px] text-right ${
+                isDarkMode ? 'text-white/58' : 'text-slate-600'
+              }`}
+            >
+              {formattedTime}
+            </span>
           </div>
 
-          {/* Scroll Down Floating Button */}
-          {canScrollDown && (
-            <div className="absolute bottom-1 inset-x-0 flex justify-center z-30 pointer-events-none animate-in fade-in duration-150">
-              <button
-                type="button"
-                onClick={handleScrollDown}
-                className="pointer-events-auto flex items-center gap-1 px-3 py-1 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 shadow-md text-slate-700 dark:text-slate-200 text-[10.5px] font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer backdrop-blur-md"
-              >
-                <ChevronDown className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                <span>Scroll Down</span>
-              </button>
-            </div>
+          {/* Tier 2: Optional Thread/Lead Context Subtitle */}
+          {secondaryContext && (
+            <p
+              className={`mt-0.5 text-[12px] leading-snug font-medium tracking-normal truncate ${
+                isDarkMode ? 'text-white/78' : 'text-slate-600'
+              }`}
+            >
+              {secondaryContext}
+            </p>
           )}
+
+          {/* Tier 3: Clean Body Preview */}
+          <p
+            className={`mt-0.5 text-[13px] leading-[1.35] tracking-normal line-clamp-3 ${
+              isDarkMode ? 'text-white/88' : 'text-slate-700'
+            }`}
+          >
+            {previewBody}
+          </p>
         </div>
       </div>
-    </>
+
+      {/* Sibling Top-Right Tier-4 Specular Glass Action Capsule (Reply / Open) */}
+      {canOpenChat && (
+        <button
+          type="button"
+          onClick={onOpenChat}
+          data-testid={`open-chat-btn-${notif.id}`}
+          aria-label={`${actionLabel} to ${primaryTitle}`}
+          className={`${styles.hoverAction} absolute top-2.5 right-3 z-20 h-6 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] active:scale-95 ${
+            isDarkMode ? `${styles.pillGlassDark} text-white` : `${styles.pillGlassLight} text-slate-900`
+          }`}
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
   );
-};
+}

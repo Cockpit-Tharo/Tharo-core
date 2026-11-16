@@ -11,12 +11,21 @@ export interface IRealEstateOffer {
 export interface IRealEstateDeal extends Document {
   tenantId: string;
   dealNumber: string;
+  allotmentNumber?: string;
+  bbaStatus?: 'Draft' | 'Sent for Signature' | 'Executed';
+  unitId?: string;
+  projectId?: string;
+  projectName?: string;
+  unitNumber?: string;
   clientName: string;
   clientPhone: string;
+  clientEmail?: string;
   agentName: string;
+  channelPartnerName?: string;
   propertyOrUnitTitle: string;
   dealType: 'Sale' | 'Lease' | 'Off-Plan Booking';
   dealValue: number;
+  totalPaid?: number;
   commissionPercentage: number;
   grossCommission: number;
   currency: 'AED' | 'INR';
@@ -44,18 +53,31 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
   {
     tenantId: { type: String, required: true, index: true },
     dealNumber: { type: String, required: true, trim: true, index: true },
+    allotmentNumber: { type: String, trim: true },
+    bbaStatus: {
+      type: String,
+      enum: ['Draft', 'Sent for Signature', 'Executed'],
+      default: 'Draft'
+    },
+    unitId: { type: String, trim: true },
+    projectId: { type: String, trim: true },
+    projectName: { type: String, trim: true },
+    unitNumber: { type: String, trim: true },
     clientName: { type: String, required: true },
     clientPhone: { type: String, required: true },
+    clientEmail: { type: String, trim: true },
     agentName: { type: String, required: true },
+    channelPartnerName: { type: String, trim: true },
     propertyOrUnitTitle: { type: String, required: true },
     dealType: {
       type: String,
       enum: ['Sale', 'Lease', 'Off-Plan Booking'],
       default: 'Sale'
     },
-    dealValue: { type: Number, required: true },
-    commissionPercentage: { type: Number, default: 2 },
-    grossCommission: { type: Number, required: true },
+    dealValue: { type: Number, required: true, min: 0 },
+    totalPaid: { type: Number, default: 0, min: 0 },
+    commissionPercentage: { type: Number, default: 2, min: 0, max: 25 },
+    grossCommission: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: ['AED', 'INR'], default: 'INR' },
     stage: {
       type: String,

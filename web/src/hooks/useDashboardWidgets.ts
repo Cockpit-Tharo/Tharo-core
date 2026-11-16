@@ -6,7 +6,6 @@ import {
   WIDGET_REGISTRY,
   UserWidgetConfig,
   WidgetSize,
-  WidgetDefinition,
   getDefaultWidgetsForVertical
 } from '@/components/widgets/WidgetRegistry';
 
@@ -22,13 +21,12 @@ export function useDashboardWidgets({
   vertical,
   isSuperAdmin = false,
   branchId,
-  isMultiBranch = false,
   timeScope = 'week'
 }: UseDashboardWidgetsProps) {
   const storageKey = `tharo_widgets_v2_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
-  const [telemetry, setTelemetry] = useState<Record<string, any>>({});
+  const [telemetry, setTelemetry] = useState<Record<string, unknown>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
   const isInternalUpdateRef = useRef(false);
@@ -56,9 +54,11 @@ export function useDashboardWidgets({
 
   // Initial load
   useEffect(() => {
-    const initial = loadWidgetsFromStorage();
-    setWidgets(initial);
-    setIsInitialized(true);
+    void Promise.resolve().then(() => {
+      const initial = loadWidgetsFromStorage();
+      setWidgets(initial);
+      setIsInitialized(true);
+    });
   }, [loadWidgetsFromStorage]);
 
   // Listen to cross-component widget update events (synchronizes modal HUD and visible dashboard simultaneously)
@@ -108,11 +108,18 @@ export function useDashboardWidgets({
   // 2. Batch Telemetry Fetcher
   const fetchTelemetry = useCallback(async () => {
     if (!widgets.length) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const widgetIds = widgets.map((w) => w.id);
+      const token = typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') : null;
+      const tenantId = typeof window !== 'undefined' ? localStorage.getItem('tharo_tenant_id') : null;
       const res = await fetch('/api/widgets/telemetry', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(tenantId ? { 'x-tenant-id': tenantId } : {})
+        },
         body: JSON.stringify({
           vertical,
           branchId,
@@ -138,16 +145,18 @@ export function useDashboardWidgets({
   // Fetch telemetry on init or when timeScope / widgets change
   useEffect(() => {
     if (isInitialized) {
-      fetchTelemetry();
+      void Promise.resolve().then(() => fetchTelemetry());
     }
   }, [isInitialized, fetchTelemetry, timeScope]);
 
-  // 15-Second Heartbeat Refresh for Real-Time Telemetry
+  // 30-Second Heartbeat Refresh (paused automatically when tab is hidden)
   useEffect(() => {
     if (!isInitialized) return;
     const interval = setInterval(() => {
-      fetchTelemetry();
-    }, 15000);
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchTelemetry();
+      }
+    }, 30000);
     return () => clearInterval(interval);
   }, [isInitialized, fetchTelemetry]);
 

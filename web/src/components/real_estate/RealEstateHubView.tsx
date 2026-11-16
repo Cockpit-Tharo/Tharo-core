@@ -44,7 +44,7 @@ export const RealEstateHubView: React.FC<RealEstateHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
       {/* ── ACTIVE SUBTAB VIEW BODY (Upper bar removed per specification) ── */}
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {currentSubTab === 'dashboard' && (

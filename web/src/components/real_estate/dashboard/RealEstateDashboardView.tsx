@@ -2,23 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  TrendingUp,
   Users,
   Building2,
-  Receipt,
-  CalendarDays,
   KeyRound,
   Hammer,
   ShieldCheck,
   Sparkles,
-  ArrowUpRight,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
   RefreshCw,
-  Plus,
-  ArrowRight,
-  Filter
+  ArrowRight
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { RealEstateKPIs, RealEstateLead, RealEstateDeal, CountryCode } from '@/types/realEstate';
@@ -42,9 +33,9 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
   const [activeDeals, setActiveDeals] = useState<RealEstateDeal[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (showSpinner = true) => {
     try {
-      setLoading(true);
+      if (showSpinner) setLoading(true);
       const [kpiRes, leadRes, dealRes] = await Promise.all([
         apiClient('/api/real-estate/kpis').catch(() => ({ success: true, kpis: null })),
         apiClient('/api/real-estate/leads').catch(() => ({ success: true, leads: [] })),
@@ -62,7 +53,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    void Promise.resolve().then(() => fetchDashboardData(false));
   }, []);
 
   const formatCurrency = (val: number, cur: 'AED' | 'INR' = 'INR') => {
@@ -81,34 +72,34 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
       {/* ── TOP BANNER & OPERATIONAL OVERVIEW ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-blue-900/10 via-indigo-900/10 to-teal-900/10 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-teal-950/30 border border-blue-200/80 dark:border-blue-800/80">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl glass-card">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider uppercase bg-blue-600 text-white shadow-xs">
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider uppercase bg-teal-600 dark:bg-teal-500 text-white shadow-xs">
               Enterprise Cockpit
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-slate-500 dark:text-zinc-400">
               Unified Brokerage · Developer · Portfolio Engine
             </span>
           </div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Real Estate Operations Command Center
           </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-600 dark:text-zinc-400 mt-0.5">
             Real-time pipeline analytics, unit inventory hold states, and RERA/DLD compliance workflows.
           </p>
         </div>
 
         {/* Quick Country Switcher & Refresh */}
         <div className="flex items-center gap-2 self-start sm:self-center">
-          <div className="inline-flex rounded-xl p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+          <div className="inline-flex rounded-xl p-1 glass-pill">
             <button
               type="button"
               onClick={() => onSelectCountry('GLOBAL')}
               className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
                 selectedCountry === 'GLOBAL'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'glass-pill-active font-bold'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               All Regions
@@ -118,8 +109,8 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
               onClick={() => onSelectCountry('IN')}
               className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
                 selectedCountry === 'IN'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'glass-pill-active font-bold'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               India (RERA)
@@ -129,8 +120,8 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
               onClick={() => onSelectCountry('AE')}
               className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
                 selectedCountry === 'AE'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'glass-pill-active font-bold'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Dubai (DLD/Trakheesi)
@@ -139,8 +130,8 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
 
           <button
             type="button"
-            onClick={fetchDashboardData}
-            className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-2xs cursor-pointer"
+            onClick={() => fetchDashboardData(true)}
+            className="p-2 rounded-xl glass-pill text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
             title="Refresh Metrics"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -164,7 +155,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
           <button
             type="button"
             onClick={() => onNavigateSubTab('leads')}
-            className="p-4 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/50 dark:hover:border-blue-500/50 transition text-left group shadow-2xs cursor-pointer"
+            className="p-4 rounded-xl glass-card text-left group cursor-pointer"
           >
             <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
               <Users className="w-5 h-5" />
@@ -182,7 +173,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
           <button
             type="button"
             onClick={() => onNavigateSubTab('inventory')}
-            className="p-4 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 hover:border-indigo-500/50 dark:hover:border-indigo-500/50 transition text-left group shadow-2xs cursor-pointer"
+            className="p-4 rounded-xl glass-card text-left group cursor-pointer"
           >
             <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
               <Building2 className="w-5 h-5" />
@@ -196,39 +187,43 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
             </p>
           </button>
 
-          {/* Tile 3: Property Management */}
+          {/* Tile 3: Deals / Rental Management */}
           <button
             type="button"
-            onClick={() => onNavigateSubTab('management')}
-            className="p-4 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/50 dark:hover:border-teal-500/50 transition text-left group shadow-2xs cursor-pointer"
+            onClick={() => onNavigateSubTab(vertical === 'broker_os' ? 'rental_mgmt' : 'deals')}
+            className="p-4 rounded-xl glass-card text-left group cursor-pointer"
           >
             <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
               <KeyRound className="w-5 h-5" />
             </div>
             <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between">
-              <span>Property Management</span>
+              <span>{vertical === 'broker_os' ? 'Property Management' : 'Booking Deals & BBA'}</span>
               <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition -translate-x-1 group-hover:translate-x-0" />
             </h4>
             <p className="text-xs text-slate-500 mt-1">
-              Ejari/Tenancy agreements, automated rent collections, arrears ledgers & work orders.
+              {vertical === 'broker_os'
+                ? 'Ejari/Tenancy agreements, automated rent collections, arrears ledgers & work orders.'
+                : 'Kanban booking pipeline, Builder-Buyer Agreement status, Allotment Letters & milestone receipts.'}
             </p>
           </button>
 
-          {/* Tile 4: Redevelopment & Land */}
+          {/* Tile 4: Construction / Society & Land */}
           <button
             type="button"
-            onClick={() => onNavigateSubTab('redevelopment')}
-            className="p-4 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 hover:border-amber-500/50 dark:hover:border-amber-500/50 transition text-left group shadow-2xs cursor-pointer"
+            onClick={() => onNavigateSubTab(vertical === 'broker_os' ? 'commissions' : 'construction')}
+            className="p-4 rounded-xl glass-card text-left group cursor-pointer"
           >
             <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
               <Hammer className="w-5 h-5" />
             </div>
             <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between">
-              <span>Society & Land (JDA)</span>
+              <span>{vertical === 'broker_os' ? 'Commission Splits' : 'Construction & Snags'}</span>
               <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition -translate-x-1 group-hover:translate-x-0" />
             </h4>
             <p className="text-xs text-slate-500 mt-1">
-              Member consent register, carpet area entitlement, FSI viability & JDA sharing.
+              {vertical === 'broker_os'
+                ? 'Co-broking split ledger, RERA brokerage tax invoices & payout tracking.'
+                : 'Form-1 slab milestones, automated buyer demand triggering & handover quality snagging.'}
             </p>
           </button>
         </div>
@@ -237,7 +232,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
       {/* ── SPLIT VIEW: RECENT HOT LEADS & ACTIVE DEALS ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent High Intent Leads */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+        <div className="p-5 rounded-2xl glass-card flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -289,7 +284,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
         </div>
 
         {/* Active Deals & Negotiations */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+        <div className="p-5 rounded-2xl glass-card flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -346,12 +341,12 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
             Pipo AI Revenue Recovery & Pipeline Insights
           </h3>
         </div>
-        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-          • <strong>Expired Hold Reallocation:</strong> Unit A-1002 hold duration expired 15 mins ago. Re-open to waiting list buyers?
+        <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+          • <strong>Live Inventory Absorption:</strong> {kpis ? `${kpis.unitsBookedCount} units booked out of ${kpis.unitsAvailableCount + kpis.unitsBookedCount} tracked (${kpis.salesVelocityUnitsPerMonth} units/mo absorption).` : 'Syncing live tower unit absorption rates...'}
           <br />
-          • <strong>UAE Golden Visa Alignment:</strong> 2 leads inquiring in Downtown Dubai qualify for 10-year investor visa off-plan thresholds (AED 2M+).
+          • <strong>Active CRM &amp; Site Tour Pipeline:</strong> {kpis ? `${kpis.activeLeadsCount} qualified buyer inquiries active with ${kpis.siteVisitsThisMonth} site tours logged.` : 'Evaluating active inquiry SLA timers...'}
           <br />
-          • <strong>RERA Price Benchmark:</strong> Average realization in BKC increased by 4.2% this quarter. Recommend updating Tower B floor rise index.
+          • <strong>Escrow &amp; Snag Telemetry:</strong> {kpis ? `${kpis.openSnagsCount ?? 0} open quality snag(s); ${kpis.verifiedChannelPartners ?? 0} verified Channel Partners empaneled.` : 'Aggregating RERA 70/30 escrow and construction telemetry...'}
         </p>
         <div className="mt-3 flex items-center gap-2">
           <button

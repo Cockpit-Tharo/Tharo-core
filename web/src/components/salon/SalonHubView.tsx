@@ -611,9 +611,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/60 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
       {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
-      <header className="px-3 sm:px-6 py-2.5 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
         {/* Left: Active Module Identity */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
@@ -691,7 +691,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {currentSubTab === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
             {/* ── TIME HORIZON SWITCHER & REAL-TIME REVENUE COCKPIT ── */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl glass-card">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
                   <TrendingUp className="w-5 h-5" />
@@ -705,14 +705,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                       {currentScopeData.rangeLabel}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
                     {currentScopeData.scopeSubtitle}
                   </p>
                 </div>
               </div>
 
               {/* Time Horizon Pills Switcher (Day, Week, Month, Quarter, Year) */}
-              <div className="flex items-center bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold shrink-0 self-start md:self-center">
+              <div className="flex items-center glass-pill p-1 rounded-xl text-xs font-semibold shrink-0 self-start md:self-center">
                 {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => (
                   <button
                     key={scope}
@@ -723,8 +723,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     }}
                     className={`px-3 py-1.5 rounded-lg transition capitalize cursor-pointer font-bold ${
                       timeScope === scope
-                        ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'glass-pill-active'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
                     }`}
                   >
                     {scope}
@@ -758,7 +758,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 {/* Left Column (2/3 width): Live Queue & Active Walk-in Waitlist */}
                 <div className="lg:col-span-2 space-y-5">
                   {/* 1. Live Station & Chair Floor Queue */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-4">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -907,7 +907,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
 
                   {/* 2. Active Lobby Walk-In Waitlist & Fast Seat Assignment */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
                       <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -987,7 +987,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 {/* Right Column (1/3 width): Stylist Station Roster & Stock Supplies */}
                 <div className="space-y-5">
                   {/* 1. Stylist Floor Assignments & Status */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-3.5">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stylist Station Roster</h3>
@@ -1124,7 +1124,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 {/* 1. Today's Revenue & Payment Tender Breakdown */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-3.5">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
@@ -1200,7 +1200,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
 
                 {/* 2. Today's Top Treatments & Revenue Mix */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-3.5">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
@@ -1255,7 +1255,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </div>
 
                 {/* 3. Client Retention & Rebooking Health */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+                <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-3.5">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
@@ -1473,7 +1473,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 </span>
               </div>
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+              <div className="p-4 sm:p-5 rounded-2xl glass-card space-y-4">
               {/* Header & Metric View Switcher */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-start sm:items-center gap-2.5">

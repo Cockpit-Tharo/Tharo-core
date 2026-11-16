@@ -472,9 +472,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 mr-3 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none border border-slate-200/80 dark:border-slate-800 ${
-          isExpanded ? 'w-[260px] shadow-bento-lg' : 'w-[68px] shadow-bento'
-        } ${isDarkMode ? 'bg-[#0f172a] text-slate-100' : 'bg-white text-slate-900'} relative`}
+        className={`hidden lg:flex flex-col shrink-0 my-2.5 ml-2.5 mr-3 h-[calc(100vh-1.25rem)] max-h-[calc(100vh-1.25rem)] rounded-2xl transition-[width] duration-300 ease-in-out select-none ${
+          isExpanded ? 'w-[260px]' : 'w-[68px]'
+        } glass-panel relative`}
       >
         {/* Top of Sidebar: Brand Squircle + Active Vertical Identity (Switch OS is exclusively in the bottom menu) */}
         <div className="h-13 px-2.5 flex items-center shrink-0 border-b border-slate-100 dark:border-slate-800/80">
@@ -554,8 +554,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                       isExpanded ? 'px-2.5 py-1.5' : 'justify-center p-1.5 w-9 h-9 mx-auto'
                     } rounded-xl transition cursor-pointer group relative text-left ${
                       isActive
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                        : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-zinc-100 font-semibold shadow-2xs'
+                        : 'hover:bg-slate-100/70 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
                     }`}
                   >
                     {/* Accent Indicator Line */}
@@ -827,14 +827,14 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               <button
                 type="button"
                 onClick={onOpenEditWidgets}
-                className="flex items-center p-2 rounded-xl bg-slate-100/70 hover:bg-teal-50 dark:bg-slate-800/60 dark:hover:bg-teal-950/40 text-slate-700 dark:text-slate-200 hover:text-teal-700 dark:hover:text-teal-300 border border-slate-200/60 dark:border-slate-700/60 transition cursor-pointer text-left group shadow-2xs active:scale-95"
+                className="flex items-center p-2 rounded-xl bg-slate-100/70 hover:bg-teal-50 dark:bg-white/5 dark:hover:bg-teal-950/40 text-slate-700 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-300 border border-slate-200/60 dark:border-white/10 transition cursor-pointer text-left group shadow-2xs active:scale-95"
                 title="Edit Widgets • Customize Cockpit"
               >
                 <div className="w-6.5 h-6.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 border border-teal-200/60 dark:border-teal-800/60 transition shadow-2xs group-hover:scale-105">
                   <LayoutGrid className="w-3.5 h-3.5" />
                 </div>
                 <div className="ml-1.5 flex-1 min-w-0">
-                  <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Widgets</div>
+                  <div className="text-[10.5px] font-bold text-slate-800 dark:text-zinc-200 truncate leading-tight">Widgets</div>
                   <div className="text-[8.5px] text-slate-400 truncate leading-tight">Edit</div>
                 </div>
               </button>
@@ -843,14 +843,14 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               <button
                 type="button"
                 onClick={onToggleDarkMode}
-                className="flex items-center p-2 rounded-xl bg-slate-100/70 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition cursor-pointer text-left group shadow-2xs active:scale-95"
+                className="flex items-center p-2 rounded-xl bg-slate-100/70 hover:bg-slate-200/70 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 border border-slate-200/60 dark:border-white/10 transition cursor-pointer text-left group shadow-2xs active:scale-95"
                 title={isDarkMode ? 'Appearance • Switch to Clean Daylight' : 'Appearance • Switch to Night Charcoal'}
               >
-                <div className="w-6.5 h-6.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs group-hover:scale-105">
-                  {isDarkMode ? <Moon className="w-3.5 h-3.5 text-cyan-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
+                <div className="w-6.5 h-6.5 rounded-lg bg-slate-100 dark:bg-white/10 text-amber-500 dark:text-amber-400 flex items-center justify-center shrink-0 border border-slate-200/60 dark:border-white/10 transition shadow-2xs group-hover:scale-105">
+                  {isDarkMode ? <Moon className="w-3.5 h-3.5 text-amber-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
                 </div>
                 <div className="ml-1.5 flex-1 min-w-0">
-                  <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">Appearance</div>
+                  <div className="text-[10.5px] font-bold text-slate-800 dark:text-zinc-200 truncate leading-tight">Appearance</div>
                   <div className="text-[8.5px] text-slate-400 truncate leading-tight">{isDarkMode ? 'Dark' : 'Light'}</div>
                 </div>
               </button>
@@ -868,10 +868,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               <button
                 type="button"
                 onClick={onToggleDarkMode}
-                className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-amber-500 dark:text-cyan-400 hover:scale-105 border border-slate-200/60 dark:border-slate-700/60 transition cursor-pointer shadow-2xs"
+                className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-white/10 text-amber-500 dark:text-amber-400 hover:scale-105 border border-slate-200/60 dark:border-white/10 transition cursor-pointer shadow-2xs"
                 title={isDarkMode ? 'Appearance • Clean Daylight' : 'Appearance • Night Charcoal'}
               >
-                {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
+                {isDarkMode ? <Moon className="w-4 h-4 text-amber-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
               </button>
             </div>
           )}
@@ -883,7 +883,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className={`lg:hidden fixed inset-y-2 left-2 sm:inset-y-3 sm:left-3 w-[min(320px,calc(100vw-1.25rem))] bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-xl rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800/80 text-[#111b21] dark:text-slate-100 flex flex-col shadow-2xl z-50 overflow-hidden transition-all duration-300 ease-out transform ${
+        className={`lg:hidden fixed inset-y-2 left-2 sm:inset-y-3 sm:left-3 w-[min(320px,calc(100vw-1.25rem))] glass-panel rounded-xl sm:rounded-2xl text-[#111b21] dark:text-zinc-100 flex flex-col shadow-2xl z-50 overflow-hidden transition-all duration-300 ease-out transform ${
           isMobileOpen
             ? 'translate-x-0 opacity-100 pointer-events-auto'
             : '-translate-x-[110%] opacity-0 pointer-events-none'
@@ -1031,8 +1031,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 }}
                 className={`w-full flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl transition text-left relative ${
                   isActive
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-2xs'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400'
+                    ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-zinc-100 font-semibold shadow-2xs'
+                    : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400'
                 }`}
               >
                 {isActive && (
@@ -1052,7 +1052,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md ${
                     isActive
                       ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200/60'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                      : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400'
                   }`}>
                     {page.badge}
                   </span>
@@ -1111,10 +1111,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition border border-slate-200/60 dark:border-slate-700/60 cursor-pointer shadow-2xs active:scale-95 text-left"
+              className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-bold transition border border-slate-200/60 dark:border-white/10 cursor-pointer shadow-2xs active:scale-95 text-left"
             >
-              <div className="w-6.5 h-6.5 rounded-lg bg-slate-200/60 dark:bg-slate-700/60 text-amber-500 dark:text-cyan-400 flex items-center justify-center shrink-0">
-                {isDarkMode ? <Moon className="w-3.5 h-3.5 text-cyan-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
+              <div className="w-6.5 h-6.5 rounded-lg bg-slate-200/60 dark:bg-white/10 text-amber-500 dark:text-amber-400 flex items-center justify-center shrink-0">
+                {isDarkMode ? <Moon className="w-3.5 h-3.5 text-amber-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
               </div>
               <div className="min-w-0">
                 <div className="truncate leading-tight">Appearance</div>
