@@ -288,7 +288,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="w-3.5 h-3.5" />
               Verified Clinic
             </span>
@@ -314,10 +314,10 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 <div className="w-7 h-7 rounded-lg bg-teal-600 dark:bg-teal-500 text-white flex items-center justify-center font-bold shadow-2xs shrink-0">
                   <Stethoscope className="w-3.5 h-3.5" />
                 </div>
-                <h1 className="font-bold text-sm text-slate-900 dark:text-white leading-tight truncate">
+                <h1 className="font-semibold text-sm text-slate-900 dark:text-white leading-tight truncate">
                   {clinic.name}
                 </h1>
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
                   <ShieldCheck className="w-2.5 h-2.5" />
                   Verified
                 </span>
@@ -367,7 +367,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 <span className="text-[11px] text-slate-400">(280+ Patient Reviews)</span>
               </div>
 
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">
                 {clinic.name}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
@@ -391,7 +391,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
 
             {/* Attending Doctors Card */}
             <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
-              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-3">
+              <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-3">
                 Attending Specialists
               </h3>
               <div className="space-y-2.5">
@@ -450,16 +450,15 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                     <CheckCircle2 className="w-8 h-8" />
                   </div>
 
-                  <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
                     Slot Request Received
                   </h2>
                   <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
                     Thank you, <strong className="text-slate-800 dark:text-slate-200">{submittedData.patientName}</strong>. Your dental visit request is now with our reception desk.
                   </p>
 
-                  {/* Status Pill */}
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 mt-4 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                  {/* Status Badge */}
+                  <div className="inline-flex items-center gap-2 px-3 py-1 mt-4 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
                     <span>Slot Requested • Pending Receptionist Timing Assignment</span>
                   </div>
 
@@ -467,19 +466,19 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                   <div className="w-full bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 mt-6 text-left text-xs sm:text-sm">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 uppercase font-bold block">Patient Name</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 font-medium block">Patient Name</span>
                         <span className="font-semibold text-slate-900 dark:text-slate-100">{submittedData.patientName}</span>
                       </div>
                       <div>
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 uppercase font-bold block">WhatsApp Contact</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 font-medium block">WhatsApp Contact</span>
                         <span className="font-semibold text-slate-900 dark:text-slate-100">{submittedData.patientPhone}</span>
                       </div>
                       <div>
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 uppercase font-bold block">Procedure Requested</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 font-medium block">Procedure Requested</span>
                         <span className="font-semibold text-teal-600 dark:text-teal-400">{submittedData.service}</span>
                       </div>
                       <div>
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 uppercase font-bold block">Preferred Date & Window</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 font-medium block">Preferred Date and Window</span>
                         <span className="font-semibold text-slate-900 dark:text-slate-100">
                           {formatDateDisplay(submittedData.preferredDate)} • {slotMeta[submittedData.preferredSlot].label}
                         </span>
@@ -489,8 +488,8 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
 
                   {/* What Happens Next Steps */}
                   <div className="w-full mt-6 text-left">
-                    <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-3">
-                      What Happens Next?
+                    <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-3">
+                      What Happens Next
                     </h3>
                     <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
                       <div className="flex items-start gap-3">
@@ -554,14 +553,14 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-white leading-tight">
                       Request an Appointment Slot
                     </h2>
-                    <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Select your preferred date, timing window, and reason for visit.
                     </p>
                   </div>
-                  <span className="hidden sm:inline-block text-[11px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1 rounded-full border border-teal-200 dark:border-teal-800 shrink-0">
+                  <span className="hidden sm:inline-block text-xs font-medium text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1 rounded-md shrink-0">
                     No Prepayment
                   </span>
                 </div>
@@ -575,7 +574,7 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
 
                 {/* ── 1. PATIENT INFORMATION ── */}
                 <div className="space-y-3">
-                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                  <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     Patient Details
                   </h3>
 
@@ -661,8 +660,8 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
                 {/* ── 2. REASON FOR VISIT / TREATMENT ── */}
                 <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                      Reason for Visit / Treatment
+                    <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Reason for Visit and Treatment
                     </h3>
                     <span className="text-[10.5px] text-slate-400">Select one</span>
                   </div>
@@ -740,8 +739,8 @@ export default function PublicBookingPage({ clinicSlug = 'calicut-dental' }: Pub
 
                 {/* ── 3. PREFERRED DATE & PREFERRED SLOT WINDOW ── */}
                 <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                    Preferred Date & Timing Window
+                  <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Preferred Date and Timing Window
                   </h3>
 
                   {/* Date Selector */}

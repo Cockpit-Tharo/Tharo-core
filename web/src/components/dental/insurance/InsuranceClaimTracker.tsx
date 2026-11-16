@@ -52,9 +52,13 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'submitted' | 'approved' | 'settled' | 'rejected'>('all');
+  const [tpaFilter, setTpaFilter] = useState<string>('all');
   const [selectedClaim, setSelectedClaim] = useState<ClaimRecord | null>(null);
   const [actionRefNo, setActionRefNo] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
+
+  // Unique TPAs for filter
+  const uniqueTpas = Array.from(new Set(claims.map(c => c.tpaName).filter(Boolean)));
 
   // Batch Multi-Select & Delete State
   const [selectedClaimInvoiceIds, setSelectedClaimInvoiceIds] = useState<string[]>([]);
@@ -69,7 +73,8 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
       c.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.policyNumber.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    const matchesTpa = tpaFilter === 'all' || c.tpaName === tpaFilter;
+    return matchesSearch && matchesStatus && matchesTpa;
   });
 
   const toggleSelectClaim = (id: string) => {
@@ -130,21 +135,21 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     switch (status) {
       case 'settled':
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
-            <span>Settled / Reconciled</span>
+            <span>Settled</span>
           </span>
         );
       case 'approved':
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
             <span>Pre-Auth Approved</span>
           </span>
         );
       case 'rejected':
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 flex items-center gap-1">
             <XCircle className="w-3 h-3" />
             <span>Rejected by TPA</span>
           </span>
@@ -152,13 +157,13 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
       case 'submitted':
       default:
         return (
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 border ${
+          <span className={`px-2 py-0.5 rounded-md text-xs font-medium flex items-center gap-1 ${
             isOverdue 
-              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800' 
-              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' 
+              : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
           }`}>
             <Clock className="w-3 h-3" />
-            <span>{isOverdue ? 'Overdue (>30d)' : 'Claim Submitted'}</span>
+            <span>{isOverdue ? 'Overdue' : 'Claim Submitted'}</span>
           </span>
         );
     }
@@ -182,32 +187,32 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Total Claims Filed</div>
-          <div className="text-xl font-black text-slate-900 dark:text-white mt-1 font-mono">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Claims Filed</div>
+          <div className="text-xl font-bold text-slate-900 dark:text-white mt-1 font-mono">
             ₹{totalClaimAmount.toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">{claims.length} claims on file</div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Settled & Reconciled</div>
-          <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+          <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Settled and Reconciled</div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
             ₹{settledAmount.toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">Direct to clinic bank</div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Receivables In-Flight</div>
-          <div className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1 font-mono">
+          <div className="text-xs font-medium text-amber-600 dark:text-amber-400">Receivables in Flight</div>
+          <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono">
             ₹{pendingAmount.toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">Awaiting TPA dispatch</div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Overdue Claims (&gt;30 Days)</div>
-          <div className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1 font-mono">
+          <div className="text-xs font-medium text-rose-600 dark:text-rose-400">Overdue Claims (&gt;30 Days)</div>
+          <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1 font-mono">
             {overdueCount} Nos
           </div>
           <div className="text-[11px] text-rose-500 mt-0.5">Requires TPA escalation</div>
@@ -216,15 +221,30 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
 
       {/* Filter & Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder="Search by Patient, TPA (Star Health, MediBuddy) or Policy #"
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:border-teal-500"
-          />
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search by patient, TPA (Star Health, MediBuddy) or policy number..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          {uniqueTpas.length > 0 && (
+            <select
+              value={tpaFilter}
+              onChange={e => setTpaFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 focus:outline-none cursor-pointer"
+            >
+              <option value="all">All Insurers / TPAs</option>
+              {uniqueTpas.map(tpa => (
+                <option key={tpa} value={tpa}>{tpa}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
@@ -289,7 +309,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
         <div className="overflow-x-auto flex-1">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+              <tr className="bg-slate-50 dark:bg-slate-900/80 text-xs font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
                 <th className="py-3 pl-4 pr-1 w-10">
                   <input
                     type="checkbox"
@@ -302,14 +322,14 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                     title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
                   />
                 </th>
-                <th className="py-3 px-3">Invoice #</th>
-                <th className="py-3 px-3">Patient Details</th>
-                <th className="py-3 px-3">TPA / Corporate Insurer</th>
-                <th className="py-3 px-3 text-right">Procedure Total</th>
-                <th className="py-3 px-3 text-right">Patient Co-Pay (30%)</th>
-                <th className="py-3 px-3 text-right">Claim Amount (70%)</th>
-                <th className="py-3 px-3">Status & Aging</th>
-                <th className="py-3 px-3 text-right">Actions</th>
+                <th className="py-3 px-3 font-semibold">Invoice Number</th>
+                <th className="py-3 px-3 font-semibold">Patient Details</th>
+                <th className="py-3 px-3 font-semibold">Insurer / TPA</th>
+                <th className="py-3 px-3 text-right font-semibold">Procedure Total</th>
+                <th className="py-3 px-3 text-right font-semibold">Patient Co-Pay</th>
+                <th className="py-3 px-3 text-right font-semibold">Claim Amount</th>
+                <th className="py-3 px-3 font-semibold">Status and Aging</th>
+                <th className="py-3 px-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

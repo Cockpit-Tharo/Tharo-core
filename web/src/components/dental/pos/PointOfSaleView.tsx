@@ -656,18 +656,17 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
           Total Payable
         </span>
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${
           isVerified 
             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
             : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
         }`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${isVerified ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
           <span>{isVerified ? 'Settled & Verified' : 'Awaiting Payment'}</span>
         </span>
       </div>
 
       {/* Grand Total Big Display */}
-      <div className="text-3xl font-black font-mono text-slate-900 dark:text-white tracking-tight">
+      <div className="text-3xl font-black font-mono text-slate-900 dark:text-white">
         ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
       </div>
 
@@ -782,7 +781,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Payment Gateway Link
             </span>
-            <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
               Razorpay / Stripe Active
             </span>
           </div>
@@ -1016,12 +1015,12 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
       <div className="px-4 sm:px-6 md:px-8 py-3.5 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               Point of Sale (POS)
             </h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Checkout, dynamic UPI & gateway payments, and instant WhatsApp invoicing.
+            Checkout, dynamic UPI and gateway payments, and instant WhatsApp invoicing
           </p>
         </div>
 
@@ -1106,10 +1105,10 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               {/* Floating Mobile Sticky Checkout Bar */}
               <div className="fixed bottom-16 inset-x-3 z-30 lg:hidden bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl flex items-center justify-between gap-3 animate-in slide-in-from-bottom-2 duration-200">
                 <div>
-                  <div className="text-[10.5px] text-slate-400 font-semibold uppercase tracking-wider">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                     Total Due ({cartItems.length} {cartItems.length === 1 ? 'item' : 'items'})
                   </div>
-                  <div className="text-base font-black font-mono text-slate-900 dark:text-white leading-tight">
+                  <div className="text-base font-bold font-mono text-slate-900 dark:text-white leading-tight">
                     ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                   </div>
                 </div>

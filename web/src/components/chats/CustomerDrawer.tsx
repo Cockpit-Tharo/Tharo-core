@@ -42,7 +42,6 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 }) => {
   const [newTag, setNewTag] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
-  const [currentLeadStage, setCurrentLeadStage] = useState(customer.leadStage || 'new');
   const [currentStatus, setCurrentStatus] = useState(customer.chatStatus || 'open');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [quickPaymentNotice, setQuickPaymentNotice] = useState<string | null>(null);
@@ -155,9 +154,9 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         body: JSON.stringify({ tag: newTag.trim(), tenantId: tenant?.id }),
       });
       setNewTag('');
-      onCustomerUpdated(res.customer);
+      onCustomerUpdated(res.customer || { ...customer, tags: res.tags || customer.tags });
     } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to add tag');
+      setErrorNotice(err.message || 'Failed to add label');
     }
   };
 
@@ -168,24 +167,9 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         ? `/api/customers/${customer._id}/tags/${encodeURIComponent(tagToRemove)}?tenantId=${tenant.id}`
         : `/api/customers/${customer._id}/tags/${encodeURIComponent(tagToRemove)}`;
       const res = await apiClient(url, { method: 'DELETE' });
-      onCustomerUpdated(res.customer);
+      onCustomerUpdated(res.customer || { ...customer, tags: res.tags || customer.tags.filter(t => t !== tagToRemove) });
     } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to remove tag');
-    }
-  };
-
-  const handleLeadStageChange = async (stage: string) => {
-    setCurrentLeadStage(stage);
-    try {
-      setErrorNotice(null);
-      const url = tenant ? `/api/customers/${customer._id}?tenantId=${tenant.id}` : `/api/customers/${customer._id}`;
-      const res = await apiClient(url, {
-        method: 'PUT',
-        body: JSON.stringify({ leadStage: stage, tenantId: tenant?.id }),
-      });
-      onCustomerUpdated(res.customer);
-    } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to update lead stage');
+      setErrorNotice(err.message || 'Failed to remove label');
     }
   };
 
@@ -318,7 +302,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
         {/* Conversation Status */}
         <div>
-          <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1.5">
+          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
             Conversation Status
           </label>
           <select
@@ -330,25 +314,6 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             <option value="awaiting_reply">Awaiting Customer Reply</option>
             <option value="resolved">Resolved</option>
             <option value="expired">Expired</option>
-          </select>
-        </div>
-
-        {/* Lead Stage */}
-        <div>
-          <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1.5">
-            Sales & Lead Stage
-          </label>
-          <select
-            value={currentLeadStage}
-            onChange={(e) => handleLeadStageChange(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] rounded-lg bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] focus:outline-none focus:border-[#008069]"
-          >
-            <option value="new">New Inquiry</option>
-            <option value="contacted">Contacted</option>
-            <option value="qualified">Qualified</option>
-            <option value="proposal">Proposal Sent</option>
-            <option value="won">Won / Closed</option>
-            <option value="lost">Lost</option>
           </select>
         </div>
 
@@ -416,26 +381,27 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           )}
         </div>
 
-        {/* Tags Studio */}
+        {/* Contact Labels */}
         <div>
-          <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1.5">
-            Customer Tags
+          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
+            Contact Labels
           </label>
           <div className="flex flex-wrap gap-1.5 mb-2">
             {(!customer.tags || customer.tags.length === 0) ? (
-              <span className="text-xs text-[#8696a0] italic">No tags assigned</span>
+              <span className="text-xs text-[#8696a0]">No labels assigned</span>
             ) : (
               customer.tags.map((rawTag, idx) => {
                 const tag = typeof rawTag === 'string' ? rawTag : (rawTag as any)?.name || String(rawTag);
                 return (
                   <span
                     key={`${tag}-${idx}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#e9edef] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border border-[#d1d7db] dark:border-[#374248]"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border border-[#d1d7db] dark:border-[#374248]"
                   >
                     <span>{tag}</span>
                     <button
+                      type="button"
                       onClick={() => handleRemoveTag(tag)}
-                      className="hover:text-red-500 transition"
+                      className="hover:text-red-500 transition cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -447,7 +413,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <form onSubmit={handleAddTag} className="flex gap-1.5">
             <input
               type="text"
-              placeholder="Add tag (e.g. VIP, root-canal)..."
+              placeholder="Add label (e.g. vip, follow-up)"
               value={newTag}
               onChange={(e) => setNewTag(e.target.value)}
               className="flex-1 px-2.5 py-1 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"

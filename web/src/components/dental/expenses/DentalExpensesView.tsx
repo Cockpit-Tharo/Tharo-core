@@ -159,8 +159,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">
-            Total Clinic Outflow
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+            Total Outflow
           </span>
           <div className="text-xl font-bold font-mono text-slate-900 dark:text-white mt-1">
             ₹{totalSpend.toLocaleString('en-IN')}
@@ -168,7 +168,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-teal-600 dark:text-teal-400 block tracking-wider">
+          <span className="text-xs font-medium text-teal-600 dark:text-teal-400 block">
             Dental Lab Dues
           </span>
           <div className="text-xl font-bold font-mono text-teal-700 dark:text-teal-300 mt-1">
@@ -177,8 +177,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-indigo-600 dark:text-indigo-400 block tracking-wider">
-            Consumables & Stock
+          <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 block">
+            Consumables and Stock
           </span>
           <div className="text-xl font-bold font-mono text-indigo-700 dark:text-indigo-300 mt-1">
             ₹{materialsTotal.toLocaleString('en-IN')}
@@ -186,8 +186,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-amber-500 block tracking-wider">
-            Equipment AMC / Maintenance
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
+            Equipment Maintenance
           </span>
           <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">
             ₹{maintenanceTotal.toLocaleString('en-IN')}
@@ -215,8 +215,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
             className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none capitalize"
           >
             {EXPENSE_CATEGORIES.map(c => (
-              <option key={c} value={c}>
-                {c.replace('_', ' ').toUpperCase()}
+              <option key={c} value={c} className="capitalize">
+                {c === 'All' ? 'All Categories' : c.replace('_', ' ')}
               </option>
             ))}
           </select>
@@ -245,19 +245,34 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <tr>
-                <th className="py-3 px-4">Expense & Vendor</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Amount</th>
-                <th className="py-3 px-4">Payment Mode</th>
-                <th className="py-3 px-4">Invoice Ref</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">Expense and Vendor</th>
+                <th className="py-3 px-4 font-semibold">Category</th>
+                <th className="py-3 px-4 font-semibold">Date</th>
+                <th className="py-3 px-4 font-semibold">Amount</th>
+                <th className="py-3 px-4 font-semibold">Payment Mode</th>
+                <th className="py-3 px-4 font-semibold">Invoice Ref</th>
+                <th className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {filteredExpenses.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 px-4">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-36 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-20" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-24" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-20" /></td>
+                    <td className="py-3 px-4"><div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-8 ml-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredExpenses.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No expense records found.
@@ -297,7 +312,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                       ₹{exp.amount.toLocaleString('en-IN')}
                     </td>
 
-                    <td className="py-3 px-4 uppercase text-[10px] font-bold text-slate-500">
+                    <td className="py-3 px-4 text-xs font-medium text-slate-500 capitalize">
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">
                         {exp.paymentMode.replace('_', ' ')}
                       </span>
@@ -436,7 +451,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   <select
                     value={formData.paymentMode}
                     onChange={e => setFormData({ ...formData, paymentMode: e.target.value as any })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer uppercase"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer"
                   >
                     <option value="upi">UPI (GPay / PhonePe)</option>
                     <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>

@@ -7,7 +7,7 @@ import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { ChatsView } from '@/components/chats/ChatsView';
-import { SegmentsView } from '@/components/segments/SegmentsView';
+import { ContactsView } from '@/components/contacts/ContactsView';
 import { TemplatesView } from '@/components/templates/TemplatesView';
 import { SimulatorView } from '@/components/simulator/SimulatorView';
 import { CalendarView } from '@/components/calendar/CalendarView';
@@ -393,14 +393,23 @@ function HomeContent() {
         setActiveVertical(effectiveVertical);
 
         // Determine effective active tab: URL tab > stored tab > URL vertical > default ('chats')
+        const rawUrlTab = params.get('tab');
+        const normalizeTab = (t: string | null): TabType | null => {
+          if (!t) return null;
+          if (t === 'segments') return 'contacts';
+          return t as TabType;
+        };
+        const resolvedUrlTab = normalizeTab(rawUrlTab);
+        const resolvedStoredTab = normalizeTab(storedTab as string | null);
+
         let effectiveTab: TabType = 'chats';
-        if (urlTab) {
-          effectiveTab = urlTab;
-        } else if (storedTab) {
-          if (storedTab === 'salon' || storedTab === 'dental' || storedTab === 'developer_os' || storedTab === 'broker_os' || storedTab === 'real_estate') {
+        if (resolvedUrlTab) {
+          effectiveTab = resolvedUrlTab;
+        } else if (resolvedStoredTab) {
+          if (resolvedStoredTab === 'salon' || resolvedStoredTab === 'dental' || resolvedStoredTab === 'developer_os' || resolvedStoredTab === 'broker_os' || resolvedStoredTab === 'real_estate') {
             effectiveTab = effectiveVertical;
           } else {
-            effectiveTab = storedTab;
+            effectiveTab = resolvedStoredTab;
           }
         } else if (urlVertical) {
           effectiveTab = urlVertical === 'salon' ? 'salon'
@@ -609,13 +618,13 @@ function HomeContent() {
         return {
           title: '4 Templates Approved',
           hint: 'Meta-approved templates ready for broadcast dispatches or composer.',
-          cta: 'Filter Audience in Segments',
-          action: () => setActiveTab('segments')
+          cta: 'Manage Contacts & Labels',
+          action: () => setActiveTab('contacts')
         };
-      case 'segments':
+      case 'contacts':
         return {
-          title: '428 Audience Contacts Ready',
-          hint: 'Criteria filtered. Ready to schedule outbound WhatsApp campaign.',
+          title: 'WhatsApp Contacts Ready',
+          hint: 'Label contacts, import CSVs, and schedule outbound WhatsApp campaigns.',
           cta: 'Launch in Broadcast',
           action: () => setActiveTab('broadcast')
         };
@@ -806,10 +815,14 @@ function HomeContent() {
             />
           )}
 
-          {activeTab === 'segments' && (
-            <SegmentsView
+          {activeTab === 'contacts' && (
+            <ContactsView
               tenant={tenant}
               onLaunchCampaign={handleLaunchCampaignFromSegment}
+              onOpenChat={(cust) => {
+                setActiveCustomer(cust);
+                handleNavigateTab('chats');
+              }}
             />
           )}
 
@@ -945,13 +958,13 @@ function HomeContent() {
             </button>
 
             <button
-              onClick={() => handleNavigateTab('segments')}
+              onClick={() => handleNavigateTab('contacts')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'segments' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                activeTab === 'contacts' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Audience</span>
+              <span className="text-[9px] truncate">Contacts</span>
             </button>
 
             <button

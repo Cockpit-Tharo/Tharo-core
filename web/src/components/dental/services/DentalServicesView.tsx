@@ -196,10 +196,10 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-teal-600" />
-            <span>Dental Services & Treatment Catalog</span>
+            <span>Dental Services and Treatment Catalog</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Configure clinical procedures, standard duration, pricing, and doctor commissions.
+            Configure clinical procedures, standard duration, pricing, and doctor commissions
           </p>
         </div>
 
@@ -225,7 +225,7 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white dark:bg-[#0f172a] p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -233,40 +233,23 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search by procedure name, code, or keyword..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
           />
         </div>
 
-        {/* Category Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-          {DENTAL_SERVICE_CATEGORIES.slice(0, 6).map(cat => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                selectedCategory === cat
-                  ? 'bg-teal-600 text-white shadow-2xs'
-                  : 'bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-teal-300'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-          {DENTAL_SERVICE_CATEGORIES.length > 6 && (
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="px-2 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none"
-            >
-              <option value="All">More Categories...</option>
-              {DENTAL_SERVICE_CATEGORIES.map(cat => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          )}
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedCategory}
+            onChange={e => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none"
+          >
+            <option value="All">All Categories</option>
+            {DENTAL_SERVICE_CATEGORIES.filter(c => c !== 'All').map(cat => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -274,19 +257,34 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <tr>
-                <th className="py-3 px-4">Procedure & Code</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Duration</th>
-                <th className="py-3 px-4">Standard Fee</th>
-                <th className="py-3 px-4">Doctor Commission</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">Procedure and Code</th>
+                <th className="py-3 px-4 font-semibold">Category</th>
+                <th className="py-3 px-4 font-semibold">Duration</th>
+                <th className="py-3 px-4 font-semibold">Standard Fee</th>
+                <th className="py-3 px-4 font-semibold">Doctor Commission</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-              {filteredServices.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 px-4">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-40 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-20" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-24" /></td>
+                    <td className="py-3 px-4"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-12" /></td>
+                    <td className="py-3 px-4"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-16" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-16 ml-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredServices.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No dental services found matching your search.
@@ -332,9 +330,9 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleToggleActive(srv)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                        className={`px-2 py-0.5 rounded-md text-xs font-medium transition cursor-pointer ${
                           srv.isActive
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                             : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                         }`}
                       >

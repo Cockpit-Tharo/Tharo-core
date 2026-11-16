@@ -898,14 +898,14 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             {/* Clinical Overview Grid */}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
-                <div className="text-slate-400 text-[10.5px] font-semibold uppercase">Total Invoiced</div>
+                <div className="text-slate-500 text-xs font-medium">Total Invoiced</div>
                 <div className="text-base font-mono font-bold text-slate-900 dark:text-white">
                   ₹{selectedPatientModal.totalBilled.toLocaleString('en-IN')}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
-                <div className="text-slate-400 text-[10.5px] font-semibold uppercase">Pending Due</div>
+                <div className="text-slate-500 text-xs font-medium">Pending Due</div>
                 <div className="text-base font-mono font-bold text-amber-600 dark:text-amber-400">
                   ₹{selectedPatientModal.pendingDue.toLocaleString('en-IN')}
                 </div>
@@ -964,7 +964,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
         </div>
       )}
 
-      {/* ── ADD NEW PATIENT MODAL (Syncs to MongoDB Customer, WhatsApp Chats, Segments & Automation) ── */}
+      {/* ── ADD NEW PATIENT MODAL (Syncs to MongoDB Customer, WhatsApp Chats, Contacts & Automation) ── */}
       {isAddPatientOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 space-y-4 shadow-2xl">
@@ -978,7 +978,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                     Register New Dental Patient
                   </h3>
                   <p className="text-[11px] text-teal-600 dark:text-teal-400 font-medium">
-                    Auto-syncs to WhatsApp Line, Broadcast Segments & Bots
+                    Auto-syncs to WhatsApp Line, Contacts & Bots
                   </p>
                 </div>
               </div>

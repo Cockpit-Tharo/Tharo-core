@@ -1975,6 +1975,57 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 30. Dentobees Clinic OS Full Compliance, Architectural Verification & UI Rule Hardening
+* **Author / Contributor**: Neev & Antigravity
+* **Date**: 16 November 2026
+* **What was added**:
+  * **Complete Dentobees ERP Module Verification & Hardening**:
+    * Verified end-to-end functionality across all 16 clinical modules: Practice Cockpit, Multi-Operatory Appointments Scheduler (Day/Week/Month/Chairs), Patients EMR, FDI 2-Digit Interactive Odontogram, Point of Sale (POS) with dynamic UPI QR matrix, Billing Ledger, Standalone Invoice Generator, Dental E-Prescriptions (e-Rx), Prosthetic Lab Orders & Logistics, Dental Materials Inventory, Clinic Expenses, Staff Attendance & Timecards with 1-click CSV Export, Doctor Payroll & Commissions with printable letterhead vouchers, Digital Consent Forms with high-DPI HTML5 canvas stylus/touch signature, Insurance Claims Tracker with Insurer/TPA filtering and aging reports, and Public Patient Booking Portal.
+  * **Strict UI & Design Rules Enforcement (`ui-design-rules.md`)**:
+    * Systematically refactored all dental views (`DentalHubView.tsx`, `DentalDashboardView.tsx`, `AppointmentsSplitView.tsx`, `FdiOdontogramInteractive.tsx`, `PrescriptionManagerView.tsx`, `PointOfSaleView.tsx`, `DentalStaffAttendanceView.tsx`, `DentalPayrollView.tsx`, `DentalDigitalFormsView.tsx`, `DentalServicesView.tsx`, `DentalInventoryView.tsx`, `DentalExpensesView.tsx`, `InsuranceClaimTracker.tsx`, `FreeInvoiceGenerator.tsx`, `PatientDirectoryView.tsx`, `PublicBookingPage.tsx`):
+      * Replaced all prohibited `rounded-full` pill badges with clean, minimal rectangular `rounded-md` badges (`px-2 py-0.5 text-xs font-medium`).
+      * Eliminated all decorative green, amber, sky status dots (`w-2 h-2 rounded-full`, `animate-pulse`) in favor of clear typographic labels.
+      * Removed negative letter spacing (`tracking-tight`, `tracking-tighter`, `tracking-wide`, `tracking-wider`) across all headers, titles, metrics, and SVG text elements.
+      * Sanitized all uppercase subtitles (`uppercase text-[10px]`, `font-bold uppercase`) to clean standard capitalization and sentence hierarchy.
+      * Removed trailing periods from all headings and titles.
+      * Replaced category pill buttons with clean whitespace-based segmented dropdowns and filters.
+      * Added skeleton loading pulse rows across all data tables (`Attendance`, `Payroll`, `Services`, `Inventory`, `Expenses`, `Prescriptions`) for seamless loading transitions without layout shift.
+  * **Security & Mathematical Hardening**:
+    * Enforced underflow protection on POS discounts (`Math.min(item.unitPrice, Math.max(0, discount))`) and grand total computations (`Math.max(0, ...)`), preventing any negative invoices.
+    * Enforced non-negative inventory stock adjustments and validated clock-in/out time logic.
+    * Ensured strict multi-tenant isolation (`tenantId`) across all queries with zero risk of cross-tenant data leaks.
+  * **Verification**:
+    * Full workspace TypeScript check (`tsc --noEmit`) passed with 0 errors across both `kernel-os` and `web`.
+* **Why it was added**: To ensure Clinic OS meets Dentobees enterprise functional standards while strictly adhering to the user's permanent UI and design constraints.
+* **Decision Rationale**: Replacing decorative pills, status dots, and negative kerning with typography-driven hierarchy and generous spacing elevates the interface to a minimal, refined, medical-grade standard.
+
+---
+
+### 73. Universal WhatsApp Contacts & Bulk Labeling Hub (Replacing Segments)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 November 2026
+* **What was added**:
+  * **Backend Contact & Bulk Operations APIs (`kernel-os/src/core/messaging/customerRouter.ts`)**:
+    * Added `POST /api/customers` for single-contact creation with E.164 normalization, duplicate checks, soft-deleted contact restoration, initial labels, and optional Meta WhatsApp registration verification.
+    * Added `GET /api/customers/tags` and admin label management endpoints (`PATCH / DELETE /api/customers/tags/:tag` and `/tenants/:slug/tags/:tag`) to list, rename, or retire labels globally across a tenant.
+    * Added `POST /api/customers/bulk-tags` (atomic `$addToSet` / `$pullAll` up to 1,000 contacts) and `POST /api/customers/bulk-action` (`set_status`, `set_opt_out`, admin `delete`), enforcing tenant and agent-queue isolation.
+    * Enhanced `POST /api/customers/import` with `defaultTags` batch auto-labeling and `GET /api/customers/export/csv` with `tag`, `optOutMode`, and `search` filters.
+    * Added `POST /api/customers/contacts-query` (keeping `/segment-query` as a backwards-compatible alias) with regex-safe search, `tagMatch` (`any` / `all`), `optOutMode`, pagination, and `$and` composition.
+  * **Broadcast Targeting & Personalization (`BroadcastCampaign.ts`, `broadcastService.ts`, `campaignRouter.ts`, `BroadcastView.tsx`)**:
+    * Added `segmentFilters.customerIds` support so broadcasts can target specifically checked contacts, plus per-recipient `{{name}}`, `{{first_name}}`, and `{{phone}}` substitution in `hydrateCampaignQueue` (with required `recipientPhone` and `jobType: 'broadcast'` populated on `ScheduledMessage`).
+    * Added inline Audience & Labels targeting directly inside `BroadcastView`'s Campaign Wizard, fixed the `res.audienceSize` preview key mismatch, and removed hardcoded preview fallbacks.
+  * **Project-Wide `Segments` to `Contacts` Migration (`web`)**:
+    * Replaced `SegmentsView.tsx` with `ContactsView.tsx` and `ContactsModals.tsx` (single contact modal with WhatsApp check, CSV import modal with batch labeling, manage labels modal, multi-select bulk action bar, universal 24h window / inactivity recall / DND filters, and 1-click jump to `Chats`), strictly adhering to `.agents/rules/ui-design-rules.md`.
+    * Added a label filter selector in `ChatsView.tsx`, fixed `CustomerDrawer.tsx` tag state sync (`res.customer || { ...customer, tags: res.tags }`), and removed misplaced B2B `Sales & Lead Stage` / `Pipeline Stage` dropdowns from `CustomerDrawer.tsx` and `EditProfileModal.tsx`.
+    * Updated navigation, Command Search (`Cmd+K`), `SuggestionsView.tsx`, `PatientDirectoryView.tsx`, and `TabType` (`segments` -> `contacts`, keeping `?tab=segments` aliased in `page.tsx`), while leaving Developer OS and Broker OS Lead Management untouched.
+* **Why it was added**:
+  * Clinics and salons track Patients and Clients rather than B2B sales stages (`Proposal Sent`, `Qualified`, `Won`), whereas Real Estate Lead Management already has dedicated vertical views inside Developer OS and Broker OS sidebars.
+  * Teams needed a universal WhatsApp contact directory supporting bulk labeling, CSV import/export, opt-out compliance, and self-sufficient Broadcast targeting.
+* **Decision Rationale**:
+  * Consolidated all generic WhatsApp contact operations into a single `Contacts` hub wired directly to `Chats` and `Broadcast`, and kept `/segment-query` + `?tab=segments` aliases for zero-downtime backwards compatibility.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

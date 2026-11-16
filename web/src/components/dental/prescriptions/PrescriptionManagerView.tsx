@@ -270,13 +270,13 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
         <div>
           <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Pill className="w-4 h-4 text-teal-600" />
-            <span>Dental E-Prescriptions & Clinical Rx</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            <span>Dental Electronic Prescriptions and Clinical Rx</span>
+            <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
               {filteredPrescriptions.length} Records
             </span>
           </h3>
           <p className="text-xs text-slate-400">
-            Penicillin allergy cross-checks, standard Indian dental pharmacopeia, and printable / WhatsApp Rx slips.
+            Penicillin allergy cross-checks, standard Indian dental pharmacopeia, and printable or WhatsApp Rx slips
           </p>
         </div>
 
@@ -309,7 +309,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Write New Rx</span>
+            <span>Write New Rx</span>
           </button>
         </div>
       </div>
@@ -358,7 +358,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-900/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+              <tr className="bg-slate-50 dark:bg-slate-900/80 text-xs font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
                 <th className="py-3 pl-4 pr-1 w-10">
                   <input
                     type="checkbox"
@@ -371,16 +371,34 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     title={isAllRxSelected ? 'Deselect all' : 'Select all'}
                   />
                 </th>
-                <th className="py-3 px-3">Date & Time</th>
-                <th className="py-3 px-3">Patient Name & Phone</th>
-                <th className="py-3 px-3">Consultant Doctor</th>
-                <th className="py-3 px-3">Diagnosis & Chief Complaint</th>
-                <th className="py-3 px-3">Prescribed Medicines</th>
-                <th className="py-3 px-3 text-center">Actions</th>
+                <th className="py-3 px-3 font-semibold">Date and Time</th>
+                <th className="py-3 px-3 font-semibold">Patient Name and Phone</th>
+                <th className="py-3 px-3 font-semibold">Consultant Doctor</th>
+                <th className="py-3 px-3 font-semibold">Diagnosis and Complaint</th>
+                <th className="py-3 px-3 font-semibold">Prescribed Medicines</th>
+                <th className="py-3 px-3 text-center font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredPrescriptions.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-3 pl-4 pr-1 w-10"><div className="w-4 h-4 bg-slate-200 dark:bg-slate-800 rounded" /></td>
+                    <td className="py-3 px-3"><div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-20" /></td>
+                    <td className="py-3 px-3">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-28 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-20" />
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-24 mb-1" />
+                      <div className="h-2.5 bg-slate-100 dark:bg-slate-850 rounded w-16" />
+                    </td>
+                    <td className="py-3 px-3"><div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-32" /></td>
+                    <td className="py-3 px-3"><div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-36" /></td>
+                    <td className="py-3 px-3 text-center"><div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-14 mx-auto" /></td>
+                  </tr>
+                ))
+              ) : filteredPrescriptions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No prescriptions found. Click "+ Write New Rx" to create one.
@@ -565,7 +583,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     </span>
                   </div>
                   {hasPenicillinAllergy && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white uppercase">
+                    <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-rose-600 text-white">
                       Penicillin Allergy
                     </span>
                   )}
@@ -682,7 +700,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-black text-rose-800 dark:text-rose-200 text-xs uppercase tracking-wide">
+                      <div className="font-bold text-rose-800 dark:text-rose-200 text-xs">
                         Severe Clinical Contraindication Detected
                       </div>
                       <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-0.5">
@@ -784,7 +802,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
 
             {/* Printable Letterhead Header */}
             <div className="border-b-2 border-teal-700 pb-4 text-center space-y-1">
-              <h2 className="text-xl font-black text-teal-800 tracking-tight">{clinicName}</h2>
+              <h2 className="text-xl font-bold text-teal-800">{clinicName}</h2>
               <div className="text-xs text-slate-600 font-medium">
                 Comprehensive Dental Care • Implantology • Orthodontics • Aesthetic Dentistry
               </div>

@@ -1006,8 +1006,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotColor(appt.status)}`} />
-                <span className="font-bold text-slate-900 dark:text-white text-xs truncate">
+                <span className="font-semibold text-slate-900 dark:text-white text-xs truncate">
                   {appt.patientName}
                 </span>
                 <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded shrink-0">
@@ -1121,45 +1120,38 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           {/* Status badge */}
           <div className="shrink-0">
             {isCompleted && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>Completed</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300">
+                Completed
               </span>
             )}
             {isCancelled && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                <span>Cancelled</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300">
+                Cancelled
               </span>
             )}
             {isSlotRequest && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>Slot Requested ({appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : 'Any'})</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+                Slot Requested ({appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : 'Any'})
               </span>
             )}
             {isConfirmed && !isCompleted && !isCancelled && !isSlotRequest && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                <span className="w-2 h-2 rounded-full bg-blue-500" />
-                <span>Confirmed</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
+                Confirmed
               </span>
             )}
             {isInProcess && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 animate-pulse">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>In Chair</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+                In Chair
               </span>
             )}
             {isCheckedIn && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-sky-300 dark:border-sky-700/60 bg-sky-50/70 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200">
-                <span className="w-2 h-2 rounded-full bg-sky-500" />
-                <span>Checked In</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
+                Checked In
               </span>
             )}
             {!isCompleted && !isCancelled && !isSlotRequest && !isConfirmed && !isInProcess && !isCheckedIn && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                <span className="w-2 h-2 rounded-full bg-slate-500" />
-                <span>Booked</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                Booked
               </span>
             )}
           </div>
@@ -1168,19 +1160,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         {/* Middle: Details Grid */}
         <div className="grid grid-cols-2 gap-2 text-xs pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
           <div className="space-y-0.5">
-            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Date & Time</div>
+            <div className="text-xs font-medium text-slate-500">Date and Time</div>
             <div className="flex items-center gap-1 text-slate-800 dark:text-slate-200 font-semibold text-xs">
               <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span>{formatDateDisplay(appt.scheduledTime)}</span>
             </div>
             <div className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
               <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-              <span>{isSlotRequest ? (appt.preferredSlot ? `${appt.preferredSlot.toUpperCase()} SLOT` : 'SLOT REQUEST') : `${formatTimeDisplay(appt.scheduledTime)} (${slot})`}</span>
+              <span>{isSlotRequest ? (appt.preferredSlot ? `${appt.preferredSlot} Slot` : 'Slot Request') : `${formatTimeDisplay(appt.scheduledTime)} (${slot})`}</span>
             </div>
           </div>
 
           <div className="space-y-0.5">
-            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Service & Room</div>
+            <div className="text-xs font-medium text-slate-500">Service and Room</div>
             <div className="font-semibold text-teal-700 dark:text-teal-300 text-xs truncate">
               {appt.reasonForVisit || 'Consultation'}
             </div>
@@ -1356,7 +1348,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         {/* Row 1: Title + View Switcher + New Booking Button */}
         <div className="flex items-center justify-between gap-2 w-full">
           <div>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Appointments</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-tight">Appointments</h1>
             <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">Schedule and manage clinic visits.</p>
           </div>
 
@@ -1414,7 +1406,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 });
                 setIsNewBookingOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer tracking-wider shrink-0"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#111827] dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-slate-100 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Booking</span>
@@ -1532,7 +1524,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 type="button"
                 onClick={handleSendBookingLink}
                 disabled={isSendingLink}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer shrink-0 disabled:opacity-50"
                 title="Send booking link to patient via WhatsApp and copy link to clipboard"
               >
                 {isSendingLink ? (
@@ -1604,7 +1596,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       type="button"
                       onClick={handleSendBookingLink}
                       disabled={isSendingLink}
-                      className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer tracking-wider shrink-0 disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer shrink-0 disabled:opacity-50"
                       title="Send booking link to patient via WhatsApp"
                     >
                       {isSendingLink ? (
@@ -1821,7 +1813,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800/80 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">
+                  <tr className="border-b border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400 font-semibold bg-slate-50/50 dark:bg-slate-900/40">
                     <th className="py-3.5 pl-6 pr-2 w-10">
                       <input
                         type="checkbox"
@@ -1834,12 +1826,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
                       />
                     </th>
-                    <th className="py-3.5 px-4">PATIENT</th>
-                    <th className="py-3.5 px-4">DATE & TIME</th>
-                    <th className="py-3.5 px-4">SLOT</th>
-                    <th className="py-3.5 px-4">SERVICE</th>
-                    <th className="py-3.5 px-4">STATUS</th>
-                    <th className="py-3.5 px-6 text-right">ACTIONS</th>
+                    <th className="py-3.5 px-4 font-semibold">Patient</th>
+                    <th className="py-3.5 px-4 font-semibold">Date and Time</th>
+                    <th className="py-3.5 px-4 font-semibold">Slot</th>
+                    <th className="py-3.5 px-4 font-semibold">Service</th>
+                    <th className="py-3.5 px-4 font-semibold">Status</th>
+                    <th className="py-3.5 px-6 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -1912,7 +1904,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             </div>
                             <div className="flex items-center gap-1.5 text-slate-400 font-mono text-[11px] mt-0.5">
                               <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span>{isSlotRequest ? (appt.preferredSlot ? `${appt.preferredSlot.toUpperCase()} SLOT` : 'SLOT REQUEST') : formatTimeDisplay(appt.scheduledTime)}</span>
+                              <span>{isSlotRequest ? (appt.preferredSlot ? `${appt.preferredSlot} Slot` : 'Slot Request') : formatTimeDisplay(appt.scheduledTime)}</span>
                             </div>
                           </td>
 
@@ -1933,45 +1925,38 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           {/* 5. STATUS */}
                           <td className="py-3.5 px-4">
                             {isCompleted && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                <span>Completed</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300">
+                                Completed
                               </span>
                             )}
                             {isCancelled && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                                <span>Cancelled</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300">
+                                Cancelled
                               </span>
                             )}
                             {isSlotRequest && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200">
-                                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                                <span>Slot Requested ({appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : 'Any'})</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+                                Slot Requested ({appt.preferredSlot ? (appt.preferredSlot.charAt(0).toUpperCase() + appt.preferredSlot.slice(1)) : 'Any'})
                               </span>
                             )}
                             {isConfirmed && !isCompleted && !isCancelled && !isSlotRequest && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-blue-500" />
-                                <span>Confirmed</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
+                                Confirmed
                               </span>
                             )}
                             {isInProcess && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 animate-pulse">
-                                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                                <span>In Chair</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
+                                In Chair
                               </span>
                             )}
                             {isCheckedIn && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-sky-300 dark:border-sky-700/60 bg-sky-50/70 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200">
-                                <span className="w-2 h-2 rounded-full bg-sky-500" />
-                                <span>Checked In</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
+                                Checked In
                               </span>
                             )}
                             {!isCompleted && !isCancelled && !isSlotRequest && !isConfirmed && !isInProcess && !isCheckedIn && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-slate-500" />
-                                <span>Booked</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                Booked
                               </span>
                             )}
                           </td>
@@ -2217,7 +2202,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
                           {chair.name}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
+                        <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
                           {chairApptsCount} Booked
                         </span>
                       </div>
@@ -2324,7 +2309,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                       {appt.doctorName}
                                     </span>
                                     <div className="flex items-center gap-1.5 shrink-0">
-                                      <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
                                       <span className="font-semibold capitalize text-slate-700 dark:text-slate-300 text-[10px]">
                                         {appt.status.replace('_', ' ')}
                                       </span>
@@ -2555,7 +2539,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         }`}
                         title="Click to view day schedule"
                       >
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                        <span className="text-xs font-medium text-slate-500 block">
                           {dayName}
                         </span>
                         <div className="mt-1 flex justify-center">
@@ -2659,7 +2643,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                     </div>
                                     <div className="text-[9.5px] opacity-75 truncate mt-0.5 flex items-center justify-between leading-tight">
                                       <span>{appt.doctorName}</span>
-                                      <span className={`inline-block w-1.5 h-1.5 rounded-full ${getStatusDotColor(appt.status)}`} />
                                     </div>
                                   </div>
                                 ))
@@ -2704,7 +2687,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             : 'bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        <span className="text-[10px] font-bold uppercase tracking-wider opacity-80">{dayShort}</span>
+                        <span className="text-xs font-semibold opacity-80">{dayShort}</span>
                         <span className="text-sm font-extrabold mt-0.5">{dayNum}</span>
                         {dayApptsCount > 0 && (
                           <span
@@ -2792,7 +2775,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 {/* Day of Week Labels (Mon to Sun) */}
                 <div className="grid grid-cols-7 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 shrink-0 select-none">
                   {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
-                    <div key={day} className="py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <div key={day} className="py-2 text-center text-xs font-semibold text-slate-500">
                       {day}
                     </div>
                   ))}
@@ -2853,7 +2836,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold truncate cursor-pointer transition border flex items-center gap-1 ${getEventCardStyles(appt.status)}`}
                               title={`${appt.patientName} • ${appt.reasonForVisit}`}
                             >
-                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStatusDotColor(appt.status)}`} />
                               <span className="font-mono text-[9px] opacity-80 shrink-0">
                                 {formatTimeDisplay(appt.scheduledTime)}
                               </span>
@@ -3016,7 +2998,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             {/* Information Grid */}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-0.5">
-                <span className="text-[10px] text-slate-400 uppercase font-bold">Date & Time</span>
+                <span className="text-xs text-slate-500 font-medium">Date and Time</span>
                 <div className="font-bold text-slate-800 dark:text-slate-200">
                   {formatDateDisplay(selectedAppointment.scheduledTime)}
                 </div>
@@ -3026,22 +3008,22 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-0.5">
-                <span className="text-[10px] text-slate-400 uppercase font-bold">Doctor & Operatory</span>
+                <span className="text-xs text-slate-500 font-medium">Doctor and Operatory</span>
                 <div className="font-bold text-slate-800 dark:text-slate-200">
                   {selectedAppointment.doctorName}
                 </div>
                 <div className="text-[11px] font-mono text-slate-500">
-                  {selectedAppointment.chairId.replace('_', ' ').toUpperCase()}
+                  {selectedAppointment.chairId.replace('_', ' ').replace('chair', 'Op')}
                 </div>
               </div>
 
               <div className="col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-0.5">
-                <span className="text-[10px] text-slate-400 uppercase font-bold">Procedure / Service</span>
+                <span className="text-xs text-slate-500 font-medium">Procedure / Service</span>
                 <div className="font-bold text-slate-800 dark:text-slate-200">
                   {selectedAppointment.reasonForVisit || 'General Consultation'}
                 </div>
                 {selectedAppointment.notes && (
-                  <div className="text-[11px] text-slate-500 italic mt-1">
+                  <div className="text-[11px] text-slate-500 mt-1">
                     "{selectedAppointment.notes}"
                   </div>
                 )}
@@ -3330,7 +3312,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                 <span className={`text-xs font-bold ${isSelected ? 'text-teal-900 dark:text-teal-200' : 'text-slate-800 dark:text-slate-200'}`}>
                                   {room.name}
                                 </span>
-                                <span className="w-2 h-2 rounded-full bg-emerald-500" title="Available" />
                               </div>
                               <div>
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
@@ -3591,7 +3572,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             <span className="font-bold text-xs text-slate-900 dark:text-white">
                               {room.name}
                             </span>
-                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
                           </div>
                           <div className="mt-1">
                             <div className="text-[10px] text-slate-400">
@@ -3696,13 +3676,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <Phone className="w-3 h-3 text-slate-400" />
                     <span>{assigningSlotAppointment.patientPhone}</span>
                     {assigningSlotAppointment.source && (
-                      <span className="ml-1.5 px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 text-[10px] uppercase font-bold text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                      <span className="ml-1.5 px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 text-[10px] font-medium text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 capitalize">
                         Via {assigningSlotAppointment.source}
                       </span>
                     )}
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
                   {assigningSlotAppointment.preferredSlot 
                     ? `${assigningSlotAppointment.preferredSlot.charAt(0).toUpperCase() + assigningSlotAppointment.preferredSlot.slice(1)} Slot`
                     : 'Slot Request'}

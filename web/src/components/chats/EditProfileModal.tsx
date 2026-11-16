@@ -9,7 +9,6 @@ import {
   Phone,
   Mail,
   Tag,
-  Target,
   Check,
   RefreshCw,
   Plus
@@ -22,14 +21,6 @@ interface EditProfileModalProps {
   onSuccess: (updatedCustomer: Customer) => void;
 }
 
-const LEAD_STAGES = [
-  { id: 'new_lead', label: 'New Lead' },
-  { id: 'consultation_booked', label: 'Consultation Booked' },
-  { id: 'proposal_sent', label: 'Proposal Sent' },
-  { id: 'won', label: 'Won / Customer' },
-  { id: 'lost', label: 'Lost / Closed' }
-];
-
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   customer,
   tenant,
@@ -39,7 +30,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [name, setName] = useState(customer.name || '');
   const [phone, setPhone] = useState(customer.phone || '');
   const [email, setEmail] = useState((customer as any).email || '');
-  const [leadStage, setLeadStage] = useState(customer.leadStage || 'new_lead');
   const [tags, setTags] = useState<string[]>([...(customer.tags || [])]);
   const [tagInput, setTagInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -84,7 +74,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           name: name.trim(),
           phone: phone.trim(),
           email: email.trim(),
-          leadStage,
           tags,
           tenantId: tenant?.id
         })
@@ -98,7 +87,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           name: name.trim(),
           phone: phone.trim(),
           email: email.trim(),
-          leadStage,
           tags
         });
       }
@@ -122,7 +110,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Contact Profile</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Update customer identity, stage & tags
+                Update contact identity and labels
               </p>
             </div>
           </div>
@@ -190,40 +178,21 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             />
           </div>
 
-          {/* Lead Stage */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Pipeline Stage</span>
-            </label>
-            <select
-              value={leadStage}
-              onChange={(e) => setLeadStage(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
-            >
-              {LEAD_STAGES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Tags */}
+          {/* Labels */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Tags</span>
+              <span>Labels</span>
             </label>
 
             <div className="flex flex-wrap gap-1.5 min-h-[32px] p-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
               {tags.length === 0 ? (
-                <span className="text-[11px] text-slate-400 italic">No tags assigned</span>
+                <span className="text-[11px] text-slate-400">No labels assigned</span>
               ) : (
                 tags.map((t) => (
                   <span
                     key={t}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
                   >
                     <span>{t}</span>
                     <button

@@ -275,7 +275,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'chats', label: 'Chats', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'automation', label: 'Automate', icon: <Workflow className="w-4 h-4" /> },
     { id: 'connectors', label: 'Connectors', icon: <Plug className="w-4 h-4" /> },
-    { id: 'segments', label: 'Segments', icon: <Users className="w-4 h-4" /> },
+    { id: 'contacts', label: 'Contacts', icon: <Users className="w-4 h-4" /> },
     { id: 'templates', label: 'Templates', icon: <FileText className="w-4 h-4" /> },
     { id: 'broadcast', label: 'Broadcast', icon: <Megaphone className="w-4 h-4" /> },
     { id: 'suggestions', label: 'Suggestions', icon: <Sparkles className="w-4 h-4" /> },
@@ -394,7 +394,7 @@ export const Header: React.FC<HeaderProps> = ({
               <ChevronsUpDown className="w-3 h-3 text-slate-400 shrink-0" />
             </button>
 
-            {/* Desktop Mac Dock Navigation Tabs (Chats, Automate, Connectors, Segments, Templates, Broadcast, Suggestions) */}
+            {/* Desktop Mac Dock Navigation Tabs (Chats, Automate, Connectors, Contacts, Templates, Broadcast, Suggestions) */}
             <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 h-full overflow-x-auto scrollbar-none min-w-0">
               {primaryTabs.map((tab) => {
                 const isActive = activeTab === tab.id;

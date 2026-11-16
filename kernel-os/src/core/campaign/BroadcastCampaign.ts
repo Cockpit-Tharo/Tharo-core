@@ -17,6 +17,7 @@ export interface IBroadcastCampaign extends Document {
 
   // Audience Segmentation Filters (MongoDB query conditions applied to Customer collection)
   segmentFilters: {
+    customerIds?: string[];       // Optional explicit list of checked contact IDs
     tags?: string[];              // Include customers with ANY of these tags
     leadStages?: string[];        // Include customers in these pipeline stages
     chatStatus?: string[];        // e.g. ['resolved', 'expired']
@@ -67,6 +68,7 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   channelPhoneNumberId: { type: String },
 
   segmentFilters: {
+    customerIds: [{ type: String }],
     tags: [{ type: String }],
     leadStages: [{ type: String }],
     chatStatus: [{ type: String }],
