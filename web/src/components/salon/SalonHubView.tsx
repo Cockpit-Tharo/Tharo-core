@@ -502,6 +502,24 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return () => window.removeEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
   }, [tenant?.id]);
 
+  // Synchronize bespoke font for Salon Inventory module
+  const [inventoryFont, setInventoryFont] = useState<'jakarta' | 'outfit' | 'inter' | 'geist'>('jakarta');
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('tharo_salon_inventory_font') as 'jakarta' | 'outfit' | 'inter' | 'geist';
+      if (saved && ['jakarta', 'outfit', 'inter', 'geist'].includes(saved)) {
+        setInventoryFont(saved);
+      }
+    } catch {}
+    const onFontChange = (e: any) => {
+      if (e?.detail && ['jakarta', 'outfit', 'inter', 'geist'].includes(e.detail)) {
+        setInventoryFont(e.detail);
+      }
+    };
+    window.addEventListener('salon-inventory-font-changed', onFontChange);
+    return () => window.removeEventListener('salon-inventory-font-changed', onFontChange);
+  }, []);
+
   // Load saved custom Google Maps URL & stats if present in localStorage
   useEffect(() => {
     try {
@@ -615,41 +633,47 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
       <header className="px-3 sm:px-6 py-2.5 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
         {/* Left: Active Module Identity */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-            {currentSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
-            {currentSubTab === 'services' && <Scissors className="w-4 h-4" />}
-            {currentSubTab === 'clients' && <Users className="w-4 h-4" />}
-            {currentSubTab === 'schedule' && <CalendarDays className="w-4 h-4" />}
-            {currentSubTab === 'staff' && <UserCheck className="w-4 h-4" />}
-            {currentSubTab === 'pos' && <CreditCard className="w-4 h-4" />}
-            {currentSubTab === 'invoices' && <FileText className="w-4 h-4" />}
-            {currentSubTab === 'inventory' && <Package className="w-4 h-4" />}
-            {currentSubTab === 'expenses' && <Receipt className="w-4 h-4" />}
-            {currentSubTab === 'waitlist' && <Clock className="w-4 h-4" />}
-            {currentSubTab === 'loyalty' && <Sparkles className="w-4 h-4" />}
-            {currentSubTab === 'reviews' && <Star className="w-4 h-4" />}
-            {currentSubTab === 'forms' && <ClipboardList className="w-4 h-4" />}
-          </div>
-
-          <div className="min-w-0">
-            <h1 className="font-bold text-xs sm:text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
-              {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
-              {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
-              {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-              {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
-              {currentSubTab === 'staff' && 'Attendance & Commissions'}
-              {currentSubTab === 'pos' && 'Point of Sale (POS)'}
-              {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
-              {currentSubTab === 'inventory' && 'Inventory & Stock'}
-              {currentSubTab === 'expenses' && 'Operating Expenses'}
-              {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
-              {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
-              {currentSubTab === 'reviews' && 'Reputation & Reviews'}
-              {currentSubTab === 'forms' && 'Consultation & Consent'}
+        {currentSubTab === 'inventory' ? (
+          <div className="min-w-0 py-0.5">
+            <h1 className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight font-salon-${inventoryFont}`}>
+              Inventory &amp; Stock
             </h1>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
+              {currentSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
+              {currentSubTab === 'services' && <Scissors className="w-4 h-4" />}
+              {currentSubTab === 'clients' && <Users className="w-4 h-4" />}
+              {currentSubTab === 'schedule' && <CalendarDays className="w-4 h-4" />}
+              {currentSubTab === 'staff' && <UserCheck className="w-4 h-4" />}
+              {currentSubTab === 'pos' && <CreditCard className="w-4 h-4" />}
+              {currentSubTab === 'invoices' && <FileText className="w-4 h-4" />}
+              {currentSubTab === 'expenses' && <Receipt className="w-4 h-4" />}
+              {currentSubTab === 'waitlist' && <Clock className="w-4 h-4" />}
+              {currentSubTab === 'loyalty' && <Sparkles className="w-4 h-4" />}
+              {currentSubTab === 'reviews' && <Star className="w-4 h-4" />}
+              {currentSubTab === 'forms' && <ClipboardList className="w-4 h-4" />}
+            </div>
+
+            <div className="min-w-0">
+              <h1 className="font-bold text-xs sm:text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
+                {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
+                {currentSubTab === 'clients' && 'Client CRM & Dossier'}
+                {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
+                {currentSubTab === 'staff' && 'Attendance & Commissions'}
+                {currentSubTab === 'pos' && 'Point of Sale (POS)'}
+                {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
+                {currentSubTab === 'expenses' && 'Operating Expenses'}
+                {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
+                {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
+                {currentSubTab === 'reviews' && 'Reputation & Reviews'}
+                {currentSubTab === 'forms' && 'Consultation & Consent'}
+              </h1>
+            </div>
+          </div>
+        )}
 
         {/* Right: Location, Date & Quick Switcher CTA */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">

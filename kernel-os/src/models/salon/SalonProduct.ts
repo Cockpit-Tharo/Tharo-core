@@ -16,6 +16,7 @@ export interface ISalonProduct extends Document {
   sku: string;
   barcode?: string;
   category: 'Retail' | 'Professional_Supply';
+  subCategory?: string;
   brand?: string;
   volume?: string;
   supplierName?: string;
@@ -60,6 +61,7 @@ const SalonProductSchema = new Schema<ISalonProduct>(
       default: 'Retail',
       index: true
     },
+    subCategory: { type: String, trim: true, default: 'Hair Care', index: true },
     brand: { type: String, trim: true, default: 'Tharo Professional' },
     volume: { type: String, trim: true, default: '250ml' },
     supplierName: { type: String, trim: true, default: '' },
@@ -87,6 +89,7 @@ const SalonProductSchema = new Schema<ISalonProduct>(
 
 SalonProductSchema.index({ tenantId: 1, sku: 1 });
 SalonProductSchema.index({ tenantId: 1, category: 1, isActive: 1 });
+SalonProductSchema.index({ tenantId: 1, subCategory: 1, isActive: 1 });
 
 const SalonProduct =
   mongoose.models.SalonProduct ||

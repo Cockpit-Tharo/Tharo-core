@@ -1592,6 +1592,387 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Decision Rationale**:
   * Decoupled modal state into a synchronized event-driven architecture so live dashboard widgets respond instantly to library actions without full page refreshes. Timeframe multipliers provide authentic practice velocity modeling across daily, weekly, monthly, quarterly, and annual horizons.
 
+### 73. Salon Inventory Comprehensive Sensory Suite, Bespoke Typography, Floating Selection Management, and Viewport-Locked Modals
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 14 November 2026
+* **What was changed**:
+  * **Zero-Download Web Audio Synthesizer (`playInventorySound`)**:
+    * Integrated hardware-accelerated Web Audio synthesizer producing 5 distinct micro-acoustic cues: `'tick'` (25ms mechanical click for quantity steppers), `'open'` (40ms warm pop for modals/drawers), `'close'` (35ms soft tuck for dismissals), `'success'` (180ms ascending C5-E5-G5 chime for saves and batch restocks), and `'toggle'` (20ms tactile blip for filter chips and font switches).
+    * Added audio toggle button with mute state persistence in `localStorage` (`tharo_inventory_sound_enabled`), preview confirmation chime, and stale-closure-free ref synchronization.
+  * **Tactile Spring Micro-Animations**:
+    * Added `active:scale-90 transition-transform duration-75` to all quantity stepper buttons across desktop rows, mobile cards, and inspector drawers.
+    * Added `active:scale-[0.98]` micro-compression on primary CTA buttons and stat cards for immediate tactile responsiveness.
+  * **WhatsApp-Grade Salon Inventory Header (`SalonHubView.tsx`)**:
+    * Replaced boxed module icon container with a clean, high-impact unboxed WhatsApp-style bold header `Inventory & Stock` active solely within the Salon Inventory operation.
+    * Preserved standard icon + title headers for all other salon operations (POS, Services, Clients, Schedule, Staff, Invoices, Expenses, etc.).
+  * **Dynamic Multi-Font Typography Selector**:
+    * Implemented bespoke 4-font switcher: Plus Jakarta Sans (Luxury Editorial), Outfit (Boutique & Fashion), Inter (Crisp Dense Tabular), and Geist Sans (Minimalist Clean).
+    * Integrated cross-component live font sync between `SalonInventoryView` and `SalonHubView` via `salon-inventory-font-changed` window event bus.
+    * Styled with resilient system-fallback CSS font stacks in `globals.css` ensuring full offline compilation and zero remote network dependencies.
+  * **Floating Selection Action Bar & Modal Stacking Isolation**:
+    * Upgraded `isAnyModalActive` gating to automatically suppress the floating bottom action bar (`Low Stock Limit`, `Set Restock`, `Delete`) whenever any modal or inspector drawer is active.
+    * Eliminates double-layer stacking conflicts and restores floating bar seamlessly upon modal dismissal.
+  * **Restock Options 3-Dot Popover Refinement**:
+    * Replaced lightning/zap symbol with clean, modern text for the Auto trigger option.
+    * Implemented single-choice target scope selection (All, Retail, Backbar, Selected) with dedicated "Done" confirmation button that applies selections cleanly and closes the popover.
+  * **Fixed Viewport Alignment & Centering**:
+    * Converted all modal and drawer backdrops to `fixed inset-0 z-[100]`, guaranteeing consistent viewport-centered rendering and backdrop blur regardless of document scroll depth.
+  * **Verification**:
+    * TypeScript type check clean across `web` and `kernel-os` (`tsc --noEmit` code 0).
+    * Hot-reload verified in browser with no visual regressions or console exceptions.
+* **Why it was added**:
+  * Staff requested sensory feedback (sounds and tactile animations) when opening/closing dialogs or adjusting stock, clean WhatsApp-like header hierarchy, elimination of floating bar overlap under modals, font flexibility, and an intuitive, staff-friendly workflow without cognitive overload.
+* **Decision Rationale**:
+  * Synthesizing audio via native `AudioContext` adds 0 KB to network asset payloads and executes with zero audio latency. Ref-synchronized state ensures event listeners remain deterministic across render cycles.
+
+### 74. Salon Inventory Operational Channels Customization & Product Departments Hierarchy (Option C)
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Configurable Operational Channel Aliases**:
+    * Enabled salon owners to customize the user-facing display names for the two core operational channels (defaulting to "Retail" and "Backbar").
+    * Owners can rename them to terms matching their brand voice (e.g. "Take-Home Resale" / "Boutique" and "In-Salon Use" / "Treatment Supplies").
+    * Custom labels dynamically propagate across the segment tabs, KPI summary cards ("Retail Value" / "Backbar Cost"), desktop table badges, mobile cards, product inspector drawers, and modal selectors.
+    * Added quick-access customize button (`Edit3`) right beside the channel segment bar, as well as inside the Tools popover and mobile bottom sheet.
+  * **Dynamic Department / Sub-Category Hierarchy**:
+    * Added unlimited product department categorization (`subCategory`) with default seeds: "Hair Care", "Color & Developer", "Skin & Facial", "Wax & Depilatory", "Nails & Lashes", "Sanitization & Tools", "Men's Grooming".
+    * Integrated horizontal scrolling category filter chips bar directly beneath the channel segment tabs, displaying live item counts matching the active channel and 1-tap filtering.
+    * Added category badge to Active Filters strip with 1-tap `✕` dismissal and automatic reset on "Clear All".
+  * **In-Modal Inline Category Creation**:
+    * Split Add/Edit Product modal into distinct "Operational Channel" (Retail Resale vs Backbar Consumable) and "Product Department / Category" selectors.
+    * Department selector includes inline `+ Create New Category...` prompt, registering the category instantly without navigating away from the creation form.
+  * **Apple-Grade "Channels & Categories" Management Modal**:
+    * Section 1: Channel names editor with live replica segment tab preview and "Reset Names" action.
+    * Section 2: Department categories manager with live product count badges, "+ Add Category" input, single-tap remove (`✕`), and "Reset Defaults" fallback.
+  * **Kernel OS Backend Architecture & Schema Persistence**:
+    * Created `SalonInventorySettings` Mongoose schema (`kernel-os/src/models/salon/SalonInventorySettings.ts`) storing `tenantId`, `retailLabel`, `backbarLabel`, and `customCategories`.
+    * Added endpoints: `GET /api/salon/inventory/settings` (auto-creating defaults if none exist) and `PUT /api/salon/inventory/settings` with upsert support.
+    * Updated `SalonProduct` schema with indexed `subCategory: { type: String, trim: true, default: 'Hair Care', index: true }` and compound index `{ tenantId: 1, subCategory: 1, isActive: 1 }`.
+    * Upgraded `seedProductsIfEmpty` with realistic department mappings for all 16 seed products and automatic backfill for existing records.
+    * Updated `GET /products`, `POST /products`, and `PUT /products/:id` to accept, filter by, and query `subCategory`.
+  * **POS Billing & Financial Safety Guarantee**:
+    * Core database enum `category: 'Retail' | 'Professional_Supply'` is strictly preserved at the schema and billing layers. Custom channel names act as presentation aliases, ensuring POS checkouts, invoices, commissions, and margin calculations never break.
+* **Why it was added**:
+    * User requested complete control over categorization: "in slaon inventory we have oprion wfor retial backbar this control by user to if they want ot catagries by own for exampel they want to name retail something else then or they want to add something else then what yu have doen for this", and explicitly approved Option C ("go for option c but think accordingly for user interface and experience").
+* **Decision Rationale**:
+    * Decoupling functional channel (POS resale vs stylist consumable) from department categorization (hair care, skincare, color, etc.) gives salon owners complete naming freedom without breaking transactional ledger accounting or POS logic. LocalStorage caching paired with background API sync provides instantaneous, zero-latency UI interactions.
+
+---
+
+### 75. Salon Inventory Tools Simplification, Category Typography Bar & Symbol Purge
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Direct Outside Refresh Data Button (Symbol-Only)**:
+    * Moved the "Refresh Data" action completely out of the nested Tools dropdown menus and placed it directly on the main header toolbar beside Tools as a clean, symbol-only icon button (`h-9 w-9 rounded-xl` with spinning `RefreshCw`), with no written text.
+    * Added smooth spinning animation on active fetch and a subtle tooltip.
+    * Removed "Refresh Data" from both the desktop Tools popover and the mobile bottom sheet.
+  * **Tools Menu De-Cluttering**:
+    * Removed unnecessary POS billing (`Open POS Billing`) and Expenses (`Supply Expenses`) shortcuts from both desktop and mobile Tools menus to keep the Tools palette focused purely on inventory management tasks.
+  * **Channel Tabs Symbol Purge (Image 1 Refinement)**:
+    * Removed amber pulsing indicator dots (`retailLowCount > 0` / `supplyLowCount > 0`) beside the Retail and Backbar channel tabs to keep tabs completely clean and color-free.
+  * **Replenishment Modal Symbol & Emoji Purge (Image 2 Refinement)**:
+    * Removed lightning bolt (`Zap`) icon beside "Manual Mode (Without Auto)" / "Auto Stock Replenishment".
+    * Removed `Zap` icon inside the "Auto" toggle pill button.
+    * Removed `⚡` and `📦` emojis in the restock batch quantity label (`Auto-Increase Set Limit (+units)` and `Configured Restock Batch (+units for Alert & 1-Click)`).
+    * Removed calendar icon (`Calendar`) from "Auto-Restock by Date (Optional / Not Compulsory)".
+  * **Single Front Category Selector with Hover/Click Dropdown & Add Button**:
+    * Eliminated all horizontal rows of categories sprawled across the bar.
+    * In front, only the currently active category name and SKU count are displayed (`All Categories (16) ▾` or `{Selected Category} ({Count}) ▾`) with no background color and emerald green text on hover or active.
+    * Hovering or clicking the category selector reveals the full category dropdown menu listing all existing categories with SKU counts and active checkmarks. Clicking any category selects it and updates the front display to that category's name.
+    * Added dedicated `+ Add` button beside the selector in front, as well as an inline `+ Add` input field inside the dropdown menu.
+* **Why it was added**:
+  * User requested: 1) Remove the word "Refresh" from the refresh button and make it symbol-only; 2) Do not display "All Categories", "Hair Care", etc. horizontally across the bar; instead, clicking or hovering the category selector opens the list of all categories, selecting any category updates the front name to that category alone, and an Add button is provided.
+* **Decision Rationale & Architecture**:
+  * Clean typographic hierarchy reduces visual noise while keeping all operational shortcuts fully discoverable. Category dropdown with inline creation preserves existing categorization state in LocalStorage and syncs with Kernel OS backend settings without page reloads.
+
+---
+
+### 76. Dynamic Google Fonts Loader & Tools Menu Typography Decoupling
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Removed Typography from Tools Menu**:
+    * Completely removed the `FONT (INVENTORY)` section from both the desktop Tools popover and the mobile bottom sheet. Tools menu now strictly manages operational tools (Adjust Stock, Set Low Stock Limit, Auto-Restock Check, Export CSV, Sound Cues).
+  * **Hover & Click Font Selector Below Itself**:
+    * Font button (`T Font: {ActiveFont} ▾`) in the toolbar opens its dropdown directly below itself upon hover (`onMouseEnter`) or click (`onClick`).
+    * Implemented debounced auto-close (`onMouseLeave` with 250ms threshold) for smooth, flicker-free mouse interaction.
+  * **Dynamic Google Fonts Loader**:
+    * Added "+ Add Any Google Font" inline input inside the font dropdown.
+    * Users can type any Google Font name (e.g. `Poppins`, `Playfair Display`, `Montserrat`, `Manrope`, `Cinzel`, `Lora`, `Caveat`, `Roboto`, `Oswald`, etc.).
+    * System dynamically injects `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=...&display=swap">` into the DOM and applies it instantly across the entire salon inventory cockpit.
+    * Added 1-click popular quick-try presets (`Poppins`, `Playfair Display`, `Montserrat`, `Manrope`, `DM Sans`, `Cinzel`).
+    * Custom fonts are persisted in `localStorage` under `tharo_salon_custom_fonts` and automatically re-injected on page reloads.
+    * Each custom font shows live typography preview and includes a single-tap `✕` delete button.
+    * Added "Reset to Plus Jakarta" fallback action.
+  * **Global CSS Variable Support**:
+    * Added `.font-salon-custom` with `var(--salon-custom-font)` support in `globals.css` ensuring custom Google fonts cascade with `!important` priority through tables, headers, and modal backdrops.
+* **Why it was added**:
+  * User requested: 1) Stop displaying the fonts section inside Tools; 2) When hovering over the font button, show the list of fonts directly below itself; 3) Provide an option to add any external Google font so they can download, test, and try many different typographic aesthetics.
+* **Decision Rationale & Architecture**:
+  * Dynamic DOM link injection eliminates heavy bundle weight while granting users access to Google's entire library of 1,500+ fonts. LocalStorage persistence guarantees persistent branding per tenant without demanding custom backend schema changes.
+
+---
+
+### 78. Visible Horizontal Category List & Smart Category Product Assignment Modal
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Directly Visible Horizontal Category Bar**:
+    * Restored all categories as directly accessible horizontal text buttons in a clean horizontal scroll bar (`All Categories (16)`, `Hair Care (16)`, `Color & Developer (2)`, `Skin & Facial (2)`, `Wax & Depilatory (1)`, etc.), completely replacing the awkward dropdown menu.
+    * Pure typography styling with no background boxes (`bg-transparent border-0`).
+    * Inactive state shows crisp neutral text (`text-slate-600 dark:text-slate-400 font-semibold`).
+    * Active state and hover/touch dynamically transition to WhatsApp green text (`text-[#008069] dark:text-emerald-400 font-extrabold border-b-2 border-[#008069] pb-0.5`).
+    * Displays accurate live SKU counts next to each category name.
+  * **Inline `+ Add` Button at the End of Categories**:
+    * Embedded the `+ Add` button directly inside the category list at the end of the department items (`px-2 py-1 text-xs font-bold text-[#008069] dark:text-emerald-400 hover:underline`).
+  * **Smart "Add Category & Assign Products" Modal**:
+    * Clicking `+ Add` opens a dedicated high-efficiency modal (`isAddCategoryModalOpen`) designed for quick categorization without tedious product-by-product editing.
+    * **Intelligent Auto-Detect Engine**:
+      * Implemented domain-aware keyword matcher (`getMatchedProductIds`) covering all salon departments (hair, smoothing, skin, facial, wax, color, developer, nails, beard, tools, and category name tokens).
+      * As the user enters or clicks a suggested category name (e.g. `Skin & Facial`, `Wax & Depilatory`, `Hair Care`), the system automatically identifies matching salon products in real time.
+      * Displays an auto-detect recommendation banner with a 1-click `[ Auto-Select All ({count}) ]` button.
+    * **Interactive Product Checklist ("What all things the category has")**:
+      * Searchable and filterable checklist (`All`, `Matched`, `Selected`) showing product name, brand, SKU, stock quantity, channel badge (`Retail` / `Backbar`), and current category assignment.
+      * Checkboxes allow staff to handpick or adjust exactly which products belong to the new category department.
+    * **Atomic Persistence & View Synchronization**:
+      * On submission, adds the category to `channelSettings.customCategories`, persists via `/api/salon/inventory/settings`, updates selected products' `subCategory` in local state and through Kernel OS `/api/salon/products/:id`, switches the active category filter to the newly created category, and broadcasts updates.
+* **Why it was added**:
+  * User requested: 1) The single dropdown was not feasible because categories were hidden and didn't open properly on click; all categories should be directly visible in the horizontal list; 2) The `+ Add` button must sit directly inside that list of categories; 3) When clicking `+ Add`, the system should auto-decide which hair/skin/etc. products belong to it or ask what products belong to that category.
+* **Decision Rationale & Architecture**:
+  * Directly visible categories ensure instant 1-tap department switching for busy salon receptionists and stylists. Combining keyword-based auto-detection with an interactive checklist eliminates repetitive administrative overhead while giving full control over product categorization.
+
+---
+
+### 79. Removed Google Font Search & Focused Pure Local Font File Uploader
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Removed Google Font Search & Presets**:
+    * Completely removed the "Or Add Google Font" search input box, submit button, and quick-try presets (`Poppins`, `Playfair Display`, `Montserrat`, etc.) from the typography popover.
+    * Removed obsolete helper states and handlers (`newFontInput`, `handleAddCustomFont`, `POPULAR_GOOGLE_FONTS`).
+  * **Streamlined Typography Popover**:
+    * The typography menu now cleanly focuses on:
+      1. Header with active font count.
+      2. High-performance **Upload Downloaded Font File** dropzone (`.ttf`, `.otf`, `.woff`, `.woff2`) with IndexedDB binary persistence.
+      3. **Available Fonts** list showcasing installed downloaded fonts (e.g. `AgravePro Regular`) alongside core luxury typography (`Plus Jakarta Sans`, `Outfit`, `Inter`, `Geist Sans`), complete with instant preview, single-tap delete (`✕`), and active checkmark.
+      4. Single-click "Reset to Plus Jakarta" default.
+* **Why it was added**:
+  * User requested: "remove this goofle font search itr s not working only upload is working" to eliminate unnecessary UI clutter and keep typography focused exclusively on verified local font file uploads.
+* **Decision Rationale & Architecture**:
+  * Clean interface reduces cognitive friction and eliminates external Google CDN dependencies while preserving robust client-side font parsing via IndexedDB and `@font-face` CSS Data URLs.
+
+---
+
+### 80. Salon Schedule Reference Color Harmonization (`Book Appointment` & `Active`)
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Unified Primary "+ Book Appointment" Button**:
+    * Replaced the harsh black background (`bg-slate-900`) with the salon reference teal color (`bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-600 dark:hover:bg-teal-700 active:scale-95`).
+    * Applied the matching primary teal styling to the booking modal submission action ("Confirm Appointment").
+  * **Refined "Active" Counter Pill (Text Only, No Solid Background)**:
+    * Replaced the solid black badge (`bg-slate-900 text-white`) with pure text in the reference teal color (`text-teal-700 dark:text-teal-300 font-bold`) and a clean transparent bordered background (`bg-transparent border border-slate-200/80 dark:border-slate-700`), perfectly matching the adjacent `6 Booked` pill.
+  * **Schedule Operations Color Harmonization**:
+    * **View Mode Switcher (`Table` | `Calendar`)**: Active selection highlights in `text-teal-700 dark:text-teal-300 font-bold`.
+    * **Calendar Scale Switcher (`Day` | `Week` | `Month`)**: Active scale button displays `text-teal-700 dark:text-teal-300 font-bold`.
+    * **Search & Filter Controls**: Toggled active states use `bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600`.
+    * **Status Filter Pills & Appointment State Actions**: Active status buttons (`Confirmed`, `In Chair`, `Completed`) use unified teal buttons instead of black.
+* **Why it was added**:
+  * User requested: Apply the reference teal color from the "Available" badge into salon schedule operations: apply to "Book Appointment" as primary background, and apply to "Active" as text only with no colored background.
+* **Decision Rationale & Architecture**:
+  * Establishes consistent brand color hierarchy across salon schedule operations, eliminating incongruous black fills and ensuring high contrast and clarity.
+
+---
+
+### 81. Diagonal Cross-Lines Pattern for Salon Holidays & Seamless Holiday Management
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Diagonal Cross-Lines Hatching (`getHolidayHatchStyle`) for Holidays Only**:
+    * Faithfully reproduced the elegant diagonal hatch stripes from the user's reference dark timeline (`media_1794836386828_1e027a45.jpg`) using repeating linear gradients at -45° with 1.5px stroke and 10px repeat.
+    * Strictly rendered on **holidays and salon closed days only**; normal working days remain clean without any cross lines.
+    * Seamlessly adapts to light mode (`rgba(15, 23, 42, 0.08)` stripes over `rgba(248, 250, 252, 0.94)`) and dark mode (`rgba(255, 255, 255, 0.06)` stripes over `rgba(15, 23, 42, 0.90)`).
+  * **Multi-Scale Schedule View Integration**:
+    * **Day View (Desktop & Mobile)**:
+      * Displays an alert banner (`🌴 Salon Closed Today — [Holiday Name]`) with quick actions to unmark/open or book VIP overrides.
+      * The hourly stylist matrix renders the diagonal cross lines background pattern across all columns. Empty slots display muted `Closed · Book` indicators with transparency so the stripes remain visible.
+    * **Week View (Desktop & Mobile)**:
+      * Any 7-day column whose date is a holiday receives the diagonal cross lines background and an amber border.
+      * Column header displays `🌴 [Holiday Name]` with a 1-click unmark button.
+      * Column body displays a centered `Salon Closed` watermark with holiday title and an `Open Today` button.
+    * **Month View (Desktop & Mobile)**:
+      * Holiday cells in the 42-day calendar grid display the diagonal cross lines background and a `🌴 [Holiday Name]` badge.
+  * **Simple, Frictionless Holiday Setting on Calendar**:
+    * **Direct 1-Click on Month Calendar Cells**: Hovering over any date cell displays a quick `🌴` button to mark or unmark that date as a holiday instantly without opening forms.
+    * **Direct 1-Click in Toolbar**: Stepper header displays `🌴 Holiday: [Name]` with a quick `✕` to unmark, or `+ Holiday` to mark the selected day in 1 tap.
+    * **Dedicated "🌴 Holidays" Manager Modal**:
+      * Added a `🌴 Holidays` button in the toolbar with an active recurring badge.
+      * **Weekly Recurring Off Days**: 7 quick toggle buttons (`Mon`, `Tue`, `Wed`, `Thu`, `Fri`, `Sat`, `Sun`) to set regular off days (e.g. salons closed every Monday) in a single click for the entire year.
+      * **Specific Holiday Dates**: Date picker + Name input (`+ Mark Holiday`) for festivals and annual closures (e.g. Diwali, Christmas, New Year).
+      * **Active Holidays List**: Chronological list of configured holidays with single-tap delete (`Trash2`).
+      * **Holiday Exceptions**: Supports exceptionally opening the salon on a specific recurring off day (e.g. opening on a pre-festival Monday).
+    * **Persistence**: Persisted per-tenant in `localStorage` under `tharo_salon_holidays_${activeTenantId}`, `tharo_salon_weekly_offs_${activeTenantId}`, and `tharo_salon_holiday_exceptions_${activeTenantId}`.
+* **Why it was added**:
+  * User requested: "the salon schdule should had cros lines like image shown but holdys only which shudl set on can be set calender im sipleyw ay".
+* **Decision Rationale & Architecture**:
+  * Cross lines provide an immediate visual cue that the salon is closed on that day, preventing accidental double-booking while preserving staff scheduling visibility. Providing multiple entry points (1-click on calendar cells, 1-click on toolbar stepper, and recurring weekly toggles) delivers maximum operational ease for salon managers.
+
+---
+
+### 82. Past Days ("Day Gone") Logic, Neutral Slate Hatching & Strict UI Rules Compliance for Salon Holidays
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Past Days ("Day Gone") Exclusion from Cross Lines**:
+    * Updated holiday hatching display rule across Month, Week, and Day views: diagonal cross lines are rendered strictly on **today and upcoming dates** (`iso >= todayIso`).
+    * Past dates (`iso < todayIso`), even when falling on weekly off days (such as past Mondays), display calm, muted past-day styling (`bg-slate-50/50 dark:bg-[#0a0f1d]/50 text-slate-400 dark:text-slate-500`) without diagonal cross lines.
+    * Out-of-month calendar cells display standard out-of-month styling (`bg-slate-50/40 dark:bg-[#0a0f1d]/40 text-slate-300 dark:text-slate-600`) without cross lines.
+  * **Harmonized Muted Slate Hatching (`getHolidayHatchStyle`)**:
+    * Replaced all clashing, golden, or amber tones with muted slate lines matching the exact tone of the calendar's day-gone slate background.
+    * In light mode: `rgba(248, 250, 252, 0.70)` background with `rgba(148, 163, 184, 0.12)` slate-400 stripes.
+    * In dark mode: `rgba(10, 15, 29, 0.60)` background with `rgba(255, 255, 255, 0.04)` delicate white stripes.
+  * **Eradicated "Closed" Text, Weekly Off Badges & Emojis from Calendar Cells**:
+    * Removed centered "Closed" text from Month View cells; clean hatching communicates closure cleanly without text clutter.
+    * Removed truncated "Weekly Off" badges from recurring closed days.
+    * Completely removed all decorative emojis (including `🌴`) across Day, Week, and Month views and replaced with the professional `CalendarOff` Lucide icon.
+  * **Clean, Understandable Feature Placement for Salon Closed Days**:
+    * In Month & Week views, added a direct, clear toolbar button: `Closed Days & Holidays`.
+    * In Day view, contextual toggle enables marking/unmarking the selected day with 1 click.
+    * Redesigned the "Salon Working Days & Holidays" modal with clean buttons for Weekly Closed Days (Monday through Sunday) and Specific Holiday Dates.
+  * **UI & Design Rules Compliance (`.agents/rules/ui-rules.md`)**:
+    * Enforced permanent UI rules: no decorative emojis, no tags/pills, no green status dots, no amber/gold borders, no gradient backgrounds, and no trailing periods on titles.
+* **Why it was added**:
+  * User requested: "holiday is fixed for salon which normally monday but that should set by user when he want and secondly he can also set if we want specific date to have holiday . and also what i saying when i clicked to holiday for example the calendar is showing monday dated 26 2 9 16 then and today is 2 and if i set monday as holiday it will show all mondays as holidays so if 26 date is of previous day so it should day gone it should something else dont show cross line the day is gone then".
+  * User also requested harmonizing cross line colors with past day slate color ("cross line colour and day gone colour same") and removing weekly off badges above cross lines.
+* **Decision Rationale & Architecture**:
+  * Restricting cross lines to today and upcoming dates preserves clear visual distinction between past history and actionable upcoming schedules.
+  * Neutral slate hatching eliminates visual dissonance while adhering to the permanent UI rules.
+
+---
+
+### 83. Edge-to-Edge Spaceless Container Architecture & Mobile Bottom-Sheet Redesign
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Border-Touching Edge-to-Edge Container Layout**:
+    * Eliminated nested "island" cards inside the modal container. Sections now extend 100% edge-to-edge, touching the outer borders cleanly with subtle dividing lines (`divide-y divide-slate-100 dark:divide-slate-800`).
+    * Eradicated all double paddings, margin gaps, and redundant border frames per the permanent UI rules (`.agents/rules/ui-rules.md`).
+  * **Native Mobile Bottom-Sheet Experience**:
+    * Redesigned the container wrapper to align to the bottom on mobile viewports (`flex items-end sm:items-center p-0 sm:p-4`).
+    * On mobile devices (360px–430px), the container spans the full viewport width and touches the left, right, and bottom borders (`rounded-t-3xl sm:rounded-2xl border-t sm:border`), maximizing usable touch area with zero wasted side margins.
+  * **User-Controllable Spaceless Controls**:
+    * **Weekly Closed Days**: 7 full-width day buttons (`Mon` to `Sun`) stretching edge-to-edge with clear 48px touch targets, immediately showing `Closed` (solid state) vs `Open` (neutral slate).
+    * **Specific Holiday Inputs**: Clean inline date picker and name field without surrounding nested boxes.
+    * **Configured Holidays List**: Flush list rows separated by subtle dividers, with individual single-tap remove controls.
+  * **Applied Across All Salon Schedule Modals**:
+    * Unified modal wrappers across `isHolidayModalOpen`, `isQuickDispatchOpen`, `isBookingModalOpen`, and `selectedAppointment` for consistent mobile bottom-sheet behavior.
+* **Why it was added**:
+  * User requested: "when you cret ne container s then make thsi like it toches the borer try to spaceless and user contolable and undertandble becaus etheis owule be used in mobiel too".
+* **Decision Rationale & Architecture**:
+  * Eliminating nested containers directly fulfills `.agents/rules/ui-rules.md` ("Unnecessary nested containers and cards").
+  * Bottom-sheet docking on mobile eliminates awkward vertical clipping and edge cramping, providing an effortless thumb-friendly experience.
+
+---
+
+### 82. Past Days ("Day Gone") Logic, Neutral Slate Hatching & Strict UI Rules Compliance for Salon Holidays
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Past Days ("Day Gone") Exclusion from Cross Lines**:
+    * Updated holiday hatching display rule across Month, Week, and Day views: diagonal cross lines are rendered strictly on **today and upcoming dates** (`iso >= todayIso`).
+    * Past dates (`iso < todayIso`), even when falling on weekly off days (such as past Mondays), display calm, muted past-day styling (`bg-slate-50/50 dark:bg-[#0a0f1d]/50 text-slate-400 dark:text-slate-500`) without diagonal cross lines.
+    * Out-of-month calendar cells display standard out-of-month styling (`bg-slate-50/40 dark:bg-[#0a0f1d]/40 text-slate-300 dark:text-slate-600`) without cross lines.
+  * **Harmonized Muted Slate Hatching (`getHolidayHatchStyle`)**:
+    * Replaced all clashing, golden, or amber tones with muted slate lines matching the exact tone of the calendar's day-gone slate background.
+    * In light mode: `rgba(248, 250, 252, 0.70)` background with `rgba(148, 163, 184, 0.12)` slate-400 stripes.
+    * In dark mode: `rgba(10, 15, 29, 0.60)` background with `rgba(255, 255, 255, 0.04)` delicate white stripes.
+  * **Eradicated "Closed" Text, Weekly Off Badges & Emojis from Calendar Cells**:
+    * Removed centered "Closed" text from Month View cells; clean hatching communicates closure cleanly without text clutter.
+    * Removed truncated "Weekly Off" badges from recurring closed days.
+    * Completely removed all decorative emojis (including `🌴`) across Day, Week, and Month views and replaced with the professional `CalendarOff` Lucide icon.
+  * **Clean, Understandable Feature Placement for Salon Closed Days**:
+    * In Month & Week views, added a direct, clear toolbar button: `Closed Days & Holidays`.
+    * In Day view, contextual toggle enables marking/unmarking the selected day with 1 click.
+    * Redesigned the "Salon Working Days & Holidays" modal with clean buttons for Weekly Closed Days (Monday through Sunday) and Specific Holiday Dates.
+  * **UI & Design Rules Compliance (`.agents/rules/ui-rules.md`)**:
+    * Enforced permanent UI rules: no decorative emojis, no tags/pills, no green status dots, no amber/gold borders, no gradient backgrounds, and no trailing periods on titles.
+* **Why it was added**:
+  * User requested: "holiday is fixed for salon which normally monday but that should set by user when he want and secondly he can also set if we want specific date to have holiday . and also what i saying when i clicked to holiday for example the calendar is showing monday dated 26 2 9 16 then and today is 2 and if i set monday as holiday it will show all mondays as holidays so if 26 date is of previous day so it should day gone it should something else dont show cross line the day is gone then".
+  * User also requested harmonizing cross line colors with past day slate color ("cross line colour and day gone colour same") and removing weekly off badges above cross lines.
+* **Decision Rationale & Architecture**:
+  * Restricting cross lines to today and upcoming dates preserves clear visual distinction between past history and actionable upcoming schedules.
+  * Neutral slate hatching eliminates visual dissonance while adhering to the permanent UI rules.
+
+---
+
+### 83. Edge-to-Edge Spaceless Container Architecture & Mobile Bottom-Sheet Redesign
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Border-Touching Edge-to-Edge Container Layout**:
+    * Eliminated nested "island" cards inside the modal container. Sections now extend 100% edge-to-edge, touching the outer borders cleanly with subtle dividing lines (`divide-y divide-slate-100 dark:divide-slate-800`).
+    * Eradicated all double paddings, margin gaps, and redundant border frames per the permanent UI rules (`.agents/rules/ui-rules.md`).
+  * **Native Mobile Bottom-Sheet Experience**:
+    * Redesigned the container wrapper to align to the bottom on mobile viewports (`flex items-end sm:items-center p-0 sm:p-4`).
+    * On mobile devices (360px–430px), the container spans the full viewport width and touches the left, right, and bottom borders (`rounded-t-3xl sm:rounded-2xl border-t sm:border`), maximizing usable touch area with zero wasted side margins.
+  * **User-Controllable Spaceless Controls**:
+    * **Weekly Closed Days**: 7 full-width day buttons (`Mon` to `Sun`) stretching edge-to-edge with clear 48px touch targets, immediately showing `Closed` (solid state) vs `Open` (neutral slate).
+    * **Specific Holiday Inputs**: Clean inline date picker and name field without surrounding nested boxes.
+    * **Configured Holidays List**: Flush list rows separated by subtle dividers, with individual single-tap remove controls.
+  * **Applied Across All Salon Schedule Modals**:
+    * Unified modal wrappers across `isHolidayModalOpen`, `isQuickDispatchOpen`, `isBookingModalOpen`, and `selectedAppointment` for consistent mobile bottom-sheet behavior.
+* **Why it was added**:
+  * User requested: "when you cret ne container s then make thsi like it toches the borer try to spaceless and user contolable and undertandble becaus etheis owule be used in mobiel too".
+* **Decision Rationale & Architecture**:
+  * Eliminating nested containers directly fulfills `.agents/rules/ui-rules.md` ("Unnecessary nested containers and cards").
+  * Bottom-sheet docking on mobile eliminates awkward vertical clipping and edge cramping, providing an effortless thumb-friendly experience.
+
+---
+
+### 84. Auto-Absent Stylist Floor Logic, Complete Customer Appointment Holiday Suppression & Dark Cross Hatching
+* **Author**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 16 November 2026
+* **What was changed**:
+  * **Stylists Automatically Marked Absent on Holidays**:
+    * Whenever a day is marked as a holiday (whether a weekly recurring closed day such as Monday or a specific date closure like Diwali or Christmas), all stylists are automatically marked as `Absent` (`off_duty`).
+    * The stylist floor status control bar immediately highlights the dark slate `Absent` state. Clicking `Available` or `On Chair` on a closed holiday day displays an informative toast notification explaining that the salon is closed.
+    * In the Day Table grid, all hourly slots for every stylist automatically display `Absent` without "+ Book" override prompts.
+    * In Mobile Day View, the stylist horizontal selector and inline status control bar automatically display stylists as absent with strikethrough styling and `Absent` selected.
+  * **Complete Suppression of Customer Appointments on Holidays**:
+    * On days designated as holidays or closed days, customer appointments are completely suppressed from rendering:
+      * **Month View**: Day cells on holidays display the dark diagonal hatching with a clean "Closed" label in the center. All customer appointment preview pills, count badges, and "+ Book" buttons are completely suppressed.
+      * **Floor Pulse Header**: Instead of showing active/booked appointment counters, the header displays a refined `Salon Closed` indicator.
+      * **Week View & Mobile Views**: All appointment counters, customer cards, and timeline appointment dots are hidden on holiday dates.
+      * Base calculation hooks (`selectedDayPulse`, `selectedDayAllStylistAppts`, `dayAppointments`, `monthGridDays`) return empty sets for holidays.
+  * **Dark, High-Contrast Diagonal Cross Lines**:
+    * Replaced the previous faint, low-contrast lines with bold, dark diagonal cross lines:
+      * Light mode: `repeating-linear-gradient(-45deg, rgba(15, 23, 42, 0.55), rgba(15, 23, 42, 0.55) 2.5px, transparent 2.5px, transparent 12px)` on `rgba(241, 245, 249, 0.95)` slate background.
+      * Dark mode: `repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.28) 2.5px, transparent 2.5px, transparent 12px)` on `rgba(15, 23, 42, 0.95)` background.
+    * Cross lines now stand out clearly and never blend into background colors.
+  * **Permanent UI Rules Compliance (`.agents/rules/ui-rules.md`)**:
+    * Completely removed all green status dots (`bg-emerald-500` and green dot circles) from stylist headers and strips per the prohibited visual elements rule.
+    * Replaced all pill tags (`rounded-full`) around appointment counts with clean, minimal text labels.
+    * Removed excessive monospaced fonts and kept typography clean and sophisticated.
+* **Why it was added**:
+  * User requested: "when holidays sis set then the stylist should auo atcilaly be hsown absent why showing vailble or in chair and also if shown holiday then why showing customer on that ay .and also teh cross line shoudl be in dark be aue it is matching with other colout too mcuh".
+* **Decision Rationale & Architecture**:
+  * If a salon is closed on a holiday, showing active stylists as available or displaying customer bookings causes serious operational confusion for salon managers and receptionists.
+  * Auto-deriving stylist absent state and filtering out appointments at the date-computation layer guarantees consistency across all calendar scales (Day, Week, Month) and device form factors (Desktop and Mobile).
+
 ---
 
 ## Pre-Deployment Verification Protocol

@@ -88,6 +88,31 @@ body:has(.public-scroll-page) {
   background: rgba(11, 20, 26, 0.3);
 }
 
+/* ── SALON INVENTORY BESPOKE TYPOGRAPHY SUITE ── */
+.font-salon-jakarta {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  letter-spacing: -0.015em;
+}
+
+.font-salon-outfit {
+  font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  letter-spacing: -0.01em;
+}
+
+.font-salon-inter {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  letter-spacing: -0.012em;
+}
+
+.font-salon-geist {
+  font-family: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  letter-spacing: -0.018em;
+}
+
+.font-salon-custom {
+  font-family: var(--salon-custom-font, system-ui), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
 /* ── SOFT MINIMALIST BENTO & STUDIO UI SYSTEM ── */
 .shadow-bento {
   box-shadow: 0 10px 30px -4px rgba(0, 0, 0, 0.03), 0 4px 12px -2px rgba(0, 0, 0, 0.02);

@@ -1,0 +1,39 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonInventorySettings extends Document {
+  tenantId: string;
+  retailLabel: string;
+  backbarLabel: string;
+  customCategories: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
+  {
+    tenantId: { type: String, required: true, unique: true, index: true },
+    retailLabel: { type: String, trim: true, default: 'Retail' },
+    backbarLabel: { type: String, trim: true, default: 'Backbar' },
+    customCategories: {
+      type: [String],
+      default: [
+        'Hair Care',
+        'Color & Developer',
+        'Skin & Facial',
+        'Wax & Depilatory',
+        'Nails & Lashes',
+        'Sanitization & Tools',
+        'Men\'s Grooming'
+      ]
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+export const SalonInventorySettings =
+  mongoose.models.SalonInventorySettings ||
+  mongoose.model<ISalonInventorySettings>('SalonInventorySettings', SalonInventorySettingsSchema);
+
+export default SalonInventorySettings;

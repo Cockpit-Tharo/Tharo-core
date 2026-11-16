@@ -190,6 +190,7 @@ export interface SalonProduct {
   sku: string;
   barcode?: string;
   category: 'Retail' | 'Professional_Supply';
+  subCategory?: string;
   brand?: string;
   volume?: string;
   supplierName?: string;
@@ -206,6 +207,14 @@ export interface SalonProduct {
   stockHistory?: SalonStockMovement[];
   isActive: boolean;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonInventorySettings {
+  tenantId: string;
+  retailLabel: string;
+  backbarLabel: string;
+  customCategories: string[];
   updatedAt?: string;
 }
 

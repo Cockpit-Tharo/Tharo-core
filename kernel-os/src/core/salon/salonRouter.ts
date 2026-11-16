@@ -7,6 +7,7 @@ import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonStaff from '../../models/salon/SalonStaff';
 import SalonAttendance from '../../models/salon/SalonAttendance';
 import SalonProduct from '../../models/salon/SalonProduct';
+import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
@@ -855,7 +856,19 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
  */
 const seedProductsIfEmpty = async (tenantId: string) => {
   const existingCount = await SalonProduct.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
-  if (existingCount > 0) return;
+  if (existingCount > 0) {
+    // Backfill any existing products that are missing subCategory
+    await SalonProduct.updateMany(
+      { tenantId: { $in: [tenantId, 'tharo-demo'] }, subCategory: { $exists: false } },
+      { $set: { subCategory: 'Hair Care' } }
+    );
+    await SalonProduct.updateMany({ sku: { $in: ['OXY-DEV-020', 'WEL-BLN-800'] } }, { $set: { subCategory: 'Color & Developer' } });
+    await SalonProduct.updateMany({ sku: { $in: ['DTN-RAD-200', 'O3-SWD-500'] } }, { $set: { subCategory: 'Skin & Facial' } });
+    await SalonProduct.updateMany({ sku: 'RIC-WAX-012' }, { $set: { subCategory: 'Wax & Depilatory' } });
+    await SalonProduct.updateMany({ sku: { $in: ['DYS-ATT-001', 'BRB-DIS-1000'] } }, { $set: { subCategory: 'Sanitization & Tools' } });
+    await SalonProduct.updateMany({ sku: 'BRD-WAX-050' }, { $set: { subCategory: "Men's Grooming" } });
+    return;
+  }
 
   const initialProducts = [
     {
@@ -863,6 +876,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'MoroccanOil Treatment Original (100ml)',
       sku: 'MOR-TRT-100',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'Moroccanoil',
       volume: '100ml',
       stockLevel: 18,
@@ -878,6 +892,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Kérastase Bain Satin Hydrating Shampoo (250ml)',
       sku: 'KER-SAT-250',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'Kérastase',
       volume: '250ml',
       stockLevel: 24,
@@ -893,6 +908,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Olaplex No. 3 Hair Perfector (100ml)',
       sku: 'OLA-NO3-100',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'Olaplex',
       volume: '100ml',
       stockLevel: 12,
@@ -908,6 +924,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: "L'Oréal Professionnel Mythic Oil Serum (100ml)",
       sku: 'LOR-MYT-100',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: "L'Oréal Professional",
       volume: '100ml',
       stockLevel: 22,
@@ -923,6 +940,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'D-Tan Radiance Face Pack (200g)',
       sku: 'DTN-RAD-200',
       category: 'Retail',
+      subCategory: 'Skin & Facial',
       brand: 'O3+ Professional',
       volume: '200g',
       stockLevel: 15,
@@ -938,6 +956,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Beard Sculpt Wax & Organic Elixir (50ml)',
       sku: 'BRD-WAX-050',
       category: 'Retail',
+      subCategory: "Men's Grooming",
       brand: 'The Man Company',
       volume: '50ml',
       stockLevel: 16,
@@ -953,6 +972,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Schwarzkopf Osis+ Dust It Mattifying Powder (10g)',
       sku: 'SCH-OSIS-010',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'Schwarzkopf',
       volume: '10g',
       stockLevel: 25,
@@ -968,6 +988,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Keratin Smooth Restorative Mask (500ml)',
       sku: 'KER-MSK-500',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'GK Hair',
       volume: '500ml',
       stockLevel: 14,
@@ -983,6 +1004,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)',
       sku: 'OLA-NO4-250',
       category: 'Retail',
+      subCategory: 'Hair Care',
       brand: 'Olaplex',
       volume: '250ml',
       stockLevel: 2,
@@ -998,6 +1020,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Dyson Supersonic Wide-Tooth Comb Attachment',
       sku: 'DYS-ATT-001',
       category: 'Retail',
+      subCategory: 'Sanitization & Tools',
       brand: 'Dyson',
       volume: '1 Pc',
       stockLevel: 0,
@@ -1014,6 +1037,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: "L'Oréal Majirel 20 Volume Oxydant Developer (1000ml)",
       sku: 'OXY-DEV-020',
       category: 'Professional_Supply',
+      subCategory: 'Color & Developer',
       brand: "L'Oréal Professional",
       volume: '1000ml',
       stockLevel: 3,
@@ -1029,6 +1053,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Wella Blondor Multi-Blonde Dust-Free Lightening Powder (800g)',
       sku: 'WEL-BLN-800',
       category: 'Professional_Supply',
+      subCategory: 'Color & Developer',
       brand: 'Wella Professionals',
       volume: '800g',
       stockLevel: 2,
@@ -1044,6 +1069,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Brazilian Blowout Acai Professional Smoothing Solution (1000ml)',
       sku: 'BB-SMT-1000',
       category: 'Professional_Supply',
+      subCategory: 'Hair Care',
       brand: 'Brazilian Blowout',
       volume: '1000ml',
       stockLevel: 4,
@@ -1059,6 +1085,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Rica Brazilian Wax Cartridges - White Chocolate (Pack of 12)',
       sku: 'RIC-WAX-012',
       category: 'Professional_Supply',
+      subCategory: 'Wax & Depilatory',
       brand: 'Rica Italy',
       volume: '12 Cartridges',
       stockLevel: 6,
@@ -1074,6 +1101,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'Tharo Hospital-Grade Barbicide Disinfectant Jar & Liquid (1000ml)',
       sku: 'BRB-DIS-1000',
       category: 'Professional_Supply',
+      subCategory: 'Sanitization & Tools',
       brand: 'Barbicide',
       volume: '1000ml',
       stockLevel: 8,
@@ -1089,6 +1117,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       name: 'O3+ Professional Seaweed Facial Backbar Treatment Tub (500g)',
       sku: 'O3-SWD-500',
       category: 'Professional_Supply',
+      subCategory: 'Skin & Facial',
       brand: 'O3+ Professional',
       volume: '500g',
       stockLevel: 9,
@@ -2500,11 +2529,15 @@ router.get('/products', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedProductsIfEmpty(tenantId);
 
-    const { category, search, stockStatus } = req.query;
+    const { category, subCategory, search, stockStatus } = req.query;
     const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] }, isActive: true };
 
     if (category && category !== 'all') {
       filter.category = category;
+    }
+
+    if (subCategory && subCategory !== 'all') {
+      filter.subCategory = subCategory;
     }
 
     if (search) {
@@ -2512,7 +2545,8 @@ router.get('/products', async (req: Request, res: Response) => {
       filter.$or = [
         { name: { $regex: q, $options: 'i' } },
         { sku: { $regex: q, $options: 'i' } },
-        { brand: { $regex: q, $options: 'i' } }
+        { brand: { $regex: q, $options: 'i' } },
+        { subCategory: { $regex: q, $options: 'i' } }
       ];
     }
 
@@ -2709,6 +2743,65 @@ router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/inventory/settings
+ * Fetch channel labels and custom categories for the tenant.
+ */
+router.get('/inventory/settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    let settings = await SalonInventorySettings.findOne({ tenantId });
+    if (!settings) {
+      settings = await SalonInventorySettings.create({
+        tenantId,
+        retailLabel: 'Retail',
+        backbarLabel: 'Backbar',
+        customCategories: [
+          'Hair Care',
+          'Color & Developer',
+          'Skin & Facial',
+          'Wax & Depilatory',
+          'Nails & Lashes',
+          'Sanitization & Tools',
+          'Men\'s Grooming'
+        ]
+      });
+    }
+    return res.status(200).json({ success: true, settings });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /inventory/settings error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/inventory/settings
+ * Update channel labels and custom categories.
+ */
+router.put('/inventory/settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { retailLabel, backbarLabel, customCategories } = req.body;
+    const update: any = {};
+    if (retailLabel !== undefined) update.retailLabel = String(retailLabel).trim() || 'Retail';
+    if (backbarLabel !== undefined) update.backbarLabel = String(backbarLabel).trim() || 'Backbar';
+    if (Array.isArray(customCategories)) {
+      update.customCategories = Array.from(
+        new Set(customCategories.map((c: string) => String(c).trim()).filter(Boolean))
+      );
+    }
+    const settings = await SalonInventorySettings.findOneAndUpdate(
+      { tenantId },
+      { $set: update },
+      { new: true, upsert: true }
+    );
+    return res.status(200).json({ success: true, settings });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /inventory/settings error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/salon/products
  * Add a new product to inventory.
  */
@@ -2719,6 +2812,7 @@ router.post('/products', async (req: Request, res: Response) => {
       name,
       sku,
       category,
+      subCategory,
       brand,
       volume,
       supplierName,
@@ -2772,6 +2866,7 @@ router.post('/products', async (req: Request, res: Response) => {
       name: trimmedName,
       sku: normalizedSku,
       category: category || 'Retail',
+      subCategory: subCategory ? String(subCategory).trim() : 'Hair Care',
       brand: brand ? String(brand).trim() : 'Tharo Professional',
       volume: volume ? String(volume).trim() : '250ml',
       supplierName: supplierName ? String(supplierName).trim() : '',
@@ -2823,6 +2918,7 @@ router.put('/products/:id', async (req: Request, res: Response) => {
 
     if (updateData.name !== undefined) updateData.name = String(updateData.name).trim();
     if (updateData.sku !== undefined) updateData.sku = String(updateData.sku).trim();
+    if (updateData.subCategory !== undefined) updateData.subCategory = String(updateData.subCategory).trim() || 'Hair Care';
     if (updateData.brand !== undefined) updateData.brand = String(updateData.brand).trim();
     if (updateData.volume !== undefined) updateData.volume = String(updateData.volume).trim();
     if (updateData.supplierName !== undefined) updateData.supplierName = String(updateData.supplierName).trim();
