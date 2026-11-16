@@ -1885,63 +1885,6 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 82. Past Days ("Day Gone") Logic, Neutral Slate Hatching & Strict UI Rules Compliance for Salon Holidays
-* **Author**: Antigravity Core AI Team
-* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
-* **Date**: 16 November 2026
-* **What was changed**:
-  * **Past Days ("Day Gone") Exclusion from Cross Lines**:
-    * Updated holiday hatching display rule across Month, Week, and Day views: diagonal cross lines are rendered strictly on **today and upcoming dates** (`iso >= todayIso`).
-    * Past dates (`iso < todayIso`), even when falling on weekly off days (such as past Mondays), display calm, muted past-day styling (`bg-slate-50/50 dark:bg-[#0a0f1d]/50 text-slate-400 dark:text-slate-500`) without diagonal cross lines.
-    * Out-of-month calendar cells display standard out-of-month styling (`bg-slate-50/40 dark:bg-[#0a0f1d]/40 text-slate-300 dark:text-slate-600`) without cross lines.
-  * **Harmonized Muted Slate Hatching (`getHolidayHatchStyle`)**:
-    * Replaced all clashing, golden, or amber tones with muted slate lines matching the exact tone of the calendar's day-gone slate background.
-    * In light mode: `rgba(248, 250, 252, 0.70)` background with `rgba(148, 163, 184, 0.12)` slate-400 stripes.
-    * In dark mode: `rgba(10, 15, 29, 0.60)` background with `rgba(255, 255, 255, 0.04)` delicate white stripes.
-  * **Eradicated "Closed" Text, Weekly Off Badges & Emojis from Calendar Cells**:
-    * Removed centered "Closed" text from Month View cells; clean hatching communicates closure cleanly without text clutter.
-    * Removed truncated "Weekly Off" badges from recurring closed days.
-    * Completely removed all decorative emojis (including `🌴`) across Day, Week, and Month views and replaced with the professional `CalendarOff` Lucide icon.
-  * **Clean, Understandable Feature Placement for Salon Closed Days**:
-    * In Month & Week views, added a direct, clear toolbar button: `Closed Days & Holidays`.
-    * In Day view, contextual toggle enables marking/unmarking the selected day with 1 click.
-    * Redesigned the "Salon Working Days & Holidays" modal with clean buttons for Weekly Closed Days (Monday through Sunday) and Specific Holiday Dates.
-  * **UI & Design Rules Compliance (`.agents/rules/ui-rules.md`)**:
-    * Enforced permanent UI rules: no decorative emojis, no tags/pills, no green status dots, no amber/gold borders, no gradient backgrounds, and no trailing periods on titles.
-* **Why it was added**:
-  * User requested: "holiday is fixed for salon which normally monday but that should set by user when he want and secondly he can also set if we want specific date to have holiday . and also what i saying when i clicked to holiday for example the calendar is showing monday dated 26 2 9 16 then and today is 2 and if i set monday as holiday it will show all mondays as holidays so if 26 date is of previous day so it should day gone it should something else dont show cross line the day is gone then".
-  * User also requested harmonizing cross line colors with past day slate color ("cross line colour and day gone colour same") and removing weekly off badges above cross lines.
-* **Decision Rationale & Architecture**:
-  * Restricting cross lines to today and upcoming dates preserves clear visual distinction between past history and actionable upcoming schedules.
-  * Neutral slate hatching eliminates visual dissonance while adhering to the permanent UI rules.
-
----
-
-### 83. Edge-to-Edge Spaceless Container Architecture & Mobile Bottom-Sheet Redesign
-* **Author**: Antigravity Core AI Team
-* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
-* **Date**: 16 November 2026
-* **What was changed**:
-  * **Border-Touching Edge-to-Edge Container Layout**:
-    * Eliminated nested "island" cards inside the modal container. Sections now extend 100% edge-to-edge, touching the outer borders cleanly with subtle dividing lines (`divide-y divide-slate-100 dark:divide-slate-800`).
-    * Eradicated all double paddings, margin gaps, and redundant border frames per the permanent UI rules (`.agents/rules/ui-rules.md`).
-  * **Native Mobile Bottom-Sheet Experience**:
-    * Redesigned the container wrapper to align to the bottom on mobile viewports (`flex items-end sm:items-center p-0 sm:p-4`).
-    * On mobile devices (360px–430px), the container spans the full viewport width and touches the left, right, and bottom borders (`rounded-t-3xl sm:rounded-2xl border-t sm:border`), maximizing usable touch area with zero wasted side margins.
-  * **User-Controllable Spaceless Controls**:
-    * **Weekly Closed Days**: 7 full-width day buttons (`Mon` to `Sun`) stretching edge-to-edge with clear 48px touch targets, immediately showing `Closed` (solid state) vs `Open` (neutral slate).
-    * **Specific Holiday Inputs**: Clean inline date picker and name field without surrounding nested boxes.
-    * **Configured Holidays List**: Flush list rows separated by subtle dividers, with individual single-tap remove controls.
-  * **Applied Across All Salon Schedule Modals**:
-    * Unified modal wrappers across `isHolidayModalOpen`, `isQuickDispatchOpen`, `isBookingModalOpen`, and `selectedAppointment` for consistent mobile bottom-sheet behavior.
-* **Why it was added**:
-  * User requested: "when you cret ne container s then make thsi like it toches the borer try to spaceless and user contolable and undertandble becaus etheis owule be used in mobiel too".
-* **Decision Rationale & Architecture**:
-  * Eliminating nested containers directly fulfills `.agents/rules/ui-rules.md` ("Unnecessary nested containers and cards").
-  * Bottom-sheet docking on mobile eliminates awkward vertical clipping and edge cramping, providing an effortless thumb-friendly experience.
-
----
-
 ### 84. Auto-Absent Stylist Floor Logic, Complete Customer Appointment Holiday Suppression & Dark Cross Hatching
 * **Author**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
@@ -1975,7 +1918,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 30. Dentobees Clinic OS Full Compliance, Architectural Verification & UI Rule Hardening
+### 85. Dentobees Clinic OS Full Compliance, Architectural Verification & UI Rule Hardening
 * **Author / Contributor**: Neev & Antigravity
 * **Date**: 16 November 2026
 * **What was added**:
@@ -2001,7 +1944,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 73. Universal WhatsApp Contacts & Bulk Labeling Hub (Replacing Segments)
+### 86. Universal WhatsApp Contacts & Bulk Labeling Hub (Replacing Segments)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 November 2026
 * **What was added**:
