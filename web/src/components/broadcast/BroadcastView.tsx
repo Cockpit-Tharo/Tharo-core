@@ -99,9 +99,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // Wizard form state
   const [campaignName, setCampaignName] = useState('');
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
-  const [templateParams, setTemplateParams] = useState<string[]>(['Valued Patient', '10:30 AM']);
+  const [templateParams, setTemplateParams] = useState<string[]>(['{{name}}', '10:30 AM']);
   const [scheduleType, setScheduleType] = useState<'immediate' | 'later'>('immediate');
   const [scheduledMinutesFromNow, setScheduledMinutesFromNow] = useState(15);
+  const [availableTags, setAvailableTags] = useState<{ name: string; count?: number }[]>([]);
+  const [targetTags, setTargetTags] = useState<string[]>([]);
+  const [targetInactiveDays, setTargetInactiveDays] = useState<string>('');
+  const [targetCustomerIds, setTargetCustomerIds] = useState<string[]>([]);
   const [audiencePreview, setAudiencePreview] = useState<{
     count: number;
     estimatedCostFormatted?: string;
@@ -137,40 +141,70 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
   };
 
+  const fetchTenantLabels = async () => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient(`/api/customers/tags?tenantId=${tenant.id}`);
+      const raw = res.tags || [];
+      setAvailableTags(
+        raw.map((t: any) =>
+          typeof t === 'string' ? { name: t } : { name: t.name || String(t), count: t.count }
+        )
+      );
+    } catch {
+      setAvailableTags([]);
+    }
+  };
+
   useEffect(() => {
     fetchCampaigns();
     fetchTemplates();
+    fetchTenantLabels();
   }, [tenant]);
 
-  // If initial segment rules passed, automatically open wizard
+  // If initial contact rules passed from Contacts tab, populate wizard & open
   useEffect(() => {
     if (initialSegmentRules) {
       setCampaignName(`Campaign: ${new Date().toLocaleDateString('en-IN')}`);
+      setTargetTags(initialSegmentRules.tags || []);
+      setTargetCustomerIds(initialSegmentRules.customerIds || []);
+      setTargetInactiveDays(
+        initialSegmentRules.inactiveDays ? String(initialSegmentRules.inactiveDays) : ''
+      );
       setIsWizardOpen(true);
     }
   }, [initialSegmentRules]);
 
   const selectedTemplate = templates.find((t) => t.name === selectedTemplateName) || templates[0];
 
+  const buildSegmentFilters = () => {
+    const filters: Record<string, any> = {
+      excludeOptedOut: true
+    };
+    if (targetCustomerIds.length > 0) {
+      filters.customerIds = targetCustomerIds;
+    } else {
+      if (targetTags.length > 0) filters.tags = targetTags;
+      const daysNum = parseInt(targetInactiveDays, 10);
+      if (!isNaN(daysNum) && daysNum > 0) filters.lastInteractionBeforeDays = daysNum;
+    }
+    return filters;
+  };
+
   // Preview audience
   const handlePreviewAudience = async () => {
-    if (!tenant || !selectedTemplateName) return;
+    if (!tenant) return;
     try {
       const res = await apiClient('/api/campaigns/preview-audience', {
         method: 'POST',
         body: JSON.stringify({
           tenantId: tenant.id,
-          templateName: selectedTemplateName,
-          segmentFilters: {
-            tags: initialSegmentRules?.tags || [],
-            leadStages: initialSegmentRules?.stages || [],
-            excludeOptedOut: true,
-          },
+          segmentFilters: buildSegmentFilters(),
         }),
       });
 
       setAudiencePreview({
-        count: res.matchingAudienceCount || 0,
+        count: res.audienceSize ?? res.matchingAudienceCount ?? 0,
         estimatedCostFormatted: res.estimatedCostFormatted,
       });
     } catch (err) {
@@ -179,10 +213,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   };
 
   useEffect(() => {
-    if (isWizardOpen && selectedTemplateName) {
+    if (isWizardOpen) {
       handlePreviewAudience();
     }
-  }, [isWizardOpen, selectedTemplateName]);
+  }, [isWizardOpen, selectedTemplateName, targetTags, targetInactiveDays, targetCustomerIds]);
+
+  const toggleTargetTag = (tagName: string) => {
+    setTargetCustomerIds([]);
+    setTargetTags((prev) =>
+      prev.includes(tagName) ? prev.filter((t) => t !== tagName) : [...prev, tagName]
+    );
+  };
 
   const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,11 +244,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           templateName: selectedTemplateName,
           templateLanguage: selectedTemplate?.language || 'en',
           templateParams,
-          segmentFilters: {
-            tags: initialSegmentRules?.tags || [],
-            leadStages: initialSegmentRules?.stages || [],
-            excludeOptedOut: true,
-          },
+          segmentFilters: buildSegmentFilters(),
           scheduledAt: futureDate.toISOString(),
           timezone: 'Asia/Kolkata',
         }),
@@ -281,6 +318,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             <button
               onClick={() => {
                 setCampaignName(`Campaign: ${new Date().toLocaleDateString('en-IN')}`);
+                setTargetCustomerIds([]);
+                setTargetTags([]);
+                setTargetInactiveDays('');
+                fetchTenantLabels();
                 setIsWizardOpen(true);
               }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer"
@@ -609,6 +650,98 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 </select>
               </div>
 
+              {/* Audience & Labels Targeting */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-white">
+                    Target Audience
+                  </span>
+                  {targetCustomerIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTargetCustomerIds([])}
+                      className="text-xs text-[#008069] hover:underline cursor-pointer"
+                    >
+                      Switch to label filters
+                    </button>
+                  )}
+                </div>
+
+                {targetCustomerIds.length > 0 ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Sending strictly to {targetCustomerIds.length} checked contact(s) from Contacts (opted-out contacts excluded).
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                        Filter by Labels (leave empty for all active contacts)
+                      </label>
+                      {availableTags.length === 0 ? (
+                        <p className="text-xs text-slate-400">No labels available yet</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                          {availableTags.map((t) => {
+                            const selected = targetTags.includes(t.name);
+                            return (
+                              <button
+                                key={t.name}
+                                type="button"
+                                onClick={() => toggleTargetTag(t.name)}
+                                className={`px-2.5 py-1 rounded-md text-xs border transition cursor-pointer ${
+                                  selected
+                                    ? 'bg-[#008069] border-[#008069] text-white font-medium'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {t.name}{t.count !== undefined ? ` (${t.count})` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                        Inactive Recall Days (optional)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="e.g. 30 for contacts inactive 30+ days"
+                        value={targetInactiveDays}
+                        onChange={(e) => setTargetInactiveDays(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Personalization Variable #1 */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Template Variable 1 (Greeting Name)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setTemplateParams((prev) => ['{{name}}', ...prev.slice(1)])}
+                    className="text-[11px] font-medium text-[#008069] hover:underline cursor-pointer"
+                  >
+                    Use dynamic {'{{name}}'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={templateParams[0] || ''}
+                  onChange={(e) => setTemplateParams((prev) => [e.target.value, ...prev.slice(1)])}
+                  placeholder="{{name}}"
+                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white outline-none focus:border-[#008069]"
+                />
+              </div>
+
               {/* WhatsApp Chat Bubble Preview */}
               <div className="p-4 rounded-2xl bg-[#efeae2] dark:bg-[#0b141a] border border-[#d1d7db] dark:border-[#222d34] space-y-2">
                 <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
@@ -618,13 +751,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
                 <div className="max-w-sm p-3 rounded-2xl bg-white dark:bg-[#202c33] text-slate-900 dark:text-white text-xs shadow-xs space-y-2">
                   <div className="font-bold text-[#008069] dark:text-emerald-400 text-xs">
-                    {tenant?.name || 'Tharo Dental Care'}
+                    {tenant?.name || 'Tharo Business'}
                   </div>
                   <p className="whitespace-pre-wrap leading-relaxed text-[11.5px]">
-                    Hello <span className="bg-emerald-50 dark:bg-emerald-950/60 text-[#008069] dark:text-emerald-300 px-1 py-0.2 rounded font-mono font-bold">Valued Patient</span>, it's time for your periodic dental review. Please choose your preferred consultation slot below.
+                    Hello <span className="bg-emerald-50 dark:bg-emerald-950/60 text-[#008069] dark:text-emerald-300 px-1 py-0.5 rounded font-semibold">{(templateParams[0] || '{{name}}').replace(/\{\{\s*name\s*\}\}/gi, 'Ananya Sharma').replace(/\{\{\s*first_name\s*\}\}/gi, 'Ananya')}</span>, we wanted to reach out with a quick update regarding your recent visit.
                   </p>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700/60 font-mono">
-                    <span>Template: {selectedTemplateName || 'appointment_recall'}</span>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                    <span>Template: {selectedTemplateName || 'None selected'}</span>
                     <span className="flex items-center gap-1">
                       <span>12:00 PM</span>
                       <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
@@ -636,15 +769,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               {/* Audience & Estimated Cost Strip */}
               <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Matching Target Audience:</span>
-                  <span className="font-bold text-slate-900 dark:text-white font-mono">
-                    {audiencePreview ? `${audiencePreview.count} Verified Contacts` : '342 Verified Contacts'}
+                  <span className="text-slate-500 dark:text-slate-400">Matching Target Audience</span>
+                  <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                    {audiencePreview ? `${audiencePreview.count} Contacts` : 'Calculating'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Estimated Meta Spend:</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono text-sm">
-                    {audiencePreview?.estimatedCostFormatted || '₹290.70'}
+                  <span className="text-slate-500 dark:text-slate-400">Estimated Meta Spend</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums text-sm">
+                    {audiencePreview?.estimatedCostFormatted || 'INR 0.00'}
                   </span>
                 </div>
               </div>

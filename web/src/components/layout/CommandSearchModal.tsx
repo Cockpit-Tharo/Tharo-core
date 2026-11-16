@@ -309,16 +309,16 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       action: () => navigateToView('automation')
     },
     {
-      id: 'feat-omni-segments',
+      id: 'feat-omni-contacts',
       category: 'Navigation & Tools',
-      title: 'Audience Segments & Filters',
-      badge: 'Audience',
+      title: 'WhatsApp Contacts & Bulk Labels',
+      badge: 'Contacts',
       badgeColor: 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60',
-      subtitle: 'Dynamic buyer cohorts, tag-based targeting & RFM segmentation',
+      subtitle: 'Search WhatsApp directory, apply bulk labels, import/export CSV & 24h filters',
       icon: <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
       iconContainerClass: 'bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200/60 dark:border-blue-800/60',
-      tags: ['segments', 'audience', 'cohorts', 'filters', 'rfm', 'targeting', 'tags'],
-      action: () => navigateToView('segments')
+      tags: ['contacts', 'labels', 'tags', 'bulk tag', 'csv', 'import', 'export', 'audience'],
+      action: () => navigateToView('contacts')
     },
     {
       id: 'feat-omni-templates',

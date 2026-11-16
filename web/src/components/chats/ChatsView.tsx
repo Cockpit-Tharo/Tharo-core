@@ -91,6 +91,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedQueue, setSelectedQueue] = useState<string>('all');
+  const [selectedLabel, setSelectedLabel] = useState<string>('all');
+  const [availableLabels, setAvailableLabels] = useState<{ name: string; count?: number }[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [inputText, setInputText] = useState('');
@@ -531,6 +533,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (debouncedSearch.trim()) {
         url += `&search=${encodeURIComponent(debouncedSearch.trim())}`;
       }
+      if (selectedLabel && selectedLabel !== 'all') {
+        url += `&tag=${encodeURIComponent(selectedLabel)}`;
+      }
 
       const res = await apiClient(url);
       const newItems: Customer[] = res.customers || [];
@@ -588,10 +593,22 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  const fetchLabels = async () => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient(`/api/customers/tags?tenantId=${tenant.id}`);
+      const raw = res.tags || [];
+      setAvailableLabels(raw.map((t: any) => typeof t === 'string' ? { name: t } : { name: t.name || String(t), count: t.count }));
+    } catch {
+      setAvailableLabels([]);
+    }
+  };
+
   useEffect(() => {
     fetchCustomers();
     fetchTemplates();
-  }, [tenant, selectedQueue, debouncedSearch]);
+    fetchLabels();
+  }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
 
   useEffect(() => {
     if (activeCustomer) {
@@ -882,6 +899,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 )}
               </button>
             ))}
+            {availableLabels.length > 0 && (
+              <select
+                value={selectedLabel}
+                onChange={(e) => setSelectedLabel(e.target.value)}
+                aria-label="Filter chats by label"
+                className="px-2.5 py-1 rounded-lg bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#e9edef] text-xs font-medium outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">All Labels</option>
+                {availableLabels.map((lbl) => (
+                  <option key={lbl.name} value={lbl.name}>
+                    {lbl.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 

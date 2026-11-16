@@ -29,7 +29,7 @@ export interface ICreateCampaignOptions {
 export async function resolveAudience(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters']
-): Promise<{ customerId: string; phone: string }[]> {
+): Promise<{ customerId: string; phone: string; name: string }[]> {
   const query: any = {
     tenantId: new mongoose.Types.ObjectId(tenantId),
     isDeleted: { $ne: true }
@@ -38,6 +38,13 @@ export async function resolveAudience(
   // Always enforce opt-out exclusion (non-negotiable legal requirement)
   if (filters.excludeOptedOut !== false) {
     query.optOut = { $ne: true };
+  }
+
+  if (filters.customerIds && filters.customerIds.length > 0) {
+    const validIds = filters.customerIds
+      .filter(id => mongoose.Types.ObjectId.isValid(id))
+      .map(id => new mongoose.Types.ObjectId(id));
+    query._id = { $in: validIds };
   }
 
   if (filters.tags && filters.tags.length > 0) {
@@ -66,8 +73,12 @@ export async function resolveAudience(
     query.lastInteraction = { ...query.lastInteraction, $gte: cutoff };
   }
 
-  const customers = await Customer.find(query).select('_id phone').lean();
-  return customers.map(c => ({ customerId: c._id.toString(), phone: c.phone }));
+  const customers = await Customer.find(query).select('_id phone name').lean();
+  return customers.map(c => ({
+    customerId: c._id.toString(),
+    phone: c.phone,
+    name: c.name || 'Customer'
+  }));
 }
 
 /**
@@ -138,28 +149,41 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   return campaign;
 }
 
+function personalizeParams(params: string[] | undefined, name: string, phone: string): string[] {
+  const base = params || [];
+  const fullName = name.trim() || 'Customer';
+  const firstName = fullName.split(/\s+/)[0] || fullName;
+  return base.map(p =>
+    p
+      .replace(/\{\{\s*name\s*\}\}/gi, fullName)
+      .replace(/\{\{\s*first_name\s*\}\}/gi, firstName)
+      .replace(/\{\{\s*phone\s*\}\}/gi, phone)
+  );
+}
+
 /**
  * Step 3: Hydrate ScheduledMessage records for all recipients (batched to avoid memory spikes).
  */
 async function hydrateCampaignQueue(
   campaignId: string,
   tenantId: string,
-  audience: { customerId: string; phone: string }[],
+  audience: { customerId: string; phone: string; name: string }[],
   options: ICreateCampaignOptions
 ): Promise<void> {
-  const scheduledMessages = audience.map(({ customerId }) => ({
+  const scheduledMessages = audience.map(({ customerId, phone, name }) => ({
     tenantId: new mongoose.Types.ObjectId(tenantId),
     customerId: new mongoose.Types.ObjectId(customerId),
+    recipientPhone: phone,
     campaignId: new mongoose.Types.ObjectId(campaignId),
     channelPhoneNumberId: options.channelPhoneNumberId,
+    jobType: 'broadcast' as const,
     scheduledAt: options.scheduledAt,
     payload: {
       templateName: options.templateName,
       templateLanguage: options.templateLanguage || 'en',
-      components: options.templateParams || [],
+      components: personalizeParams(options.templateParams, name, phone),
     },
-    status: 'pending',
-    source: 'campaign'
+    status: 'pending' as const,
   }));
 
   // Insert in batches

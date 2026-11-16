@@ -1620,6 +1620,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 73. Universal WhatsApp Contacts & Bulk Labeling Hub (Replacing Segments)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 November 2026
+* **What was added**:
+  * **Backend Contact & Bulk Operations APIs (`kernel-os/src/core/messaging/customerRouter.ts`)**:
+    * Added `POST /api/customers` for single-contact creation with E.164 normalization, duplicate checks, soft-deleted contact restoration, initial labels, and optional Meta WhatsApp registration verification.
+    * Added `GET /api/customers/tags` and admin label management endpoints (`PATCH / DELETE /api/customers/tags/:tag` and `/tenants/:slug/tags/:tag`) to list, rename, or retire labels globally across a tenant.
+    * Added `POST /api/customers/bulk-tags` (atomic `$addToSet` / `$pullAll` up to 1,000 contacts) and `POST /api/customers/bulk-action` (`set_status`, `set_opt_out`, admin `delete`), enforcing tenant and agent-queue isolation.
+    * Enhanced `POST /api/customers/import` with `defaultTags` batch auto-labeling and `GET /api/customers/export/csv` with `tag`, `optOutMode`, and `search` filters.
+    * Added `POST /api/customers/contacts-query` (keeping `/segment-query` as a backwards-compatible alias) with regex-safe search, `tagMatch` (`any` / `all`), `optOutMode`, pagination, and `$and` composition.
+  * **Broadcast Targeting & Personalization (`BroadcastCampaign.ts`, `broadcastService.ts`, `campaignRouter.ts`, `BroadcastView.tsx`)**:
+    * Added `segmentFilters.customerIds` support so broadcasts can target specifically checked contacts, plus per-recipient `{{name}}`, `{{first_name}}`, and `{{phone}}` substitution in `hydrateCampaignQueue` (with required `recipientPhone` and `jobType: 'broadcast'` populated on `ScheduledMessage`).
+    * Added inline Audience & Labels targeting directly inside `BroadcastView`'s Campaign Wizard, fixed the `res.audienceSize` preview key mismatch, and removed hardcoded preview fallbacks.
+  * **Project-Wide `Segments` to `Contacts` Migration (`web`)**:
+    * Replaced `SegmentsView.tsx` with `ContactsView.tsx` and `ContactsModals.tsx` (single contact modal with WhatsApp check, CSV import modal with batch labeling, manage labels modal, multi-select bulk action bar, universal 24h window / inactivity recall / DND filters, and 1-click jump to `Chats`), strictly adhering to `.agents/rules/ui-design-rules.md`.
+    * Added a label filter selector in `ChatsView.tsx`, fixed `CustomerDrawer.tsx` tag state sync (`res.customer || { ...customer, tags: res.tags }`), and removed misplaced B2B `Sales & Lead Stage` / `Pipeline Stage` dropdowns from `CustomerDrawer.tsx` and `EditProfileModal.tsx`.
+    * Updated navigation, Command Search (`Cmd+K`), `SuggestionsView.tsx`, `PatientDirectoryView.tsx`, and `TabType` (`segments` -> `contacts`, keeping `?tab=segments` aliased in `page.tsx`), while leaving Developer OS and Broker OS Lead Management untouched.
+* **Why it was added**:
+  * Clinics and salons track Patients and Clients rather than B2B sales stages (`Proposal Sent`, `Qualified`, `Won`), whereas Real Estate Lead Management already has dedicated vertical views inside Developer OS and Broker OS sidebars.
+  * Teams needed a universal WhatsApp contact directory supporting bulk labeling, CSV import/export, opt-out compliance, and self-sufficient Broadcast targeting.
+* **Decision Rationale**:
+  * Consolidated all generic WhatsApp contact operations into a single `Contacts` hub wired directly to `Chats` and `Broadcast`, and kept `/segment-query` + `?tab=segments` aliases for zero-downtime backwards compatibility.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

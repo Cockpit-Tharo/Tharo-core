@@ -81,6 +81,85 @@ const AssignAgentSchema = z.object({
   agentId: z.string().nullable() // Null means unassign
 });
 
+const BulkTagsSchema = z.object({
+  customerIds: z.array(z.string().min(1)).min(1).max(1000),
+  action: z.enum(['add', 'remove']),
+  tags: z.union([z.array(z.string()), z.string()])
+});
+
+const BulkActionSchema = z.object({
+  customerIds: z.array(z.string().min(1)).min(1).max(1000),
+  action: z.enum(['set_status', 'set_opt_out', 'delete']),
+  chatStatus: z.enum(['open', 'awaiting_reply', 'resolved', 'expired']).optional(),
+  optOut: z.boolean().optional()
+});
+
+const CreateCustomerSchema = z.object({
+  name: z.string().min(1).max(100),
+  phone: z.string().min(5).max(25),
+  email: z.string().email().optional().or(z.literal('')),
+  tags: z.union([z.array(z.string()), z.string()]).optional(),
+  verifyWhatsApp: z.boolean().optional()
+});
+
+function normalizeTagName(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function normalizeTagsList(input: unknown): string[] {
+  const parts = Array.isArray(input)
+    ? input.map(v => String(v))
+    : typeof input === 'string'
+    ? input.split(/[;,]/)
+    : [];
+  return Array.from(new Set(parts.map(normalizeTagName).filter(Boolean)));
+}
+
+function normalizeE164Phone(raw: string): string {
+  let phone = raw.toString().trim().replace(/[^0-9+]/g, '');
+  if (!phone) return '';
+  if (!phone.startsWith('+')) {
+    phone = phone.length === 10 ? `+91${phone}` : `+${phone}`;
+  }
+  return phone;
+}
+
+async function applyAgentQueueScope(req: Request, query: Record<string, any>, rawQueue?: unknown) {
+  if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
+    const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
+    if (dbUser?.assignedQueues) {
+      req.user.assignedQueues = dbUser.assignedQueues;
+    }
+  }
+
+  if (req.user?.role === 'AGENT' && req.user.assignedQueues && req.user.assignedQueues.length > 0) {
+    const allowedQueues = req.user.assignedQueues;
+    if (rawQueue && rawQueue !== 'all') {
+      const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
+      const matched = requested.filter(q => allowedQueues.includes(q));
+      if (matched.length === 1) {
+        query.chatQueue = matched[0];
+      } else {
+        query.chatQueue = { $in: matched };
+      }
+    } else {
+      query.chatQueue = { $in: allowedQueues };
+    }
+  } else if (rawQueue && rawQueue !== 'all') {
+    query.chatQueue = Array.isArray(rawQueue) ? { $in: rawQueue.map(String) } : rawQueue;
+  }
+}
+
+async function listTenantTagCounts(tenantObjectId: mongoose.Types.ObjectId) {
+  const tagsAgg = await Customer.aggregate([
+    { $match: { tenantId: tenantObjectId, isDeleted: { $ne: true } } },
+    { $unwind: '$tags' },
+    { $group: { _id: '$tags', count: { $sum: 1 } } },
+    { $sort: { count: -1, _id: 1 } }
+  ]);
+  return tagsAgg.map(t => ({ name: t._id, count: t.count }));
+}
+
 // ── 1. GET /api/customers :  List with Pagination & Filters ───────────────────
 router.get('/', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
@@ -111,41 +190,11 @@ router.get('/', async (req: Request, res: Response) => {
     if (req.query.slaBreached === 'true') {
       query.slaBreached = true;
     }
-    if (req.query.tag) {
+    if (req.query.tag && req.query.tag !== 'all') {
       query.tags = req.query.tag;
     }
 
-    // Queue-Scoped Agent Isolation
-    if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
-      const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
-      if (dbUser?.assignedQueues) {
-        req.user.assignedQueues = dbUser.assignedQueues;
-      }
-    }
-
-    if (req.user?.role === 'AGENT' && req.user.assignedQueues && req.user.assignedQueues.length > 0) {
-      const allowedQueues = req.user.assignedQueues;
-      if (req.query.chatQueue && req.query.chatQueue !== 'all') {
-        const rawQueue = req.query.chatQueue;
-        const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
-        const matched = requested.filter(q => allowedQueues.includes(q));
-        if (matched.length === 1) {
-          query.chatQueue = matched[0];
-        } else if (matched.length > 1) {
-          query.chatQueue = { $in: matched };
-        } else {
-          query.chatQueue = { $in: [] }; // Agent not authorized for requested department
-        }
-      } else {
-        query.chatQueue = { $in: allowedQueues };
-      }
-    } else if (req.query.chatQueue && req.query.chatQueue !== 'all') {
-      if (Array.isArray(req.query.chatQueue)) {
-        query.chatQueue = { $in: req.query.chatQueue.map(String) };
-      } else {
-        query.chatQueue = req.query.chatQueue;
-      }
-    }
+    await applyAgentQueueScope(req, query, req.query.chatQueue);
 
     if (req.query.search) {
       const searchRegex = new RegExp(req.query.search as string, 'i');
@@ -181,6 +230,229 @@ router.get('/', async (req: Request, res: Response) => {
     }));
 
     return res.status(200).json({ customers: enriched, total, page, limit });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1a. POST /api/customers : Create Single Contact ──────────────────────────
+router.post('/', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot add contacts.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parse = CreateCustomerSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: 'Valid name and phone number are required.' });
+  }
+
+  const phone = normalizeE164Phone(parse.data.phone);
+  if (!phone || phone.length < 8) {
+    return res.status(400).json({ error: 'Please provide a valid phone number with country code.' });
+  }
+
+  const cleanTags = normalizeTagsList(parse.data.tags);
+
+  try {
+    if (parse.data.verifyWhatsApp) {
+      const tenant = await Tenant.findById(tenantId);
+      const channel = tenant?.channels?.[0];
+      if (!channel) {
+        return res.status(400).json({ error: 'No active WhatsApp channel configured to verify number.' });
+      }
+      const verification = await checkWhatsAppNumberExists(phone, channel);
+      if (!verification.isOnWhatsApp) {
+        return res.status(400).json({
+          error: verification.error || `Number ${phone} is not registered on WhatsApp.`
+        });
+      }
+    }
+
+    const existing = await Customer.findOne({ tenantId, phone });
+    if (existing) {
+      if (existing.isDeleted) {
+        existing.isDeleted = false;
+        existing.deletedAt = undefined;
+        existing.name = parse.data.name.trim();
+        if (parse.data.email) existing.email = parse.data.email;
+        existing.tags = Array.from(new Set([...(existing.tags || []), ...cleanTags]));
+        await existing.save();
+        await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: existing._id, customer: existing });
+        return res.status(200).json({ message: 'Contact restored.', customer: existing });
+      }
+      return res.status(409).json({ error: `A contact with ${phone} already exists.` });
+    }
+
+    const customer = await Customer.create({
+      tenantId,
+      name: parse.data.name.trim(),
+      phone,
+      email: parse.data.email || undefined,
+      tags: cleanTags,
+      chatStatus: 'open',
+      leadStage: 'new_lead',
+      lastInteraction: new Date()
+    });
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    return res.status(201).json({ message: 'Contact created.', customer });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1b. GET /api/customers/tags : List Distinct Labels for Active Tenant ──────
+router.get('/tags', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const tags = await listTenantTagCounts(new mongoose.Types.ObjectId(tenantId));
+    return res.status(200).json({ tags });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1c. POST /api/customers/bulk-tags : Bulk Add / Remove Labels ──────────────
+router.post('/bulk-tags', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify labels.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parse = BulkTagsSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: 'Provide at least one contact and valid tag list.' });
+  }
+
+  const cleanTags = normalizeTagsList(parse.data.tags);
+  if (cleanTags.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one valid label.' });
+  }
+
+  try {
+    const validIds = parse.data.customerIds
+      .filter(id => mongoose.Types.ObjectId.isValid(id))
+      .map(id => new mongoose.Types.ObjectId(id));
+
+    if (validIds.length === 0) {
+      return res.status(400).json({ error: 'No valid contact IDs provided.' });
+    }
+
+    const query: any = {
+      _id: { $in: validIds },
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true }
+    };
+    await applyAgentQueueScope(req, query);
+
+    const update =
+      parse.data.action === 'add'
+        ? { $addToSet: { tags: { $each: cleanTags } } }
+        : { $pullAll: { tags: cleanTags } };
+
+    const result = await Customer.updateMany(query, update);
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+
+    return res.status(200).json({
+      message: `${parse.data.action === 'add' ? 'Applied' : 'Removed'} labels on ${result.modifiedCount} contact(s).`,
+      matchedCount: result.matchedCount,
+      updatedCount: result.modifiedCount,
+      tags: cleanTags
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1d. POST /api/customers/bulk-action : Bulk Status / Opt-Out / Delete ──────
+router.post('/bulk-action', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify contacts.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parse = BulkActionSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: 'Invalid bulk action request.' });
+  }
+
+  if (parse.data.action === 'delete' && !['TENANT_ADMIN', 'SUPER_ADMIN'].includes(req.user!.role)) {
+    return res.status(403).json({ error: 'Only admins can bulk-delete contacts.' });
+  }
+
+  try {
+    const validIds = parse.data.customerIds
+      .filter(id => mongoose.Types.ObjectId.isValid(id))
+      .map(id => new mongoose.Types.ObjectId(id));
+
+    if (validIds.length === 0) {
+      return res.status(400).json({ error: 'No valid contact IDs provided.' });
+    }
+
+    const query: any = {
+      _id: { $in: validIds },
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true }
+    };
+    await applyAgentQueueScope(req, query);
+
+    if (parse.data.action === 'set_status') {
+      if (!parse.data.chatStatus) {
+        return res.status(400).json({ error: 'chatStatus is required for set_status.' });
+      }
+      const result = await Customer.updateMany(query, { $set: { chatStatus: parse.data.chatStatus } });
+      await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+      return res.status(200).json({ updatedCount: result.modifiedCount, message: `Updated status on ${result.modifiedCount} contact(s).` });
+    }
+
+    if (parse.data.action === 'set_opt_out') {
+      const optOut = Boolean(parse.data.optOut);
+      const result = await Customer.updateMany(query, { $set: { optOut } });
+      await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+      return res.status(200).json({
+        updatedCount: result.modifiedCount,
+        message: optOut ? `Marked ${result.modifiedCount} contact(s) as opted out.` : `Re-subscribed ${result.modifiedCount} contact(s).`
+      });
+    }
+
+    const now = new Date();
+    const targetDocs = await Customer.find(query).select('_id').lean();
+    const targetIds = targetDocs.map(d => d._id);
+    if (targetIds.length === 0) {
+      return res.status(200).json({ updatedCount: 0, message: 'No contacts deleted.' });
+    }
+
+    const delResult = await Customer.updateMany(
+      { _id: { $in: targetIds }, tenantId: new mongoose.Types.ObjectId(tenantId) },
+      { $set: { isDeleted: true, deletedAt: now } }
+    );
+    await Message.updateMany(
+      { customerId: { $in: targetIds }, tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true } },
+      { $set: { isDeleted: true, deletedAt: now } }
+    );
+    await broadcastRealtimeEvent(tenantId, 'customer:deleted', { bulk: true });
+    return res.status(200).json({ updatedCount: delResult.modifiedCount, message: `Deleted ${delResult.modifiedCount} contact(s).` });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -686,40 +958,36 @@ router.post('/import', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Batch import limit is 5,000 contacts per request.' });
     }
 
+    const batchDefaultTags = normalizeTagsList(req.body?.defaultTags ?? req.query.defaultTags);
+    const shouldVerifyWhatsApp = req.query.verifyWhatsApp === 'true' || req.body?.verifyWhatsApp === true;
+    const defaultChannel = shouldVerifyWhatsApp
+      ? (await Tenant.findById(tenantId))?.channels?.[0]
+      : undefined;
+
     let createdCount = 0;
     let updatedCount = 0;
     const errors: any[] = [];
 
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
-      let phone = (row.phone || row.Phone || row.mobile || row.Mobile || '').toString().trim();
-      if (!phone) {
-        errors.push({ row: i + 1, error: 'Missing phone number' });
+      const rawPhone = (row.phone || row.Phone || row.mobile || row.Mobile || '').toString();
+      const phone = normalizeE164Phone(rawPhone);
+      if (!phone || phone.length < 8) {
+        errors.push({ row: i + 1, error: 'Missing or invalid phone number' });
         continue;
-      }
-
-      // Normalize phone to E.164
-      phone = phone.replace(/[^0-9+]/g, '');
-      if (!phone.startsWith('+')) {
-        // Default to India +91 if 10 digits
-        if (phone.length === 10) phone = '+91' + phone;
-        else phone = '+' + phone;
       }
 
       const name = (row.name || row.Name || row.fullName || phone).toString().trim();
       const email = (row.email || row.Email || '').toString().trim();
-      const tags = row.tags ? (typeof row.tags === 'string' ? row.tags.split(';').map((t: string) => t.trim()) : row.tags) : [];
+      const rowTags = normalizeTagsList(row.tags ?? row.Tags);
+      const tags = Array.from(new Set([...rowTags, ...batchDefaultTags]));
 
       // Optional WhatsApp verification on import
-      if (req.query.verifyWhatsApp === 'true') {
-        const tenant = await Tenant.findById(tenantId);
-        const channel = tenant?.channels?.[0];
-        if (channel) {
-          const check = await checkWhatsAppNumberExists(phone, channel);
-          if (!check.isOnWhatsApp) {
-            errors.push({ row: i + 1, phone, error: `Recipient is not on WhatsApp: ${check.error}` });
-            continue;
-          }
+      if (shouldVerifyWhatsApp && defaultChannel) {
+        const check = await checkWhatsAppNumberExists(phone, defaultChannel);
+        if (!check.isOnWhatsApp) {
+          errors.push({ row: i + 1, phone, error: `Recipient is not on WhatsApp: ${check.error}` });
+          continue;
         }
       }
 
@@ -755,6 +1023,8 @@ router.post('/import', async (req: Request, res: Response) => {
       }
     }
 
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+
     return res.status(200).json({
       message: `Import processed. Created: ${createdCount}, Updated: ${updatedCount}, Errors: ${errors.length}`,
       createdCount,
@@ -779,6 +1049,13 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
     const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true } };
     if (req.query.leadStage) query.leadStage = req.query.leadStage;
     if (req.query.chatStatus) query.chatStatus = req.query.chatStatus;
+    if (req.query.tag && req.query.tag !== 'all') query.tags = req.query.tag;
+    if (req.query.optOutMode === 'active_only') query.optOut = { $ne: true };
+    if (req.query.optOutMode === 'opted_out') query.optOut = true;
+    if (req.query.search) {
+      const searchRegex = new RegExp(String(req.query.search), 'i');
+      query.$or = [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }];
+    }
 
     const customers = await Customer.find(query).sort({ createdAt: -1 }).lean();
 
@@ -787,8 +1064,7 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
       Name: c.name,
       Email: c.email || '',
       Status: c.chatStatus,
-      LeadStage: c.leadStage,
-      Tags: (c.tags || []).join('; '),
+      Labels: (c.tags || []).join('; '),
       OptOut: c.optOut ? 'YES' : 'NO',
       LastInteraction: c.lastInteraction ? new Date(c.lastInteraction).toISOString() : '',
       CreatedAt: new Date(c.createdAt).toISOString()
@@ -966,12 +1242,10 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
     return;
   }
 
-  const { tag } = req.body;
-  if (!tag || !tag.trim()) {
+  const cleanTag = normalizeTagName(String(req.body.tag || ''));
+  if (!cleanTag) {
     return res.status(400).json({ error: 'Tag is required.' });
   }
-
-  const cleanTag = tag.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
 
   try {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
@@ -1013,7 +1287,7 @@ router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
   }
 });
 
-// ── 14. GET /api/tenants/:slug/tags :  List All Distinct Tags for Tenant ──────
+// ── 14. Tenant Label Management (List, Rename, Retire across contacts) ───────
 router.get('/tenants/:slug/tags', async (req: Request, res: Response) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
@@ -1026,16 +1300,105 @@ router.get('/tenants/:slug/tags', async (req: Request, res: Response) => {
       });
     }
 
-    const tagsAgg = await Customer.aggregate([
-      { $match: { tenantId: tenant._id, isDeleted: { $ne: true } } },
-      { $unwind: '$tags' },
-      { $group: { _id: '$tags', count: { $sum: 1 } } },
-      { $sort: { count: -1 } }
-    ]);
+    const tags = await listTenantTagCounts(tenant._id as mongoose.Types.ObjectId);
+    return res.status(200).json({ tags });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
 
-    return res.status(200).json({
-      tags: tagsAgg.map(t => ({ name: t._id, count: t.count }))
-    });
+async function handleRenameTenantTag(req: Request, res: Response, tenantObjId: mongoose.Types.ObjectId) {
+  const oldTag = normalizeTagName(req.params.tag);
+  const newTag = normalizeTagName(String(req.body?.newName || ''));
+  if (!oldTag || !newTag) {
+    return res.status(400).json({ error: 'Valid existing label and newName are required.' });
+  }
+  if (oldTag === newTag) {
+    return res.status(200).json({ updatedCount: 0, oldTag, newTag });
+  }
+
+  const addRes = await Customer.updateMany(
+    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: oldTag },
+    { $addToSet: { tags: newTag } }
+  );
+  await Customer.updateMany(
+    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: oldTag },
+    { $pull: { tags: oldTag } }
+  );
+
+  await broadcastRealtimeEvent(tenantObjId.toString(), 'customer:updated', { bulk: true });
+  return res.status(200).json({
+    message: `Renamed label "${oldTag}" to "${newTag}" on ${addRes.modifiedCount} contact(s).`,
+    updatedCount: addRes.modifiedCount,
+    oldTag,
+    newTag
+  });
+}
+
+async function handleDeleteTenantTag(req: Request, res: Response, tenantObjId: mongoose.Types.ObjectId) {
+  const targetTag = normalizeTagName(req.params.tag);
+  if (!targetTag) {
+    return res.status(400).json({ error: 'Valid label name is required.' });
+  }
+
+  const result = await Customer.updateMany(
+    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: targetTag },
+    { $pull: { tags: targetTag } }
+  );
+  await broadcastRealtimeEvent(tenantObjId.toString(), 'customer:updated', { bulk: true });
+  return res.status(200).json({
+    message: `Removed label "${targetTag}" from ${result.modifiedCount} contact(s).`,
+    updatedCount: result.modifiedCount
+  });
+}
+
+router.patch('/tags/:tag', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    return await handleRenameTenantTag(req, res, new mongoose.Types.ObjectId(tenantId));
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/tags/:tag', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    return await handleDeleteTenantTag(req, res, new mongoose.Types.ObjectId(tenantId));
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/tenants/:slug/tags/:tag', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied', code: 'TENANT_ACCESS_DENIED' });
+    }
+    return await handleRenameTenantTag(req, res, tenant._id as mongoose.Types.ObjectId);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/tenants/:slug/tags/:tag', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied', code: 'TENANT_ACCESS_DENIED' });
+    }
+    return await handleDeleteTenantTag(req, res, tenant._id as mongoose.Types.ObjectId);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1155,8 +1518,12 @@ router.delete('/tenants/:slug/snippets/:id', async (req: Request, res: Response)
   }
 });
 
-// ── 18. POST /api/customers/segment-query :  Multi-Criteria Segmentation Hub ──
-router.post('/segment-query', async (req: Request, res: Response) => {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ── 18. POST /api/customers/contacts-query (+ /segment-query alias) ────────────
+async function handleContactsQuery(req: Request, res: Response) {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1167,9 +1534,14 @@ router.post('/segment-query', async (req: Request, res: Response) => {
     stages,
     statuses,
     tags,
+    tagMatch = 'any',
     sessionWindow,
     slaBreachedOnly,
-    inactiveDays
+    inactiveDays,
+    optOutMode = 'all',
+    search,
+    page = 1,
+    limit = 50
   } = req.body;
 
   try {
@@ -1177,32 +1549,9 @@ router.post('/segment-query', async (req: Request, res: Response) => {
       tenantId: new mongoose.Types.ObjectId(tenantId),
       isDeleted: { $ne: true }
     };
+    const andClauses: any[] = [];
 
-    // Queue-Scoped Agent Isolation
-    if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
-      const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
-      if (dbUser?.assignedQueues) {
-        req.user.assignedQueues = dbUser.assignedQueues;
-      }
-    }
-
-    const rawQueue = req.body.queues || req.body.chatQueue;
-    if (req.user?.role === 'AGENT' && req.user.assignedQueues && req.user.assignedQueues.length > 0) {
-      const allowedQueues = req.user.assignedQueues;
-      if (rawQueue && rawQueue !== 'all') {
-        const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
-        const matched = requested.filter(q => allowedQueues.includes(q));
-        query.chatQueue = { $in: matched };
-      } else {
-        query.chatQueue = { $in: allowedQueues };
-      }
-    } else if (rawQueue && rawQueue !== 'all') {
-      if (Array.isArray(rawQueue)) {
-        query.chatQueue = { $in: rawQueue.map(String) };
-      } else {
-        query.chatQueue = rawQueue;
-      }
-    }
+    await applyAgentQueueScope(req, query, req.body.queues || req.body.chatQueue);
 
     if (Array.isArray(stages) && stages.length > 0 && !stages.includes('all')) {
       query.leadStage = { $in: stages };
@@ -1213,22 +1562,29 @@ router.post('/segment-query', async (req: Request, res: Response) => {
     }
 
     if (Array.isArray(tags) && tags.length > 0) {
-      query.tags = { $in: tags };
+      query.tags = tagMatch === 'all' ? { $all: tags } : { $in: tags };
     }
 
     if (slaBreachedOnly === true) {
       query.slaBreached = true;
     }
 
+    if (optOutMode === 'active_only') {
+      query.optOut = { $ne: true };
+    } else if (optOutMode === 'opted_out') {
+      query.optOut = true;
+    }
+
     const now = new Date();
     if (sessionWindow === 'active') {
-      // Received message in the past 24 hours
       query.lastMessageReceivedAt = { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) };
     } else if (sessionWindow === 'expired') {
-      query.$or = [
-        { lastMessageReceivedAt: { $lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
-        { lastMessageReceivedAt: { $exists: false } }
-      ];
+      andClauses.push({
+        $or: [
+          { lastMessageReceivedAt: { $lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
+          { lastMessageReceivedAt: { $exists: false } }
+        ]
+      });
     }
 
     if (inactiveDays && Number(inactiveDays) > 0) {
@@ -1236,23 +1592,47 @@ router.post('/segment-query', async (req: Request, res: Response) => {
       query.lastInteraction = { $lt: threshold };
     }
 
-    const customers = await Customer.find(query)
-      .sort({ lastInteraction: -1 })
-      .limit(500)
-      .lean();
+    if (typeof search === 'string' && search.trim()) {
+      const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
+      andClauses.push({
+        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+      });
+    }
 
-    const totalCount = await Customer.countDocuments(query);
+    if (andClauses.length > 0) {
+      query.$and = andClauses;
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 500);
+    const skip = (safePage - 1) * safeLimit;
+
+    const [customers, totalCount] = await Promise.all([
+      Customer.find(query)
+        .sort({ lastInteraction: -1 })
+        .skip(skip)
+        .limit(safeLimit)
+        .lean(),
+      Customer.countDocuments(query)
+    ]);
+
     const estimatedCost = totalCount * 0.85;
 
     return res.status(200).json({
       customers,
       totalCount,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(totalCount / safeLimit)),
       estimatedCostINR: estimatedCost,
       estimatedCostFormatted: `INR ${estimatedCost.toFixed(2)}`
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
-});
+}
+
+router.post('/contacts-query', handleContactsQuery);
+router.post('/segment-query', handleContactsQuery);
 
 export default router;

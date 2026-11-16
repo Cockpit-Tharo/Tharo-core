@@ -19,6 +19,7 @@ const CreateCampaignSchema = z.object({
   templateParams: z.array(z.string()).default([]),
   channelPhoneNumberId: z.string().optional(),
   segmentFilters: z.object({
+    customerIds: z.array(z.string()).optional(),
     tags: z.array(z.string()).optional(),
     leadStages: z.array(z.string()).optional(),
     chatStatus: z.array(z.string()).optional(),
@@ -38,6 +39,7 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
   const schema = z.object({
     tenantId: z.string(),
     segmentFilters: z.object({
+      customerIds: z.array(z.string()).optional(),
       tags: z.array(z.string()).optional(),
       leadStages: z.array(z.string()).optional(),
       chatStatus: z.array(z.string()).optional(),

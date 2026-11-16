@@ -105,12 +105,12 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         },
         {
           number: 2,
-          title: 'Filter Cohort in Segments',
-          tab: 'segments' as TabType,
-          tabLabel: 'Segments Hub',
-          description: 'Isolate target patients by tags (e.g. #recall-due), lead stage, or 24h active window.',
+          title: 'Label & Filter Contacts',
+          tab: 'contacts' as TabType,
+          tabLabel: 'Contacts',
+          description: 'Isolate target contacts by labels (e.g. recall-due, vip), inactivity days, or 24h active window.',
           status: 'ready',
-          statusText: '428 Audience Contacts Ready',
+          statusText: 'WhatsApp Contacts Ready',
         },
         {
           number: 3,
@@ -328,7 +328,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                 Launch Weekend Privilege Batch
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                428 VIP contacts selected in Segments. Template approved. Estimated spend: ₹287.30.
+                Target labeled VIP contacts in Contacts with approved Meta templates.
               </p>
             </div>
 
