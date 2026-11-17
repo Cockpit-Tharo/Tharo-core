@@ -2340,6 +2340,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 91. Right Split Inspector & Apple HIG Swipe-to-Dismiss Bottom Sheets for Salon Inventory
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Unified Split Inspector (`lg+`) & Mobile Bottom Sheet Container (`SalonInventoryView.tsx`)**:
+    * Added `InventoryPanelContainer` (`INSPECTOR_SPRING`, `useDragControls`, `AnimatePresence`) so all 8 Salon Inventory workflows — **Product Workspace**, **Add / Edit Product**, **Stock Adjustment**, **Batch & Low-Stock Limit**, **Bulk Threshold / Restock Settings**, **Bulk Delete Confirmation**, **Channels & Categories Settings**, and **Add Category & Assign Products** — render inside the un-blurred right-hand Regular Liquid Glass split inspector (`w-[356px] xl:w-[404px]`, `max-h-[calc(100dvh-14.25rem)]`, `.scrollbar-none`) on desktop (`lg+`) and as an Apple HIG edge-to-edge swipe-to-dismiss bottom sheet with grabber handle on `< lg`.
+    * Updated the `document.body` / hub scroll lock to activate strictly below `1024px` (`!isDesktopLg`) so desktop users can freely scroll and interact with the catalog while any inspector panel is open.
+    * Added active card highlight, responsive grid reflow (`md:grid-cols-2 xl:grid-cols-3` when inspector is open), compact `+ Add Product` trigger when inspector is open, single-column inspector form grids, `.scrollbar-none` inner bodies, toggle-to-close on panel triggers, and replaced `window.prompt()` inside category `<select>` with the inline `Add Category` panel.
+    * Upgraded mobile `Alerts` & `Tools` (`sm:hidden`) sheets to matching `bg-black/25 backdrop-blur-[2px]` + `rounded-t-[24px]` safe-area sheet chrome, and enabled `.scrollbar-none` for `'inventory'` in `SalonHubView.tsx`.
+  * **Verification**:
+    * `tsc --noEmit` passed with `0` errors; `npx next build --webpack` compiled cleanly in 24.7s across all 6 routes.
+* **Why it was added**:
+  * User requested applying the exact non-blocking right-side Split Inspector + Apple HIG mobile bottom sheet pattern from Salon Schedule and Salon Clients to Salon Inventory.
+* **Decision Rationale**:
+  * Harmonizing all 8 inventory panels around a single `InventoryPanelContainer` eliminates all `fixed inset-0 bg-slate-900/60` blocking modals, prevents stacked overlays, preserves multi-step flow context (such as jumping from Product Form / Channel Settings to Add Category), and keeps mobile ergonomics touch-friendly.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -2,7 +2,14 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, LayoutGroup } from 'framer-motion';
+import { AnimatePresence, motion, LayoutGroup, MotionConfig, useDragControls } from 'framer-motion';
+
+const INSPECTOR_SPRING = {
+  type: 'spring',
+  stiffness: 420,
+  damping: 36,
+  mass: 0.85,
+} as const;
 import {
   Package,
   Search,
@@ -344,6 +351,125 @@ const getStockVisualState = (stockLevel: number, lowStockThreshold: number) => {
       'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/60 font-semibold',
     barCls: 'bg-teal-600 dark:bg-teal-500'
   };
+};
+
+interface InventoryPanelContainerProps {
+  isOpen: boolean;
+  panelKey: string | null;
+  isDesktopLg: boolean;
+  isMounted: boolean;
+  fontClass: string;
+  fontFamily: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}
+
+const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
+  isOpen,
+  panelKey,
+  isDesktopLg,
+  isMounted,
+  fontClass,
+  fontFamily,
+  onClose,
+  children,
+}) => {
+  const dragControls = useDragControls();
+
+  if (isDesktopLg) {
+    return (
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.aside
+            key="salon-inventory-right-inspector"
+            aria-label="Inventory Inspector Panel"
+            initial={{ width: 0, opacity: 0, marginLeft: 0 }}
+            animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
+            exit={{ width: 0, opacity: 0, marginLeft: 0 }}
+            transition={INSPECTOR_SPRING}
+            className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-30"
+          >
+            <motion.div
+              initial={{ x: 28, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 28, opacity: 0 }}
+              transition={INSPECTOR_SPRING}
+              className="w-[356px] xl:w-[404px] max-h-[calc(100dvh-14.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={panelKey || 'empty'}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14 }}
+                  className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-14.25rem)] overflow-hidden"
+                >
+                  {children}
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    );
+  }
+
+  if (!isMounted || typeof document === 'undefined') return null;
+  const portalTarget = document.getElementById('tharo-bento-viewport') || document.body;
+
+  return createPortal(
+    <div
+      className={`contents ${fontClass}`}
+      style={{ '--salon-custom-font': fontFamily, fontFamily } as React.CSSProperties}
+    >
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            key="salon-inventory-mobile-sheet"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={onClose}
+            className="fixed inset-0 z-[100] lg:hidden bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0"
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={INSPECTOR_SPRING}
+              drag="y"
+              dragControls={dragControls}
+              dragListener={false}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.45 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 90 || info.velocity.y > 500) {
+                  onClose();
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            >
+              {/* Apple HIG Sheet Grabber */}
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
+                aria-hidden="true"
+              >
+                <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
+              </div>
+              <div className="flex flex-col flex-1 min-h-0 max-h-[calc(86dvh-1.75rem)] overflow-hidden">
+                {children}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>,
+    portalTarget
+  );
 };
 
 export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
@@ -956,10 +1082,23 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkSearchQuery, setBulkSearchQuery] = useState<string>('');
 
-  // SSR-Safe Portal Mount & Body Scroll Lock
+  // SSR-Safe Portal Mount, Responsive Breakpoint & Mobile Body Scroll Lock
   const [isMounted, setIsMounted] = useState<boolean>(false);
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(true);
+
   useEffect(() => {
-    setIsMounted(true);
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const syncBreakpoint = () => setIsDesktopLg(mq.matches);
+    const id = window.requestAnimationFrame(() => {
+      setIsMounted(true);
+      syncBreakpoint();
+    });
+    mq.addEventListener('change', syncBreakpoint);
+    return () => {
+      window.cancelAnimationFrame(id);
+      mq.removeEventListener('change', syncBreakpoint);
+    };
   }, []);
 
   const isAnyModalActive = Boolean(
@@ -973,9 +1112,40 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     isAddCategoryModalOpen
   );
 
+  const activeInspectorKey = isAddCategoryModalOpen
+    ? 'add-category'
+    : isCategorySettingsModalOpen
+      ? 'category-settings'
+      : isBulkDeleteModalOpen
+        ? 'bulk-delete'
+        : isBulkThresholdModalOpen
+          ? 'bulk-threshold'
+          : batchModalProduct
+            ? `batch-${batchModalProduct._id}`
+            : isAdjustModalOpen && adjustTargetProduct
+              ? `adjust-${adjustTargetProduct._id}`
+              : isProductModalOpen
+                ? `product-${editingProduct?._id || 'new'}`
+                : inspectProduct
+                  ? `inspect-${inspectProduct._id}`
+                  : null;
+
+  const closeAllInventoryPanels = useCallback(() => {
+    setInspectProduct(null);
+    setIsProductModalOpen(false);
+    setIsAdjustModalOpen(false);
+    setBatchModalProduct(null);
+    setIsBulkThresholdModalOpen(false);
+    setIsBulkDeleteModalOpen(false);
+    setIsCategorySettingsModalOpen(false);
+    setIsAddCategoryModalOpen(false);
+    setIsBatchMoreOpen(false);
+  }, []);
+
   useEffect(() => {
     if (!isMounted || typeof document === 'undefined') return;
-    if (isAnyModalActive) {
+    // Only lock page scroll on compact/mobile viewports where sheet overlays the screen
+    if (isAnyModalActive && !isDesktopLg) {
       const bento = document.getElementById('tharo-bento-viewport');
       const hubScroll = bento?.querySelector('.overflow-y-auto') as HTMLElement | null;
       const originalBodyOverflow = document.body.style.overflow;
@@ -992,7 +1162,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         }
       };
     }
-  }, [isAnyModalActive, isMounted]);
+  }, [isAnyModalActive, isMounted, isDesktopLg]);
 
   const renderPortal = (children: React.ReactNode) => {
     if (!isMounted || typeof document === 'undefined') return null;
@@ -1171,6 +1341,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
   const handleOpenCategorySettings = () => {
     setIsHeaderMenuOpen(false);
+    if (isCategorySettingsModalOpen && !isAddCategoryModalOpen) {
+      closeAllInventoryPanels();
+      playInventorySound('close', isSoundEnabled);
+      return;
+    }
+    closeAllInventoryPanels();
     setChannelForm({
       retailLabel: channelSettings.retailLabel || 'Retail',
       backbarLabel: channelSettings.backbarLabel || 'Backbar',
@@ -1517,6 +1693,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
   const handleOpenInspector = (product: SalonProduct, defaultTab: 'overview' | 'history' = 'overview') => {
     setOpenRowMenuId(null);
+    if (inspectProduct?._id === product._id && activeInspectorKey === `inspect-${product._id}`) {
+      closeAllInventoryPanels();
+      playInventorySound('close', isSoundEnabled);
+      return;
+    }
+    closeAllInventoryPanels();
     setInspectProduct(product);
     setInspectTab(defaultTab);
     playInventorySound('open', isSoundEnabled);
@@ -1525,9 +1707,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
-  // Open Create Modal
+  // Open Create Modal (toggle-to-close)
   const handleOpenCreateModal = () => {
     setIsHeaderMenuOpen(false);
+    if (isProductModalOpen && !editingProduct) {
+      closeAllInventoryPanels();
+      playInventorySound('close', isSoundEnabled);
+      return;
+    }
+    closeAllInventoryPanels();
     setEditingProduct(null);
     setProductForm({
       name: '',
@@ -1556,6 +1744,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const handleOpenEditModal = (product: SalonProduct, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setOpenRowMenuId(null);
+    closeAllInventoryPanels();
     setEditingProduct(product);
     setProductForm({
       name: product.name,
@@ -1822,6 +2011,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   // Quick Restock Batch & Threshold Adjustment Modal Handlers
   const handleOpenBatchModal = (product: SalonProduct, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (batchModalProduct?._id === product._id) {
+      closeAllInventoryPanels();
+      playInventorySound('close', isSoundEnabled);
+      return;
+    }
+    closeAllInventoryPanels();
     setBatchModalProduct(product);
     setBatchModalQty(product.autoRestockQuantity || 5);
     setBatchModalThreshold(product.lowStockThreshold ?? 4);
@@ -1936,8 +2131,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     e?.stopPropagation();
     setOpenRowMenuId(null);
     setIsHeaderMenuOpen(false);
-    setAdjustSearchQuery('');
     const target = product || products[0] || null;
+    if (isAdjustModalOpen && adjustTargetProduct?._id === target?._id) {
+      closeAllInventoryPanels();
+      playInventorySound('close', isSoundEnabled);
+      return;
+    }
+    closeAllInventoryPanels();
+    setAdjustSearchQuery('');
     setAdjustTargetProduct(target);
     setAdjustMode('add');
     const defaultBatch = target?.autoRestockQuantity || 5;
@@ -2096,6 +2297,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className={`space-y-3.5 sm:space-y-4 pb-24 md:pb-4 animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
       style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
@@ -2126,6 +2328,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           </button>
         </div>
       )}
+
+      {/* Split Layout Shell (Left Workspace + Right Desktop Inspector) */}
+      <div className="flex items-start min-w-0">
+      <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4">
 
       {/* ── CLEAN COMMAND BAR (Responsive Desktop + Thumb-Friendly Mobile) ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-3 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
@@ -2723,6 +2929,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         disabled={products.length === 0}
                         onClick={() => {
                           setIsHeaderMenuOpen(false);
+                          closeAllInventoryPanels();
                           setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                           setIsBulkThresholdModalOpen(true);
                         }}
@@ -2781,15 +2988,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </div>
             </div>
 
-            {/* Primary CTA */}
+            {/* Primary CTA (Toggle-to-close + compacts when desktop inspector is open) */}
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="h-9 px-3.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 active:scale-95"
-              title="Add New Product SKU"
+              className={`h-9 px-3.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 active:scale-95 ${
+                isProductModalOpen && !editingProduct ? 'ring-2 ring-teal-500/35' : ''
+              }`}
+              title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
             >
               <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 pointer-events-none" />
-              <span>Add Product</span>
+              <span className={isAnyModalActive ? 'hidden xl:inline' : 'inline'}>Add Product</span>
             </button>
           </div>
         </div>
@@ -3392,6 +3601,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      closeAllInventoryPanels();
                       setBulkModalTab('threshold');
                       setBulkThresholdScope('selected');
                       setIsBulkThresholdModalOpen(true);
@@ -3403,6 +3613,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      closeAllInventoryPanels();
                       setBulkModalTab('batch');
                       setBulkThresholdScope('selected');
                       setIsBulkThresholdModalOpen(true);
@@ -3958,6 +4169,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         disabled={products.length === 0}
                         onClick={() => {
                           setIsHeaderMenuOpen(false);
+                          closeAllInventoryPanels();
                           setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                           setIsBulkThresholdModalOpen(true);
                         }}
@@ -3989,18 +4201,23 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
           ) : (
             /* ── DESKTOP GRID CARDS VIEW (md+) ── */
-            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            <div className={`hidden md:grid gap-3.5 ${isAnyModalActive ? 'md:grid-cols-2 xl:grid-cols-3' : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}>
               {filteredProducts.map((p) => {
                 const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
                 const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
                 const stockPercentage =
                   p.stockLevel === 0 ? 100 : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
+                const isInspectorMatch = inspectProduct?._id === p._id && isAnyModalActive;
 
                 return (
                   <div
                     key={p._id}
                     onClick={() => handleOpenInspector(p, 'overview')}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-400/60 transition flex flex-col justify-between cursor-pointer space-y-3"
+                    className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${
+                      isInspectorMatch
+                        ? 'border-teal-600/80 ring-1 ring-teal-600/20'
+                        : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-400/60'
+                    }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1.5 mb-2 flex-wrap">
@@ -4145,11 +4362,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             setIsAlertsOpen(false);
             playInventorySound('close', isSoundEnabled);
           }}
-          className="sm:hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end animate-in fade-in duration-200"
+          className="sm:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] rounded-t-3xl bg-white dark:bg-[#0f172a] border-t border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom duration-200"
+            className="w-full max-h-[85vh] rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom duration-200 pb-[env(safe-area-inset-bottom)]"
           >
             <div className="flex justify-center pt-2.5 pb-1 bg-slate-50 dark:bg-slate-900">
               <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
@@ -4342,11 +4559,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             setIsHeaderMenuOpen(false);
             playInventorySound('close', isSoundEnabled);
           }}
-          className="sm:hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end animate-in fade-in duration-200"
+          className="sm:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-white dark:bg-[#0f172a] border-t border-slate-200 dark:border-slate-800 shadow-2xl p-3 pb-8 text-xs space-y-1 animate-in slide-in-from-bottom duration-200"
+            className="w-full rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl p-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-xs space-y-1 animate-in slide-in-from-bottom duration-200"
           >
             <div className="flex justify-center pt-1 pb-3">
               <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
@@ -4372,6 +4589,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               disabled={products.length === 0}
               onClick={() => {
                 setIsHeaderMenuOpen(false);
+                closeAllInventoryPanels();
                 setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                 setIsBulkThresholdModalOpen(true);
               }}
@@ -4444,8 +4662,24 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </div>
       )}
 
-      {/* ── UNIFIED PRODUCT WORKSPACE SHEET / MODAL (Desktop Center / Mobile Bottom Sheet) ── */}
-      {inspectProduct && (() => {
+      {/* Close Left Main Workspace Container */}
+      </div>
+
+      {/* ── RIGHT DESKTOP SPLIT INSPECTOR (lg+) / APPLE HIG BOTTOM SHEET (< lg) ── */}
+      <InventoryPanelContainer
+        isOpen={isAnyModalActive}
+        panelKey={activeInspectorKey}
+        isDesktopLg={isDesktopLg}
+        isMounted={isMounted}
+        fontClass={activeFontClass}
+        fontFamily={activeFontFamily}
+        onClose={() => {
+          closeAllInventoryPanels();
+          playInventorySound('close', isSoundEnabled);
+        }}
+      >
+      {/* ── UNIFIED PRODUCT WORKSPACE SHEET / INSPECTOR ── */}
+      {activeInspectorKey?.startsWith('inspect-') && inspectProduct && (() => {
         const inspectStockState = getStockVisualState(
           inspectProduct.stockLevel,
           inspectProduct.lowStockThreshold
@@ -4456,20 +4690,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             ? 100
             : Math.min(100, Math.round((inspectProduct.stockLevel / inspectBarMax) * 100));
 
-        return renderPortal(
-          <div
-            onClick={() => {
-              setInspectProduct(null);
-              playInventorySound('close', isSoundEnabled);
-            }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative w-full sm:max-w-2xl md:max-w-3xl max-h-[calc(100%-1.5rem)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-            >
+        return (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
               {/* Header */}
-              <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2 sm:gap-3 shrink-0 bg-white dark:bg-[#0f172a]">
+              <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2.5 shrink-0">
                 <div className="min-w-0 space-y-0.5 sm:space-y-1">
                   <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
                     <span className="font-mono text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
@@ -4538,13 +4762,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </div>
 
               {/* Body */}
-              <div className={`p-3 sm:p-5 flex-1 space-y-2 sm:space-y-3 pb-8 sm:pb-5 ${inspectTab === 'history' ? 'overflow-y-auto max-h-[calc(80vh-140px)]' : 'overflow-y-auto sm:overflow-hidden'}`}>
+              <div className="p-3.5 sm:p-4 flex-1 space-y-3 overflow-y-auto overscroll-contain scrollbar-none">
                 {inspectTab === 'overview' ? (
                   <>
-                    {/* Top Row: Live Stock Control (Left 7 cols) & Financials (Right 5 cols) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3">
-                      {/* Left: Live Stock Control */}
-                      <div className="sm:col-span-7 p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-1.5 sm:gap-2.5">
+                    {/* Top Metrics Stack (Clean single-column inside split inspector) */}
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {/* Live Stock Control */}
+                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between gap-2">
                         <div className="flex items-center justify-between gap-2 sm:gap-3">
                           <div>
                             <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
@@ -4608,7 +4832,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </div>
 
                       {/* Right: Pricing & Margin Breakdown */}
-                      <div className="sm:col-span-5 p-2 sm:p-3.5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between">
+                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between">
                         <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">
                           Financial Metrics
                         </span>
@@ -4709,7 +4933,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         </button>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {/* 1-Tap Restock Set Batch */}
                         <button
                           type="button"
@@ -4818,25 +5042,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </div>
                 )}
               </div>
-            </div>
           </div>
         );
       })()}
 
-      {/* ── ADD / EDIT PRODUCT MODAL (Bottom Sheet on Mobile, Centered Dialog on Desktop) ── */}
-      {isProductModalOpen && renderPortal(
-        <div
-          onClick={() => {
-            setIsProductModalOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-xl h-[min(calc(100%-1.5rem),720px)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-          >
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-[#0f172a]">
+      {/* ── ADD / EDIT PRODUCT INSPECTOR / SHEET ── */}
+      {activeInspectorKey?.startsWith('product-') && isProductModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center">
                   <Package className="w-4 h-4" />
@@ -4863,7 +5076,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
 
             <form onSubmit={handleSaveProduct} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Product Name *
@@ -4911,17 +5124,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     value={productForm.subCategory}
                     onChange={(e) => {
                       if (e.target.value === '__add_new__') {
-                        const customCat = window.prompt('Enter new category or department name:');
-                        if (customCat && customCat.trim()) {
-                          const trimmed = customCat.trim();
-                          if (!channelSettings.customCategories.includes(trimmed)) {
-                            setChannelSettings((prev) => ({
-                              ...prev,
-                              customCategories: [...prev.customCategories, trimmed]
-                            }));
-                          }
-                          setProductForm((prev) => ({ ...prev, subCategory: trimmed }));
-                        }
+                        handleOpenAddCategoryModal('');
                       } else {
                         setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
                       }
@@ -5288,12 +5491,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </button>
             </div>
           </form>
-          </div>
         </div>
       )}
 
-      {/* ── STOCK ADJUSTMENT MODAL (Bottom Sheet on Mobile + Monochrome Slate + Expense Link) ── */}
-      {isAdjustModalOpen && adjustTargetProduct && (() => {
+      {/* ── STOCK ADJUSTMENT INSPECTOR / SHEET ── */}
+      {activeInspectorKey?.startsWith('adjust-') && isAdjustModalOpen && adjustTargetProduct && (() => {
         const resultingStock =
           adjustMode === 'set'
             ? Math.max(0, adjustQuantity)
@@ -5305,19 +5507,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           adjustTargetProduct.lowStockThreshold
         );
 
-        return renderPortal(
-          <div
-            onClick={() => {
-              setIsAdjustModalOpen(false);
-              playInventorySound('close', isSoundEnabled);
-            }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative w-full sm:max-w-3xl md:max-w-4xl h-[min(calc(100%-1.5rem),720px)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-            >
-              <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-[#0f172a]">
+        return (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
                     <RotateCcw className="w-4 h-4" />
@@ -5342,9 +5534,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </div>
 
               <form onSubmit={handleSubmitStockAdjustment} className="flex-1 overflow-hidden flex flex-col min-h-0">
-                <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
-                {/* 2-Column Responsive Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
+                {/* Clean stacked sections inside Split Inspector */}
+                <div className="grid grid-cols-1 gap-3.5">
                   {/* Left Column: Product Selection & Setup */}
                   <div className="space-y-3.5">
                     {/* 1. Quick Barcode Scan / Search */}
@@ -5810,25 +6002,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </button>
               </div>
             </form>
-            </div>
           </div>
         );
       })()}
 
-      {/* ── QUICK BATCH LIMIT ADJUST MODAL (Direct 1-Tap Quantity Customization) ── */}
-      {batchModalProduct && renderPortal(
-        <div
-          onClick={() => {
-            setBatchModalProduct(null);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-lg rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[calc(100%-1.5rem)] flex flex-col animate-in zoom-in-95 duration-150"
-          >
-            <div className="p-5 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0 bg-white dark:bg-[#0f172a]">
+      {/* ── QUICK BATCH LIMIT ADJUST INSPECTOR / SHEET ── */}
+      {activeInspectorKey?.startsWith('batch-') && batchModalProduct && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Adjust Restock Batch & Low Stock Alert Limit
@@ -5849,7 +6030,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto flex-1">
+            <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
               {/* Mode: Auto Set vs Without Auto */}
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -6095,110 +6276,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
           </div>
         </div>
-      </div>
       )}
 
-      {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
-      {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
-        <div
-          className={`fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] ${activeFontClass}`}
-          style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
-        >
-          {/* Selected Count */}
-          <div className="flex items-center gap-1.5 pl-0.5 shrink-0">
-            <span className="px-2 py-0.5 rounded-lg text-xs font-bold font-mono bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-700">
-              {selectedProductIds.length}
-            </span>
-            <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-300">
-              selected
-            </span>
-          </div>
-
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-
-          {/* Action 1: Set Low Stock Limit */}
-          <button
-            type="button"
-            onClick={() => {
-              setBulkModalTab('threshold');
-              setBulkThresholdScope('selected');
-              setIsBatchMoreOpen(false);
-              setIsBulkThresholdModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
-            title="Set low stock alert limit for selected products"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span><span className="hidden sm:inline">Low Stock </span>Limit</span>
-          </button>
-
-          {/* Action 2: Set Restock Batch */}
-          <button
-            type="button"
-            onClick={() => {
-              setBulkModalTab('batch');
-              setBulkThresholdScope('selected');
-              setIsBatchMoreOpen(false);
-              setIsBulkThresholdModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
-            title="Set restock batch size for selected products"
-          >
-            <Boxes className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-            <span><span className="hidden sm:inline">Set </span>Restock</span>
-          </button>
-
-          {/* Action 3: Delete Selected Products */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsBulkDeleteModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 active:scale-95 transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
-            title="Delete selected products"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Delete</span>
-          </button>
-
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-
-          {/* Dismiss / Clear Selection */}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedProductIds([]);
-              playInventorySound('close', isSoundEnabled);
-            }}
-            className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shrink-0"
-            title="Clear selection"
-            aria-label="Clear selection"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>,
-        document.body
-      )}
-
-      {/* ── BULK PRODUCT SETTINGS MODAL (Low Stock Limit & Restock Batch) ── */}
-      {isBulkThresholdModalOpen && renderPortal(
-        <div
-          onClick={() => {
-            setIsBulkThresholdModalOpen(false);
-            setIsBatchMoreOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-8 md:p-10 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md sm:max-w-lg rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[80vh] flex flex-col animate-in zoom-in-95 duration-150 my-auto"
-          >
+      {/* ── BULK PRODUCT SETTINGS INSPECTOR / SHEET ── */}
+      {activeInspectorKey === 'bulk-threshold' && isBulkThresholdModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header: Mode Switch Tabs (Left) + Close Button (Right) */}
-            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 shrink-0 bg-white dark:bg-[#0f172a] flex items-center justify-between gap-3">
+            <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 shrink-0 flex items-center justify-between gap-3">
               <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
                 <button
                   type="button"
@@ -6249,7 +6333,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
 
             {/* Body - Clean Proportional Layout */}
-            <div className="p-4 sm:p-5 space-y-3 flex-1 flex flex-col min-h-0 overflow-y-auto">
+            <div className="p-4 space-y-3 flex-1 flex flex-col min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
               {/* TAB 1: LOW STOCK LIMIT (Exact approved 2-row layout) */}
               {bulkModalTab === 'threshold' ? (
                 <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2 shrink-0">
@@ -6825,25 +6909,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </span>
               </button>
             </div>
-          </div>
         </div>
       )}
 
-      {/* ── BULK DELETE CONFIRMATION MODAL ── */}
-      {isBulkDeleteModalOpen && renderPortal(
-        <div
-          onClick={() => {
-            setIsBulkDeleteModalOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-md rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-          >
+      {/* ── BULK DELETE CONFIRMATION INSPECTOR / SHEET ── */}
+      {activeInspectorKey === 'bulk-delete' && isBulkDeleteModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#0f172a]">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
                   <Trash2 className="w-4 h-4" />
@@ -6910,25 +6983,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 <span>Delete {selectedProductIds.length} {selectedProductIds.length === 1 ? 'Product' : 'Products'}</span>
               </button>
             </div>
-          </div>
         </div>
       )}
 
-      {/* ── CHANNELS & CATEGORIES CUSTOMIZATION MODAL (Option C) ── */}
-      {isCategorySettingsModalOpen && renderPortal(
-        <div
-          onClick={() => {
-            setIsCategorySettingsModalOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-xl md:max-w-2xl max-h-[calc(100%-1.5rem)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-          >
+      {/* ── CHANNELS & CATEGORIES CUSTOMIZATION INSPECTOR / SHEET ── */}
+      {activeInspectorKey === 'category-settings' && isCategorySettingsModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-[#0f172a]">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
                   <Tag className="w-5 h-5" />
@@ -6956,7 +7018,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
             {/* Scrollable Form Body */}
             <form onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
+              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
                 {/* Section 1: Operational Channel Display Names */}
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
@@ -7132,25 +7194,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
-      {/* ── SMART ADD CATEGORY & PRODUCT ASSIGNMENT MODAL ── */}
-      {isAddCategoryModalOpen && renderPortal(
-        <div
-          onClick={() => {
-            setIsAddCategoryModalOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full sm:max-w-xl md:max-w-2xl max-h-[calc(100%-1.5rem)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-          >
+      {/* ── SMART ADD CATEGORY & PRODUCT ASSIGNMENT INSPECTOR / SHEET ── */}
+      {activeInspectorKey === 'add-category' && isAddCategoryModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-[#0f172a]">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center text-[#008069] dark:text-emerald-400 shrink-0">
                   <Sparkles className="w-5 h-5" />
@@ -7178,7 +7229,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
             {/* Modal Body */}
             <form onSubmit={handleCreateCategoryWithProducts} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
                 {/* 1. Category Name Input & Suggestions */}
                 <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
@@ -7464,10 +7515,100 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
+      </InventoryPanelContainer>
+      </div>
+
+      {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
+      {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
+        <div
+          className={`fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] ${activeFontClass}`}
+          style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+        >
+          {/* Selected Count */}
+          <div className="flex items-center gap-1.5 pl-0.5 shrink-0">
+            <span className="px-2 py-0.5 rounded-lg text-xs font-bold font-mono bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-700">
+              {selectedProductIds.length}
+            </span>
+            <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-300">
+              selected
+            </span>
+          </div>
+
+          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+          {/* Action 1: Set Low Stock Limit */}
+          <button
+            type="button"
+            onClick={() => {
+              closeAllInventoryPanels();
+              setBulkModalTab('threshold');
+              setBulkThresholdScope('selected');
+              setIsBatchMoreOpen(false);
+              setIsBulkThresholdModalOpen(true);
+              playInventorySound('open', isSoundEnabled);
+            }}
+            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
+            title="Set low stock alert limit for selected products"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span><span className="hidden sm:inline">Low Stock </span>Limit</span>
+          </button>
+
+          {/* Action 2: Set Restock Batch */}
+          <button
+            type="button"
+            onClick={() => {
+              closeAllInventoryPanels();
+              setBulkModalTab('batch');
+              setBulkThresholdScope('selected');
+              setIsBatchMoreOpen(false);
+              setIsBulkThresholdModalOpen(true);
+              playInventorySound('open', isSoundEnabled);
+            }}
+            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
+            title="Set restock batch size for selected products"
+          >
+            <Boxes className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+            <span><span className="hidden sm:inline">Set </span>Restock</span>
+          </button>
+
+          {/* Action 3: Delete Selected Products */}
+          <button
+            type="button"
+            onClick={() => {
+              closeAllInventoryPanels();
+              setIsBulkDeleteModalOpen(true);
+              playInventorySound('open', isSoundEnabled);
+            }}
+            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 active:scale-95 transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
+            title="Delete selected products"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Delete</span>
+          </button>
+
+          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+          {/* Dismiss / Clear Selection */}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedProductIds([]);
+              playInventorySound('close', isSoundEnabled);
+            }}
+            className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shrink-0"
+            title="Clear selection"
+            aria-label="Clear selection"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>,
+        document.body
+      )}
     </div>
+    </MotionConfig>
   );
 };
 

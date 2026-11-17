@@ -802,7 +802,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       </header>
 
       {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
-      <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 ${currentSubTab === 'schedule' || currentSubTab === 'clients' ? 'scrollbar-none' : ''}`}>
+      <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 ${currentSubTab === 'schedule' || currentSubTab === 'clients' || currentSubTab === 'inventory' ? 'scrollbar-none' : ''}`}>
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
