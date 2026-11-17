@@ -2352,7 +2352,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **What was changed**:
   * **Preserved Full Backup of Previous Centered Popup Modals**:
     * Created git backup tag `backup-salon-centered-modals-20261117` pointing to commit `f09c74c`.
-    * Added archival reference snapshot [BACKUP_CENTERED_MODALS.md](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/salon/schedule/BACKUP_CENTERED_MODALS.md) containing the complete legacy centered modal JSX for instant restoration.
+    * Created git backup tag `backup-salon-centered-modals-20261117` pointing to commit `f09c74c` for instant restoration of the previous centered modals (`git checkout backup-salon-centered-modals-20261117 -- web/src/components/salon/schedule/SalonScheduleView.tsx`).
   * **Desktop Right-Side Split Inspector Drawer (`SalonScheduleView.tsx`)**:
     * Replaced all 4 full-screen dark-dimmed centered modals (**Book Appointment**, **Appointment Details**, **Working Days & Holidays**, **Send Booking Link**) on `md+` screens with a sticky right-hand split inspector (`w-[340px] lg:w-[388px]`, `sticky top-3`) aligned opposite the left Operations sidebar and below the top Header/Notification Center bar.
     * Left calendar/table workspace remains 100% sharp, un-blurred, un-dimmed, and live-interactive (`flex-1 min-w-0`), smoothly resizing alongside the inspector via Framer Motion (`INSPECTOR_SPRING`, `AnimatePresence`, and `<MotionConfig reducedMotion="user">`), with `Escape` key dismissal and single-panel focus (no stacked overlays).
