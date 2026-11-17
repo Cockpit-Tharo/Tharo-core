@@ -1,12 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  DentalToothRecord, 
-  ToothSurfaceState, 
-  ToothClinicalCondition 
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
+import {
+  DentalToothRecord,
+  ToothSurfaceState,
+  ToothClinicalCondition,
+  DentalService,
+  DentalClinicalMedia,
+  DentalTreatmentPlan,
+  DentalTreatmentPhaseStatus
 } from '@/types/dental';
-import { 
+import { useBranch } from '@/context/BranchContext';
+import { apiClient } from '@/lib/api';
+import {
   Stethoscope,
   Info,
   ChevronDown,
@@ -15,7 +22,17 @@ import {
   ZoomIn,
   X,
   RotateCcw,
-  Sparkles
+  Sparkles,
+  Image as ImageIcon,
+  Maximize2,
+  Send,
+  Receipt,
+  CheckCircle2,
+  AlertCircle,
+  Trash2,
+  Plus,
+  ExternalLink,
+  CalendarDays
 } from 'lucide-react';
 
 export interface OdontogramPatient {
@@ -28,12 +45,39 @@ export interface OdontogramPatient {
 interface FdiOdontogramInteractiveProps {
   records: Record<number, DentalToothRecord>;
   onUpdateTooth: (toothNumber: number, data: Partial<DentalToothRecord>) => Promise<void> | void;
-  onAddToTreatmentTray?: (procedure: { code: string; description: string; toothNumbers: number[]; price: number }) => void;
+  onAddToTreatmentTray?: (procedure: {
+    code: string;
+    description: string;
+    toothNumbers: number[];
+    price: number;
+  }) => void;
   readOnly?: boolean;
   activePatient?: OdontogramPatient;
   queuedPatients?: OdontogramPatient[];
   onSelectPatient?: (patient: OdontogramPatient) => void;
+  branchId?: string;
+  services?: DentalService[];
+  treatmentPlans?: DentalTreatmentPlan[];
+  onRefreshTreatmentPlans?: () => Promise<void> | void;
+  onConvertedToInvoice?: (invoice: any) => void;
+  onSchedulePlanVisit?: (payload: {
+    customerId: string;
+    patientName: string;
+    patientPhone: string;
+    serviceName: string;
+    toothNumbers?: number[];
+    doctorName?: string;
+  }) => void;
 }
+
+const SHEET_SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.85 };
+
+const PHASE_STEPS: Array<{ id: DentalTreatmentPhaseStatus; label: string }> = [
+  { id: 'proposed', label: 'Proposed' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'completed', label: 'Completed' }
+];
 
 export const getToothFdiName = (toothNum: number): string => {
   const names: Record<number, string> = {
@@ -138,18 +182,145 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
   readOnly = false,
   activePatient,
   queuedPatients = [],
-  onSelectPatient
+  onSelectPatient,
+  branchId: propBranchId,
+  services: propServices,
+  treatmentPlans: propTreatmentPlans,
+  onRefreshTreatmentPlans,
+  onConvertedToInvoice,
+  onSchedulePlanVisit
 }) => {
+  const { selectedBranchId, currentBranch } = useBranch();
+  const activeBranchId = propBranchId || selectedBranchId || currentBranch?.id || 'branch_calicut';
+
   const [archMode, setArchMode] = useState<'permanent' | 'pediatric'>('permanent');
   const [selectedTooth, setSelectedTooth] = useState<number | null>(36);
   const [mobileArchTab, setMobileArchTab] = useState<'upper' | 'lower'>('lower');
-  const [mobileViewMode, setMobileViewMode] = useState<'spacious' | 'compact'>('spacious'); // spacious: 4-in-a-row; compact: 8-in-a-row
+  const [mobileViewMode, setMobileViewMode] = useState<'spacious' | 'compact'>('spacious');
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
   const [activeSurfaceMode, setActiveSurfaceMode] = useState<ToothSurfaceState>('caries');
   const [editingNotes, setEditingNotes] = useState<string>('');
   const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
   const [traySuccessMsg, setTraySuccessMsg] = useState<string | null>(null);
   const [isMobileInspectorOpen, setIsMobileInspectorOpen] = useState(false);
+
+  // Live Services, Clinical Imaging & Persisted Treatment Plans
+  const [liveServices, setLiveServices] = useState<DentalService[]>(propServices || []);
+  const [selectedServiceId, setSelectedServiceId] = useState<string>('');
+  const [itemDiscount, setItemDiscount] = useState<string>('0');
+  const [patientImaging, setPatientImaging] = useState<DentalClinicalMedia[]>([]);
+  const [imagingLoading, setImagingLoading] = useState(false);
+  const [showAllPatientImaging, setShowAllPatientImaging] = useState(false);
+  const [lightboxMedia, setLightboxMedia] = useState<DentalClinicalMedia | null>(null);
+
+  const [treatmentPlans, setTreatmentPlans] = useState<DentalTreatmentPlan[]>(propTreatmentPlans || []);
+  const [plansLoading, setPlansLoading] = useState(false);
+  const [planBusyId, setPlanBusyId] = useState<string | null>(null);
+  const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
+  const [planNotice, setPlanNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    url?: string;
+  } | null>(null);
+
+  const showPlanNotice = useCallback((type: 'success' | 'error', text: string, url?: string) => {
+    setPlanNotice({ type, text, url });
+    setTimeout(() => {
+      setPlanNotice(prev => (prev?.text === text ? null : prev));
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    if (propServices && propServices.length > 0) {
+      setLiveServices(propServices);
+      setSelectedServiceId(prev => prev || propServices[0]._id || propServices[0].code || '');
+      return;
+    }
+    let mounted = true;
+    const loadServices = async () => {
+      try {
+        const res = await apiClient('/api/dental/services');
+        const list: DentalService[] = (res?.services || []).filter((s: DentalService) => s.isActive !== false);
+        if (mounted && list.length > 0) {
+          setLiveServices(list);
+          setSelectedServiceId(prev => prev || list[0]._id || list[0].code || '');
+        }
+      } catch {
+        // Keep empty catalog cleanly
+      }
+    };
+    loadServices();
+    return () => {
+      mounted = false;
+    };
+  }, [propServices]);
+
+  const loadImagingForPatient = useCallback(async (customerId?: string) => {
+    if (!customerId) {
+      setPatientImaging([]);
+      return;
+    }
+    setImagingLoading(true);
+    try {
+      const res = await apiClient(`/api/dental/imaging?customerId=${encodeURIComponent(customerId)}`);
+      setPatientImaging(res?.media || []);
+    } catch {
+      setPatientImaging([]);
+    } finally {
+      setImagingLoading(false);
+    }
+  }, []);
+
+  const loadTreatmentPlansForPatient = useCallback(async () => {
+    if (!activePatient?.customerId) {
+      setTreatmentPlans([]);
+      return;
+    }
+    if (propTreatmentPlans) {
+      const filtered = propTreatmentPlans.filter(p => p.customerId === activePatient.customerId);
+      setTreatmentPlans(filtered);
+    }
+    setPlansLoading(true);
+    try {
+      const params = new URLSearchParams({ customerId: activePatient.customerId });
+      if (activeBranchId && activeBranchId !== 'all') params.set('branchId', activeBranchId);
+      const res = await apiClient(`/api/dental/treatment-plans?${params.toString()}`);
+      setTreatmentPlans(res?.plans || []);
+    } catch {
+      // Fallback to props if present
+    } finally {
+      setPlansLoading(false);
+    }
+  }, [activePatient?.customerId, activeBranchId, propTreatmentPlans]);
+
+  useEffect(() => {
+    loadImagingForPatient(activePatient?.customerId);
+    loadTreatmentPlansForPatient();
+  }, [activePatient?.customerId, loadImagingForPatient, loadTreatmentPlansForPatient]);
+
+  useEffect(() => {
+    if (propTreatmentPlans && activePatient?.customerId) {
+      setTreatmentPlans(propTreatmentPlans.filter(p => p.customerId === activePatient.customerId));
+    }
+  }, [propTreatmentPlans, activePatient?.customerId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxMedia) setLightboxMedia(null);
+      else if (isZoomModalOpen) setIsZoomModalOpen(false);
+      else if (isMobileInspectorOpen) setIsMobileInspectorOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxMedia, isZoomModalOpen, isMobileInspectorOpen]);
+
+  const toothImaging = useMemo(() => {
+    if (!selectedTooth || showAllPatientImaging) return patientImaging;
+    return patientImaging.filter(
+      m => m.toothNumbers?.includes(selectedTooth) || m.toothNumber === selectedTooth
+    );
+  }, [patientImaging, selectedTooth, showAllPatientImaging]);
 
   // Permanent teeth quadrants
   const quad1 = [18, 17, 16, 15, 14, 13, 12, 11]; // Upper Right
@@ -197,7 +368,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
       case 'rct_done': return '#10b981'; // Green
       case 'crown': return '#d97706'; // Gold/Amber
       case 'implant': return '#8b5cf6'; // Purple
-      case 'missing': return '#0f172a'; // Black/Navy
+      case 'missing': return '#1C1C22'; // Obsidian Charcoal
       case 'impacted': return '#64748b'; // Slate
       case 'bridge_abutment': return '#06b6d4'; // Cyan
       case 'healthy':
@@ -261,19 +432,324 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     });
   };
 
-  // Quick procedure add to tray
-  const handleQuickAddProcedure = (code: string, desc: string, price: number) => {
-    if (!selectedTooth || !onAddToTreatmentTray) return;
-    onAddToTreatmentTray({
-      code,
-      description: `${desc} (Tooth #${selectedTooth})`,
-      toothNumbers: [selectedTooth],
-      price
-    });
-    setTraySuccessMsg(`Added #${selectedTooth} to Billing Tray`);
-    setTimeout(() => {
-      setTraySuccessMsg(null);
-    }, 2200);
+  // Persist procedure into active patient's Treatment Plan (plus optional callback)
+  const handleAddProcedureToPlan = async (
+    serviceOrCustom: { _id?: string; code?: string; name: string; price: number },
+    discountAmount: number = 0
+  ) => {
+    if (!selectedTooth) return;
+
+    const surfaceSummary = getToothSurfaceSummary(currentRecord.surfaces);
+    const affectedSurfaces = surfaceSummary ? surfaceSummary.split('') : [];
+    const safeDiscount = Math.max(0, Math.min(Number(discountAmount || 0), serviceOrCustom.price));
+
+    if (onAddToTreatmentTray) {
+      onAddToTreatmentTray({
+        code: serviceOrCustom.code || 'PROC',
+        description: `${serviceOrCustom.name} (Tooth #${selectedTooth})`,
+        toothNumbers: [selectedTooth],
+        price: Math.max(0, serviceOrCustom.price - safeDiscount)
+      });
+    }
+
+    if (!activePatient?.customerId) {
+      showPlanNotice('error', 'Select an active patient to persist treatment plans to MongoDB');
+      return;
+    }
+
+    const newItem = {
+      toothNumber: selectedTooth,
+      surfaces: affectedSurfaces,
+      serviceId: serviceOrCustom._id,
+      procedureCode: serviceOrCustom.code || 'PROC',
+      description: serviceOrCustom.name,
+      unitPrice: Number(serviceOrCustom.price || 0),
+      discount: safeDiscount,
+      phaseStatus: 'proposed' as DentalTreatmentPhaseStatus
+    };
+
+    setPlanBusyId('creating');
+    try {
+      const existingDraft =
+        treatmentPlans.find(p => p.status !== 'completed') || treatmentPlans[0];
+
+      if (existingDraft && existingDraft._id && existingDraft.status !== 'completed') {
+        const res = await apiClient(`/api/dental/treatment-plans/${existingDraft._id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            items: [...(existingDraft.items || []), newItem]
+          })
+        });
+        if (res?.plan) {
+          setTreatmentPlans(prev =>
+            prev.map(p => (p._id === res.plan._id ? res.plan : p))
+          );
+        }
+      } else {
+        const res = await apiClient('/api/dental/treatment-plans', {
+          method: 'POST',
+          body: JSON.stringify({
+            branchId:
+              activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch_calicut',
+            customerId: activePatient.customerId,
+            patientName: activePatient.patientName,
+            patientPhone: activePatient.patientPhone || '+91 00000 00000',
+            doctorName: activePatient.doctorName || 'Attending Dentist',
+            items: [newItem],
+            status: 'proposed',
+            notes: currentRecord.notes || undefined
+          })
+        });
+        if (res?.plan) {
+          setTreatmentPlans(prev => [res.plan, ...prev]);
+        }
+      }
+
+      setTraySuccessMsg(`Saved #${selectedTooth} to Treatment Plan`);
+      setTimeout(() => setTraySuccessMsg(null), 2400);
+      setItemDiscount('0');
+      onRefreshTreatmentPlans?.();
+    } catch (err: any) {
+      showPlanNotice('error', err?.message || 'Failed to persist treatment plan');
+    } finally {
+      setPlanBusyId(null);
+    }
+  };
+
+  const handleTransitionPhase = async (
+    planId: string,
+    phaseStatus: DentalTreatmentPhaseStatus,
+    itemIndex?: number
+  ) => {
+    setPlanBusyId(planId);
+    try {
+      const res = await apiClient(`/api/dental/treatment-plans/${planId}/phase`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          phaseStatus,
+          ...(itemIndex !== undefined ? { itemIndex } : {})
+        })
+      });
+      if (res?.plan) {
+        setTreatmentPlans(prev => prev.map(p => (p._id === planId ? res.plan : p)));
+      }
+      onRefreshTreatmentPlans?.();
+    } catch (err: any) {
+      showPlanNotice('error', err?.message || 'Could not update treatment phase');
+    } finally {
+      setPlanBusyId(null);
+    }
+  };
+
+  const handleSendEstimatePdf = async (planId: string) => {
+    setPlanBusyId(planId);
+    try {
+      const res = await apiClient(`/api/dental/treatment-plans/${planId}/send-estimate`, {
+        method: 'POST',
+        body: JSON.stringify({})
+      });
+      showPlanNotice(
+        'success',
+        res?.dispatchedLive
+          ? 'Treatment estimate PDF sent via WhatsApp'
+          : 'Treatment estimate PDF generated and queued',
+        res?.pdfUrl
+      );
+    } catch (err: any) {
+      showPlanNotice('error', err?.message || 'Failed to send estimate PDF');
+    } finally {
+      setPlanBusyId(null);
+    }
+  };
+
+  const handleConvertPlanToInvoice = async (planId: string) => {
+    setPlanBusyId(planId);
+    try {
+      const res = await apiClient(`/api/dental/treatment-plans/${planId}/convert-invoice`, {
+        method: 'POST',
+        body: JSON.stringify({
+          branchId:
+            activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch_calicut'
+        })
+      });
+      if (res?.plan) {
+        setTreatmentPlans(prev => prev.map(p => (p._id === planId ? res.plan : p)));
+      }
+      if (res?.invoice) {
+        onConvertedToInvoice?.(res.invoice);
+        showPlanNotice(
+          'success',
+          `Converted to Invoice ${res.invoice.invoiceNumber || ''} (₹${Number(res.invoice.grandTotal || 0).toLocaleString('en-IN')})`
+        );
+      }
+      onRefreshTreatmentPlans?.();
+    } catch (err: any) {
+      showPlanNotice('error', err?.message || 'Failed to convert treatment plan to invoice');
+    } finally {
+      setPlanBusyId(null);
+    }
+  };
+
+  const handleDeleteTreatmentPlan = async (planId: string) => {
+    setPlanBusyId(planId);
+    try {
+      await apiClient(`/api/dental/treatment-plans/${planId}`, { method: 'DELETE' });
+      setConfirmDeletePlanId(null);
+      setTreatmentPlans(prev => prev.filter(p => p._id !== planId));
+      showPlanNotice('success', 'Treatment plan removed');
+      onRefreshTreatmentPlans?.();
+    } catch (err: any) {
+      showPlanNotice('error', err?.message || 'Failed to delete treatment plan');
+    } finally {
+      setPlanBusyId(null);
+    }
+  };
+
+  const renderToothImagingSection = () => (
+    <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+          <ImageIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+          <span>
+            {showAllPatientImaging
+              ? `All Patient Scans (${patientImaging.length})`
+              : `Tooth #${selectedTooth} Imaging (${toothImaging.length})`}
+          </span>
+        </span>
+        {patientImaging.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAllPatientImaging(prev => !prev)}
+            className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+          >
+            {showAllPatientImaging ? `Tooth #${selectedTooth}` : `Show All (${patientImaging.length})`}
+          </button>
+        )}
+      </div>
+
+      {imagingLoading ? (
+        <div className="text-[11px] text-slate-400 py-2">Loading X-Ray scans...</div>
+      ) : toothImaging.length === 0 ? (
+        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#24242B] border border-slate-200/80 dark:border-white/10 text-[11px] text-slate-400">
+          No X-Rays linked to tooth #{selectedTooth}. Upload scans in the Patient Vault.
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-1.5">
+          {toothImaging.slice(0, 6).map(scan => {
+            const src = scan.url || scan.fileUrl || '';
+            const isPdf = scan.mimeType?.includes('pdf') || src.toLowerCase().endsWith('.pdf');
+            return (
+              <button
+                key={scan._id}
+                type="button"
+                onClick={() =>
+                  isPdf ? window.open(src, '_blank', 'noopener,noreferrer') : setLightboxMedia(scan)
+                }
+                className="relative h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-white/10 bg-[#121216] group cursor-pointer"
+                title={scan.caption || scan.category}
+              >
+                {isPdf ? (
+                  <div className="w-full h-full flex items-center justify-center text-[10px] font-semibold text-slate-300">
+                    PDF
+                  </div>
+                ) : (
+                  <img
+                    src={src}
+                    alt={scan.caption || scan.category}
+                    className="w-full h-full object-cover group-hover:scale-105 transition"
+                  />
+                )}
+                <span className="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-[#121216]/85 text-[9px] font-medium text-white truncate">
+                  {scan.category}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderTreatmentPlanSection = () => {
+    const chosenService =
+      liveServices.find(s => (s._id || s.code) === selectedServiceId) || liveServices[0];
+
+    return (
+      <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Procedures & Treatment Plan
+          </span>
+          {traySuccessMsg && (
+            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              {traySuccessMsg}
+            </span>
+          )}
+        </div>
+
+        {/* Live Service Catalog Selector */}
+        {liveServices.length === 0 ? (
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#24242B] border border-slate-200 dark:border-white/10 text-[11px] text-slate-400">
+            Configure procedures under the Procedures tab to add items here
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <select
+              value={chosenService ? chosenService._id || chosenService.code : ''}
+              onChange={e => setSelectedServiceId(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
+            >
+              {liveServices.map(s => (
+                <option key={s._id || s.code} value={s._id || s.code}>
+                  {s.name} — ₹{Number(s.price || 0).toLocaleString('en-IN')}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min="0"
+                value={itemDiscount}
+                onChange={e => setItemDiscount(e.target.value)}
+                placeholder="Discount ₹"
+                className="w-24 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white text-xs tabular-nums focus:outline-none focus:border-teal-500"
+              />
+              <button
+                type="button"
+                disabled={!chosenService || planBusyId === 'creating'}
+                onClick={() =>
+                  chosenService &&
+                  handleAddProcedureToPlan(chosenService, Number(itemDiscount || 0))
+                }
+                className="flex-1 py-1.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add to Plan (#{selectedTooth})</span>
+              </button>
+            </div>
+
+            {/* Quick top-3 live service shortcuts */}
+            <div className="space-y-1">
+              {liveServices.slice(0, 3).map(svc => (
+                <button
+                  key={svc._id || svc.code}
+                  type="button"
+                  disabled={planBusyId === 'creating'}
+                  onClick={() => handleAddProcedureToPlan(svc, 0)}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-[#24242B] dark:hover:bg-white/10 text-slate-800 dark:text-slate-200 text-[11px] font-medium flex items-center justify-between border border-slate-200/80 dark:border-white/10 transition cursor-pointer"
+                >
+                  <span className="truncate pr-2">+ {svc.name}</span>
+                  <span className="font-semibold text-teal-600 dark:text-teal-400 tabular-nums shrink-0">
+                    ₹{Number(svc.price || 0).toLocaleString('en-IN')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -303,20 +779,20 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         className={`w-full min-w-0 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl flex flex-col items-center justify-between text-center transition cursor-pointer select-none min-h-[88px] sm:min-h-[96px] ${
           isSelected
             ? 'bg-teal-50 dark:bg-teal-950/60 border-2 border-teal-600 dark:border-teal-400 shadow-md ring-2 ring-teal-500/20'
-            : 'bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-800 hover:border-teal-400'
+            : 'bg-white dark:bg-[#24242B] border border-slate-200/90 dark:border-white/10 hover:border-teal-400'
         }`}
       >
         {/* Top: Tooth Number + Surface Badge */}
         <div className="w-full flex items-center justify-between gap-1">
-          <span className={`font-mono font-black text-xs ${isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-slate-900 dark:text-white'}`}>
+          <span className={`font-black text-xs ${isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-slate-900 dark:text-white'}`}>
             #{toothNum}
           </span>
           {surfaceSummary ? (
-            <span className="text-[8px] font-mono font-black px-1 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
+            <span className="text-[8px] font-black px-1 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
               {surfaceSummary}
             </span>
           ) : (
-            <span className="text-[8px] font-mono text-slate-400 font-bold opacity-60">
+            <span className="text-[8px] text-slate-400 font-bold opacity-60">
               OK
             </span>
           )}
@@ -339,7 +815,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <rect x="14" y="14" width="12" height="12" fill={getSurfaceColor(surfaces.occlusal)} stroke="#94a3b8" strokeWidth="0.75" />
 
             {cond === 'missing' && (
-              <g stroke="#0f172a" strokeWidth="3" strokeLinecap="round" className="dark:stroke-slate-200">
+              <g stroke="#1C1C22" strokeWidth="3" strokeLinecap="round" className="dark:stroke-zinc-200">
                 <line x1="8" y1="8" x2="32" y2="32" />
                 <line x1="32" y1="8" x2="8" y2="32" />
               </g>
@@ -364,7 +840,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             {getToothShortName(toothNum)}
           </div>
           <div 
-            className="w-full text-center rounded py-0.5 px-1 text-[8px] font-bold uppercase truncate"
+            className="w-full text-center rounded py-0.5 px-1 text-[8px] font-bold truncate"
             style={{ 
               color: condColor,
               backgroundColor: `${condColor}18` 
@@ -403,10 +879,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         className={`w-full min-w-0 flex flex-col items-center justify-between rounded-lg sm:rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 sm:p-1 min-h-[52px] sm:min-h-[56px] ${
           isSelected 
             ? 'bg-teal-50 dark:bg-teal-950/60 border-2 border-teal-600 dark:border-teal-400 shadow-sm' 
-            : 'bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
+            : 'bg-white dark:bg-[#24242B] border border-slate-200/80 dark:border-white/10 hover:border-slate-300'
         }`}
       >
-        <span className={`text-[9.5px] font-mono font-bold ${
+        <span className={`text-[9.5px] font-bold ${
           isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-slate-600 dark:text-slate-400'
         }`}>
           {toothNum}
@@ -428,7 +904,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <rect x="14" y="14" width="12" height="12" fill={getSurfaceColor(surfaces.occlusal)} stroke="#94a3b8" strokeWidth="0.75" />
 
             {cond === 'missing' && (
-              <g stroke="#0f172a" strokeWidth="3" strokeLinecap="round" className="dark:stroke-slate-200">
+              <g stroke="#1C1C22" strokeWidth="3" strokeLinecap="round" className="dark:stroke-zinc-200">
                 <line x1="8" y1="8" x2="32" y2="32" />
                 <line x1="32" y1="8" x2="8" y2="32" />
               </g>
@@ -448,7 +924,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         <span 
-          className="w-full text-center rounded text-[7px] py-0.2 px-0.5 font-bold uppercase truncate"
+          className="w-full text-center rounded text-[7px] py-0.2 px-0.5 font-bold truncate"
           style={{ 
             color: condColor,
             backgroundColor: `${condColor}18` 
@@ -513,7 +989,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(topSurface)}
-            className="pointer-events-none font-mono font-semibold"
+            className="pointer-events-none font-semibold"
           >
             {topSurfaceKey}
           </text>
@@ -545,7 +1021,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(bottomSurface)}
-            className="pointer-events-none font-mono font-semibold"
+            className="pointer-events-none font-semibold"
           >
             {bottomSurfaceKey}
           </text>
@@ -577,7 +1053,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(leftSurface)}
-            className="pointer-events-none font-mono font-semibold"
+            className="pointer-events-none font-semibold"
           >
             {leftSurfaceKey}
           </text>
@@ -609,7 +1085,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="10" 
             fontWeight="bold" 
             fill={getTextColor(rightSurface)}
-            className="pointer-events-none font-mono font-semibold"
+            className="pointer-events-none font-semibold"
           >
             {rightSurfaceKey}
           </text>
@@ -644,9 +1120,9 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             fontSize="11" 
             fontWeight="900" 
             fill={getTextColor(surfaces.occlusal)}
-            className="pointer-events-none font-mono font-semibold"
+            className="pointer-events-none font-semibold"
           >
-            OCCLUSAL
+            Occlusal
           </text>
           <text 
             x="100" 
@@ -661,7 +1137,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </text>
 
           {cond === 'missing' && (
-            <g stroke="#0f172a" strokeWidth="6" strokeLinecap="round" className="dark:stroke-slate-200">
+            <g stroke="#1C1C22" strokeWidth="6" strokeLinecap="round" className="dark:stroke-zinc-200">
               <line x1="30" y1="30" x2="170" y2="170" />
               <line x1="170" y1="30" x2="30" y2="170" />
             </g>
@@ -691,13 +1167,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         key={surfaceKey}
         type="button"
         onClick={() => handleSurfaceClick(surfaceKey)}
-        className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between shadow-2xs hover:border-teal-500 transition cursor-pointer text-left"
+        className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] flex items-center justify-between shadow-2xs hover:border-teal-500 transition cursor-pointer text-left"
       >
         <div className="flex items-center gap-2">
           <span className="w-3 h-3 rounded-full shrink-0 border border-black/10" style={{ backgroundColor: color }} />
           <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">{label}</span>
         </div>
-        <span className="text-[10px] font-mono font-bold capitalize text-slate-500">
+        <span className="text-[10px] font-bold capitalize text-slate-500">
           {currentState === 'sound' ? 'Sound' : currentState.replace('restoration_', '')}
         </span>
       </button>
@@ -728,10 +1204,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         className={`w-full min-w-0 flex flex-col items-center justify-between rounded-lg sm:rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 sm:p-1 xl:p-1.5 ${
           isSelected 
             ? 'bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-600 dark:border-teal-400 shadow-md ring-2 ring-teal-500/20 z-10' 
-            : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800'
+            : 'hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/60 dark:border-white/10'
         }`}
       >
-        <span className="text-[8.5px] sm:text-[9.5px] xl:text-[10px] font-mono font-bold text-slate-600 dark:text-slate-400 truncate">
+        <span className="text-[8.5px] sm:text-[9.5px] xl:text-[10px] font-bold text-slate-600 dark:text-slate-400 truncate">
           {toothNum}
         </span>
 
@@ -751,7 +1227,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <rect x="14" y="14" width="12" height="12" fill={getSurfaceColor(surfaces.occlusal)} stroke="#94a3b8" strokeWidth="0.75" />
 
             {cond === 'missing' && (
-              <g stroke="#0f172a" strokeWidth="3" strokeLinecap="round" className="dark:stroke-slate-200">
+              <g stroke="#1C1C22" strokeWidth="3" strokeLinecap="round" className="dark:stroke-zinc-200">
                 <line x1="8" y1="8" x2="32" y2="32" />
                 <line x1="32" y1="8" x2="8" y2="32" />
               </g>
@@ -771,7 +1247,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         <span 
-          className="w-full text-center rounded text-[6.5px] sm:text-[7.5px] xl:text-[8px] px-0.5 py-0.5 font-bold uppercase truncate"
+          className="w-full text-center rounded text-[6.5px] sm:text-[7.5px] xl:text-[8px] px-0.5 py-0.5 font-bold truncate"
           style={{ 
             color: condColor,
             backgroundColor: `${condColor}18` 
@@ -784,14 +1260,15 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
   };
 
   return (
-    <div className="w-full">
+    <MotionConfig reducedMotion="user">
+      <div className="w-full space-y-4">
       {/* ========================================================================= */}
       {/* 1. MOBILE PHONE LAYOUT (lg:hidden) */}
       {/* 4 teeth in a row, giant zoom surface inspector, zero horizontal scrolling */}
       {/* ========================================================================= */}
       <div className="lg:hidden space-y-3 pb-8">
         {/* Mobile Header Card */}
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-2xs space-y-2.5">
+        <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-3.5 shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Stethoscope className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
@@ -801,13 +1278,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             </div>
 
             {/* Adult vs Pediatric Toggle */}
-            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0">
+            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setArchMode('permanent')}
                 className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition ${
                   archMode === 'permanent' 
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs' 
+                    ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs' 
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -818,7 +1295,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 onClick={() => setArchMode('pediatric')}
                 className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition ${
                   archMode === 'pediatric' 
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs' 
+                    ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs' 
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -829,11 +1306,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
           {/* Active Patient Pill Selector */}
           {activePatient && (
-            <div className="relative pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="relative pt-1 border-t border-slate-100 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => setIsPatientDropdownOpen(!isPatientDropdownOpen)}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between shadow-2xs cursor-pointer hover:border-teal-500 transition"
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between shadow-2xs cursor-pointer hover:border-teal-500 transition"
               >
                 <div className="flex items-center gap-2 truncate">
                   <span className="truncate">Patient: {activePatient.patientName}</span>
@@ -842,7 +1319,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               </button>
 
               {isPatientDropdownOpen && queuedPatients.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-50 animate-in fade-in">
+                <div className="absolute left-0 right-0 mt-1 rounded-xl bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 shadow-xl py-1 z-50 animate-in fade-in">
                   <div className="px-3 py-1 text-xs font-semibold text-slate-400">
                     Switch Patient Chart
                   </div>
@@ -854,13 +1331,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                         if (onSelectPatient) onSelectPatient(p);
                         setIsPatientDropdownOpen(false);
                       }}
-                      className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                      className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-slate-50 dark:hover:bg-white/10 ${
                         activePatient.customerId === p.customerId ? 'font-bold text-teal-600 bg-teal-50/50 dark:bg-teal-950/40' : 'text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       <div>
                         <div>{p.patientName}</div>
-                        <div className="text-[10px] text-slate-400 font-mono">{p.patientPhone}</div>
+                        <div className="text-[10px] text-slate-400 ">{p.patientPhone}</div>
                       </div>
                       {activePatient.customerId === p.customerId && (
                         <span className="text-[10px] text-teal-600 font-bold">Active</span>
@@ -873,7 +1350,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           )}
 
           {/* Quick Legend & Mobile Density Mode Toggle */}
-          <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/10">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               <span className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-xs bg-red-500" />
@@ -898,13 +1375,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             </div>
 
             {/* Density switch: 4 in row (Spacious) vs 8 in row (Compact) */}
-            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0">
+            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-lg shrink-0">
               <button
                 type="button"
                 onClick={() => setMobileViewMode('spacious')}
                 className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded transition ${
                   mobileViewMode === 'spacious'
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
+                    ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs'
                     : 'text-slate-400'
                 }`}
               >
@@ -915,7 +1392,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 onClick={() => setMobileViewMode('compact')}
                 className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded transition ${
                   mobileViewMode === 'compact'
-                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
+                    ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs'
                     : 'text-slate-400'
                 }`}
               >
@@ -926,18 +1403,18 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         {/* Mobile Arch Switcher Tabs: Upper Arch vs Lower Arch */}
-        <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-bold shadow-2xs">
+        <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-[#24242B] rounded-xl text-xs font-bold shadow-2xs">
           <button
             type="button"
             onClick={() => setMobileArchTab('upper')}
             className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               mobileArchTab === 'upper'
-                ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
+                ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
             <span>Upper Arch</span>
-            <span className="text-[10px] font-mono font-normal opacity-70">
+            <span className="text-[10px] font-normal opacity-70">
               ({archMode === 'permanent' ? '18-28' : '55-65'})
             </span>
           </button>
@@ -946,19 +1423,19 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             onClick={() => setMobileArchTab('lower')}
             className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               mobileArchTab === 'lower'
-                ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
+                ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
             <span>Lower Arch</span>
-            <span className="text-[10px] font-mono font-normal opacity-70">
+            <span className="text-[10px] font-normal opacity-70">
               ({archMode === 'permanent' ? '48-38' : '85-75'})
             </span>
           </button>
         </div>
 
         {/* ── Mobile Arch Grid ── */}
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-2xs space-y-3.5">
+        <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 shadow-2xs space-y-3.5">
           {archMode === 'permanent' && mobileViewMode === 'spacious' ? (
             // ─────────────────────────────────────────────────────────────────
             // 4-in-a-row Spacious Mode: ~85px wide cards with tooth name & preview
@@ -969,7 +1446,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 px-0.5">
                     <span>Upper Right (Quad 1)</span>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono">18 to 11</span>
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 ">18 to 11</span>
                   </div>
 
                   {/* Molars & 2nd Premolar (4 in row) */}
@@ -994,13 +1471,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 </div>
 
                 {/* Midline Separator */}
-                <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
+                <div className="my-2 border-t border-slate-100 dark:border-white/10" />
 
                 {/* Upper Left Quadrant 2 */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 px-0.5">
                     <span>Upper Left (Quad 2)</span>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono">21 to 28</span>
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 ">21 to 28</span>
                   </div>
 
                   {/* Incisors, Canine, 1st Premolar (4 in row) */}
@@ -1030,7 +1507,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 px-0.5">
                     <span>Lower Right (Quad 4)</span>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono">48 to 41</span>
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 ">48 to 41</span>
                   </div>
 
                   {/* Molars & 2nd Premolar (4 in row) */}
@@ -1055,13 +1532,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 </div>
 
                 {/* Midline Separator */}
-                <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
+                <div className="my-2 border-t border-slate-100 dark:border-white/10" />
 
                 {/* Lower Left Quadrant 3 */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 px-0.5">
                     <span>Lower Left (Quad 3)</span>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono">31 to 38</span>
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 ">31 to 38</span>
                   </div>
 
                   {/* Incisors, Canine, 1st Premolar (4 in row) */}
@@ -1097,7 +1574,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <span>Upper Right (Quad {archMode === 'permanent' ? '1' : '5'})</span>
                     <span className="text-teal-600 dark:text-teal-400">Towards Midline →</span>
                   </div>
-                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-[#121216] p-1.5 rounded-xl border border-slate-200/60 dark:border-white/10`}>
                     {currentQuad1.map(renderCompactToothSvg)}
                   </div>
                 </div>
@@ -1106,7 +1583,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-dashed border-teal-500/30" />
                   </div>
-                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[10px] font-mono font-medium text-teal-600 dark:text-teal-400">
+                  <div className="relative px-2 bg-white dark:bg-[#1C1C22] text-[10px] font-medium text-teal-600 dark:text-teal-400">
                     Center Incisors Midline
                   </div>
                 </div>
@@ -1116,7 +1593,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <span className="text-teal-600 dark:text-teal-400">← From Midline</span>
                     <span>Upper Left (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                   </div>
-                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-[#121216] p-1.5 rounded-xl border border-slate-200/60 dark:border-white/10`}>
                     {currentQuad2.map(renderCompactToothSvg)}
                   </div>
                 </div>
@@ -1128,7 +1605,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <span>Lower Right (Quad {archMode === 'permanent' ? '4' : '8'})</span>
                     <span className="text-teal-600 dark:text-teal-400">Towards Midline →</span>
                   </div>
-                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-[#121216] p-1.5 rounded-xl border border-slate-200/60 dark:border-white/10`}>
                     {currentQuad4.map(renderCompactToothSvg)}
                   </div>
                 </div>
@@ -1137,7 +1614,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-dashed border-teal-500/30" />
                   </div>
-                  <div className="relative px-2 bg-white dark:bg-[#0f172a] text-[10px] font-mono font-medium text-teal-600 dark:text-teal-400">
+                  <div className="relative px-2 bg-white dark:bg-[#1C1C22] text-[10px] font-medium text-teal-600 dark:text-teal-400">
                     Center Incisors Midline
                   </div>
                 </div>
@@ -1147,7 +1624,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <span className="text-teal-600 dark:text-teal-400">← From Midline</span>
                     <span>Lower Left (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                   </div>
-                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-slate-900/40 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60`}>
+                  <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-1 w-full bg-slate-50/70 dark:bg-[#121216] p-1.5 rounded-xl border border-slate-200/60 dark:border-white/10`}>
                     {currentQuad3.map(renderCompactToothSvg)}
                   </div>
                 </div>
@@ -1161,14 +1638,14 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           <>
             {/* Backdrop */}
             <div
-              className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-50 transition-opacity animate-in fade-in duration-200"
+              className="lg:hidden fixed inset-0 bg-transparent z-50 transition-opacity animate-in fade-in duration-200"
               onClick={() => setIsMobileInspectorOpen(false)}
               aria-hidden="true"
             />
 
             {/* Slide-in Sheet from Bottom */}
             <div
-              className="lg:hidden fixed inset-x-0 bottom-0 z-50 max-h-[85vh] bg-white dark:bg-[#0f172a] rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-250 ease-out"
+              className="lg:hidden fixed inset-x-0 bottom-0 z-50 max-h-[85vh] bg-white dark:bg-[#1C1C22] rounded-t-3xl border-t border-slate-200 dark:border-white/10 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-250 ease-out"
               role="dialog"
               aria-modal="true"
             >
@@ -1178,10 +1655,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               </div>
 
               {/* Popup Header */}
-              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between shrink-0">
+              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-black font-mono text-teal-600 dark:text-teal-400">
+                    <span className="text-base font-black text-teal-600 dark:text-teal-400">
                       Tooth #{selectedTooth}
                     </span>
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
@@ -1205,7 +1682,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <button
                     type="button"
                     onClick={() => setIsMobileInspectorOpen(false)}
-                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-[#24242B] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
                     title="Close popup"
                   >
                     <X className="w-4.5 h-4.5" />
@@ -1228,7 +1705,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                       { id: 'rct_done', label: 'RCT Done', color: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500' },
                       { id: 'crown', label: 'Crown / Cap', color: 'text-yellow-700 bg-yellow-50 dark:bg-yellow-950/60 border-yellow-500' },
                       { id: 'implant', label: 'Implant', color: 'text-purple-700 bg-purple-50 dark:bg-purple-950/60 border-purple-500' },
-                      { id: 'missing', label: 'Missing (X)', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 border-slate-700' }
+                      { id: 'missing', label: 'Missing (X)', color: 'text-slate-800 bg-slate-100 dark:bg-[#24242B] border-slate-700' }
                     ].map((item) => {
                       const isActive = currentRecord.condition === item.id;
                       return (
@@ -1239,7 +1716,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                           className={`py-2 px-1.5 rounded-xl text-xs font-semibold text-center transition border cursor-pointer ${
                             isActive
                               ? `${item.color} font-bold ring-2 ring-current shadow-2xs`
-                              : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 bg-slate-50/50 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 bg-slate-50/50 hover:bg-slate-100 dark:hover:bg-white/10'
                           }`}
                         >
                           {item.label}
@@ -1261,7 +1738,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                         type="button"
                         onClick={() => setActiveSurfaceMode('caries')}
                         className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                          activeSurfaceMode === 'caries' ? 'bg-red-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          activeSurfaceMode === 'caries' ? 'bg-red-500 text-white' : 'bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Caries
@@ -1270,7 +1747,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                         type="button"
                         onClick={() => setActiveSurfaceMode('restoration_composite')}
                         className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                          activeSurfaceMode === 'restoration_composite' ? 'bg-blue-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          activeSurfaceMode === 'restoration_composite' ? 'bg-blue-500 text-white' : 'bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Fill
@@ -1279,7 +1756,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                         type="button"
                         onClick={() => setActiveSurfaceMode('sound')}
                         className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                          activeSurfaceMode === 'sound' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          activeSurfaceMode === 'sound' ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Clear
@@ -1287,11 +1764,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     </div>
                   </div>
 
-                  <div className="bg-slate-50 dark:bg-slate-900/60 p-3 rounded-2xl border border-slate-200/60 dark:border-slate-800 flex flex-col items-center">
+                  <div className="bg-slate-50 dark:bg-[#121216] p-3 rounded-2xl border border-slate-200/60 dark:border-white/10 flex flex-col items-center">
                     {renderZoomedToothSvg(selectedTooth, 185)}
 
                     {/* Surface Touch Buttons */}
-                    <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
+                    <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-2.5 border-t border-slate-200/60 dark:border-white/10">
                       {renderSurfaceStatusButton('buccal', 'Buccal (Facial)')}
                       {renderSurfaceStatusButton('lingual', 'Lingual (Tongue)')}
                       {renderSurfaceStatusButton('mesial', 'Mesial (Front)')}
@@ -1315,47 +1792,9 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   </div>
                 </div>
 
-                {/* 3. Quick Procedures Add to Billing Tray */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Add Procedure to Billing Tray
-                    </span>
-                    {traySuccessMsg && (
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                        {traySuccessMsg}
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAddProcedure('RCT', 'Single Visit Endodontic RCT', 3500)}
-                      className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center justify-between border border-teal-200 dark:border-teal-800 transition cursor-pointer"
-                    >
-                      <span>+ Endodontic RCT</span>
-                      <span className="font-mono font-bold">₹3,500</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAddProcedure('CROWN-ZIRC', 'Translucent Zirconia Crown', 8500)}
-                      className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-between border border-amber-200 dark:border-amber-800 transition cursor-pointer"
-                    >
-                      <span>+ Zirconia Crown</span>
-                      <span className="font-mono font-bold">₹8,500</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAddProcedure('COMPOSITE', '3-Surface Composite Restoration', 1500)}
-                      className="w-full py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center justify-between border border-blue-200 dark:border-blue-800 transition cursor-pointer"
-                    >
-                      <span>+ Composite Filling</span>
-                      <span className="font-mono font-bold">₹1,500</span>
-                    </button>
-                  </div>
-                </div>
+                {/* 3. Persisted Treatment Plan Builder & Linked Tooth Imaging */}
+                {renderTreatmentPlanSection()}
+                {renderToothImagingSection()}
 
                 {/* 4. Clinical Diagnosis Notes */}
                 <div>
@@ -1372,13 +1811,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     }}
                     placeholder="e.g. Deep caries involving pulp. Single visit RCT recommended."
                     rows={2}
-                    className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
+                    className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#24242B] focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
                   />
                 </div>
               </div>
 
               {/* Popup Sticky Done Button */}
-              <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
+              <div className="p-3 border-t border-slate-100 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsMobileInspectorOpen(false)}
@@ -1397,13 +1836,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <button
               type="button"
               onClick={() => setIsMobileInspectorOpen(true)}
-              className="w-full bg-[#0f172a] dark:bg-slate-800 text-white rounded-2xl py-2.5 px-4 shadow-xl border border-white/10 flex items-center justify-between font-bold text-xs cursor-pointer active:scale-98 transition"
+              className="w-full bg-[#1C1C22] dark:bg-[#24242B] text-white rounded-2xl py-2.5 px-4 shadow-xl border border-white/10 flex items-center justify-between font-bold text-xs cursor-pointer active:scale-98 transition"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-teal-400 shrink-0 animate-pulse" />
+                
                 <span className="truncate">Tooth #{selectedTooth} • {getToothShortName(selectedTooth)}</span>
                 <span 
-                  className="text-[9px] px-1.5 py-0.5 rounded font-mono uppercase"
+                  className="text-[9px] px-1.5 py-0.5 rounded "
                   style={{ 
                     color: getConditionColor(currentRecord.condition),
                     backgroundColor: `${getConditionColor(currentRecord.condition)}25`
@@ -1422,13 +1861,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
         {/* ── Zoom In Dedicated Modal Dialog ── */}
         {isZoomModalOpen && selectedTooth && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
-            <div className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 w-full max-w-sm max-h-[92vh] overflow-y-auto p-4 shadow-2xl flex flex-col justify-between space-y-3.5">
+          <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-3 animate-in fade-in duration-150">
+            <div className="bg-white dark:bg-[#1C1C22] rounded-3xl border border-slate-200 dark:border-white/10 w-full max-w-sm max-h-[92vh] overflow-y-auto p-4 shadow-2xl flex flex-col justify-between space-y-3.5">
               {/* Header */}
-              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-white/10">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xl font-black font-mono text-teal-600 dark:text-teal-400">
+                    <span className="text-xl font-black text-teal-600 dark:text-teal-400">
                       Tooth #{selectedTooth}
                     </span>
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -1442,7 +1881,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <button
                   type="button"
                   onClick={() => setIsZoomModalOpen(false)}
-                  className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition cursor-pointer"
+                  className="p-1.5 rounded-xl bg-slate-100 dark:bg-[#24242B] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1492,7 +1931,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     className={`py-1.5 px-2 rounded-xl border transition cursor-pointer ${
                       activeSurfaceMode === 'restoration_amalgam'
                         ? 'bg-slate-700 text-white border-slate-800 shadow-sm'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : 'bg-slate-100 text-slate-700 dark:bg-[#24242B] dark:text-slate-300 border-slate-200 dark:border-white/15'
                     }`}
                   >
                     Amalgam
@@ -1512,7 +1951,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               </div>
 
               {/* Giant Zoomed Interactive Tooth Canvas */}
-              <div className="flex flex-col items-center justify-center p-3 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+              <div className="flex flex-col items-center justify-center p-3 bg-slate-50 dark:bg-[#121216] rounded-2xl border border-slate-200/60 dark:border-white/10">
                 {renderZoomedToothSvg(selectedTooth, 215)}
                 <p className="text-[10px] text-slate-400 mt-2 text-center">
                   Tap any quadrant above to paint <span className="font-bold capitalize">{activeSurfaceMode.replace('_', ' ')}</span>
@@ -1549,10 +1988,10 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
       {/* ========================================================================= */}
       <div className="hidden lg:flex flex-col xl:flex-row gap-4 h-full min-w-0">
         {/* Left Column: Interactive Dental Arch Chart */}
-        <div className="flex-1 min-w-0 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3 sm:p-4 flex flex-col justify-between overflow-y-auto overflow-x-auto">
+        <div className="flex-1 min-w-0 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 sm:p-4 flex flex-col justify-between overflow-y-auto overflow-x-auto">
           <div>
             {/* Odontogram Header & Arch Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-white/10">
               <div>
                 <div className="flex items-center gap-2">
                   <Stethoscope className="w-5 h-5 text-teal-600 dark:text-teal-400" />
@@ -1572,14 +2011,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <button
                       type="button"
                       onClick={() => setIsPatientDropdownOpen(!isPatientDropdownOpen)}
-                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2 shadow-2xs cursor-pointer hover:border-teal-500 transition"
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2 shadow-2xs cursor-pointer hover:border-teal-500 transition"
                     >
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      <span className="truncate max-w-[150px]">Chart: {activePatient.patientName}</span>
+                                            <span className="truncate max-w-[150px]">Chart: {activePatient.patientName}</span>
                       <span className="text-slate-400 text-[10px]">▾</span>
                     </button>
                     {isPatientDropdownOpen && queuedPatients.length > 0 && (
-                      <div className="absolute left-0 mt-1 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-50 animate-in fade-in">
+                      <div className="absolute left-0 mt-1 w-64 rounded-xl bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 shadow-xl py-1 z-50 animate-in fade-in">
                         <div className="px-3 py-1 text-xs font-semibold text-slate-500">
                           Switch Patient Chart
                         </div>
@@ -1591,13 +2029,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                               if (onSelectPatient) onSelectPatient(p);
                               setIsPatientDropdownOpen(false);
                             }}
-                            className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                            className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-slate-50 dark:hover:bg-white/10 ${
                               activePatient.customerId === p.customerId ? 'font-bold text-teal-600 bg-teal-50/50 dark:bg-teal-950/40' : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
                             <div>
                               <div>{p.patientName}</div>
-                              <div className="text-[10px] text-slate-400 font-mono">{p.patientPhone}</div>
+                              <div className="text-[10px] text-slate-400 ">{p.patientPhone}</div>
                             </div>
                             {activePatient.customerId === p.customerId && (
                               <span className="text-[10px] text-teal-600 font-bold">Active</span>
@@ -1610,13 +2048,13 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 )}
 
                 {/* Adult Permanent vs Pediatric Deciduous Toggle */}
-                <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl">
                   <button
                     type="button"
                     onClick={() => setArchMode('permanent')}
                     className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
                       archMode === 'permanent' 
-                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs' 
+                        ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs' 
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                     }`}
                   >
@@ -1627,7 +2065,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     onClick={() => setArchMode('pediatric')}
                     className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
                       archMode === 'pediatric' 
-                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs' 
+                        ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs' 
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                     }`}
                   >
@@ -1638,30 +2076,30 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             </div>
 
             {/* Clinical Marker Legend Strip */}
-            <div className="flex flex-wrap items-center gap-2 py-2.5 px-3 my-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl text-[11px] border border-slate-200/50 dark:border-slate-800/80">
-              <span className="font-bold text-slate-500 uppercase text-[9.5px] mr-1">Markers:</span>
+            <div className="flex flex-wrap items-center gap-2 py-2.5 px-3 my-3 bg-slate-50 dark:bg-[#121216] rounded-xl text-[11px] border border-slate-200/50 dark:border-white/10">
+              <span className="font-bold text-slate-500 text-[9.5px] mr-1">Markers:</span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-500" />
                 <span>Caries</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" />
                 <span>Composite</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
                 <span>RCT Done</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
                 <span>Crown / Cap</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-purple-500" />
                 <span>Implant</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-900 dark:bg-slate-200" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-slate-900 dark:bg-slate-200" />
                 <span>Missing (X)</span>
               </span>
             </div>
@@ -1675,7 +2113,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <span className="text-xs text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>Upper Left (Quad {archMode === 'permanent' ? '2' : '6'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-[#121216] p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-white/10 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad1.map(renderDesktopToothSvg)}
                   </div>
@@ -1692,7 +2130,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <span className="text-xs text-teal-600 dark:text-teal-400">Midline (Incisors)</span>
                   <span>Lower Left (Quad {archMode === 'permanent' ? '3' : '7'})</span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-slate-900/40 p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-slate-800/60 w-full min-w-0">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-50/70 dark:bg-[#121216] p-1 sm:p-2 rounded-2xl border border-slate-200/60 dark:border-white/10 w-full min-w-0">
                   <div className={`grid ${archMode === 'permanent' ? 'grid-cols-8' : 'grid-cols-5'} gap-0.5 sm:gap-1 w-full min-w-0`}>
                     {currentQuad4.map(renderDesktopToothSvg)}
                   </div>
@@ -1705,26 +2143,26 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </div>
 
           {/* Clinical Disclaimer & Odontogram Status Bar */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="pt-3 border-t border-slate-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-1.5 min-w-0">
               <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
               <span className="truncate">FDI Two-Digit Dental Chart conforms to Indian Dental Council & FDI World Dental Federation specifications.</span>
             </div>
-            <div className="font-mono text-[11px] shrink-0">
+            <div className="text-[11px] shrink-0">
               Selected: <strong className="text-slate-800 dark:text-slate-200">#{selectedTooth || 'None'}</strong>
             </div>
           </div>
         </div>
 
         {/* Right Column: Selected Tooth Diagnostic & Surface Inspector Drawer */}
-        <div className="w-full xl:w-80 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between shrink-0 shadow-sm min-w-0">
+        <div className="w-full xl:w-80 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 flex flex-col justify-between shrink-0 shadow-sm min-w-0">
           {selectedTooth ? (
             <div className="space-y-4">
               {/* Header with Tooth Number and FDI description */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xl font-black font-mono text-teal-600 dark:text-teal-400">
+                    <span className="text-xl font-black text-teal-600 dark:text-teal-400">
                       Tooth #{selectedTooth}
                     </span>
                     <span className="text-xs font-semibold text-slate-500">
@@ -1750,7 +2188,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     { id: 'rct_done', label: 'RCT (Completed)', color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40' },
                     { id: 'crown', label: 'Crown / Cap', color: 'text-yellow-600 bg-yellow-50 dark:bg-yellow-950/40' },
                     { id: 'implant', label: 'Implant Fixture', color: 'text-purple-600 bg-purple-50 dark:bg-purple-950/40' },
-                    { id: 'missing', label: 'Missing / Extracted', color: 'text-slate-900 bg-slate-100 dark:bg-slate-800' }
+                    { id: 'missing', label: 'Missing / Extracted', color: 'text-slate-900 bg-slate-100 dark:bg-[#24242B]' }
                   ].map((item) => (
                     <button
                       key={item.id}
@@ -1759,7 +2197,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                       className={`py-1.5 px-2 text-[11px] font-semibold rounded-lg text-left transition border cursor-pointer ${
                         currentRecord.condition === item.id
                           ? `${item.color} border-current ring-1 ring-current font-bold`
-                          : 'border-slate-200/70 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                          : 'border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
                       }`}
                     >
                       {item.label}
@@ -1807,11 +2245,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 </div>
 
                 {/* Surface Interactive Visual Cross */}
-                <div className="bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200/60 dark:border-slate-800 flex flex-col items-center">
+                <div className="bg-slate-50 dark:bg-[#121216] p-3 rounded-xl border border-slate-200/60 dark:border-white/10 flex flex-col items-center">
                   <button
                     type="button"
                     onClick={() => handleSurfaceClick('buccal')}
-                    className="w-20 py-1 rounded text-[10px] font-bold border transition text-center uppercase mb-1 shadow-2xs"
+                    className="w-20 py-1 rounded text-[10px] font-bold border transition text-center mb-1 shadow-2xs"
                     style={{ 
                       backgroundColor: getSurfaceColor(currentRecord.surfaces.buccal),
                       borderColor: currentRecord.surfaces.buccal === 'sound' ? '#cbd5e1' : getSurfaceColor(currentRecord.surfaces.buccal),
@@ -1825,7 +2263,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <button
                       type="button"
                       onClick={() => handleSurfaceClick('mesial')}
-                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center uppercase shadow-2xs"
+                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center shadow-2xs"
                       style={{ 
                         backgroundColor: getSurfaceColor(currentRecord.surfaces.mesial),
                         borderColor: currentRecord.surfaces.mesial === 'sound' ? '#cbd5e1' : getSurfaceColor(currentRecord.surfaces.mesial),
@@ -1838,7 +2276,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <button
                       type="button"
                       onClick={() => handleSurfaceClick('occlusal')}
-                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center uppercase shadow-2xs"
+                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center shadow-2xs"
                       style={{ 
                         backgroundColor: getSurfaceColor(currentRecord.surfaces.occlusal),
                         borderColor: currentRecord.surfaces.occlusal === 'sound' ? '#cbd5e1' : getSurfaceColor(currentRecord.surfaces.occlusal),
@@ -1851,7 +2289,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <button
                       type="button"
                       onClick={() => handleSurfaceClick('distal')}
-                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center uppercase shadow-2xs"
+                      className="w-16 py-3 rounded text-[10px] font-bold border transition text-center shadow-2xs"
                       style={{ 
                         backgroundColor: getSurfaceColor(currentRecord.surfaces.distal),
                         borderColor: currentRecord.surfaces.distal === 'sound' ? '#cbd5e1' : getSurfaceColor(currentRecord.surfaces.distal),
@@ -1865,7 +2303,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   <button
                     type="button"
                     onClick={() => handleSurfaceClick('lingual')}
-                    className="w-20 py-1 rounded text-[10px] font-bold border transition text-center uppercase mt-1 shadow-2xs"
+                    className="w-20 py-1 rounded text-[10px] font-bold border transition text-center mt-1 shadow-2xs"
                     style={{ 
                       backgroundColor: getSurfaceColor(currentRecord.surfaces.lingual),
                       borderColor: currentRecord.surfaces.lingual === 'sound' ? '#cbd5e1' : getSurfaceColor(currentRecord.surfaces.lingual),
@@ -1892,61 +2330,316 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   }}
                   placeholder="e.g. Deep caries involving pulp. Single visit RCT recommended followed by Zirconia Crown."
                   rows={2}
-                  className="w-full text-xs px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
+                  className="w-full text-xs px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#24242B] focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
                 />
               </div>
 
-              {/* 4. Link Treatment to Unbilled Invoice Tray */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-semibold text-slate-500">
-                    Treatment-to-Billing Linkage
-                  </span>
-                  {traySuccessMsg && (
-                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {traySuccessMsg}
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddProcedure('RCT', 'Single Visit Endodontic RCT', 3500)}
-                    className="w-full py-1.5 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center justify-between border border-teal-200 dark:border-teal-800 transition cursor-pointer"
-                  >
-                    <span>+ Add RCT to Billing Tray</span>
-                    <span className="font-mono font-bold">₹3,500</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddProcedure('CROWN-ZIRC', 'Translucent Zirconia Crown', 8500)}
-                    className="w-full py-1.5 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-between border border-amber-200 dark:border-amber-800 transition cursor-pointer"
-                  >
-                    <span>+ Add Zirconia Crown</span>
-                    <span className="font-mono font-bold">₹8,500</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddProcedure('COMPOSITE', '3-Surface Composite Restoration', 1500)}
-                    className="w-full py-1.5 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center justify-between border border-blue-200 dark:border-blue-800 transition cursor-pointer"
-                  >
-                    <span>+ Add Composite Filling</span>
-                    <span className="font-mono font-bold">₹1,500</span>
-                  </button>
-                </div>
-              </div>
+              {/* 4. Persisted Treatment Plan Builder & Linked Tooth Imaging */}
+              {renderTreatmentPlanSection()}
+              {renderToothImagingSection()}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center h-full text-center p-4 text-slate-400 space-y-2">
-              <Stethoscope className="w-8 h-8 text-slate-300 dark:text-slate-700" />
-              <p className="text-xs">Click any tooth on the odontogram chart to inspect its surfaces and clinical conditions.</p>
+              <Stethoscope className="w-8 h-8 text-slate-300 dark:text-slate-600" />
+              <p className="text-xs">
+                Click any tooth on the odontogram chart to inspect its surfaces and clinical conditions.
+              </p>
             </div>
           )}
         </div>
       </div>
+
+      {/* Persisted Patient Treatment Plans & Estimate Actions */}
+      {activePatient?.customerId && (
+        <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+                Patient Treatment Plans & Cost Estimates ({activePatient.patientName})
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Track clinical phases from proposal to completion, dispatch estimate PDFs, or convert to invoice
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadTreatmentPlansForPatient}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+            >
+              {plansLoading ? 'Syncing...' : 'Refresh Plans'}
+            </button>
+          </div>
+
+          <AnimatePresence>
+            {planNotice && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  planNotice.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-medium">
+                  {planNotice.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{planNotice.text}</span>
+                  {planNotice.url && (
+                    <a
+                      href={planNotice.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 underline font-semibold ml-1"
+                    >
+                      <span>Open Estimate PDF</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPlanNotice(null)}
+                  className="p-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {treatmentPlans.length === 0 ? (
+            <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-white/10 text-center text-xs text-slate-400">
+              No treatment plans saved yet for {activePatient.patientName}. Select a tooth and add a procedure above.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {treatmentPlans.map(plan => {
+                const isBusy = planBusyId === plan._id;
+                const isConfirmDelete = confirmDeletePlanId === plan._id;
+                return (
+                  <div
+                    key={plan._id}
+                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          Estimate #{String(plan._id || '').slice(-6)}
+                        </span>
+                        <span className="text-slate-400 tabular-nums">
+                          {plan.items?.length || 0} procedures · Total ₹
+                          {Number(plan.totalEstimate || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {PHASE_STEPS.map(step => (
+                          <button
+                            key={step.id}
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTransitionPhase(plan._id, step.id)}
+                            className={`px-2 py-1 rounded-lg font-semibold border transition cursor-pointer ${
+                              plan.status === step.id
+                                ? 'bg-teal-600 border-teal-600 text-white'
+                                : 'bg-white dark:bg-[#24242B] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-teal-500'
+                            }`}
+                          >
+                            {step.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {(plan.items || []).map((item, idx) => {
+                        const net = Math.max(0, Number(item.unitPrice || 0) - Number(item.discount || 0));
+                        return (
+                          <div
+                            key={item._id || idx}
+                            className="p-2 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {item.description}
+                              </span>
+                              {item.toothNumber && (
+                                <span className="ml-2 text-teal-600 dark:text-teal-400 font-semibold tabular-nums">
+                                  Tooth #{item.toothNumber}
+                                </span>
+                              )}
+                              {item.surfaces && item.surfaces.length > 0 && (
+                                <span className="ml-1.5 text-slate-400 text-[11px]">
+                                  ({item.surfaces.join('')})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <select
+                                value={item.phaseStatus}
+                                disabled={isBusy}
+                                onChange={e =>
+                                  handleTransitionPhase(
+                                    plan._id,
+                                    e.target.value as DentalTreatmentPhaseStatus,
+                                    idx
+                                  )
+                                }
+                                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-800 dark:text-slate-200 text-[11px]"
+                              >
+                                {PHASE_STEPS.map(step => (
+                                  <option key={step.id} value={step.id}>
+                                    {step.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                ₹{net.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleSendEstimatePdf(plan._id)}
+                          className="px-3 py-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send Estimate PDF via WhatsApp</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleConvertPlanToInvoice(plan._id)}
+                          className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>Convert to Invoice</span>
+                        </button>
+
+                        {onSchedulePlanVisit && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              const nextItem =
+                                plan.items.find(i => i.phaseStatus === 'approved' || i.phaseStatus === 'in_progress') ||
+                                plan.items[0];
+                              onSchedulePlanVisit({
+                                customerId: plan.customerId,
+                                patientName: plan.patientName,
+                                patientPhone: plan.patientPhone || '',
+                                serviceName: nextItem?.description || 'Dental Treatment Visit',
+                                toothNumbers: nextItem?.toothNumbers || (nextItem?.toothNumber ? [nextItem.toothNumber] : []),
+                                doctorName: plan.doctorName
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-slate-200 font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <CalendarDays className="w-3.5 h-3.5 text-teal-600" />
+                            <span>Schedule Visit</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {isConfirmDelete ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteTreatmentPlan(plan._id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePlanId(null)}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePlanId(plan._id)}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-400 hover:text-rose-500 cursor-pointer"
+                          title="Delete Treatment Plan"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Linked X-Ray Lightbox Preview */}
+      <AnimatePresence>
+        {lightboxMedia && (
+          <div
+            className="fixed inset-0 z-[60] bg-transparent flex items-center justify-center p-4"
+            onClick={() => setLightboxMedia(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={SHEET_SPRING}
+              onClick={e => e.stopPropagation()}
+              className="bg-[#121216]/95 backdrop-blur-2xl rounded-2xl border border-white/15 max-w-2xl w-full p-4 space-y-3 shadow-2xl text-white"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="font-bold text-sm">
+                    {lightboxMedia.category} Scan
+                    {lightboxMedia.toothNumbers && lightboxMedia.toothNumbers.length > 0
+                      ? ` · ${lightboxMedia.toothNumbers.map(t => `#${t}`).join(', ')}`
+                      : ''}
+                  </div>
+                  {lightboxMedia.caption && (
+                    <div className="text-slate-400 text-xs">{lightboxMedia.caption}</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLightboxMedia(null)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-[68vh] rounded-xl bg-black flex items-center justify-center overflow-hidden">
+                <img
+                  src={lightboxMedia.url || lightboxMedia.fileUrl}
+                  alt={lightboxMedia.caption || 'Dental scan'}
+                  className="max-h-[65vh] w-auto object-contain"
+                />
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 };
 

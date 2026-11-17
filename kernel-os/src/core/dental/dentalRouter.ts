@@ -1,8 +1,20 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { requireAuth } from '../auth/authMiddleware';
+import path from 'node:path';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import multer from 'multer';
+import { requireAuth, requireRole } from '../auth/authMiddleware';
 import { enforceTenantScope, extractTenantCandidates } from '../auth/enforceTenantScope';
+import { hashPassword, signAccessToken, signRefreshToken, hashRefreshToken } from '../auth/authService';
+import User from '../auth/User';
+import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
+import { uploadDirectBufferToR2 } from '../media/r2StorageService';
+import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
+import { generateUPIPaymentLink } from '../../connectors/payments/upiConnector';
+import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
+import { runDentalClinicSweeps } from '../queue/dispatchEngine';
 import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalToothRecord from '../../models/dental/DentalToothRecord';
 import DentalInvoice from '../../models/dental/DentalInvoice';
@@ -17,6 +29,15 @@ import DentalExpense from '../../models/dental/DentalExpense';
 import DentalAttendance from '../../models/dental/DentalAttendance';
 import DentalPayroll from '../../models/dental/DentalPayroll';
 import DentalConsentForm from '../../models/dental/DentalConsentForm';
+import DentalTreatmentPlan from '../../models/dental/DentalTreatmentPlan';
+import DentalClinicalMedia from '../../models/dental/DentalClinicalMedia';
+import DentalLabVendor from '../../models/dental/DentalLabVendor';
+import DentalStockTransfer from '../../models/dental/DentalStockTransfer';
+import DentalInsuranceClaim from '../../models/dental/DentalInsuranceClaim';
+import DentalSterilizationCycle from '../../models/dental/DentalSterilizationCycle';
+import DentalChair from '../../models/dental/DentalChair';
+import DentalHoliday from '../../models/dental/DentalHoliday';
+import DentalAuditLog, { DentalAuditAction, DentalAuditEntityType } from '../../models/dental/DentalAuditLog';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -28,76 +49,463 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 }
+});
+
+const MEDIA_MIME_MAP: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif'
+};
+
+function parseDateBounds(dateStr?: string): { dateIso: string; dayStart: Date; dayEnd: Date; year: number; month: number; day: number } {
+  const fallbackNow = new Date();
+  const clean = (dateStr || '').trim();
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  let year = fallbackNow.getFullYear();
+  let month = fallbackNow.getMonth() + 1;
+  let day = fallbackNow.getDate();
+
+  if (match) {
+    year = Number(match[1]);
+    month = Number(match[2]);
+    day = Number(match[3]);
+  } else if (clean) {
+    const parsed = new Date(clean);
+    if (!Number.isNaN(parsed.getTime())) {
+      year = parsed.getFullYear();
+      month = parsed.getMonth() + 1;
+      day = parsed.getDate();
+    }
+  }
+
+  const dayStart = new Date(year, month - 1, day, 0, 0, 0, 0);
+  const dayEnd = new Date(year, month - 1, day, 23, 59, 59, 999);
+  const dateIso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { dateIso, dayStart, dayEnd, year, month, day };
+}
+
+async function resolvePublicClinicAndBranch(rawSlug?: string) {
+  const slug = (rawSlug || '').trim();
+  const isDefaultSlug = !slug || ['calicut-dental', 'tharo-demo', 'default', 'dental-clinic'].includes(slug.toLowerCase());
+
+  let tenant: any = null;
+  let matchedBranch: any = null;
+
+  if (slug) {
+    tenant = await Tenant.findOne({ slug: slug.toLowerCase(), active: { $ne: false } }).lean();
+    if (!tenant) {
+      matchedBranch = await DentalBranch.findOne({
+        isActive: true,
+        $or: [{ branchId: slug }, { code: slug }, { code: slug.toUpperCase() }]
+      }).lean();
+      if (matchedBranch?.tenantId) {
+        tenant = await Tenant.findById(matchedBranch.tenantId).lean();
+      }
+    }
+  }
+
+  if (!tenant && isDefaultSlug) {
+    tenant =
+      (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) ||
+      (await Tenant.findOne({ vertical: 'dental' }).lean()) ||
+      (await Tenant.findOne({}).lean());
+  }
+
+  if (!tenant) {
+    return null;
+  }
+
+  const tenantId = tenant._id.toString();
+  const branches = await DentalBranch.find({ tenantId, isActive: true })
+    .sort({ isPrimary: -1, createdAt: 1 })
+    .lean();
+
+  const activeBranch = matchedBranch || branches[0] || {
+    branchId: 'branch_calicut',
+    name: tenant.name || 'Dental Clinic & Implant Center',
+    address: 'Please contact reception for directions',
+    phone: tenant.whatsappPhoneNumber || '+91 98765 43210',
+    workingHours: 'Mon - Sat: 09:00 AM - 08:00 PM',
+    chairsCount: 3
+  };
+
+  return { tenant, tenantId, branches, activeBranch, slug: slug || tenant.slug || activeBranch.branchId || 'calicut-dental' };
+}
+
+async function getClinicDoctorsForBranch(tenantId: string, branchId?: string, chairsCount = 3) {
+  const branchFilter = branchId && branchId !== 'all' ? { $or: [{ branchId }, { branchId: 'all' }] } : {};
+  const staffDocs = await DentalStaff.find({
+    tenantId,
+    accountStatus: 'Active',
+    ...branchFilter,
+    $or: [
+      { roleName: { $regex: /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist/i } },
+      { designation: { $regex: /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist/i } },
+      { name: { $regex: /^dr\.?\s/i } }
+    ]
+  })
+    .sort({ createdAt: 1 })
+    .lean();
+
+  if (staffDocs.length > 0) {
+    return staffDocs.map((doc: any, idx: number) => ({
+      id: doc.staffId || String(doc._id),
+      name: doc.name,
+      specialty: doc.designation || doc.roleName || 'Dental Surgeon',
+      room: `Operatory ${(idx % Math.max(1, chairsCount)) + 1}`,
+      branchId: doc.branchId || 'all'
+    }));
+  }
+
+  return [
+    { id: 'doc_manoj', name: 'Dr. Manoj', specialty: 'Oral Surgery & RCT', room: 'Operatory 1', branchId: 'all' },
+    { id: 'doc_priya', name: 'Dr. Priya', specialty: 'Cosmetic & Restorative Dentistry', room: 'Operatory 2', branchId: 'all' },
+    { id: 'doc_suresh', name: 'Dr. Suresh', specialty: 'Aligners & Orthodontics', room: 'Operatory 3', branchId: 'all' }
+  ];
+}
+
+async function logDentalAuditEvent(params: {
+  req?: Request;
+  tenantId: string;
+  branchId?: string;
+  action: DentalAuditAction;
+  entityType: DentalAuditEntityType;
+  entityId: string;
+  entityLabel?: string;
+  diff?: { before?: unknown; after?: unknown };
+}) {
+  try {
+    const user: any = (params.req as any)?.user;
+    await DentalAuditLog.create({
+      tenantId: params.tenantId,
+      branchId: params.branchId || (params.req?.body?.branchId as string) || (params.req?.query?.branchId as string) || 'all',
+      action: params.action,
+      entityType: params.entityType,
+      entityId: String(params.entityId),
+      entityLabel: params.entityLabel,
+      actorId: user?.userId || user?._id || 'system',
+      actorName: user?.name || user?.email || 'Clinic Admin',
+      actorRole: user?.role || 'SYSTEM',
+      diff: params.diff,
+      ipAddress: params.req?.ip || (params.req?.headers?.['x-forwarded-for'] as string) || 'local',
+      timestamp: new Date()
+    });
+  } catch (err: any) {
+    console.warn('[DentalAuditLog] Failed to record audit event:', err.message);
+  }
+}
+
+async function getActiveBranchChairs(tenantId: string, branchId: string, fallbackCount = 3) {
+  const existingChairs = await DentalChair.find({ tenantId, branchId })
+    .sort({ operatoryNumber: 1, createdAt: 1 })
+    .lean();
+
+  if (existingChairs.length > 0) {
+    return existingChairs;
+  }
+
+  const count = Math.max(1, Number(fallbackCount || 3));
+  const seedDocs = Array.from({ length: count }, (_, idx) => ({
+    tenantId,
+    branchId,
+    chairId: `chair_${idx + 1}`,
+    name: idx === 0 ? 'Operatory 1 - Surgical & Endodontics' : idx === 1 ? 'Operatory 2 - General & Restorative' : `Operatory ${idx + 1} - Clinical Suite`,
+    operatoryNumber: idx + 1,
+    chairType: idx === 0 ? 'surgical' : 'general',
+    status: 'active' as const
+  }));
+
+  try {
+    await DentalChair.insertMany(seedDocs, { ordered: false });
+  } catch {
+    // Ignore duplicate key races
+  }
+
+  return await DentalChair.find({ tenantId, branchId }).sort({ operatoryNumber: 1, createdAt: 1 }).lean();
+}
+
+const WEEKDAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+async function checkHolidayForDate(
+  tenantId: string,
+  branchId: string,
+  dateIso: string,
+  branchWeeklyHolidays?: string
+): Promise<{
+  isClinicClosed: boolean;
+  holidayName?: string;
+  holidayType?: string;
+  doctorLeaveIds: Set<string>;
+}> {
+  const doctorLeaveIds = new Set<string>();
+  const mmdd = dateIso.slice(5); // MM-DD
+
+  const holidays = await DentalHoliday.find({
+    tenantId,
+    branchId: { $in: [branchId, 'all'] }
+  }).lean();
+
+  for (const h of holidays as any[]) {
+    const matchesDate = h.date === dateIso || (h.isRecurringAnnual && typeof h.date === 'string' && h.date.slice(5) === mmdd);
+    if (!matchesDate) continue;
+
+    if (h.type === 'doctor_leave' && h.doctorId) {
+      doctorLeaveIds.add(h.doctorId);
+    } else if (h.type === 'clinic_holiday' || h.type === 'emergency_closure') {
+      return {
+        isClinicClosed: true,
+        holidayName: h.name,
+        holidayType: h.type,
+        doctorLeaveIds
+      };
+    }
+  }
+
+  if (branchWeeklyHolidays && branchWeeklyHolidays.trim()) {
+    const parsedDate = new Date(`${dateIso}T12:00:00`);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      const dayName = WEEKDAY_NAMES[parsedDate.getDay()];
+      const offTokens = branchWeeklyHolidays
+        .toLowerCase()
+        .split(/[,/|]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      if (offTokens.some(tok => dayName.startsWith(tok) || tok.startsWith(dayName))) {
+        return {
+          isClinicClosed: true,
+          holidayName: `Weekly Off (${dayName.charAt(0).toUpperCase() + dayName.slice(1)})`,
+          holidayType: 'weekly_off',
+          doctorLeaveIds
+        };
+      }
+    }
+  }
+
+  return { isClinicClosed: false, doctorLeaveIds };
+}
+
+async function computeBranchAvailability(
+  tenantId: string,
+  branchId: string,
+  dateStr?: string,
+  requestedDoctorId?: string
+) {
+  const { dateIso, dayStart, dayEnd, year, month, day } = parseDateBounds(dateStr);
+  const branch =
+    (await DentalBranch.findOne({ tenantId, branchId, isActive: true }).lean()) ||
+    (await DentalBranch.findOne({ tenantId, isPrimary: true, isActive: true }).lean()) ||
+    (await DentalBranch.findOne({ tenantId, isActive: true }).lean());
+
+  const resolvedBranchId = (branch as any)?.branchId || branchId || 'branch_calicut';
+  const allChairs = await getActiveBranchChairs(tenantId, resolvedBranchId, Number((branch as any)?.chairsCount || 3));
+  const activeChairDocs = allChairs.filter((c: any) => c.status === 'active');
+  const chairs = activeChairDocs.map((c: any) => c.chairId);
+  const chairsCount = chairs.length;
+
+  const holidayStatus = await checkHolidayForDate(
+    tenantId,
+    resolvedBranchId,
+    dateIso,
+    (branch as any)?.weeklyHolidays
+  );
+
+  let doctors = await getClinicDoctorsForBranch(tenantId, resolvedBranchId, Math.max(1, chairsCount));
+  doctors = doctors.filter(d => !holidayStatus.doctorLeaveIds.has(d.id));
+  if (requestedDoctorId) {
+    const matched = doctors.filter(d => d.id === requestedDoctorId);
+    doctors = matched.length > 0 ? matched : [];
+  }
+
+  if (holidayStatus.isClinicClosed) {
+    return {
+      date: dateIso,
+      branchId: resolvedBranchId,
+      isHoliday: true,
+      holidayName: holidayStatus.holidayName,
+      holidayType: holidayStatus.holidayType,
+      doctors,
+      chairsCount,
+      chairs: activeChairDocs,
+      slots: []
+    };
+  }
+
+  const activeAppointments = await DentalAppointment.find({
+    tenantId,
+    branchId: resolvedBranchId,
+    status: { $nin: ['cancelled', 'no_show'] },
+    scheduledTime: { $gte: dayStart, $lte: dayEnd }
+  }).lean();
+
+  const slots: Array<{
+    time: string;
+    label: string;
+    period: 'morning' | 'afternoon' | 'evening';
+    available: boolean;
+    chairId?: string;
+    availableChairs: string[];
+    availableDoctors: Array<{ id: string; name: string; specialty: string }>;
+  }> = [];
+
+  for (let hour = 9; hour <= 19; hour++) {
+    for (const minute of [0, 30]) {
+      const slotStart = new Date(year, month - 1, day, hour, minute, 0, 0);
+      const slotEnd = new Date(slotStart.getTime() + 30 * 60 * 1000);
+      const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+      const label = slotStart.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      const period: 'morning' | 'afternoon' | 'evening' =
+        hour < 12 ? 'morning' : hour < 16 ? 'afternoon' : 'evening';
+
+      const overlapping = activeAppointments.filter((a: any) => {
+        const aStart = new Date(a.scheduledTime).getTime();
+        const aEnd = aStart + (Number(a.durationMinutes) || 30) * 60 * 1000;
+        return aStart < slotEnd.getTime() && aEnd > slotStart.getTime();
+      });
+
+      const busyChairs = new Set(overlapping.map((a: any) => a.chairId).filter(Boolean));
+      const busyDoctors = new Set(overlapping.map((a: any) => a.doctorId).filter(Boolean));
+
+      const availableChairs = chairs.filter(c => !busyChairs.has(c));
+      const availableDoctors = doctors
+        .filter(d => !busyDoctors.has(d.id))
+        .map(d => ({ id: d.id, name: d.name, specialty: d.specialty }));
+
+      const available = availableChairs.length > 0 && availableDoctors.length > 0;
+
+      slots.push({
+        time,
+        label,
+        period,
+        available,
+        chairId: availableChairs[0],
+        availableChairs,
+        availableDoctors
+      });
+    }
+  }
+
+  return {
+    date: dateIso,
+    branchId: resolvedBranchId,
+    isHoliday: false,
+    doctors,
+    chairsCount,
+    chairs: activeChairDocs,
+    slots
+  };
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PUBLIC ENDPOINTS (Zero-Auth Required)
-// For 2a (Existing Clinic Website Integration) & 2b (Public Booking Webpage)
+// Local Media Serving, Public Booking, Public Consent Forms & Staff Invites
 // ─────────────────────────────────────────────────────────────────────────────
 
+// 0. GET /api/dental/media/files/:filename
+// Serves locally persisted dental media (PDF receipts, uploaded X-rays) safely
+router.get('/media/files/:filename', (req: Request, res: Response) => {
+  try {
+    const safeFilename = path.basename(String(req.params.filename || ''));
+    if (!safeFilename || safeFilename === '.' || safeFilename === '..') {
+      return res.status(404).json({ error: 'File not found.' });
+    }
+
+    const uploadsDir = path.resolve(process.cwd(), 'uploads', 'dental-media');
+    const resolvedPath = path.resolve(uploadsDir, safeFilename);
+    if (!resolvedPath.startsWith(uploadsDir + path.sep)) {
+      return res.status(404).json({ error: 'File not found.' });
+    }
+
+    if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      return res.status(404).json({ error: 'File not found.' });
+    }
+
+    const ext = path.extname(safeFilename).toLowerCase();
+    const contentType = MEDIA_MIME_MAP[ext] || 'application/octet-stream';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return fs.createReadStream(resolvedPath).pipe(res);
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to read media file', details: err.message });
+  }
+});
+
 // 0a. GET /api/dental/public/clinic-info
-// Returns clinic profile, operating hours, doctors, and available slot windows for public booking template
+// Returns clinic profile, branches, active doctors, services & live slot availability
 router.get('/public/clinic-info', async (req: Request, res: Response) => {
   try {
-    const slug = (req.query.slug as string) || (req.query.clinic as string) || 'calicut-dental';
-    const tenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
-    const tenantId = tenant ? tenant._id.toString() : 'default_tenant';
+    const rawSlug = ((req.query.slug as string) || (req.query.clinic as string) || '').trim();
+    const resolved = await resolvePublicClinicAndBranch(rawSlug);
+    if (!resolved) {
+      return res.status(404).json({ error: 'Clinic not found for the provided slug.', code: 'CLINIC_NOT_FOUND' });
+    }
 
-    const branch = await DentalBranch.findOne({ tenantId, isActive: true }).lean() || {
-      name: 'ABC Dental Clinic & Implant Center',
-      tagline: 'Painless Dentistry & Digital Smile Design',
-      address: 'Mavoor Road, Near Central Mall, Calicut, Kerala - 673004',
-      phone: '+91 98765 43210',
-      workingHours: 'Mon - Sat: 09:00 AM - 08:00 PM (Sun: On Call)',
-      chairsCount: 3
+    const { tenant, tenantId, branches, activeBranch, slug } = resolved;
+    const requestedDate = (req.query.date as string) || undefined;
+    const activeBranchId = (req.query.branchId as string) || activeBranch.branchId || 'branch_calicut';
+
+    const [servicesRaw, availability] = await Promise.all([
+      DentalService.find({ tenantId, isActive: true }).sort({ isPopular: -1, price: 1 }).lean(),
+      computeBranchAvailability(tenantId, activeBranchId, requestedDate)
+    ]);
+
+    const services = servicesRaw && servicesRaw.length > 0
+      ? servicesRaw
+      : [
+          { name: 'Routine Teeth Cleaning & Prophylaxis', category: 'Hygiene & Scaling', durationMinutes: 30, price: 1200, isPopular: true },
+          { name: 'Single Sitting Root Canal Treatment (RCT)', category: 'Endodontics', durationMinutes: 60, price: 4500, isPopular: true },
+          { name: 'Monolithic Zirconia Crown', category: 'Prosthodontics', durationMinutes: 45, price: 6500, isPopular: true },
+          { name: 'Composite Aesthetic Restoration (Tooth Colored)', category: 'Restorative', durationMinutes: 30, price: 1500, isPopular: false },
+          { name: 'Wisdom Tooth Surgical Disimpaction', category: 'Oral Surgery', durationMinutes: 45, price: 4500, isPopular: true },
+          { name: 'Dental Implant (Titanium Fixture + Abutment)', category: 'Surgery & Implants', durationMinutes: 60, price: 25000, isPopular: true },
+          { name: 'Clear Aligners & Invisible Braces', category: 'Orthodontics', durationMinutes: 45, price: 55000, isPopular: true },
+          { name: 'Comprehensive Oral Exam & Digital RVG X-Ray', category: 'General & Consultation', durationMinutes: 20, price: 500, isPopular: true }
+        ];
+
+    const periodCounts = {
+      morning: availability.slots.filter(s => s.period === 'morning' && s.available).length,
+      afternoon: availability.slots.filter(s => s.period === 'afternoon' && s.available).length,
+      evening: availability.slots.filter(s => s.period === 'evening' && s.available).length
     };
+
+    const windowSlots = [
+      { id: 'morning', label: 'Morning Slot', window: '09:00 AM - 12:00 PM', description: 'Routine cleanings, x-rays & general consultations', availableCount: periodCounts.morning },
+      { id: 'afternoon', label: 'Afternoon Slot', window: '12:00 PM - 04:00 PM', description: 'Detailed restorative procedures & aligner scans', availableCount: periodCounts.afternoon },
+      { id: 'evening', label: 'Evening Slot', window: '04:00 PM - 08:00 PM', description: 'Convenient after-work hours for working professionals', availableCount: periodCounts.evening }
+    ];
 
     return res.status(200).json({
       success: true,
+      branches,
+      doctors: availability.doctors,
+      services,
+      availableSlots: availability.slots,
+      isHoliday: availability.isHoliday,
+      holidayName: availability.holidayName,
+      chairs: availability.chairs,
       clinic: {
         slug,
-        name: (branch as any).name || 'ABC Dental Clinic & Implant Center',
+        tenantId,
+        branchId: activeBranch.branchId || activeBranchId,
+        name: (activeBranch as any).name || tenant.name || 'Dental Clinic & Implant Center',
         tagline: 'Painless Dentistry & Digital Smile Design',
-        address: (branch as any).address || 'Mavoor Road, Near Central Mall, Calicut, Kerala - 673004',
-        phone: (branch as any).phone || '+91 98765 43210',
-        workingHours: (branch as any).workingHours || 'Mon - Sat: 09:00 AM - 08:00 PM',
-        doctors: [
-          { name: 'Dr. Manoj', specialty: 'Oral Surgery & RCT', room: 'Operatory 1' },
-          { name: 'Dr. Saachi', specialty: 'Cosmetic & Restorative Dentistry', room: 'Operatory 2' },
-          { name: 'Dr. Saara', specialty: 'Aligners & Orthodontics', room: 'Operatory 3' }
-        ],
-        availableSlots: [
-          { id: 'morning', label: 'Morning Slot', window: '09:00 AM - 12:00 PM', description: 'Routine cleanings, x-rays & general consultations' },
-          { id: 'afternoon', label: 'Afternoon Slot', window: '12:00 PM - 04:00 PM', description: 'Detailed restorative procedures & aligner scans' },
-          { id: 'evening', label: 'Evening Slot', window: '04:00 PM - 08:00 PM', description: 'Convenient after-work hours for working professionals' }
-        ],
-        commonServices: (await (async () => {
-          const srvs = await DentalService.find({ tenantId, isActive: true }).sort({ isPopular: -1, price: 1 }).lean();
-          if (srvs && srvs.length > 0) return srvs.map((s: any) => s.name);
-          return [
-            'Routine Teeth Cleaning & Prophylaxis',
-            'Single Sitting Root Canal Treatment (RCT)',
-            'Clear Aligners & Invisible Braces',
-            'Dental Implant (Titanium Fixture + Abutment)',
-            'Wisdom Tooth Surgical Disimpaction',
-            'Monolithic Zirconia Crown',
-            'Composite Aesthetic Restoration (Tooth Colored)',
-            'Comprehensive Oral Exam & Digital RVG X-Ray'
-          ];
-        })()),
-        services: (await (async () => {
-          const srvs = await DentalService.find({ tenantId, isActive: true }).sort({ isPopular: -1, price: 1 }).lean();
-          if (srvs && srvs.length > 0) return srvs;
-          return [
-            { name: 'Routine Teeth Cleaning & Prophylaxis', category: 'Hygiene & Scaling', durationMinutes: 30, price: 1200, isPopular: true },
-            { name: 'Single Sitting Root Canal Treatment (RCT)', category: 'Endodontics', durationMinutes: 60, price: 4500, isPopular: true },
-            { name: 'Monolithic Zirconia Crown', category: 'Prosthodontics', durationMinutes: 45, price: 6500, isPopular: true },
-            { name: 'Composite Aesthetic Restoration (Tooth Colored)', category: 'Restorative', durationMinutes: 30, price: 1500, isPopular: false },
-            { name: 'Wisdom Tooth Surgical Disimpaction', category: 'Oral Surgery', durationMinutes: 45, price: 4500, isPopular: true },
-            { name: 'Dental Implant (Titanium Fixture + Abutment)', category: 'Surgery & Implants', durationMinutes: 60, price: 25000, isPopular: true },
-            { name: 'Clear Aligners & Invisible Braces', category: 'Orthodontics', durationMinutes: 45, price: 55000, isPopular: true },
-            { name: 'Comprehensive Oral Exam & Digital RVG X-Ray', category: 'General & Consultation', durationMinutes: 20, price: 500, isPopular: true }
-          ];
-        })())
+        address: (activeBranch as any).address || 'Please contact reception for directions',
+        phone: (activeBranch as any).phone || tenant.whatsappPhoneNumber || '+91 98765 43210',
+        workingHours: (activeBranch as any).workingHours || 'Mon - Sat: 09:00 AM - 08:00 PM',
+        isHoliday: availability.isHoliday,
+        holidayName: availability.holidayName,
+        chairs: availability.chairs,
+        branches,
+        doctors: availability.doctors,
+        availableSlots: windowSlots,
+        timeSlots: availability.slots,
+        commonServices: services.map((s: any) => s.name),
+        services
       }
     });
   } catch (err: any) {
@@ -105,17 +513,49 @@ router.get('/public/clinic-info', async (req: Request, res: Response) => {
   }
 });
 
+// 0a-2. GET /api/dental/public/availability
+// Returns 30-min interval availability across branch chairs & active doctors
+router.get('/public/availability', async (req: Request, res: Response) => {
+  try {
+    const rawSlug = ((req.query.slug as string) || (req.query.clinic as string) || '').trim();
+    const resolved = await resolvePublicClinicAndBranch(rawSlug);
+    if (!resolved) {
+      return res.status(404).json({ error: 'Clinic not found for the provided slug.', code: 'CLINIC_NOT_FOUND' });
+    }
+
+    const branchId = (req.query.branchId as string) || resolved.activeBranch.branchId || 'branch_calicut';
+    const dateStr = (req.query.date as string) || undefined;
+    const doctorId = (req.query.doctorId as string) || undefined;
+
+    const availability = await computeBranchAvailability(resolved.tenantId, branchId, dateStr, doctorId);
+    return res.status(200).json({
+      success: true,
+      ...availability
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to compute availability', details: err.message });
+  }
+});
+
 // 0b. POST /api/dental/public/slot-request
-// External slot inquiry intake from clinic website (2a) or standalone booking webpage (2b)
+// External slot inquiry intake OR exact time slot booking from clinic website / booking engine
 const PublicSlotRequestSchema = z.object({
   tenantSlug: z.string().optional(),
-  branchId: z.string().optional().default('branch_calicut'),
+  slug: z.string().optional(),
+  branchId: z.string().optional(),
   patientName: z.string().min(2, 'Patient full name is required'),
   patientPhone: z.string().min(8, 'Valid WhatsApp phone is required'),
   patientAge: z.number().optional().default(28),
   patientGender: z.enum(['male', 'female', 'other']).optional().default('female'),
-  preferredDate: z.string().min(8, 'Preferred date is required'),
-  preferredSlot: z.enum(['morning', 'afternoon', 'evening']),
+  preferredDate: z.string().optional(),
+  preferredSlot: z.enum(['morning', 'afternoon', 'evening']).optional(),
+  requestedTime: z.string().optional(),
+  preferredTime: z.string().optional(),
+  scheduledTime: z.string().optional(),
+  doctorId: z.string().optional(),
+  doctorName: z.string().optional(),
+  chairId: z.string().optional(),
+  durationMinutes: z.number().min(10).max(240).optional().default(30),
   service: z.string().min(2, 'Desired treatment / service is required'),
   notes: z.string().optional(),
   source: z.enum(['external', 'website', 'whatsapp', 'phone', 'walkin']).optional().default('website')
@@ -129,13 +569,137 @@ router.post('/public/slot-request', async (req: Request, res: Response) => {
     }
 
     const data = parse.data;
-    const tenant = await Tenant.findOne({ slug: 'tharo-demo' }) || await Tenant.findOne({});
-    const tenantId = tenant ? tenant._id.toString() : 'default_tenant';
+    const resolved = await resolvePublicClinicAndBranch(data.tenantSlug || data.slug);
+    if (!resolved) {
+      return res.status(404).json({ error: 'Clinic not found for the provided slug.', code: 'CLINIC_NOT_FOUND' });
+    }
 
-    // Map slot to default sorting time:
-    // Morning -> 10:00 AM, Afternoon -> 02:00 PM, Evening -> 05:30 PM
-    const timeForSlot = data.preferredSlot === 'morning' ? '10:00:00' : data.preferredSlot === 'afternoon' ? '14:00:00' : '17:30:00';
-    const scheduledTime = new Date(`${data.preferredDate}T${timeForSlot}`);
+    const { tenantId, activeBranch } = resolved;
+    const branchId = data.branchId || activeBranch.branchId || 'branch_calicut';
+    const branchChairs = await getActiveBranchChairs(tenantId, branchId, Number((activeBranch as any)?.chairsCount || 3));
+    const activeChairDocs = branchChairs.filter((c: any) => c.status === 'active');
+    const chairs = activeChairDocs.map((c: any) => c.chairId);
+    const doctors = await getClinicDoctorsForBranch(tenantId, branchId, Math.max(1, chairs.length));
+
+    const exactTimeInput = data.requestedTime || data.preferredTime || data.scheduledTime;
+    const durationMinutes = data.durationMinutes || 30;
+    let scheduledTime: Date;
+    let derivedPeriod: 'morning' | 'afternoon' | 'evening' = data.preferredSlot || 'morning';
+
+    if (exactTimeInput) {
+      const hhmmMatch = exactTimeInput.trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (hhmmMatch) {
+        const { year, month, day } = parseDateBounds(data.preferredDate);
+        const hh = Number(hhmmMatch[1]);
+        const mm = Number(hhmmMatch[2]);
+        scheduledTime = new Date(year, month - 1, day, hh, mm, 0, 0);
+      } else {
+        scheduledTime = new Date(exactTimeInput);
+      }
+      if (Number.isNaN(scheduledTime.getTime())) {
+        return res.status(400).json({ error: 'Invalid requestedTime / scheduledTime format.' });
+      }
+      const hr = scheduledTime.getHours();
+      derivedPeriod = data.preferredSlot || (hr < 12 ? 'morning' : hr < 16 ? 'afternoon' : 'evening');
+    } else {
+      if (!data.preferredDate || !data.preferredSlot) {
+        return res.status(400).json({ error: 'Either preferredDate + preferredSlot or requestedTime is required.' });
+      }
+      const { year, month, day } = parseDateBounds(data.preferredDate);
+      const hh = data.preferredSlot === 'morning' ? 10 : data.preferredSlot === 'afternoon' ? 14 : 17;
+      const mm = data.preferredSlot === 'evening' ? 30 : 0;
+      scheduledTime = new Date(year, month - 1, day, hh, mm, 0, 0);
+    }
+
+    const reqDateIso = `${scheduledTime.getFullYear()}-${String(scheduledTime.getMonth() + 1).padStart(2, '0')}-${String(scheduledTime.getDate()).padStart(2, '0')}`;
+    const holidayCheck = await checkHolidayForDate(
+      tenantId,
+      branchId,
+      reqDateIso,
+      (activeBranch as any)?.weeklyHolidays
+    );
+    if (holidayCheck.isClinicClosed) {
+      return res.status(409).json({
+        error: `Clinic is closed on ${reqDateIso}: ${holidayCheck.holidayName || 'Scheduled Holiday'}.`,
+        code: 'CLINIC_CLOSED_ON_HOLIDAY',
+        holidayName: holidayCheck.holidayName
+      });
+    }
+
+    if (chairs.length === 0) {
+      return res.status(409).json({
+        error: 'All operatory chairs at this branch are currently under maintenance.',
+        code: 'SLOT_UNAVAILABLE'
+      });
+    }
+
+    const availableDoctors = doctors.filter(d => !holidayCheck.doctorLeaveIds.has(d.id));
+    if (data.doctorId && holidayCheck.doctorLeaveIds.has(data.doctorId)) {
+      return res.status(409).json({
+        error: 'Selected doctor is on leave on this date. Please choose another specialist.',
+        code: 'SLOT_UNAVAILABLE'
+      });
+    }
+
+    let assignedDoctorId = data.doctorId || availableDoctors[0]?.id || doctors[0]?.id || 'doc_manoj';
+    let assignedDoctorName =
+      data.doctorName ||
+      doctors.find(d => d.id === assignedDoctorId)?.name ||
+      availableDoctors[0]?.name ||
+      'Dr. Manoj';
+    let assignedChairId = data.chairId || chairs[0] || 'chair_1';
+    let initialStatus: 'requested' | 'confirmed' = 'requested';
+    let slotAssigned = false;
+
+    if (exactTimeInput) {
+      const reqStart = scheduledTime.getTime();
+      const reqEnd = reqStart + durationMinutes * 60 * 1000;
+      const dayBounds = parseDateBounds(
+        `${scheduledTime.getFullYear()}-${String(scheduledTime.getMonth() + 1).padStart(2, '0')}-${String(scheduledTime.getDate()).padStart(2, '0')}`
+      );
+      const existingOnDay = await DentalAppointment.find({
+        tenantId,
+        branchId,
+        status: { $nin: ['cancelled', 'no_show'] },
+        scheduledTime: { $gte: dayBounds.dayStart, $lte: dayBounds.dayEnd }
+      }).lean();
+
+      const overlapping = existingOnDay.filter((a: any) => {
+        const aStart = new Date(a.scheduledTime).getTime();
+        const aEnd = aStart + (Number(a.durationMinutes) || 30) * 60 * 1000;
+        return aStart < reqEnd && aEnd > reqStart;
+      });
+
+      const busyChairs = new Set(overlapping.map((a: any) => a.chairId).filter(Boolean));
+      const busyDoctors = new Set(overlapping.map((a: any) => a.doctorId).filter(Boolean));
+
+      if (data.chairId && (!chairs.includes(data.chairId) || busyChairs.has(data.chairId))) {
+        return res.status(409).json({ error: 'Requested chair is unavailable or under maintenance.', code: 'SLOT_UNAVAILABLE' });
+      }
+      if (data.doctorId && busyDoctors.has(data.doctorId)) {
+        return res.status(409).json({ error: 'Requested slot is no longer available.', code: 'SLOT_UNAVAILABLE' });
+      }
+
+      if (!data.chairId) {
+        const freeChair = chairs.find(c => !busyChairs.has(c));
+        if (!freeChair) {
+          return res.status(409).json({ error: 'Requested slot is no longer available.', code: 'SLOT_UNAVAILABLE' });
+        }
+        assignedChairId = freeChair;
+      }
+
+      if (!data.doctorId) {
+        const freeDoc = availableDoctors.find(d => !busyDoctors.has(d.id));
+        if (!freeDoc) {
+          return res.status(409).json({ error: 'Requested slot is no longer available.', code: 'SLOT_UNAVAILABLE' });
+        }
+        assignedDoctorId = freeDoc.id;
+        assignedDoctorName = freeDoc.name;
+      }
+
+      initialStatus = 'confirmed';
+      slotAssigned = true;
+    }
 
     // Clean phone number format
     let cleanPhone = data.patientPhone.trim();
@@ -156,82 +720,84 @@ router.post('/public/slot-request', async (req: Request, res: Response) => {
         optOut: false,
         isDeleted: false,
         customFields: {
+          branchId,
           age: data.patientAge,
           gender: data.patientGender,
           inboundSource: data.source || 'website',
-          preferredSlot: data.preferredSlot
+          preferredSlot: derivedPeriod
         }
       });
     }
 
-    // Create the appointment with status 'requested' and slotAssigned false
     const appointment = await DentalAppointment.create({
       tenantId,
-      branchId: data.branchId || 'branch_calicut',
+      branchId,
       customerId: customer._id.toString(),
       patientName: data.patientName.trim(),
       patientPhone: cleanPhone,
       patientAge: data.patientAge,
       patientGender: data.patientGender,
-      doctorId: 'doc_manoj',
-      doctorName: 'Dr. Manoj',
-      chairId: 'chair_1',
+      doctorId: assignedDoctorId,
+      doctorName: assignedDoctorName,
+      chairId: assignedChairId,
       scheduledTime,
-      durationMinutes: 30,
+      durationMinutes,
       reasonForVisit: data.service,
       toothNumbers: [],
-      status: 'requested',
-      preferredSlot: data.preferredSlot,
-      slotAssigned: false,
+      status: initialStatus,
+      preferredSlot: derivedPeriod,
+      slotAssigned,
       source: data.source || 'website',
       notes: data.notes
     });
 
-    const slotLabel = data.preferredSlot.charAt(0).toUpperCase() + data.preferredSlot.slice(1);
+    const slotLabel = derivedPeriod.charAt(0).toUpperCase() + derivedPeriod.slice(1);
     const dateFormatted = scheduledTime.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    const timeFormatted = scheduledTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
-    // Outbound WhatsApp acknowledgment message to patient
+    const ackText = slotAssigned
+      ? `Hello ${data.patientName}, your dental appointment with ${assignedDoctorName} (${assignedChairId.replace('_', ' ').toUpperCase()}) for ${data.service} is confirmed on ${dateFormatted} at ${timeFormatted}. Reply here if you need to reschedule.`
+      : `Hello ${data.patientName}, thank you for choosing our dental clinic! We have received your appointment request for ${data.service} on ${dateFormatted} (${slotLabel} slot). Our reception team will review real-time clinic operatory slots and WhatsApp you your confirmed timing and attending doctor shortly.`;
+
     try {
-      await Message.create({
-        tenantId: new mongoose.Types.ObjectId(tenantId),
-        customerId: customer._id,
-        senderType: 'system',
-        direction: 'outbound',
-        messageType: 'text',
-        status: 'sent',
-        content: `Hello ${data.patientName}, thank you for choosing our dental clinic! We have received your appointment request for ${data.service} on ${dateFormatted} (${slotLabel} slot). Our reception team will review real-time clinic operatory slots and WhatsApp you your confirmed timing and attending doctor shortly.`
+      await dispatchDentalWhatsApp({
+        tenantId,
+        customerId: customer._id.toString(),
+        phone: cleanPhone,
+        patientName: data.patientName.trim(),
+        text: ackText,
+        senderRole: 'agent'
       });
     } catch (msgErr) {
       console.warn('[DentalRouter] Warning sending slot request WhatsApp acknowledgment:', msgErr);
     }
 
-    // Broadcast real-time event to receptionist dashboard
     try {
       await broadcastRealtimeEvent(tenantId, 'appointment:slot_requested', {
         appointmentId: appointment._id,
         patientName: appointment.patientName,
-        preferredSlot: data.preferredSlot,
+        preferredSlot: derivedPeriod,
         service: data.service,
         source: data.source
       });
     } catch (e) {}
 
-    // Audit log
     systemLogService.logMajorEvent({
       level: 'INFO',
       category: 'CLINICAL',
       action: 'SLOT_REQUEST_RECEIVED',
-      summary: `External appointment slot request received from ${data.patientName} for ${data.service} (${slotLabel} slot on ${dateFormatted}) via ${data.source}.`,
+      summary: `External appointment slot ${slotAssigned ? 'booked' : 'request received'} from ${data.patientName} for ${data.service} (${slotLabel} slot on ${dateFormatted}) via ${data.source}.`,
       tenantId,
       req,
       details: {
         appointmentId: appointment._id,
         patientName: data.patientName,
         patientPhone: cleanPhone,
-        preferredSlot: data.preferredSlot,
-        preferredDate: data.preferredDate,
+        preferredSlot: derivedPeriod,
+        preferredDate: data.preferredDate || dateFormatted,
         service: data.service,
-        source: data.source
+        source: data.source,
+        slotAssigned
       },
       target: {
         type: 'appointment',
@@ -243,12 +809,19 @@ router.post('/public/slot-request', async (req: Request, res: Response) => {
     return res.status(201).json({
       success: true,
       appointmentId: appointment._id,
-      message: 'Appointment request received successfully. Our reception team will confirm your timing on WhatsApp shortly.',
+      message: slotAssigned
+        ? 'Your appointment slot is confirmed! Confirmation sent to your WhatsApp.'
+        : 'Appointment request received successfully. Our reception team will confirm your timing on WhatsApp shortly.',
       appointment: {
         id: appointment._id,
+        _id: appointment._id,
         patientName: appointment.patientName,
         preferredSlot: appointment.preferredSlot,
-        preferredDate: data.preferredDate,
+        preferredDate: data.preferredDate || dateFormatted,
+        scheduledTime: appointment.scheduledTime,
+        doctorId: appointment.doctorId,
+        doctorName: appointment.doctorName,
+        chairId: appointment.chairId,
         service: appointment.reasonForVisit,
         status: appointment.status
       }
@@ -258,9 +831,207 @@ router.post('/public/slot-request', async (req: Request, res: Response) => {
   }
 });
 
-// Zero-Trust Tenant Scoping
+// 0c. GET /api/dental/public/forms/:id & POST /api/dental/public/forms/:id/sign
+// Public e-consent form viewer and digital signature capture for WhatsApp form links
+router.get('/public/forms/:id', async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Consent form not found.' });
+    }
+    const form = await DentalConsentForm.findById(req.params.id).lean();
+    if (!form) {
+      return res.status(404).json({ error: 'Consent form not found.' });
+    }
+    const tenant = await Tenant.findById((form as any).tenantId).select('name slug').lean().catch(() => null);
+    return res.status(200).json({
+      success: true,
+      form,
+      clinicName: tenant?.name || 'Dental Clinic'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/public/forms/:id/sign', async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Consent form not found.' });
+    }
+    const { signatureDataUrl } = req.body || {};
+    const updated = await DentalConsentForm.findByIdAndUpdate(
+      req.params.id,
+      {
+        $set: {
+          status: 'signed',
+          signedAt: new Date(),
+          ...(signatureDataUrl ? { signatureDataUrl } : {})
+        }
+      },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Consent form not found.' });
+    }
+    return res.status(200).json({ success: true, form: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 0d. GET /api/dental/public/staff-invite/:token & POST /api/dental/public/staff-invite/accept
+// Public staff onboarding verification and password/account activation
+router.get('/public/staff-invite/:token', async (req: Request, res: Response) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    if (!token) {
+      return res.status(400).json({ valid: false, error: 'Invitation token is required.' });
+    }
+
+    const staff = await DentalStaff.findOne({ inviteToken: token }).lean();
+    if (!staff) {
+      return res.status(404).json({ valid: false, error: 'Invitation token is invalid or not found.' });
+    }
+    if (staff.invitationStatus === 'Accepted') {
+      return res.status(400).json({ valid: false, error: 'This invitation has already been accepted.' });
+    }
+    if (staff.inviteExpiresAt && new Date(staff.inviteExpiresAt).getTime() < Date.now()) {
+      return res.status(410).json({ valid: false, error: 'This invitation has expired.' });
+    }
+
+    const tenant = await Tenant.findById(staff.tenantId).select('name slug').lean().catch(() => null);
+    return res.status(200).json({
+      valid: true,
+      invite: {
+        name: staff.name,
+        email: staff.email,
+        roleName: staff.roleName,
+        branchName: staff.branchName,
+        clinicName: tenant?.name || 'Dental Clinic'
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ valid: false, error: err.message });
+  }
+});
+
+const AcceptStaffInviteSchema = z.object({
+  token: z.string().min(4),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+  name: z.string().min(2).optional()
+});
+
+router.post('/public/staff-invite/accept', async (req: Request, res: Response) => {
+  try {
+    const parse = AcceptStaffInviteSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const { token, password, name } = parse.data;
+    const staff = await DentalStaff.findOne({ inviteToken: token });
+    if (!staff) {
+      return res.status(404).json({ error: 'Invitation token is invalid or already used.' });
+    }
+    if (staff.invitationStatus === 'Accepted') {
+      return res.status(400).json({ error: 'This invitation has already been accepted.' });
+    }
+    if (staff.inviteExpiresAt && new Date(staff.inviteExpiresAt).getTime() < Date.now()) {
+      staff.invitationStatus = 'Expired';
+      await staff.save();
+      return res.status(410).json({ error: 'This invitation has expired.' });
+    }
+
+    const mappedRole: 'TENANT_ADMIN' | 'AGENT' = /admin/i.test(staff.roleName || '')
+      ? 'TENANT_ADMIN'
+      : 'AGENT';
+    const passwordHash = await hashPassword(password);
+    const normalizedEmail = staff.email.toLowerCase().trim();
+    const tenantObjId = safeObjectId(staff.tenantId);
+
+    let user = await User.findOne({ email: normalizedEmail });
+    if (user) {
+      if (user.tenantId && tenantObjId && user.tenantId.toString() !== tenantObjId.toString()) {
+        return res.status(409).json({ error: 'An account with this email belongs to another clinic.' });
+      }
+      user.name = (name || staff.name).trim();
+      user.passwordHash = passwordHash;
+      user.role = mappedRole;
+      user.tenantId = tenantObjId || null;
+      user.isActive = true;
+      if (staff.mobile && !user.primaryMobile) user.primaryMobile = staff.mobile;
+    } else {
+      user = new User({
+        name: (name || staff.name).trim(),
+        email: normalizedEmail,
+        passwordHash,
+        tenantId: tenantObjId || null,
+        role: mappedRole,
+        primaryMobile: staff.mobile,
+        isActive: true
+      });
+    }
+
+    const jwtPayload = {
+      userId: user._id.toString(),
+      tenantId: user.tenantId ? user.tenantId.toString() : staff.tenantId,
+      role: user.role,
+      email: user.email,
+      assignedQueues: user.assignedQueues || []
+    };
+
+    const accessToken = signAccessToken(jwtPayload);
+    const refreshToken = signRefreshToken(jwtPayload);
+    user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.lastLogin = new Date();
+    await user.save();
+
+    staff.userId = user._id.toString();
+    if (name) staff.name = name.trim();
+    staff.accountStatus = 'Active';
+    staff.invitationStatus = 'Accepted';
+    staff.inviteToken = undefined;
+    staff.inviteExpiresAt = undefined;
+    staff.lastActive = new Date();
+    await staff.save();
+
+    res.cookie('refreshToken', refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+
+    return res.status(200).json({
+      success: true,
+      accessToken,
+      tenantId: user.tenantId ? user.tenantId.toString() : staff.tenantId,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        tenantId: user.tenantId
+      },
+      staff
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Zero-Trust Tenant Scoping & Mutation Role Guard
 router.use(requireAuth);
 router.use(enforceTenantScope);
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.user?.role === 'VIEWER') {
+    return res.status(403).json({
+      error: 'Read-only VIEWER role is not permitted to create, update, or delete clinic records.',
+      code: 'VIEWER_FORBIDDEN'
+    });
+  }
+  return next();
+});
 
 // Helper: Resolve effective tenant ID
 async function resolveTenantId(req: Request, res: Response): Promise<string | null> {
@@ -283,6 +1054,402 @@ async function resolveTenantId(req: Request, res: Response): Promise<string | nu
     return null;
   }
   return defaultTenant._id.toString();
+}
+
+function safeObjectId(value?: string | null): mongoose.Types.ObjectId | undefined {
+  if (typeof value === 'string' && mongoose.Types.ObjectId.isValid(value)) {
+    return new mongoose.Types.ObjectId(value);
+  }
+  return undefined;
+}
+
+function buildBranchFilter(branchId?: unknown): Record<string, any> {
+  if (typeof branchId === 'string' && branchId.trim() && branchId !== 'all') {
+    return { branchId: branchId.trim() };
+  }
+  return {};
+}
+
+function computeHoursBetween(checkIn?: string, checkOut?: string): number {
+  if (!checkIn || !checkOut) return 0;
+  const parseMinutes = (hhmm: string): number | null => {
+    const match = String(hhmm).trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return null;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  };
+  const startMin = parseMinutes(checkIn);
+  const endMin = parseMinutes(checkOut);
+  if (startMin === null || endMin === null) return 0;
+  let diff = endMin - startMin;
+  if (diff < 0) diff += 24 * 60;
+  return Number((diff / 60).toFixed(2));
+}
+
+async function generateUniqueInvoiceNumber(tenantId: string): Promise<string> {
+  const year = new Date().getFullYear();
+  const prefix = `INV-${year}-`;
+  const existing = await DentalInvoice.find({
+    tenantId,
+    invoiceNumber: { $regex: `^${prefix}\\d+$` }
+  })
+    .select('invoiceNumber')
+    .lean();
+
+  let maxNum = 1039;
+  for (const row of existing) {
+    const numPart = Number(String(row.invoiceNumber).replace(prefix, ''));
+    if (!Number.isNaN(numPart) && numPart > maxNum) {
+      maxNum = numPart;
+    }
+  }
+  return `${prefix}${maxNum + 1}`;
+}
+
+function requireDentalPermission(privilegeKey: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (req.user.role === 'SUPER_ADMIN' || req.user.role === 'TENANT_ADMIN') {
+      return next();
+    }
+    if (req.user.role === 'VIEWER') {
+      return res.status(403).json({
+        error: `Access denied. Permission "${privilegeKey}" requires administrative privileges.`,
+        code: 'PERMISSION_DENIED'
+      });
+    }
+    try {
+      const tenantId = req.user.tenantId;
+      const staffDoc = await DentalStaff.findOne({
+        tenantId,
+        $or: [
+          { email: req.user.email?.toLowerCase() },
+          ...(req.user.userId ? [{ userId: req.user.userId }] : [])
+        ]
+      }).lean();
+      if (staffDoc && staffDoc.accountAccess === false) {
+        return res.status(403).json({ error: 'Staff portal access is deactivated.', code: 'ACCOUNT_DEACTIVATED' });
+      }
+      if (staffDoc) {
+        const privs = staffDoc.additionalPrivileges || [];
+        const hasPriv =
+          /admin/i.test(staffDoc.roleName || '') ||
+          privs.includes(privilegeKey);
+        if (!hasPriv) {
+          return res.status(403).json({
+            error: `Access denied. Missing privilege: ${privilegeKey}.`,
+            code: 'PERMISSION_DENIED'
+          });
+        }
+      }
+      return next();
+    } catch {
+      return res.status(403).json({ error: 'Unable to verify staff permission.', code: 'PERMISSION_DENIED' });
+    }
+  };
+}
+
+async function dispatchDentalWhatsApp(params: {
+  tenantId: string;
+  customerId?: string;
+  phone: string;
+  patientName?: string;
+  text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'document';
+  fileName?: string;
+  senderRole?: 'agent' | 'ai';
+}): Promise<{ dispatchedLive: boolean; messageId?: string; wamid?: string }> {
+  const {
+    tenantId,
+    customerId,
+    phone,
+    patientName,
+    text,
+    mediaUrl,
+    mediaType = 'document',
+    senderRole = 'agent'
+  } = params;
+  const tenantObjId = safeObjectId(tenantId);
+
+  let customer = customerId && safeObjectId(customerId)
+    ? await Customer.findOne({ _id: customerId, tenantId })
+    : null;
+
+  if (!customer && phone) {
+    customer = await Customer.findOne({ tenantId, phone: phone.trim() });
+  }
+  if (!customer && phone && tenantObjId) {
+    customer = await Customer.create({
+      tenantId: tenantObjId,
+      name: (patientName || 'Patient').trim(),
+      phone: phone.trim(),
+      tags: ['dental_patient'],
+      chatStatus: 'open',
+      leadStage: 'new_inquiry',
+      lastInteraction: new Date(),
+      slaBreached: false,
+      optOut: false,
+      isDeleted: false
+    });
+  }
+
+  if (!customer) {
+    return { dispatchedLive: false };
+  }
+
+  try {
+    const smartRes = await sendWhatsAppSmartMessage({
+      tenantId: tenantId.toString(),
+      customerId: customer._id.toString(),
+      customText: text,
+      mediaUrl,
+      ...(mediaUrl ? { mediaType } : {}),
+      senderRole
+    });
+    if (smartRes && smartRes.wamid) {
+      return {
+        dispatchedLive: true,
+        wamid: smartRes.wamid
+      };
+    }
+  } catch (err: any) {
+    console.warn('[DentalRouter] WhatsApp smart dispatch notice (falling back to thread log):', err.message);
+  }
+
+  try {
+    const fallbackMsg = await Message.create({
+      tenantId: tenantObjId || tenantId,
+      customerId: customer._id,
+      senderType: senderRole === 'ai' ? 'ai' : 'system',
+      direction: 'outbound',
+      messageType: mediaUrl ? 'document' : 'text',
+      status: 'sent',
+      content: text,
+      ...(mediaUrl ? { mediaUrl } : {}),
+      whatsappMessageId: `wamid.dental_${Date.now()}`
+    });
+    customer.lastMessageSentAt = new Date();
+    customer.lastInteraction = new Date();
+    await customer.save();
+
+    await broadcastRealtimeEvent(tenantId.toString(), 'message:new', {
+      customer: { id: customer._id, name: customer.name, phone: customer.phone },
+      message: fallbackMsg
+    });
+    return { dispatchedLive: false, messageId: fallbackMsg._id.toString() };
+  } catch (msgErr: any) {
+    console.warn('[DentalRouter] Fallback thread log failed:', msgErr.message);
+    return { dispatchedLive: false };
+  }
+}
+
+function extractFdiToothNumbers(rawInput: any, caption?: string): number[] {
+  const result = new Set<number>();
+  const addNum = (val: any) => {
+    const num = Number(val);
+    if (
+      Number.isInteger(num) &&
+      ((num >= 11 && num <= 18) ||
+        (num >= 21 && num <= 28) ||
+        (num >= 31 && num <= 38) ||
+        (num >= 41 && num <= 48) ||
+        (num >= 51 && num <= 55) ||
+        (num >= 61 && num <= 65) ||
+        (num >= 71 && num <= 75) ||
+        (num >= 81 && num <= 85))
+    ) {
+      result.add(num);
+    }
+  };
+
+  if (Array.isArray(rawInput)) {
+    rawInput.forEach(addNum);
+  } else if (typeof rawInput === 'string' && rawInput.trim()) {
+    try {
+      const parsed = JSON.parse(rawInput);
+      if (Array.isArray(parsed)) parsed.forEach(addNum);
+      else addNum(parsed);
+    } catch {
+      rawInput.split(/[,\s]+/).forEach(token => addNum(token.replace(/^#/, '')));
+    }
+  } else if (typeof rawInput === 'number') {
+    addNum(rawInput);
+  }
+
+  if (result.size === 0 && caption) {
+    const fdiRegex = /(?:^|[\s#,/(])#?(1[1-8]|2[1-8]|3[1-8]|4[1-8]|5[1-5]|6[1-5]|7[1-5]|8[1-5])\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = fdiRegex.exec(caption)) !== null) {
+      addNum(m[1]);
+    }
+  }
+
+  return Array.from(result);
+}
+
+function recomputeTreatmentPlanState(plan: any, explicitStatus?: string) {
+  const items = Array.isArray(plan.items) ? plan.items : [];
+  let total = 0;
+  for (const item of items) {
+    const unit = Math.max(0, Number(item.unitPrice || 0));
+    const disc = Math.max(0, Number(item.discount || 0));
+    item.unitPrice = unit;
+    item.discount = disc;
+    total += Math.max(0, unit - disc);
+  }
+  plan.totalEstimate = total;
+
+  if (explicitStatus && ['proposed', 'approved', 'in_progress', 'completed'].includes(explicitStatus)) {
+    plan.status = explicitStatus;
+    return;
+  }
+
+  if (items.length === 0) return;
+  const statuses = items.map((i: any) => i.phaseStatus || 'proposed');
+  if (statuses.every((s: string) => s === 'completed')) {
+    plan.status = 'completed';
+  } else if (statuses.some((s: string) => s === 'in_progress' || s === 'completed')) {
+    plan.status = 'in_progress';
+  } else if (statuses.some((s: string) => s === 'approved')) {
+    plan.status = 'approved';
+  } else {
+    plan.status = 'proposed';
+  }
+}
+
+function recalculateInvoiceTotals(invoice: any) {
+  let paidTotal = 0;
+  for (const p of invoice.payments || []) {
+    paidTotal += Math.max(0, Number(p.amount || 0));
+  }
+  invoice.paidAmount = Math.min(invoice.grandTotal || 0, paidTotal);
+  invoice.pendingDue = Math.max(0, (invoice.grandTotal || 0) - invoice.paidAmount);
+  if (invoice.paidAmount >= invoice.grandTotal && invoice.grandTotal > 0) {
+    invoice.status = 'paid';
+  } else if (invoice.paidAmount > 0) {
+    invoice.status = 'partial';
+  } else {
+    invoice.status = 'pending';
+  }
+}
+
+async function deductConsumablesForProcedures(
+  tenantId: string,
+  branchId: string | undefined,
+  procedures: Array<{ code?: string; name?: string }>
+) {
+  if (!procedures || procedures.length === 0) return;
+  try {
+    const services = await DentalService.find({
+      tenantId,
+      isActive: true,
+      'consumablesUsed.0': { $exists: true }
+    }).lean();
+    if (!services || services.length === 0) return;
+
+    for (const proc of procedures) {
+      const procCode = (proc.code || '').trim().toLowerCase();
+      const procName = (proc.name || '').trim().toLowerCase();
+      if (!procCode && !procName) continue;
+
+      const matchedService = services.find((svc: any) => {
+        const sCode = (svc.code || '').trim().toLowerCase();
+        const sName = (svc.name || '').trim().toLowerCase();
+        if (procCode && sCode && procCode === sCode) return true;
+        if (procName && sName) {
+          return sName === procName || procName.includes(sName) || sName.includes(procName);
+        }
+        return false;
+      });
+
+      if (!matchedService?.consumablesUsed?.length) continue;
+
+      for (const cons of matchedService.consumablesUsed) {
+        const qty = Math.max(0, Number(cons.quantityPerProcedure || 0));
+        if (!cons.inventoryItemId || qty <= 0) continue;
+
+        let targetItem =
+          branchId && branchId !== 'all'
+            ? await DentalInventoryItem.findOne({ _id: cons.inventoryItemId, tenantId, branchId }).lean()
+            : null;
+        if (!targetItem) {
+          targetItem = await DentalInventoryItem.findOne({ _id: cons.inventoryItemId, tenantId }).lean();
+        }
+        if (!targetItem && cons.itemName && branchId && branchId !== 'all') {
+          targetItem = await DentalInventoryItem.findOne({
+            tenantId,
+            branchId,
+            name: cons.itemName
+          }).lean();
+        }
+        if (!targetItem) continue;
+
+        const updatedItem = await DentalInventoryItem.findOneAndUpdate(
+          { _id: (targetItem as any)._id, tenantId },
+          [{ $set: { currentStock: { $max: [0, { $subtract: ['$currentStock', qty] }] } } }],
+          { new: true }
+        );
+
+        if (updatedItem && updatedItem.currentStock <= updatedItem.minAlertThreshold) {
+          triggerWorkflowsForEvent(tenantId, 'low_stock', null, {
+            itemId: updatedItem._id.toString(),
+            itemName: updatedItem.name,
+            currentStock: updatedItem.currentStock,
+            minAlertThreshold: updatedItem.minAlertThreshold,
+            branchId: updatedItem.branchId
+          }).catch(() => {});
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn('[DentalRouter] Consumable auto-deduction notice:', err.message);
+  }
+}
+
+const syncedClaimTenants = new Set<string>();
+
+async function syncLegacyInvoiceClaimsIfNeeded(tenantId: string) {
+  if (syncedClaimTenants.has(tenantId)) return;
+  const existingClaimsCount = await DentalInsuranceClaim.countDocuments({ tenantId });
+  if (existingClaimsCount > 0) {
+    syncedClaimTenants.add(tenantId);
+    return;
+  }
+
+  const invoicesWithClaims = await DentalInvoice.find({
+    tenantId,
+    'insuranceClaim.tpaName': { $exists: true, $ne: '' }
+  })
+    .sort({ date: -1 })
+    .lean();
+
+  if (invoicesWithClaims.length > 0) {
+    const docs = invoicesWithClaims.map((inv: any) => ({
+      tenantId,
+      branchId: inv.branchId || 'branch_calicut',
+      invoiceId: inv._id.toString(),
+      invoiceNumber: inv.invoiceNumber,
+      customerId: inv.customerId,
+      patientName: inv.patientName,
+      patientPhone: inv.patientPhone,
+      tpaName: inv.insuranceClaim.tpaName,
+      policyNumber: inv.insuranceClaim.policyNumber,
+      claimAmount: inv.insuranceClaim.claimAmount,
+      patientCoPay: inv.insuranceClaim.patientCoPay || 0,
+      status: inv.insuranceClaim.status || 'submitted',
+      claimReferenceNumber: inv.insuranceClaim.claimReferenceNumber,
+      settledAt: inv.insuranceClaim.settledAt,
+      notes: inv.insuranceClaim.notes,
+      createdAt: inv.date || inv.createdAt || new Date()
+    }));
+    await DentalInsuranceClaim.insertMany(docs);
+    syncedClaimTenants.add(tenantId);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -330,20 +1497,47 @@ router.get('/dashboard', async (req: Request, res: Response) => {
 
     let billingTotal = 0;
     let paymentsReceivedTotal = 0;
+    let pendingReceivablesTotal = 0;
 
     for (const inv of invoices) {
       billingTotal += inv.grandTotal || 0;
       paymentsReceivedTotal += inv.paidAmount || 0;
+      pendingReceivablesTotal += inv.pendingDue || 0;
     }
+
+    // Active Chairs from DentalBranch
+    const activeBranchDocs = await DentalBranch.find({
+      tenantId,
+      isActive: true,
+      ...branchFilter
+    }).lean();
+    const activeChairs = activeBranchDocs.reduce((sum, b) => sum + (b.chairsCount || 0), 0);
+
+    // Real Low-Stock & Active Lab Orders Counts
+    const [lowStockCount, activeLabOrdersCount] = await Promise.all([
+      DentalInventoryItem.countDocuments({
+        tenantId,
+        ...branchFilter,
+        $expr: { $lte: ['$currentStock', '$minAlertThreshold'] }
+      }),
+      DentalLabOrder.countDocuments({
+        tenantId,
+        ...branchFilter,
+        status: { $in: ['sent_to_lab', 'in_fabrication', 'received_at_clinic'] }
+      })
+    ]);
 
     // 3. Live Queue (active today, sorted by queue stage priority)
     const statusPriority: Record<string, number> = {
       in_process: 1,
       checked_in: 2,
       pending: 3,
-      completed: 4,
-      cancelled: 5,
-      no_show: 6
+      confirmed: 4,
+      booked: 5,
+      requested: 6,
+      completed: 7,
+      cancelled: 8,
+      no_show: 9
     };
 
     const liveQueue = [...appointmentsToday].sort((a, b) => {
@@ -353,23 +1547,54 @@ router.get('/dashboard', async (req: Request, res: Response) => {
       return new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime();
     });
 
-    // 4. Doctors Activity Window
-    const doctorRoster = [
-      { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1' },
-      { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2' },
-      { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics (Invisalign)', chairId: 'chair_3' }
-    ];
+    // 4. Doctors Activity Window resolved from active DentalStaff doctors (plus any scheduled doctor IDs)
+    const staffDoctors = await DentalStaff.find({
+      tenantId,
+      accountStatus: 'Active',
+      ...(branchId && branchId !== 'all' ? { $or: [{ branchId }, { branchId: 'all' }] } : {}),
+      $or: [
+        { roleName: { $regex: /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist/i } },
+        { designation: { $regex: /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist/i } }
+      ]
+    }).lean();
+
+    const doctorRoster = staffDoctors.length > 0
+      ? staffDoctors.map((doc, idx) => ({
+          id: doc.staffId || String(doc._id),
+          name: doc.name,
+          specialization: doc.designation || doc.roleName || 'Dental Surgeon',
+          chairId: `chair_${idx + 1}`
+        }))
+      : [
+          { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1' },
+          { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2' },
+          { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics', chairId: 'chair_3' }
+        ];
+
+    // Also include any scheduled doctor from today's appointments who isn't already in roster
+    const seenDocKeys = new Set(doctorRoster.map(d => d.id));
+    for (const appt of appointmentsToday) {
+      if (appt.doctorId && !seenDocKeys.has(appt.doctorId)) {
+        seenDocKeys.add(appt.doctorId);
+        doctorRoster.push({
+          id: appt.doctorId,
+          name: appt.doctorName || appt.doctorId,
+          specialization: 'Attending Dentist',
+          chairId: appt.chairId || 'chair_1'
+        });
+      }
+    }
 
     const doctorsActivity = doctorRoster.map(doc => {
-      const activeAppt = appointmentsToday.find(
-        a => a.doctorId === doc.id && a.status === 'in_process'
-      );
+      const matchesDoc = (a: any) =>
+        a.doctorId === doc.id ||
+        (a.doctorName && doc.name && a.doctorName.toLowerCase().includes(doc.name.toLowerCase().replace(/^dr\.\s*/i, '')));
+
+      const activeAppt = appointmentsToday.find(a => matchesDoc(a) && a.status === 'in_process');
       const nextAppt = appointmentsToday.find(
-        a => a.doctorId === doc.id && (a.status === 'checked_in' || a.status === 'pending')
+        a => matchesDoc(a) && (a.status === 'checked_in' || a.status === 'pending' || a.status === 'confirmed' || a.status === 'booked')
       );
-      const completedToday = appointmentsToday.filter(
-        a => a.doctorId === doc.id && a.status === 'completed'
-      ).length;
+      const completedToday = appointmentsToday.filter(a => matchesDoc(a) && a.status === 'completed').length;
 
       let status: 'available' | 'in_chair' | 'unavailable' = 'available';
       if (activeAppt) {
@@ -405,7 +1630,11 @@ router.get('/dashboard', async (req: Request, res: Response) => {
         },
         checkIns: checkInsCount,
         billing: billingTotal,
-        paymentsReceived: paymentsReceivedTotal
+        paymentsReceived: paymentsReceivedTotal,
+        pendingReceivables: pendingReceivablesTotal,
+        activeChairs,
+        lowStockCount,
+        activeLabOrdersCount
       },
       liveQueue,
       doctorsActivity,
@@ -753,18 +1982,17 @@ router.post('/appointments', async (req: Request, res: Response) => {
     // 1. Instant Automated WhatsApp Confirmation Message
     try {
       const tenantDoc = await Tenant.findById(tenantId);
-      const clinicName = tenantDoc?.name || 'Max Dental Studio';
+      const clinicName = tenantDoc?.name || 'Dental Clinic';
 
       const confirmationContent = `Hello ${data.patientName}, your dental appointment with ${data.doctorName} (${chairLabel}) for ${data.reasonForVisit} is confirmed for ${apptDateFormatted} at ${apptTimeFormatted} at ${clinicName}. Please arrive 5 minutes early. Reply to this chat if you have any questions!`;
 
-      await Message.create({
-        tenantId: new mongoose.Types.ObjectId(tenantId),
-        customerId: customer._id,
-        senderType: 'system',
-        direction: 'outbound',
-        messageType: 'text',
-        status: 'sent',
-        content: confirmationContent
+      await dispatchDentalWhatsApp({
+        tenantId,
+        customerId: customer._id.toString(),
+        phone: data.patientPhone,
+        patientName: data.patientName,
+        text: confirmationContent,
+        senderRole: 'agent'
       });
 
       // 2. Automated WhatsApp Reminder Scheduled 2 Hours Before Visit
@@ -820,6 +2048,16 @@ router.post('/appointments', async (req: Request, res: Response) => {
         name: data.patientName
       }
     });
+
+    triggerWorkflowsForEvent(tenantId, 'appointment_booked', customer, {
+      appointmentId: appointment._id.toString(),
+      patientName: data.patientName,
+      doctorName: data.doctorName,
+      chairId: data.chairId,
+      reasonForVisit: data.reasonForVisit,
+      scheduledTime: scheduledTime.toISOString(),
+      branchId: data.branchId
+    }).catch(() => {});
 
     return res.status(201).json({ appointment });
   } catch (err: any) {
@@ -881,14 +2119,12 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
       try {
         const apptDate = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }) : 'today';
         const apptTime = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
-        await Message.create({
-          tenantId: new mongoose.Types.ObjectId(tenantId),
-          customerId: new mongoose.Types.ObjectId(appointment.customerId),
-          senderType: 'system',
-          direction: 'outbound',
-          messageType: 'text',
-          status: 'sent',
-          content: customMessage || `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
+        await dispatchDentalWhatsApp({
+          tenantId,
+          customerId: appointment.customerId,
+          phone: appointment.patientPhone,
+          patientName: appointment.patientName,
+          text: customMessage || `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
         });
       } catch (err) {
         console.warn('[DentalRouter] Warning sending booking confirmation:', err);
@@ -898,20 +2134,21 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     // Cancel pending reminders if appointment is cancelled or completed
     if (status === 'cancelled' || status === 'completed') {
       try {
-        await ScheduledMessage.updateMany(
-          { customerId: new mongoose.Types.ObjectId(appointment.customerId), jobType: 'appointment_reminder', status: 'pending' },
-          { $set: { status: 'cancelled' } }
-        );
+        const custObjId = safeObjectId(appointment.customerId);
+        if (custObjId) {
+          await ScheduledMessage.updateMany(
+            { customerId: custObjId, jobType: 'appointment_reminder', status: 'pending' },
+            { $set: { status: 'cancelled' } }
+          );
+        }
 
         if (status === 'cancelled') {
-          await Message.create({
-            tenantId: new mongoose.Types.ObjectId(tenantId),
-            customerId: new mongoose.Types.ObjectId(appointment.customerId),
-            senderType: 'system',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} has been cancelled. Please message us or call to reschedule whenever you're ready.`
+          await dispatchDentalWhatsApp({
+            tenantId,
+            customerId: appointment.customerId,
+            phone: appointment.patientPhone,
+            patientName: appointment.patientName,
+            text: `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} has been cancelled. Please message us or call to reschedule whenever you're ready.`
           });
         }
       } catch (err) {
@@ -923,42 +2160,36 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     if (status === 'completed' && prevStatus !== 'completed') {
       if (completionAction === 'review_and_thank_you') {
         try {
-          await Message.create({
-            tenantId: new mongoose.Types.ObjectId(tenantId),
-            customerId: new mongoose.Types.ObjectId(appointment.customerId),
-            senderType: 'system',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: customMessage || `Dear ${appointment.patientName}, thank you for visiting our dental clinic today! Dr. ${appointment.doctorName} was pleased to care for you. If you had a comfortable visit, we would deeply appreciate your 5-star review: https://g.page/r/dental-review?tharo. Keep smiling!`
+          await dispatchDentalWhatsApp({
+            tenantId,
+            customerId: appointment.customerId,
+            phone: appointment.patientPhone,
+            patientName: appointment.patientName,
+            text: customMessage || `Dear ${appointment.patientName}, thank you for visiting our dental clinic today! ${appointment.doctorName} was pleased to care for you. If you had a comfortable visit, we would appreciate your feedback. Keep smiling!`
           });
         } catch (err) {
           console.warn('[DentalRouter] Warning sending review request:', err);
         }
       } else if (completionAction === 'thank_you_only') {
         try {
-          await Message.create({
-            tenantId: new mongoose.Types.ObjectId(tenantId),
-            customerId: new mongoose.Types.ObjectId(appointment.customerId),
-            senderType: 'system',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: customMessage || `Dear ${appointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by Dr. ${appointment.doctorName}. Feel free to message us here if you have any questions or sensitivity. Have a great day!`
+          await dispatchDentalWhatsApp({
+            tenantId,
+            customerId: appointment.customerId,
+            phone: appointment.patientPhone,
+            patientName: appointment.patientName,
+            text: customMessage || `Dear ${appointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${appointment.doctorName}. Feel free to message us here if you have any questions or sensitivity.`
           });
         } catch (err) {
           console.warn('[DentalRouter] Warning sending thank you message:', err);
         }
       } else if (completionAction === 'schedule_followup') {
         try {
-          await Message.create({
-            tenantId: new mongoose.Types.ObjectId(tenantId),
-            customerId: new mongoose.Types.ObjectId(appointment.customerId),
-            senderType: 'system',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: customMessage || `Dear ${appointment.patientName}, your dental follow-up visit has been scheduled. Keep smiling!`
+          await dispatchDentalWhatsApp({
+            tenantId,
+            customerId: appointment.customerId,
+            phone: appointment.patientPhone,
+            patientName: appointment.patientName,
+            text: customMessage || `Dear ${appointment.patientName}, your dental follow-up visit has been scheduled. Keep smiling!`
           });
         } catch (err) {
           console.warn('[DentalRouter] Warning sending follow-up confirmation message:', err);
@@ -989,7 +2220,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
             source: 'followup'
           });
 
-          broadcastRealtimeEvent(`tenant-${tenantId}`, 'appointment:created', {
+          broadcastRealtimeEvent(tenantId, 'appointment:created', {
             appointment: newFollowUp
           });
         } catch (fErr) {
@@ -1016,6 +2247,40 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
         });
       } catch (hookErr) {
         console.warn('[DentalRouter] Hook onServiceCompleted warning:', hookErr);
+      }
+
+      // Auto-deduct linked procedure consumables from inventory
+      await deductConsumablesForProcedures(tenantId, appointment.branchId, [
+        { name: appointment.reasonForVisit }
+      ]);
+
+      // Trigger appointment_completed workflows
+      if (safeObjectId(appointment.customerId)) {
+        const cust = await Customer.findById(appointment.customerId);
+        if (cust) {
+          triggerWorkflowsForEvent(tenantId, 'appointment_completed', cust, {
+            appointmentId: appointment._id.toString(),
+            patientName: appointment.patientName,
+            doctorName: appointment.doctorName,
+            reasonForVisit: appointment.reasonForVisit,
+            branchId: appointment.branchId
+          }).catch(() => {});
+        }
+      }
+    }
+
+    if (status === 'no_show' && prevStatus !== 'no_show') {
+      if (safeObjectId(appointment.customerId)) {
+        const cust = await Customer.findById(appointment.customerId);
+        if (cust) {
+          triggerWorkflowsForEvent(tenantId, 'appointment_noshow', cust, {
+            appointmentId: appointment._id.toString(),
+            patientName: appointment.patientName,
+            doctorName: appointment.doctorName,
+            reasonForVisit: appointment.reasonForVisit,
+            branchId: appointment.branchId
+          }).catch(() => {});
+        }
       }
     }
 
@@ -1175,14 +2440,12 @@ router.put('/appointments/:id', async (req: Request, res: Response) => {
           const apptTime = targetScheduledTime ? new Date(targetScheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
           const doc = data.doctorName || appointment.doctorName;
           const chair = (data.chairId || appointment.chairId || 'chair_1').replace('_', ' ').replace('chair', 'Operatory');
-          await Message.create({
-            tenantId: new mongoose.Types.ObjectId(tenantId),
-            customerId: appointment.customerId ? new mongoose.Types.ObjectId(appointment.customerId) : undefined,
-            senderType: 'system',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: `Hello ${appointment.patientName}, your dental appointment with ${doc} (${chair}) on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
+          await dispatchDentalWhatsApp({
+            tenantId,
+            customerId: appointment.customerId,
+            phone: appointment.patientPhone,
+            patientName: appointment.patientName,
+            text: `Hello ${appointment.patientName}, your dental appointment with ${doc} (${chair}) on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
           });
         } catch (msgErr) {
           console.warn('[DentalRouter] Warning sending slot allotment confirmation message:', msgErr);
@@ -1456,6 +2719,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       lineItems = [],
       discountTotal = 0,
       payments = [],
+      installments,
       insuranceClaim,
       notes
     } = req.body;
@@ -1492,9 +2756,8 @@ router.post('/invoices', async (req: Request, res: Response) => {
       status = 'partial';
     }
 
-    // Auto-generate invoice number
-    const count = await DentalInvoice.countDocuments({ tenantId });
-    const invoiceNumber = `INV-${new Date().getFullYear()}-${(count + 1040).toString()}`;
+    // Auto-generate collision-safe sequential invoice number
+    const invoiceNumber = await generateUniqueInvoiceNumber(tenantId);
 
     // Auto-link customer if needed
     let finalCustomerId = customerId;
@@ -1517,6 +2780,17 @@ router.post('/invoices', async (req: Request, res: Response) => {
       finalCustomerId = cust._id.toString();
     }
 
+    const sanitizedInstallments = Array.isArray(installments)
+      ? installments.map((inst: any, idx: number) => ({
+          title: String(inst.title || `Installment ${idx + 1}`).trim(),
+          amount: Math.max(0, Number(inst.amount || 0)),
+          dueDate: inst.dueDate ? new Date(inst.dueDate) : new Date(),
+          status: ['pending', 'paid', 'overdue'].includes(inst.status) ? inst.status : 'pending',
+          ...(inst.paidAt ? { paidAt: new Date(inst.paidAt) } : {}),
+          ...(inst.transactionRef ? { transactionRef: String(inst.transactionRef) } : {})
+        }))
+      : [];
+
     const invoice = await DentalInvoice.create({
       tenantId,
       branchId,
@@ -1535,9 +2809,51 @@ router.post('/invoices', async (req: Request, res: Response) => {
       paidAmount,
       pendingDue,
       status,
+      installments: sanitizedInstallments,
       insuranceClaim,
       notes
     });
+
+    // Sync standalone DentalInsuranceClaim if invoice includes TPA insurance claim
+    if (insuranceClaim && insuranceClaim.tpaName) {
+      await DentalInsuranceClaim.create({
+        tenantId,
+        branchId,
+        invoiceId: invoice._id.toString(),
+        invoiceNumber: invoice.invoiceNumber,
+        customerId: finalCustomerId,
+        patientName,
+        patientPhone,
+        tpaName: insuranceClaim.tpaName,
+        policyNumber: insuranceClaim.policyNumber,
+        claimAmount: insuranceClaim.claimAmount,
+        patientCoPay: insuranceClaim.patientCoPay || 0,
+        status: insuranceClaim.status || 'submitted',
+        claimReferenceNumber: insuranceClaim.claimReferenceNumber,
+        settledAt: insuranceClaim.settledAt,
+        notes: insuranceClaim.notes
+      });
+    }
+
+    // Auto-deduct procedure consumables from inventory
+    await deductConsumablesForProcedures(
+      tenantId,
+      branchId,
+      (lineItems || []).map((li: any) => ({ code: li.procedureCode, name: li.description }))
+    );
+
+    if (discountTotal > 0) {
+      await logDentalAuditEvent({
+        req,
+        tenantId,
+        branchId,
+        action: 'DISCOUNT_OVERRIDE',
+        entityType: 'invoice',
+        entityId: invoice._id.toString(),
+        entityLabel: `${invoiceNumber} (${patientName})`,
+        diff: { before: { discountTotal: 0 }, after: { discountTotal, grandTotal } }
+      });
+    }
 
     systemLogService.logMajorEvent({
       level: 'INFO',
@@ -1707,14 +3023,37 @@ ${procedureLines || '• Dental Consultation & Treatment'}
 
 ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${clinicName}! For questions or follow-up, reply directly to this chat.`;
 
-    const message = await Message.create({
-      tenantId: new mongoose.Types.ObjectId(tenantId),
-      customerId: customer._id,
-      senderType: 'system',
-      direction: 'outbound',
-      messageType: 'text',
-      status: 'sent',
-      content: invoiceContent
+    let pdfResult: { publicUrl: string; fileName: string } | null = null;
+    try {
+      pdfResult = await generateAndStorePdfDocument({
+        tenantId: tenantId.toString(),
+        businessName: clinicName,
+        customerName: invoice.patientName,
+        customerPhone: invoice.patientPhone,
+        documentTitle: 'Dental Treatment Invoice',
+        referenceNumber: invoice.invoiceNumber,
+        date: new Date(invoice.date),
+        items: (invoice.lineItems || []).map((item: any) => ({
+          name: item.description || item.procedureCode || 'Dental Treatment',
+          quantity: 1,
+          total: item.netAmount || item.unitPrice || 0
+        })),
+        subtotal: invoice.totalAmount || invoice.grandTotal,
+        grandTotal: invoice.grandTotal,
+        notes: invoice.notes || `Status: ${invoice.status.toUpperCase()} | Paid: INR ${invoice.paidAmount}`
+      });
+    } catch (pdfErr: any) {
+      console.warn('[DentalRouter] PDF invoice generation notice:', pdfErr.message);
+    }
+
+    const dispatchResult = await dispatchDentalWhatsApp({
+      tenantId,
+      customerId: customer._id.toString(),
+      phone: invoice.patientPhone,
+      patientName: invoice.patientName,
+      text: invoiceContent,
+      mediaUrl: pdfResult?.publicUrl,
+      fileName: pdfResult?.fileName
     });
 
     customer.lastInteraction = new Date();
@@ -1733,7 +3072,9 @@ ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${cl
         invoiceNumber: invoice.invoiceNumber,
         patientName: invoice.patientName,
         patientPhone: invoice.patientPhone,
-        grandTotal: invoice.grandTotal
+        grandTotal: invoice.grandTotal,
+        dispatchedLive: dispatchResult.dispatchedLive,
+        pdfUrl: pdfResult?.publicUrl
       },
       target: {
         type: 'invoice',
@@ -1744,7 +3085,9 @@ ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${cl
 
     return res.status(200).json({
       success: true,
-      messageId: message._id,
+      dispatchedLive: dispatchResult.dispatchedLive,
+      messageId: dispatchResult.messageId || dispatchResult.wamid,
+      pdfUrl: pdfResult?.publicUrl,
       invoiceNumber: invoice.invoiceNumber,
       content: invoiceContent
     });
@@ -1757,7 +3100,7 @@ ${invoice.notes ? `_Notes: ${invoice.notes}_\n` : ''}Thank you for choosing ${cl
 // 9c. DELETE /api/dental/invoices/:id
 // Hard delete dental invoice
 // ─────────────────────────────────────────────────────────────────────────────
-router.delete('/invoices/:id', async (req: Request, res: Response) => {
+router.delete('/invoices/:id', requireDentalPermission('Approve Refunds'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -1766,6 +3109,17 @@ router.delete('/invoices/:id', async (req: Request, res: Response) => {
     if (!invoice) {
       return res.status(404).json({ error: 'Invoice not found' });
     }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: (invoice as any).branchId || 'all',
+      action: 'REFUND_ISSUED',
+      entityType: 'invoice',
+      entityId: req.params.id,
+      entityLabel: `${invoice.invoiceNumber} (${invoice.patientName})`,
+      diff: { before: { grandTotal: invoice.grandTotal, paidAmount: invoice.paidAmount }, after: null }
+    });
 
     return res.status(200).json({ success: true, message: 'Invoice deleted successfully' });
   } catch (err: any) {
@@ -1777,7 +3131,7 @@ router.delete('/invoices/:id', async (req: Request, res: Response) => {
 // 9d. POST /api/dental/invoices/batch-delete
 // Batch delete dental invoices
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/invoices/batch-delete', async (req: Request, res: Response) => {
+router.post('/invoices/batch-delete', requireDentalPermission('Approve Refunds'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -1799,39 +3153,358 @@ router.post('/invoices/batch-delete', async (req: Request, res: Response) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 10. GET /api/dental/insurance-claims
-// List corporate & TPA insurance claims with aging analysis
+// 9e. PUT /api/dental/invoices/:id/installments
+// Configure or update EMI installment schedule on an invoice
+// ─────────────────────────────────────────────────────────────────────────────
+const InstallmentItemSchema = z.object({
+  title: z.string().min(1),
+  amount: z.number().positive(),
+  dueDate: z.string().or(z.date()),
+  status: z.enum(['pending', 'paid', 'overdue']).optional().default('pending')
+});
+
+router.put('/invoices/:id/installments', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const invoice = await DentalInvoice.findOne({ _id: req.params.id, tenantId });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+
+    const parsed = z.array(InstallmentItemSchema).min(1).safeParse(req.body?.installments);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Valid installments array is required', details: parsed.error.issues });
+    }
+
+    const items = parsed.data;
+    const totalSum = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const unpaidSum = items
+      .filter(item => item.status !== 'paid')
+      .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+    if (totalSum > invoice.grandTotal + 0.01) {
+      return res.status(400).json({ error: 'Sum of installments cannot exceed invoice grandTotal.' });
+    }
+    if (items.every(i => i.status !== 'paid') && unpaidSum > invoice.pendingDue + 0.01) {
+      return res.status(400).json({ error: 'Sum of pending installments cannot exceed invoice pendingDue.' });
+    }
+
+    invoice.installments = items.map(item => ({
+      title: item.title.trim(),
+      amount: Number(item.amount),
+      dueDate: new Date(item.dueDate),
+      status: item.status
+    }));
+    await invoice.save();
+
+    return res.status(200).json({ invoice });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9f. POST /api/dental/invoices/:id/payment-link
+// Generate Razorpay or Demo/UPI payment link for invoice or specific EMI installment
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/invoices/:id/payment-link', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const invoice = await DentalInvoice.findOne({ _id: req.params.id, tenantId });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+
+    const { installmentIndex, amount, sendWhatsApp, upiVpa } = req.body || {};
+    const hasInstallmentIdx = installmentIndex !== undefined && installmentIndex !== null && installmentIndex !== '';
+    let targetInstallment: any = null;
+    let parsedIdx: number | undefined;
+
+    if (hasInstallmentIdx) {
+      parsedIdx = Number(installmentIndex);
+      if (!Number.isInteger(parsedIdx) || !invoice.installments?.[parsedIdx]) {
+        return res.status(400).json({ error: 'Invalid installmentIndex for this invoice.' });
+      }
+      targetInstallment = invoice.installments[parsedIdx];
+    }
+
+    const payableAmount = amount !== undefined
+      ? Number(amount)
+      : targetInstallment
+      ? Number(targetInstallment.amount)
+      : Number(invoice.pendingDue > 0 ? invoice.pendingDue : invoice.grandTotal);
+
+    if (!payableAmount || payableAmount <= 0) {
+      return res.status(400).json({ error: 'Payable amount must be greater than 0.' });
+    }
+
+    const referenceId = targetInstallment
+      ? `dental_inst_${invoice._id.toString()}_${parsedIdx}`
+      : `dental_inv_${invoice._id.toString()}`;
+
+    const tenant = await Tenant.findById(tenantId).lean();
+    const rzpKeyId = tenant?.paymentGateways?.razorpay?.keyId || process.env.RAZORPAY_KEY_ID;
+    const rzpKeySecret = tenant?.paymentGateways?.razorpay?.keySecret || process.env.RAZORPAY_KEY_SECRET;
+    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+
+    let paymentLinkUrl = '';
+    let paymentLinkId = '';
+    let mode: 'razorpay' | 'demo' = 'demo';
+    let upiUrl: string | undefined;
+
+    if (rzpKeyId && rzpKeySecret) {
+      const rzpRes = await createRazorpayPaymentLink({
+        tenantId,
+        customerId: invoice.customerId,
+        amount: payableAmount,
+        description: targetInstallment
+          ? `${invoice.invoiceNumber} - ${targetInstallment.title}`
+          : `Dental Invoice ${invoice.invoiceNumber}`,
+        customerName: invoice.patientName,
+        customerPhone: invoice.patientPhone,
+        referenceId,
+        notifyViaWhatsApp: false
+      });
+      paymentLinkUrl = rzpRes.shortUrl;
+      paymentLinkId = rzpRes.paymentLinkId;
+      mode = 'razorpay';
+    } else {
+      const vpa = (typeof upiVpa === 'string' && upiVpa.trim()) || tenant?.paymentGateways?.upiDirect?.vpa || 'clinic@upi';
+      const payeeName = tenant?.paymentGateways?.upiDirect?.payeeName || tenant?.name || 'Dental Clinic';
+      const upiRes = generateUPIPaymentLink({
+        merchantVpa: vpa,
+        merchantName: payeeName,
+        amount: payableAmount,
+        transactionRef: referenceId,
+        note: `Invoice ${invoice.invoiceNumber}`
+      });
+      upiUrl = upiRes.intentUrl;
+      paymentLinkUrl = `${publicAppUrl}/api/dental/invoices/${invoice._id.toString()}/demo-capture?ref=${referenceId}${
+        parsedIdx !== undefined ? `&installmentIndex=${parsedIdx}` : ''
+      }`;
+      paymentLinkId = `demo_${referenceId}`;
+      mode = 'demo';
+    }
+
+    if (targetInstallment) {
+      targetInstallment.paymentLinkId = paymentLinkId;
+      targetInstallment.paymentLinkUrl = paymentLinkUrl;
+    } else {
+      invoice.paymentLinkId = paymentLinkId;
+      invoice.paymentLinkUrl = paymentLinkUrl;
+    }
+    await invoice.save();
+
+    if (sendWhatsApp !== false) {
+      const itemLabel = targetInstallment
+        ? `${targetInstallment.title} (Invoice ${invoice.invoiceNumber})`
+        : `Invoice ${invoice.invoiceNumber}`;
+      await dispatchDentalWhatsApp({
+        tenantId,
+        customerId: invoice.customerId,
+        phone: invoice.patientPhone,
+        patientName: invoice.patientName,
+        text: `Hello ${invoice.patientName}, here is your payment link for *${itemLabel}*:\n\nAmount: ₹${payableAmount.toLocaleString('en-IN')}\nPayment Link: ${paymentLinkUrl}${
+          upiUrl ? `\nUPI Intent: ${upiUrl}` : ''
+        }\n\nThank you!`
+      });
+    }
+
+    return res.status(200).json({
+      paymentLinkUrl,
+      paymentLinkId,
+      referenceId,
+      mode,
+      ...(upiUrl ? { upiUrl } : {}),
+      invoice
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9g. POST /api/dental/invoices/:id/demo-capture
+// Simulates / confirms instant settlement for an invoice or EMI installment
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/invoices/:id/demo-capture', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const invoice = await DentalInvoice.findOne({ _id: req.params.id, tenantId });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+    if (invoice.pendingDue <= 0) {
+      return res.status(400).json({ error: 'Invoice is already settled in full.' });
+    }
+
+    const { installmentIndex, amount, mode, transactionRef } = req.body || {};
+    const hasInstallmentIdx = installmentIndex !== undefined && installmentIndex !== null && installmentIndex !== '';
+    let targetInstallment: any = null;
+    if (hasInstallmentIdx) {
+      const idx = Number(installmentIndex);
+      if (!Number.isInteger(idx) || !invoice.installments?.[idx]) {
+        return res.status(400).json({ error: 'Invalid installmentIndex.' });
+      }
+      targetInstallment = invoice.installments[idx];
+      if (targetInstallment.status === 'paid') {
+        return res.status(400).json({ error: 'Installment has already been paid.' });
+      }
+    }
+
+    const requestedAmount = amount !== undefined
+      ? Number(amount)
+      : targetInstallment
+      ? Number(targetInstallment.amount)
+      : Number(invoice.pendingDue);
+    const appliedAmount = Math.min(Math.max(0, requestedAmount), invoice.pendingDue);
+    if (appliedAmount <= 0) {
+      return res.status(400).json({ error: 'Capture amount must be greater than 0.' });
+    }
+
+    const txRef =
+      (typeof transactionRef === 'string' && transactionRef.trim()) ||
+      `DEMO-${Date.now().toString(36).toUpperCase()}`;
+    const paymentMode = mode && ['upi', 'cash', 'card', 'insurance', 'emi'].includes(mode)
+      ? mode
+      : targetInstallment
+      ? 'emi'
+      : 'upi';
+
+    invoice.payments.push({
+      amount: appliedAmount,
+      mode: paymentMode,
+      transactionRef: txRef,
+      paidAt: new Date()
+    });
+    recalculateInvoiceTotals(invoice);
+
+    if (targetInstallment) {
+      targetInstallment.status = 'paid';
+      targetInstallment.paidAt = new Date();
+      targetInstallment.transactionRef = txRef;
+    }
+    if (invoice.pendingDue === 0 && Array.isArray(invoice.installments)) {
+      for (const inst of invoice.installments) {
+        if (inst.status !== 'paid') {
+          inst.status = 'paid';
+          inst.paidAt = new Date();
+          inst.transactionRef = txRef;
+        }
+      }
+    }
+
+    await invoice.save();
+
+    const tenantDoc = await Tenant.findById(tenantId).lean();
+    const clinicName = tenantDoc?.name || 'Dental Clinic';
+    let pdfUrl: string | undefined;
+    let fileName: string | undefined;
+
+    try {
+      const pdfRes = await generateAndStorePdfDocument({
+        tenantId,
+        businessName: clinicName,
+        customerName: invoice.patientName,
+        customerPhone: invoice.patientPhone,
+        documentTitle: 'Dental Payment Receipt',
+        referenceNumber: invoice.invoiceNumber,
+        date: new Date(),
+        items: (invoice.lineItems || []).map((li: any) => ({
+          name: li.description || li.procedureCode || 'Dental Treatment',
+          quantity: 1,
+          total: li.netAmount || li.unitPrice || 0
+        })),
+        subtotal: invoice.totalAmount || invoice.grandTotal,
+        grandTotal: invoice.grandTotal,
+        notes: `Captured ${paymentMode.toUpperCase()} Ref: ${txRef} | Paid: INR ${invoice.paidAmount} | Balance: INR ${invoice.pendingDue}`
+      });
+      pdfUrl = pdfRes.publicUrl;
+      fileName = pdfRes.fileName;
+    } catch (pdfErr: any) {
+      console.warn('[DentalRouter] Demo capture PDF notice:', pdfErr.message);
+    }
+
+    await dispatchDentalWhatsApp({
+      tenantId,
+      customerId: invoice.customerId,
+      phone: invoice.patientPhone,
+      patientName: invoice.patientName,
+      text: `Hello ${invoice.patientName}, we have received your payment of ₹${appliedAmount.toLocaleString('en-IN')} (${paymentMode.toUpperCase()}) for Invoice ${invoice.invoiceNumber}. Reference: ${txRef}. Remaining due: ₹${invoice.pendingDue.toLocaleString('en-IN')}.`,
+      mediaUrl: pdfUrl,
+      fileName
+    });
+
+    return res.status(200).json({
+      invoice,
+      pdfUrl,
+      message: `Payment of ₹${appliedAmount.toLocaleString('en-IN')} captured for ${invoice.invoiceNumber}.`
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. STANDALONE INSURANCE CLAIMS CRUD (/api/dental/insurance-claims)
+// Auto-syncs invoice-attached claims on initial read; preserves DentalInvoice on delete
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/insurance-claims', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const invoices = await DentalInvoice.find({
-      tenantId,
-      'insuranceClaim.tpaName': { $exists: true, $ne: '' }
-    }).sort({ date: -1 });
+    await syncLegacyInvoiceClaimsIfNeeded(tenantId);
 
-    const now = new Date().getTime();
-    const claims = invoices.map(inv => {
-      const claim = inv.insuranceClaim!;
-      const daysAging = Math.floor((now - new Date(inv.date).getTime()) / (1000 * 60 * 60 * 24));
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
+    if (req.query.status && req.query.status !== 'all') {
+      filter.status = req.query.status;
+    }
+
+    const rawClaims = await DentalInsuranceClaim.find(filter).sort({ createdAt: -1 }).lean();
+    const invoiceIds = rawClaims.map((c: any) => c.invoiceId).filter(Boolean);
+    const linkedInvoices = invoiceIds.length > 0
+      ? await DentalInvoice.find({ _id: { $in: invoiceIds }, tenantId }).select('invoiceNumber grandTotal date').lean()
+      : [];
+    const invById = new Map<string, any>(linkedInvoices.map((inv: any) => [inv._id.toString(), inv]));
+
+    const now = Date.now();
+    const claims = rawClaims.map((c: any) => {
+      const inv = c.invoiceId ? invById.get(String(c.invoiceId)) : null;
+      const baseDate = inv?.date || c.createdAt || new Date();
+      const daysAging = Math.floor((now - new Date(baseDate).getTime()) / (1000 * 60 * 60 * 24));
       return {
-        invoiceId: inv._id,
-        invoiceNumber: inv.invoiceNumber,
-        patientName: inv.patientName,
-        patientPhone: inv.patientPhone,
-        date: inv.date,
-        grandTotal: inv.grandTotal,
-        tpaName: claim.tpaName,
-        policyNumber: claim.policyNumber,
-        claimAmount: claim.claimAmount,
-        patientCoPay: claim.patientCoPay,
-        status: claim.status,
-        claimReferenceNumber: claim.claimReferenceNumber,
-        settledAt: claim.settledAt,
+        _id: c._id,
+        id: c._id.toString(),
+        tenantId: c.tenantId,
+        branchId: c.branchId,
+        invoiceId: c.invoiceId,
+        invoiceNumber: c.invoiceNumber || inv?.invoiceNumber,
+        customerId: c.customerId,
+        patientName: c.patientName,
+        patientPhone: c.patientPhone,
+        date: baseDate,
+        grandTotal: inv?.grandTotal ?? c.claimAmount + (c.patientCoPay || 0),
+        tpaName: c.tpaName,
+        policyNumber: c.policyNumber,
+        preAuthCode: c.preAuthCode,
+        claimAmount: c.claimAmount,
+        approvedAmount: c.approvedAmount,
+        settledAmount: c.settledAmount,
+        patientCoPay: c.patientCoPay || 0,
+        rejectionReason: c.rejectionReason,
+        status: c.status,
+        claimReferenceNumber: c.claimReferenceNumber,
+        settledAt: c.settledAt,
+        notes: c.notes,
         daysAging,
-        isOverdue: daysAging > 30 && claim.status !== 'settled'
+        isOverdue: daysAging > 30 && c.status !== 'settled' && c.status !== 'rejected'
       };
     });
 
@@ -1841,74 +3514,208 @@ router.get('/insurance-claims', async (req: Request, res: Response) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 11. PATCH /api/dental/insurance-claims/:invoiceId/status
-// Update TPA claim status (submitted, approved, settled, rejected)
-// ─────────────────────────────────────────────────────────────────────────────
-router.patch('/insurance-claims/:invoiceId/status', async (req: Request, res: Response) => {
+const CreateInsuranceClaimSchema = z.object({
+  branchId: z.string().optional().default('branch_calicut'),
+  invoiceId: z.string().optional(),
+  invoiceNumber: z.string().optional(),
+  customerId: z.string().optional(),
+  patientName: z.string().min(2),
+  patientPhone: z.string().min(6),
+  tpaName: z.string().min(2),
+  policyNumber: z.string().min(2),
+  preAuthCode: z.string().optional(),
+  claimAmount: z.number().min(0),
+  approvedAmount: z.number().min(0).optional(),
+  settledAmount: z.number().min(0).optional(),
+  patientCoPay: z.number().min(0).optional().default(0),
+  rejectionReason: z.string().optional(),
+  status: z.enum(['submitted', 'pre_authorized', 'approved', 'settled', 'rejected']).optional().default('submitted'),
+  claimReferenceNumber: z.string().optional(),
+  notes: z.string().optional()
+});
+
+router.post('/insurance-claims', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { status, claimReferenceNumber } = req.body;
-    if (!['submitted', 'approved', 'settled', 'rejected'].includes(status)) {
+    const parse = CreateInsuranceClaimSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    let resolvedInvoiceNumber = data.invoiceNumber;
+    let resolvedCustomerId = data.customerId;
+    let resolvedBranchId = data.branchId;
+
+    if (data.invoiceId && safeObjectId(data.invoiceId)) {
+      const inv = await DentalInvoice.findOne({ _id: data.invoiceId, tenantId }).lean();
+      if (inv) {
+        resolvedInvoiceNumber = resolvedInvoiceNumber || inv.invoiceNumber;
+        resolvedCustomerId = resolvedCustomerId || inv.customerId;
+        resolvedBranchId = resolvedBranchId || inv.branchId;
+      }
+    }
+
+    const claim = await DentalInsuranceClaim.create({
+      ...data,
+      tenantId,
+      branchId: resolvedBranchId,
+      invoiceNumber: resolvedInvoiceNumber,
+      customerId: resolvedCustomerId,
+      settledAt: data.status === 'settled' ? new Date() : undefined
+    });
+    syncedClaimTenants.add(tenantId);
+
+    return res.status(201).json({ claim });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/insurance-claims/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = CreateInsuranceClaimSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const id = req.params.id;
+    const orQuery: any[] = [{ invoiceId: id }];
+    if (safeObjectId(id)) orQuery.unshift({ _id: id });
+
+    const claim = await DentalInsuranceClaim.findOneAndUpdate(
+      { tenantId, $or: orQuery },
+      { $set: parse.data },
+      { new: true }
+    );
+    if (!claim) {
+      return res.status(404).json({ error: 'Insurance claim not found' });
+    }
+    return res.status(200).json({ claim });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. PATCH /api/dental/insurance-claims/:id/status
+// Update TPA claim status (accepts either claim _id or linked invoiceId)
+// ─────────────────────────────────────────────────────────────────────────────
+router.patch('/insurance-claims/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { status, claimReferenceNumber, approvedAmount, settledAmount, rejectionReason } = req.body;
+    if (!['submitted', 'pre_authorized', 'approved', 'settled', 'rejected'].includes(status)) {
       return res.status(400).json({ error: 'Invalid insurance claim status' });
     }
 
-    const invoice = await DentalInvoice.findOne({ _id: req.params.invoiceId, tenantId });
-    if (!invoice || !invoice.insuranceClaim) {
-      return res.status(404).json({ error: 'Invoice or claim not found' });
+    await syncLegacyInvoiceClaimsIfNeeded(tenantId);
+
+    const paramId = req.params.id;
+    const orQuery: any[] = [{ invoiceId: paramId }];
+    if (safeObjectId(paramId)) orQuery.unshift({ _id: paramId });
+
+    const claim = await DentalInsuranceClaim.findOne({ tenantId, $or: orQuery });
+    const targetInvoiceId = claim?.invoiceId || (safeObjectId(paramId) ? paramId : undefined);
+    const invoice = targetInvoiceId
+      ? await DentalInvoice.findOne({ _id: targetInvoiceId, tenantId })
+      : null;
+
+    if (!claim && (!invoice || !invoice.insuranceClaim)) {
+      return res.status(404).json({ error: 'Insurance claim or invoice not found' });
     }
 
-    invoice.insuranceClaim.status = status;
-    if (claimReferenceNumber) {
-      invoice.insuranceClaim.claimReferenceNumber = claimReferenceNumber;
-    }
-    if (status === 'settled') {
-      invoice.insuranceClaim.settledAt = new Date();
-      // Record as insurance payment if not already recorded (idempotent)
-      const existingInsurancePayment = invoice.payments.find(p => p.mode === 'insurance');
-      if (existingInsurancePayment) {
-        if (claimReferenceNumber) {
-          existingInsurancePayment.transactionRef = claimReferenceNumber;
+    if (claim) {
+      claim.status = status;
+      if (claimReferenceNumber !== undefined) claim.claimReferenceNumber = claimReferenceNumber;
+      if (approvedAmount !== undefined) claim.approvedAmount = Number(approvedAmount);
+      if (settledAmount !== undefined) claim.settledAmount = Number(settledAmount);
+      if (rejectionReason !== undefined) claim.rejectionReason = rejectionReason;
+      if (status === 'settled') {
+        claim.settledAt = new Date();
+        if (claim.settledAmount === undefined) {
+          claim.settledAmount = claim.approvedAmount ?? claim.claimAmount;
         }
-      } else {
-        invoice.payments.push({
-          amount: invoice.insuranceClaim.claimAmount,
-          mode: 'insurance',
-          transactionRef: claimReferenceNumber || 'TPA-SETTLED',
-          paidAt: new Date()
-        });
+      } else if (status === 'rejected') {
+        claim.settledAt = undefined;
       }
-      let paidTotal = 0;
-      for (const p of invoice.payments) {
-        paidTotal += p.amount;
-      }
-      invoice.paidAmount = paidTotal;
-      invoice.pendingDue = Math.max(0, invoice.grandTotal - invoice.paidAmount);
-      if (invoice.paidAmount >= invoice.grandTotal) {
-        invoice.status = 'paid';
-      }
-    } else if (status === 'rejected' && invoice.insuranceClaim.settledAt) {
-      invoice.insuranceClaim.settledAt = undefined;
-      invoice.payments = invoice.payments.filter(p => p.mode !== 'insurance');
-      let paidTotal = 0;
-      for (const p of invoice.payments) {
-        paidTotal += p.amount;
-      }
-      invoice.paidAmount = paidTotal;
-      invoice.pendingDue = Math.max(0, invoice.grandTotal - invoice.paidAmount);
-      if (invoice.paidAmount >= invoice.grandTotal && invoice.grandTotal > 0) {
-        invoice.status = 'paid';
-      } else if (invoice.paidAmount > 0) {
-        invoice.status = 'partial';
-      } else {
-        invoice.status = 'pending';
-      }
+      await claim.save();
     }
 
-    await invoice.save();
-    return res.status(200).json({ invoice });
+    if (invoice && invoice.insuranceClaim) {
+      invoice.insuranceClaim.status = status;
+      if (claimReferenceNumber) {
+        invoice.insuranceClaim.claimReferenceNumber = claimReferenceNumber;
+      }
+
+      if (status === 'settled') {
+        invoice.insuranceClaim.settledAt = new Date();
+        const existingInsurancePayment = invoice.payments.find(p => p.mode === 'insurance');
+        const settleAmt =
+          settledAmount !== undefined
+            ? Number(settledAmount)
+            : claim?.settledAmount ?? claim?.approvedAmount ?? invoice.insuranceClaim.claimAmount;
+
+        if (existingInsurancePayment) {
+          if (claimReferenceNumber) {
+            existingInsurancePayment.transactionRef = claimReferenceNumber;
+          }
+        } else {
+          invoice.payments.push({
+            amount: settleAmt,
+            mode: 'insurance',
+            transactionRef: claimReferenceNumber || 'TPA-SETTLED',
+            paidAt: new Date()
+          });
+        }
+        recalculateInvoiceTotals(invoice);
+      } else if (status === 'rejected' && invoice.insuranceClaim.settledAt) {
+        invoice.insuranceClaim.settledAt = undefined;
+        invoice.payments = invoice.payments.filter(p => p.mode !== 'insurance');
+        recalculateInvoiceTotals(invoice);
+      }
+
+      await invoice.save();
+    }
+
+    return res.status(200).json({ claim, ...(invoice ? { invoice } : {}) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11b. DELETE /api/dental/insurance-claims/:id
+// Deletes ONLY the standalone claim record; preserves the underlying DentalInvoice
+// ─────────────────────────────────────────────────────────────────────────────
+router.delete('/insurance-claims/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    await syncLegacyInvoiceClaimsIfNeeded(tenantId);
+
+    const id = req.params.id;
+    const orQuery: any[] = [{ invoiceId: id }];
+    if (safeObjectId(id)) orQuery.unshift({ _id: id });
+
+    const deleted = await DentalInsuranceClaim.findOneAndDelete({ tenantId, $or: orQuery });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Insurance claim not found' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      deletedClaimId: deleted._id.toString(),
+      preservedInvoiceId: deleted.invoiceId || null
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1924,6 +3731,7 @@ router.get('/patients', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const searchQuery = (req.query.q as string)?.trim().toLowerCase();
+    const branchFilter = buildBranchFilter(req.query.branchId);
 
     // Query customers with dental tag or find all
     const query: any = { tenantId, isDeleted: { $ne: true } };
@@ -1934,82 +3742,97 @@ router.get('/patients', async (req: Request, res: Response) => {
       ];
     }
 
-    const customers = await Customer.find(query).limit(50);
+    const customers = await Customer.find(query).limit(100);
 
-    const patientsEMR = await Promise.all(
-      customers.map(async cust => {
-        const custId = cust._id.toString();
+    const patientsEMR = (
+      await Promise.all(
+        customers.map(async cust => {
+          const custId = cust._id.toString();
 
-        // 1. Visit Stats
-        const appointments = await DentalAppointment.find({ tenantId, customerId: custId }).sort({ scheduledTime: -1 });
-        const lastAppt = appointments[0];
+          // 1. Visit Stats scoped to branch if selected
+          const appointments = await DentalAppointment.find({
+            tenantId,
+            customerId: custId,
+            ...branchFilter
+          }).sort({ scheduledTime: -1 });
 
-        // 2. Billing & Dues
-        const invoices = await DentalInvoice.find({ tenantId, customerId: custId });
-        let totalBilled = 0;
-        let pendingDue = 0;
-        for (const inv of invoices) {
-          totalBilled += inv.grandTotal || 0;
-          pendingDue += inv.pendingDue || 0;
-        }
+          // 2. Billing & Dues scoped to branch if selected
+          const invoices = await DentalInvoice.find({
+            tenantId,
+            customerId: custId,
+            ...branchFilter
+          });
 
-        // 3. Teeth Records Summary
-        const toothRecords = await DentalToothRecord.find({ tenantId, customerId: custId });
-        const teethConditions: string[] = [];
-        for (const tr of toothRecords) {
-          if (tr.condition && tr.condition !== 'healthy') {
-            teethConditions.push(`${tr.condition.toUpperCase()} #${tr.toothNumber}`);
+          const getCustomField = (key: string): any => {
+            if (!cust.customFields) return undefined;
+            if (cust.customFields instanceof Map || typeof (cust.customFields as any).get === 'function') {
+              return (cust.customFields as Map<string, any>).get(key);
+            }
+            return (cust.customFields as any)[key];
+          };
+
+          const custBranchId = getCustomField('branchId');
+          if (
+            Object.keys(branchFilter).length > 0 &&
+            appointments.length === 0 &&
+            invoices.length === 0 &&
+            custBranchId &&
+            custBranchId !== branchFilter.branchId
+          ) {
+            return null;
           }
-        }
 
-        // 4. Medical Alerts from tags or custom fields
-        const getCustomField = (key: string): any => {
-          if (!cust.customFields) return undefined;
-          if (cust.customFields instanceof Map || typeof (cust.customFields as any).get === 'function') {
-            return (cust.customFields as Map<string, any>).get(key);
+          const lastAppt = appointments[0];
+          let totalBilled = 0;
+          let pendingDue = 0;
+          for (const inv of invoices) {
+            totalBilled += inv.grandTotal || 0;
+            pendingDue += inv.pendingDue || 0;
           }
-          return (cust.customFields as any)[key];
-        };
 
-        const custAlerts = String(getCustomField('medicalAlerts') || '');
-        const custAge = getCustomField('age');
-        const custGender = getCustomField('gender');
+          // 3. Teeth Records Summary
+          const toothRecords = await DentalToothRecord.find({ tenantId, customerId: custId });
+          const teethConditions: string[] = [];
+          for (const tr of toothRecords) {
+            if (tr.condition && tr.condition !== 'healthy') {
+              teethConditions.push(`${tr.condition.toUpperCase()} #${tr.toothNumber}`);
+            }
+          }
 
-        const medicalAlerts: string[] = [];
-        if (cust.tags?.includes('penicillin_allergy') || custAlerts.includes('Penicillin')) {
-          medicalAlerts.push('Penicillin Allergy');
-        }
-        if (cust.tags?.includes('diabetic') || custAlerts.includes('Diabetic')) {
-          medicalAlerts.push('Diabetic');
-        }
-        if (cust.tags?.includes('hypertension') || custAlerts.includes('Hypertension')) {
-          medicalAlerts.push('Hypertension');
-        }
+          // 4. Medical Alerts purely from persisted Customer customFields + tags
+          const custAlerts = String(getCustomField('medicalAlerts') || '');
+          const custAge = getCustomField('age');
+          const custGender = getCustomField('gender');
 
-        // Fallback realistic alerts for sample patients
-        if (cust.name === 'Ajith Kumar P' && medicalAlerts.length === 0) {
-          medicalAlerts.push('Diabetic Type 2', 'Penicillin Allergy');
-        } else if (cust.name === 'Rahul Menon' && medicalAlerts.length === 0) {
-          medicalAlerts.push('Latex Sensitive');
-        }
+          const alertSet = new Set<string>(
+            custAlerts
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean)
+          );
+          if (cust.tags?.includes('penicillin_allergy')) alertSet.add('Penicillin Allergy');
+          if (cust.tags?.includes('diabetic')) alertSet.add('Diabetic');
+          if (cust.tags?.includes('hypertension')) alertSet.add('Hypertension');
+          if (cust.tags?.includes('latex_allergy')) alertSet.add('Latex Sensitive');
 
-        return {
-          _id: custId,
-          customerId: custId,
-          name: cust.name,
-          phone: cust.phone,
-          age: custAge ? parseInt(String(custAge), 10) : undefined,
-          gender: custGender as any,
-          medicalAlerts,
-          lastVisitDate: lastAppt?.scheduledTime?.toISOString(),
-          totalVisits: appointments.length,
-          totalBilled,
-          pendingDue,
-          activeTreatmentsCount: toothRecords.filter(t => t.condition === 'rct_active').length,
-          teethSummary: teethConditions.length > 0 ? teethConditions.join(', ') : ''
-        };
-      })
-    );
+          return {
+            _id: custId,
+            customerId: custId,
+            name: cust.name,
+            phone: cust.phone,
+            age: custAge ? parseInt(String(custAge), 10) : undefined,
+            gender: custGender as any,
+            medicalAlerts: Array.from(alertSet),
+            lastVisitDate: lastAppt?.scheduledTime?.toISOString(),
+            totalVisits: appointments.length,
+            totalBilled,
+            pendingDue,
+            activeTreatmentsCount: toothRecords.filter(t => t.condition === 'rct_active').length,
+            teethSummary: teethConditions.length > 0 ? teethConditions.join(', ') : ''
+          };
+        })
+      )
+    ).filter(Boolean);
 
     return res.status(200).json({ patients: patientsEMR });
   } catch (err: any) {
@@ -2072,6 +3895,7 @@ router.post('/patients', async (req: Request, res: Response) => {
       });
     } else {
       customer.name = cleanName;
+      customer.isDeleted = false;
       const combinedTags = Array.from(new Set([...(customer.tags || []), ...tagsToAdd]));
       customer.tags = combinedTags;
       if (!customer.leadStage) customer.leadStage = 'patient_registered';
@@ -2081,6 +3905,7 @@ router.post('/patients', async (req: Request, res: Response) => {
       if (!customer.customFields) {
         customer.customFields = new Map<string, any>();
       }
+      if (req.body.branchId) customer.customFields.set('branchId', req.body.branchId);
       if (age) customer.customFields.set('age', parseInt(String(age), 10));
       if (gender) customer.customFields.set('gender', gender);
       if (alertsArr.length > 0) customer.customFields.set('medicalAlerts', alertsArr.join(', '));
@@ -2222,6 +4047,17 @@ router.delete('/patients/:id', async (req: Request, res: Response) => {
       const resCond = await DentalToothRecord.deleteMany({ tenantId, customerId: customerIdStr });
       counts.conditions = resCond.deletedCount || 0;
     }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: (customer.customFields as any)?.get?.('branchId') || 'all',
+      action: 'PATIENT_DELETED',
+      entityType: 'patient',
+      entityId: customerIdStr,
+      entityLabel: `${customer.name} (${customer.phone})`,
+      diff: { before: { name: customer.name, phone: customer.phone }, after: { isDeleted: true } }
+    });
 
     if (deleteBilling) {
       const orFilters: any[] = [{ customerId: customerIdStr }];
@@ -2376,7 +4212,7 @@ router.get('/prescriptions', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const customerId = req.query.customerId as string;
-    const filter: any = { tenantId };
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
     if (customerId) filter.customerId = customerId;
 
     const prescriptions = await DentalPrescription.find(filter).sort({ date: -1 }).limit(30);
@@ -2534,6 +4370,73 @@ router.post('/prescriptions/batch-delete', async (req: Request, res: Response) =
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 13d. POST /api/dental/prescriptions/:id/send-whatsapp
+// Generate digital Rx PDF & dispatch on WhatsApp
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/prescriptions/:id/send-whatsapp', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rx = await DentalPrescription.findOne({ _id: req.params.id, tenantId });
+    if (!rx) {
+      return res.status(404).json({ error: 'Prescription not found' });
+    }
+
+    const tenantDoc = await Tenant.findById(tenantId);
+    const clinicName = tenantDoc?.name || 'Dental Clinic';
+
+    const medLines = (rx.items || [])
+      .map((item: any, idx: number) => `${idx + 1}. ${item.medicineName} - ${item.dosage} (${item.duration})${item.instructions ? `\n   Note: ${item.instructions}` : ''}`)
+      .join('\n');
+
+    const content = `*${clinicName} - Digital Prescription (Rx)*\nPatient: ${rx.patientName}\nDoctor: ${rx.doctorName} (${rx.doctorRegNo})\nDiagnosis: ${rx.diagnosis}\n\n*Medications:*\n${medLines}\n\nPlease complete the prescribed course and contact us if symptoms persist.`;
+
+    let pdfResult: { publicUrl: string; fileName: string } | null = null;
+    try {
+      pdfResult = await generateAndStorePdfDocument({
+        tenantId: tenantId.toString(),
+        businessName: clinicName,
+        customerName: rx.patientName,
+        customerPhone: rx.patientPhone,
+        documentTitle: 'Digital Dental Prescription (Rx)',
+        referenceNumber: `RX-${rx._id.toString().slice(-6).toUpperCase()}`,
+        date: new Date(rx.date || Date.now()),
+        items: (rx.items || []).map((item: any) => ({
+          name: `${item.medicineName} (${item.dosage}, ${item.duration})`,
+          quantity: 1,
+          total: 0
+        })),
+        subtotal: 0,
+        grandTotal: 0,
+        notes: `Diagnosis: ${rx.diagnosis} | Prescribed by ${rx.doctorName} (${rx.doctorRegNo})`
+      });
+    } catch (pdfErr: any) {
+      console.warn('[DentalRouter] Rx PDF notice:', pdfErr.message);
+    }
+
+    const dispatchResult = await dispatchDentalWhatsApp({
+      tenantId,
+      customerId: rx.customerId,
+      phone: rx.patientPhone,
+      patientName: rx.patientName,
+      text: content,
+      mediaUrl: pdfResult?.publicUrl,
+      fileName: pdfResult?.fileName
+    });
+
+    return res.status(200).json({
+      success: true,
+      dispatchedLive: dispatchResult.dispatchedLive,
+      messageId: dispatchResult.messageId || dispatchResult.wamid,
+      pdfUrl: pdfResult?.publicUrl
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 14. GET & POST & PATCH /api/dental/lab-orders
 // Commercial Dental Lab Orders & Prosthetics Tracking
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2542,15 +4445,42 @@ router.get('/lab-orders', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    let orders = await DentalLabOrder.find({ tenantId }).sort({ expectedDate: 1 });
+    const branchFilter = buildBranchFilter(req.query.branchId);
+    const anyExisting = await DentalLabOrder.countDocuments({ tenantId });
 
-    // Fallback seed realistic Indian lab orders if empty
-    if (orders.length === 0) {
+    // Fallback seed realistic Indian lab orders if tenant has none yet
+    if (anyExisting === 0) {
+      const seedBranchId = branchFilter.branchId || 'branch_calicut';
+      const resolveCustomerIdForSeed = async (name: string, phone: string): Promise<string> => {
+        let cust = await Customer.findOne({ tenantId, phone });
+        if (!cust && safeObjectId(tenantId)) {
+          cust = await Customer.create({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            name,
+            phone,
+            tags: ['dental_patient'],
+            chatStatus: 'open',
+            leadStage: 'in_treatment',
+            lastInteraction: new Date(),
+            slaBreached: false,
+            optOut: false,
+            isDeleted: false
+          });
+        }
+        return cust ? cust._id.toString() : new mongoose.Types.ObjectId().toString();
+      };
+
+      const [ajithId, rahulId, irfanId] = await Promise.all([
+        resolveCustomerIdForSeed('Ajith Kumar P', '+919876543101'),
+        resolveCustomerIdForSeed('Rahul Menon', '+919876543102'),
+        resolveCustomerIdForSeed('Mohammed Irfan', '+919876543103')
+      ]);
+
       const mockLabOrders = [
         {
           tenantId,
-          branchId: 'branch_calicut',
-          customerId: 'cust_ajith',
+          branchId: seedBranchId,
+          customerId: ajithId,
           patientName: 'Ajith Kumar P',
           patientPhone: '+919876543101',
           toothNumbers: [36],
@@ -2565,8 +4495,8 @@ router.get('/lab-orders', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId: 'branch_calicut',
-          customerId: 'cust_rahul',
+          branchId: seedBranchId,
+          customerId: rahulId,
           patientName: 'Rahul Menon',
           patientPhone: '+919876543102',
           toothNumbers: [16],
@@ -2582,8 +4512,8 @@ router.get('/lab-orders', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId: 'branch_calicut',
-          customerId: 'cust_irfan',
+          branchId: seedBranchId,
+          customerId: irfanId,
           patientName: 'Mohammed Irfan',
           patientPhone: '+919876543103',
           toothNumbers: [11, 21],
@@ -2597,9 +4527,10 @@ router.get('/lab-orders', async (req: Request, res: Response) => {
           notes: 'Trays 1 through 10 upper and lower arches'
         }
       ];
-      orders = await DentalLabOrder.insertMany(mockLabOrders);
+      await DentalLabOrder.insertMany(mockLabOrders);
     }
 
+    const orders = await DentalLabOrder.find({ tenantId, ...branchFilter }).sort({ expectedDate: 1 });
     return res.status(200).json({ labOrders: orders });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2698,6 +4629,46 @@ router.patch('/lab-orders/:id/status', async (req: Request, res: Response) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 14a-2. PUT /api/dental/lab-orders/:id
+// Update dental lab order details
+// ─────────────────────────────────────────────────────────────────────────────
+router.put('/lab-orders/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = CreateLabOrderSchema.partial().extend({
+      status: z.enum(['sent_to_lab', 'in_fabrication', 'received_at_clinic', 'cemented_fitted']).optional()
+    }).safeParse(req.body);
+
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Invalid lab order update payload', details: parse.error.issues });
+    }
+
+    const updatePayload: any = { ...parse.data };
+    if (updatePayload.expectedDate) {
+      updatePayload.expectedDate = new Date(updatePayload.expectedDate);
+    }
+    if (updatePayload.status === 'received_at_clinic') {
+      updatePayload.receivedAt = new Date();
+    }
+
+    const order = await DentalLabOrder.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: updatePayload },
+      { new: true }
+    );
+    if (!order) {
+      return res.status(404).json({ error: 'Lab order not found' });
+    }
+
+    return res.status(200).json({ labOrder: order });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 14b. DELETE /api/dental/lab-orders/:id
 // Hard delete dental lab order
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2747,68 +4718,210 @@ router.post('/lab-orders/batch-delete', async (req: Request, res: Response) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 15. GET /api/dental/vendors
-// List Dental Lab Partners & Dental Material Suppliers
+// 15. VENDORS & DENTAL LAB PARTNERS CRUD (/api/dental/vendors)
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/vendors', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const vendors = [
-      {
-        id: 'VEN-LAB-01',
-        name: 'DentCare Dental Lab Pvt Ltd',
-        category: 'dental_lab',
-        contactPerson: 'K. S. Narayanan',
-        phone: '+91 94471 22849',
-        city: 'Kochi & All India',
-        outstandingPayables: 14200,
-        rating: 4.9
-      },
-      {
-        id: 'VEN-LAB-02',
-        name: 'Laxmi Dental Exports',
-        category: 'dental_lab',
-        contactPerson: 'Rajesh Sharma',
-        phone: '+91 98200 11928',
-        city: 'Mumbai & Bangalore',
-        outstandingPayables: 8600,
-        rating: 4.8
-      },
-      {
-        id: 'VEN-ALIGN-03',
-        name: 'Illusion Aligners & CAD-CAM',
-        category: 'dental_lab',
-        contactPerson: 'Sameer Merchant',
-        phone: '+91 91670 99482',
-        city: 'Mumbai',
-        outstandingPayables: 24500,
-        rating: 4.9
-      },
-      {
-        id: 'VEN-MAT-04',
-        name: 'DentalKart Supplies & Materials',
-        category: 'dental_materials',
-        contactPerson: 'Operations Desk',
-        phone: '+91 11 4084 4084',
-        city: 'New Delhi',
-        outstandingPayables: 5400,
-        rating: 4.7
-      },
-      {
-        id: 'VEN-MAT-05',
-        name: 'Bombay Dental Depot',
-        category: 'dental_materials',
-        contactPerson: 'Amitabh Joshi',
-        phone: '+91 22 2208 4930',
-        city: 'Mumbai',
-        outstandingPayables: 0,
-        rating: 4.6
-      }
-    ];
+    const existingCount = await DentalLabVendor.countDocuments({ tenantId });
+    if (existingCount === 0) {
+      const seedVendors = [
+        {
+          tenantId,
+          name: 'DentCare Dental Lab Pvt Ltd',
+          category: 'dental_lab',
+          contactPerson: 'K. S. Narayanan',
+          phone: '+91 94471 22849',
+          city: 'Kochi & All India',
+          turnaroundDays: 3,
+          specialties: ['Zirconia Crowns', 'E.max Veneers', 'Implant Prosthetics'],
+          outstandingPayables: 14200,
+          rating: 4.9
+        },
+        {
+          tenantId,
+          name: 'Laxmi Dental Exports',
+          category: 'dental_lab',
+          contactPerson: 'Rajesh Sharma',
+          phone: '+91 98200 11928',
+          city: 'Mumbai & Bangalore',
+          turnaroundDays: 4,
+          specialties: ['PFM Crowns', 'Cast Partial Dentures', 'CAD/CAM Bridges'],
+          outstandingPayables: 8600,
+          rating: 4.8
+        },
+        {
+          tenantId,
+          name: 'Illusion Aligners & CAD-CAM',
+          category: 'dental_lab',
+          contactPerson: 'Sameer Merchant',
+          phone: '+91 91670 99482',
+          city: 'Mumbai',
+          turnaroundDays: 7,
+          specialties: ['Clear Aligners', '3D Ortho Setup', 'Night Guards'],
+          outstandingPayables: 24500,
+          rating: 4.9
+        },
+        {
+          tenantId,
+          name: 'DentalKart Supplies & Materials',
+          category: 'dental_materials',
+          contactPerson: 'Operations Desk',
+          phone: '+91 11 4084 4084',
+          city: 'New Delhi',
+          turnaroundDays: 2,
+          specialties: ['Composites', 'Rotary Files', 'Disposables'],
+          outstandingPayables: 5400,
+          rating: 4.7
+        },
+        {
+          tenantId,
+          name: 'Bombay Dental Depot',
+          category: 'dental_materials',
+          contactPerson: 'Amitabh Joshi',
+          phone: '+91 22 2208 4930',
+          city: 'Mumbai',
+          turnaroundDays: 3,
+          specialties: ['Surgical Kits', 'Impression Materials', 'Anesthetics'],
+          outstandingPayables: 0,
+          rating: 4.6
+        }
+      ];
+      await DentalLabVendor.insertMany(seedVendors);
+    }
 
+    const filter: any = { tenantId };
+    if (req.query.category && req.query.category !== 'all') {
+      filter.category = req.query.category;
+    }
+
+    const docs = await DentalLabVendor.find(filter).sort({ createdAt: 1 }).lean();
+    const vendors = docs.map((v: any) => ({ ...v, id: v._id.toString() }));
     return res.status(200).json({ vendors });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+const VendorSchema = z.object({
+  name: z.string().min(2),
+  category: z.enum(['dental_lab', 'dental_materials', 'pharma', 'equipment']).optional().default('dental_lab'),
+  contactPerson: z.string().optional(),
+  phone: z.string().optional(),
+  city: z.string().optional(),
+  turnaroundDays: z.number().min(0).optional().default(3),
+  specialties: z.array(z.string()).optional().default([]),
+  outstandingPayables: z.number().min(0).optional().default(0),
+  rating: z.number().min(0).max(5).optional().default(4.8)
+});
+
+router.post('/vendors', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = VendorSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const created = await DentalLabVendor.create({
+      tenantId,
+      ...parse.data
+    });
+    const vendor = { ...created.toObject(), id: created._id.toString() };
+    return res.status(201).json({ vendor });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/vendors/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = VendorSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const updated = await DentalLabVendor.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: parse.data },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Vendor not found' });
+    }
+    const vendor = { ...updated.toObject(), id: updated._id.toString() };
+    return res.status(200).json({ vendor });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/vendors/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalLabVendor.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Vendor not found' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/vendors/:id/pay', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { amount, mode = 'bank_transfer', reference, notes, logExpense, branchId } = req.body || {};
+    const payAmt = Number(amount);
+    if (!payAmt || payAmt <= 0) {
+      return res.status(400).json({ error: 'Payment amount must be greater than 0.' });
+    }
+
+    const vendorDoc = await DentalLabVendor.findOne({ _id: req.params.id, tenantId });
+    if (!vendorDoc) {
+      return res.status(404).json({ error: 'Vendor not found' });
+    }
+
+    vendorDoc.payments.push({
+      amount: payAmt,
+      mode,
+      reference,
+      paidAt: new Date(),
+      notes
+    });
+    vendorDoc.outstandingPayables = Math.max(0, (vendorDoc.outstandingPayables || 0) - payAmt);
+    await vendorDoc.save();
+
+    let expense: any = null;
+    if (logExpense) {
+      expense = await DentalExpense.create({
+        tenantId,
+        branchId: branchId || 'branch_calicut',
+        title: `Vendor Payment: ${vendorDoc.name}`,
+        category: vendorDoc.category === 'dental_lab' ? 'lab_bills' : 'materials_stock',
+        amount: payAmt,
+        vendorName: vendorDoc.name,
+        date: new Date(),
+        paymentMode: ['upi', 'bank_transfer', 'cash', 'card'].includes(mode) ? mode : 'bank_transfer',
+        invoiceRef: reference,
+        notes: notes || `Settlement to ${vendorDoc.name}`
+      });
+    }
+
+    const vendor = { ...vendorDoc.toObject(), id: vendorDoc._id.toString() };
+    return res.status(200).json({ vendor, ...(expense ? { expense } : {}) });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2958,7 +5071,7 @@ const BranchCreateSchema = z.object({
   isPrimary: z.boolean().default(false)
 });
 
-router.post('/branches', async (req: Request, res: Response) => {
+router.post('/branches', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3050,7 +5163,7 @@ router.post('/branches', async (req: Request, res: Response) => {
 // 16C. PUT /api/dental/branches/:id
 // Updates an existing clinic branch
 // ─────────────────────────────────────────────────────────────────────────────
-router.put('/branches/:id', async (req: Request, res: Response) => {
+router.put('/branches/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3099,7 +5212,7 @@ router.put('/branches/:id', async (req: Request, res: Response) => {
 // 16D. DELETE /api/dental/branches/:id
 // Archives/deactivates a branch (retaining historical data integrity)
 // ─────────────────────────────────────────────────────────────────────────────
-router.delete('/branches/:id', async (req: Request, res: Response) => {
+router.delete('/branches/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3250,7 +5363,7 @@ const StaffCreateSchema = z.object({
   additionalPrivileges: z.array(z.string()).optional()
 });
 
-router.post('/staff', async (req: Request, res: Response) => {
+router.post('/staff', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3284,7 +5397,7 @@ router.post('/staff', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 17C. PUT /api/dental/staff/:id : Update Staff Member
 // ─────────────────────────────────────────────────────────────────────────────
-router.put('/staff/:id', async (req: Request, res: Response) => {
+router.put('/staff/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3315,7 +5428,7 @@ router.put('/staff/:id', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 17D. DELETE /api/dental/staff/:id : Remove / Deactivate Staff
 // ─────────────────────────────────────────────────────────────────────────────
-router.delete('/staff/:id', async (req: Request, res: Response) => {
+router.delete('/staff/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3342,7 +5455,7 @@ router.delete('/staff/:id', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 17E. POST /api/dental/staff/invite : Invite Administrator / Staff Member
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/staff/invite', async (req: Request, res: Response) => {
+router.post('/staff/invite', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3352,32 +5465,75 @@ router.post('/staff/invite', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Name and email are required for sending an invitation.' });
     }
 
-    const inviteToken = `inv_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 9)}`;
-    const staffCount = await DentalStaff.countDocuments({ tenantId });
-    const staffId = `STF-${String(staffCount + 1).padStart(3, '0')}`;
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existingStaff = await DentalStaff.findOne({ tenantId, email: normalizedEmail });
+    if (existingStaff && existingStaff.invitationStatus === 'Accepted' && existingStaff.accountStatus === 'Active') {
+      return res.status(409).json({ error: 'An active staff member with this email already exists.' });
+    }
 
-    const newStaff = await DentalStaff.create({
-      tenantId,
-      staffId,
-      name,
-      email: email.toLowerCase(),
-      mobile: mobile || '',
-      roleId: roleId || 'role_super_admin',
-      roleName: roleName || 'Super Admin',
-      branchId: branchId || 'all',
-      branchName: branchName || 'All Branches',
-      accountStatus: 'Pending Invitation',
-      invitationStatus: 'Pending',
-      inviteToken,
-      accountAccess: true,
-      additionalPrivileges: additionalPrivileges || []
-    });
+    const inviteToken = `inv_${crypto.randomBytes(12).toString('hex')}`;
+    const inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+    const inviteUrl = `${publicAppUrl}/accept-invite?token=${inviteToken}`;
+
+    let staffDoc;
+    if (existingStaff) {
+      existingStaff.name = String(name).trim();
+      if (mobile) existingStaff.mobile = String(mobile).trim();
+      if (roleId) existingStaff.roleId = roleId;
+      if (roleName) existingStaff.roleName = roleName;
+      if (branchId) existingStaff.branchId = branchId;
+      if (branchName) existingStaff.branchName = branchName;
+      if (additionalPrivileges) existingStaff.additionalPrivileges = additionalPrivileges;
+      existingStaff.accountStatus = 'Pending Invitation';
+      existingStaff.invitationStatus = 'Pending';
+      existingStaff.inviteToken = inviteToken;
+      existingStaff.inviteExpiresAt = inviteExpiresAt;
+      await existingStaff.save();
+      staffDoc = existingStaff;
+    } else {
+      const staffCount = await DentalStaff.countDocuments({ tenantId });
+      const staffId = `STF-${String(staffCount + 1).padStart(3, '0')}`;
+      staffDoc = await DentalStaff.create({
+        tenantId,
+        staffId,
+        name: String(name).trim(),
+        email: normalizedEmail,
+        mobile: mobile ? String(mobile).trim() : '',
+        roleId: roleId || 'role_super_admin',
+        roleName: roleName || 'Super Admin',
+        branchId: branchId || 'all',
+        branchName: branchName || 'All Branches',
+        accountStatus: 'Pending Invitation',
+        invitationStatus: 'Pending',
+        inviteToken,
+        inviteExpiresAt,
+        accountAccess: true,
+        additionalPrivileges: additionalPrivileges || []
+      });
+    }
+
+    if (mobile && String(mobile).replace(/\D/g, '').length >= 8) {
+      const tenantDoc = await Tenant.findById(tenantId).select('name').lean();
+      const clinicName = tenantDoc?.name || 'Dental Clinic';
+      try {
+        await dispatchDentalWhatsApp({
+          tenantId,
+          phone: String(mobile).trim(),
+          patientName: String(name).trim(),
+          text: `Hello ${String(name).trim()}, you have been invited to join ${clinicName} as ${staffDoc.roleName} (${staffDoc.branchName}). Complete your onboarding here (valid 7 days):\n\n${inviteUrl}`
+        });
+      } catch (waErr: any) {
+        console.warn('[DentalRouter] Staff invite WhatsApp dispatch warning:', waErr.message);
+      }
+    }
 
     return res.status(201).json({
       message: `Invitation generated successfully for ${name}. Verification link generated.`,
       inviteToken,
-      inviteUrl: `https://tharo.tech/auth/invite?token=${inviteToken}`,
-      staff: newStaff
+      inviteExpiresAt,
+      inviteUrl,
+      staff: staffDoc
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -3479,7 +5635,7 @@ const RoleCreateSchema = z.object({
   additionalPrivileges: z.array(z.string()).optional()
 });
 
-router.post('/roles', async (req: Request, res: Response) => {
+router.post('/roles', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3509,7 +5665,7 @@ router.post('/roles', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 18C. PUT /api/dental/roles/:id : Update Role
 // ─────────────────────────────────────────────────────────────────────────────
-router.put('/roles/:id', async (req: Request, res: Response) => {
+router.put('/roles/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3540,7 +5696,7 @@ router.put('/roles/:id', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 18D. DELETE /api/dental/roles/:id : Delete Role Safely
 // ─────────────────────────────────────────────────────────────────────────────
-router.delete('/roles/:id', async (req: Request, res: Response) => {
+router.delete('/roles/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3723,10 +5879,32 @@ router.post('/services', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { name, category, code, description, durationMinutes, price, costPrice, commissionRate, isActive, isPopular } = req.body;
-    if (!name || !price) {
+    const {
+      name,
+      category,
+      code,
+      description,
+      durationMinutes,
+      price,
+      costPrice,
+      commissionRate,
+      consumablesUsed,
+      isActive,
+      isPopular
+    } = req.body;
+    if (!name || price === undefined || price === null) {
       return res.status(400).json({ error: 'Service name and price are required.' });
     }
+
+    const sanitizedConsumables = Array.isArray(consumablesUsed)
+      ? consumablesUsed
+          .filter((c: any) => c?.inventoryItemId && Number(c?.quantityPerProcedure) > 0)
+          .map((c: any) => ({
+            inventoryItemId: String(c.inventoryItemId),
+            itemName: String(c.itemName || 'Consumable').trim(),
+            quantityPerProcedure: Number(c.quantityPerProcedure)
+          }))
+      : [];
 
     const service = await DentalService.create({
       tenantId,
@@ -3738,6 +5916,7 @@ router.post('/services', async (req: Request, res: Response) => {
       price: Number(price),
       costPrice: Number(costPrice) || 0,
       commissionRate: Number(commissionRate) || 15,
+      consumablesUsed: sanitizedConsumables,
       isActive: isActive !== false,
       isPopular: !!isPopular
     });
@@ -3748,19 +5927,57 @@ router.post('/services', async (req: Request, res: Response) => {
   }
 });
 
+const ServiceConsumableSchema = z.object({
+  inventoryItemId: z.string().min(1),
+  itemName: z.string().min(1),
+  quantityPerProcedure: z.number().positive()
+});
+
+const UpdateServiceSchema = z.object({
+  name: z.string().min(1).optional(),
+  category: z.string().optional(),
+  code: z.string().optional(),
+  description: z.string().optional(),
+  durationMinutes: z.number().min(5).max(480).optional(),
+  price: z.number().min(0).optional(),
+  costPrice: z.number().min(0).optional(),
+  commissionRate: z.number().min(0).max(100).optional(),
+  consumablesUsed: z.array(ServiceConsumableSchema).optional(),
+  isActive: z.boolean().optional(),
+  isPopular: z.boolean().optional()
+});
+
 router.put('/services/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
+    const parse = UpdateServiceSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const existingService = await DentalService.findOne({ _id: req.params.id, tenantId }).lean();
     const updated = await DentalService.findOneAndUpdate(
       { _id: req.params.id, tenantId },
-      { $set: req.body },
+      { $set: parse.data },
       { new: true }
     );
 
     if (!updated) {
       return res.status(404).json({ error: 'Dental service not found.' });
+    }
+
+    if (existingService && parse.data.price !== undefined && Number((existingService as any).price) !== Number(parse.data.price)) {
+      await logDentalAuditEvent({
+        req,
+        tenantId,
+        action: 'PRICE_MODIFIED',
+        entityType: 'service',
+        entityId: updated._id.toString(),
+        entityLabel: updated.name,
+        diff: { before: { price: (existingService as any).price }, after: { price: updated.price } }
+      });
     }
 
     return res.status(200).json({ success: true, service: updated });
@@ -3794,13 +6011,15 @@ router.get('/inventory', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const branchId = (req.query.branchId as string) || 'branch_calicut';
-    let items = await DentalInventoryItem.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
+    const branchFilter = buildBranchFilter(req.query.branchId);
+    const totalCount = await DentalInventoryItem.countDocuments({ tenantId });
 
-    if (!items || items.length === 0) {
+    if (totalCount === 0) {
+      const seedBranch = branchId === 'all' ? 'branch_calicut' : branchId;
       const defaultInventory = [
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Filtek Z350 XT Universal Composite (A2)',
           category: 'restorative',
           sku: '3M-FLT-A2',
@@ -3815,7 +6034,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Lignocaine 2% with Adrenaline (Lignox 2%)',
           category: 'anesthetic',
           sku: 'IND-LIG-30ML',
@@ -3830,7 +6049,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'ProTaper Gold Rotary Files Assorted (SX-F3)',
           category: 'endodontic',
           sku: 'DEN-PTG-25MM',
@@ -3845,7 +6064,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Alginate Impression Powder (Cavex ColorChange)',
           category: 'impression',
           sku: 'CAV-ALG-500G',
@@ -3860,7 +6079,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Grade-4 Titanium Dental Implants (4.2 x 10mm)',
           category: 'surgical',
           sku: 'OSST-TS3-4210',
@@ -3875,7 +6094,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Disposable Nitrile Examination Gloves (Medium)',
           category: 'ppe_disposable',
           sku: 'NITR-MED-100',
@@ -3890,7 +6109,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Self-Etch Dental Adhesive (Single Bond Universal)',
           category: 'restorative',
           sku: '3M-SBU-5ML',
@@ -3905,7 +6124,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
         },
         {
           tenantId,
-          branchId,
+          branchId: seedBranch,
           name: 'Bio-Ceramic Root Canal Sealer (Bio-C Sealer)',
           category: 'endodontic',
           sku: 'ANG-BCS-2G',
@@ -3920,8 +6139,9 @@ router.get('/inventory', async (req: Request, res: Response) => {
         }
       ];
       await DentalInventoryItem.insertMany(defaultInventory);
-      items = await DentalInventoryItem.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
     }
+
+    const items = await DentalInventoryItem.find({ tenantId, ...branchFilter }).sort({ category: 1, name: 1 }).lean();
 
     return res.status(200).json({ success: true, items });
   } catch (err: any) {
@@ -3961,18 +6181,43 @@ router.post('/inventory', async (req: Request, res: Response) => {
   }
 });
 
+const UpdateInventorySchema = z.object({
+  branchId: z.string().optional(),
+  name: z.string().min(1).optional(),
+  category: z.string().optional(),
+  sku: z.string().optional(),
+  currentStock: z.number().min(0).optional(),
+  minAlertThreshold: z.number().min(0).optional(),
+  unit: z.string().optional(),
+  costPerUnit: z.number().min(0).optional(),
+  supplierName: z.string().optional(),
+  batchNumber: z.string().optional(),
+  expiryDate: z.union([z.string(), z.date()]).optional(),
+  location: z.string().optional(),
+  stockChange: z.number().optional()
+});
+
 router.put('/inventory/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { stockChange, ...rest } = req.body;
-    const updateQuery: any = { $set: rest };
-    if (typeof stockChange === 'number') {
-      updateQuery.$inc = { currentStock: stockChange };
-      updateQuery.$set.lastRestockedAt = new Date();
+    const parse = UpdateInventorySchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
     }
 
+    const { stockChange, expiryDate, ...rest } = parse.data;
+    const setPayload: any = { ...rest };
+    if (expiryDate) setPayload.expiryDate = new Date(expiryDate);
+    const updateQuery: any = {};
+    if (Object.keys(setPayload).length > 0) updateQuery.$set = setPayload;
+    if (typeof stockChange === 'number') {
+      updateQuery.$inc = { currentStock: stockChange };
+      updateQuery.$set = { ...(updateQuery.$set || {}), lastRestockedAt: new Date() };
+    }
+
+    const existingItem = await DentalInventoryItem.findOne({ _id: req.params.id, tenantId }).lean();
     const updated = await DentalInventoryItem.findOneAndUpdate(
       { _id: req.params.id, tenantId },
       updateQuery,
@@ -3981,6 +6226,19 @@ router.put('/inventory/:id', async (req: Request, res: Response) => {
 
     if (!updated) {
       return res.status(404).json({ error: 'Inventory item not found.' });
+    }
+
+    if (existingItem && (typeof stockChange === 'number' || (parse.data.currentStock !== undefined && Number((existingItem as any).currentStock) !== Number(parse.data.currentStock)))) {
+      await logDentalAuditEvent({
+        req,
+        tenantId,
+        branchId: (updated as any).branchId || 'all',
+        action: 'STOCK_ADJUSTMENT',
+        entityType: 'inventory',
+        entityId: updated._id.toString(),
+        entityLabel: updated.name,
+        diff: { before: { currentStock: (existingItem as any).currentStock }, after: { currentStock: updated.currentStock } }
+      });
     }
 
     return res.status(200).json({ success: true, item: updated });
@@ -4013,8 +6271,9 @@ router.get('/expenses', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    let expenses = await DentalExpense.find({ tenantId }).sort({ date: -1 }).lean();
-    if (!expenses || expenses.length === 0) {
+    const branchFilter = buildBranchFilter(req.query.branchId);
+    const totalCount = await DentalExpense.countDocuments({ tenantId });
+    if (totalCount === 0) {
       const defaultExpenses = [
         {
           tenantId,
@@ -4080,9 +6339,9 @@ router.get('/expenses', async (req: Request, res: Response) => {
         }
       ];
       await DentalExpense.insertMany(defaultExpenses);
-      expenses = await DentalExpense.find({ tenantId }).sort({ date: -1 }).lean();
     }
 
+    const expenses = await DentalExpense.find({ tenantId, ...branchFilter }).sort({ date: -1 }).lean();
     return res.status(200).json({ success: true, expenses });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -4144,10 +6403,11 @@ router.get('/attendance', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
+    const branchFilter = buildBranchFilter(req.query.branchId);
     const dateStr = (req.query.date as string) || new Date().toISOString().split('T')[0];
-    let records = await DentalAttendance.find({ tenantId, date: dateStr }).lean();
+    const totalForDate = await DentalAttendance.countDocuments({ tenantId, date: dateStr });
 
-    if (!records || records.length === 0) {
+    if (totalForDate === 0) {
       const defaultAttendance = [
         {
           tenantId,
@@ -4216,9 +6476,9 @@ router.get('/attendance', async (req: Request, res: Response) => {
         }
       ];
       await DentalAttendance.insertMany(defaultAttendance);
-      records = await DentalAttendance.find({ tenantId, date: dateStr }).lean();
     }
 
+    const records = await DentalAttendance.find({ tenantId, date: dateStr, ...branchFilter }).lean();
     return res.status(200).json({ success: true, records, date: dateStr });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -4230,16 +6490,17 @@ router.post('/attendance/clock', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { staffId, staffName, role, date, checkInTime, checkOutTime, status, notes } = req.body;
+    const { staffId, staffName, role, date, checkInTime, checkOutTime, status, notes, branchId } = req.body;
     if (!staffId || !date) {
       return res.status(400).json({ error: 'staffId and date are required.' });
     }
 
-    const totalHours = checkInTime && checkOutTime ? 8.5 : 0;
+    const totalHours = computeHoursBetween(checkInTime, checkOutTime);
     const record = await DentalAttendance.findOneAndUpdate(
       { tenantId, staffId, date },
       {
         $set: {
+          ...(branchId ? { branchId } : {}),
           staffName,
           role,
           checkInTime,
@@ -4267,6 +6528,40 @@ router.get('/payroll', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const monthStr = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const [yearNum, monthNum] = monthStr.split('-').map(Number);
+    const monthStart = new Date(yearNum, (monthNum || 1) - 1, 1, 0, 0, 0);
+    const monthEnd = new Date(yearNum, monthNum || 1, 0, 23, 59, 59);
+
+    // Compute live procedure commissions per doctor from completed/paid DentalInvoices
+    const [monthInvoices, servicesList] = await Promise.all([
+      DentalInvoice.find({
+        tenantId,
+        date: { $gte: monthStart, $lte: monthEnd },
+        status: { $in: ['paid', 'partial'] }
+      }).lean(),
+      DentalService.find({ tenantId }).lean()
+    ]);
+
+    const rateByCode = new Map<string, number>();
+    for (const srv of servicesList) {
+      if (srv.code) rateByCode.set(srv.code.toLowerCase(), srv.commissionRate || 15);
+      if (srv.name) rateByCode.set(srv.name.toLowerCase(), srv.commissionRate || 15);
+    }
+
+    const commissionByDoctor: Record<string, number> = {};
+    for (const inv of monthInvoices) {
+      const docKey = inv.doctorId || 'doc_manoj';
+      let invComm = 0;
+      for (const li of inv.lineItems || []) {
+        const rate =
+          rateByCode.get((li.procedureCode || '').toLowerCase()) ||
+          rateByCode.get((li.description || '').toLowerCase()) ||
+          18;
+        invComm += Math.round(((li.netAmount || 0) * rate) / 100);
+      }
+      commissionByDoctor[docKey] = (commissionByDoctor[docKey] || 0) + invComm;
+    }
+
     let records = await DentalPayroll.find({ tenantId, month: monthStr }).lean();
 
     if (!records || records.length === 0) {
@@ -4278,14 +6573,12 @@ router.get('/payroll', async (req: Request, res: Response) => {
           role: 'Chief Oral Surgeon & RCT Lead',
           month: monthStr,
           baseSalary: 65000,
-          procedureCommissions: 28500, // Computed from 6 Implants & 12 RCTs
+          procedureCommissions: commissionByDoctor['doc_manoj'] ?? 0,
           bonus: 5000,
-          deductions: 3500, // TDS / PF
-          netPayout: 95000,
-          status: 'paid',
-          payoutDate: new Date(),
-          paymentMode: 'bank_transfer',
-          transactionRef: 'NEFT-HDFC-992144'
+          deductions: 3500,
+          netPayout: 65000 + (commissionByDoctor['doc_manoj'] ?? 0) + 5000 - 3500,
+          status: 'pending_approval',
+          paymentMode: 'bank_transfer'
         },
         {
           tenantId,
@@ -4294,10 +6587,10 @@ router.get('/payroll', async (req: Request, res: Response) => {
           role: 'Consultant Prosthodontist',
           month: monthStr,
           baseSalary: 55000,
-          procedureCommissions: 22400, // 8 Zirconia Crowns & Aesthetic Veneers
+          procedureCommissions: commissionByDoctor['doc_priya'] ?? 0,
           bonus: 4000,
           deductions: 2800,
-          netPayout: 78600,
+          netPayout: 55000 + (commissionByDoctor['doc_priya'] ?? 0) + 4000 - 2800,
           status: 'pending_approval',
           paymentMode: 'bank_transfer'
         },
@@ -4308,10 +6601,10 @@ router.get('/payroll', async (req: Request, res: Response) => {
           role: 'Consultant Orthodontist',
           month: monthStr,
           baseSalary: 45000,
-          procedureCommissions: 18200, // 4 Aligner Sets & Wire Tightenings
+          procedureCommissions: commissionByDoctor['doc_suresh'] ?? 0,
           bonus: 2500,
           deductions: 2200,
-          netPayout: 63500,
+          netPayout: 45000 + (commissionByDoctor['doc_suresh'] ?? 0) + 2500 - 2200,
           status: 'draft',
           paymentMode: 'bank_transfer'
         },
@@ -4326,10 +6619,8 @@ router.get('/payroll', async (req: Request, res: Response) => {
           bonus: 1500,
           deductions: 1200,
           netPayout: 24300,
-          status: 'paid',
-          payoutDate: new Date(),
-          paymentMode: 'bank_transfer',
-          transactionRef: 'IMPS-SBI-108221'
+          status: 'pending_approval',
+          paymentMode: 'bank_transfer'
         },
         {
           tenantId,
@@ -4342,14 +6633,28 @@ router.get('/payroll', async (req: Request, res: Response) => {
           bonus: 1200,
           deductions: 1000,
           netPayout: 22200,
-          status: 'paid',
-          payoutDate: new Date(),
-          paymentMode: 'bank_transfer',
-          transactionRef: 'UPI-DEEPA-331'
+          status: 'pending_approval',
+          paymentMode: 'bank_transfer'
         }
       ];
       await DentalPayroll.insertMany(defaultPayroll);
       records = await DentalPayroll.find({ tenantId, month: monthStr }).lean();
+    } else {
+      // Refresh non-paid records with up-to-date computed commissions for this month
+      for (const rec of records) {
+        if (rec.status !== 'paid' && commissionByDoctor[rec.staffId] !== undefined) {
+          const updatedComm = commissionByDoctor[rec.staffId];
+          if (rec.procedureCommissions !== updatedComm) {
+            const nextNet = (rec.baseSalary || 0) + updatedComm + (rec.bonus || 0) - (rec.deductions || 0);
+            await DentalPayroll.updateOne(
+              { _id: rec._id },
+              { $set: { procedureCommissions: updatedComm, netPayout: nextNet } }
+            );
+            rec.procedureCommissions = updatedComm;
+            rec.netPayout = nextNet;
+          }
+        }
+      }
     }
 
     return res.status(200).json({ success: true, records, month: monthStr });
@@ -4358,7 +6663,7 @@ router.get('/payroll', async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/payroll/:id/status', async (req: Request, res: Response) => {
+router.patch('/payroll/:id/status', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4468,6 +6773,7 @@ router.post('/forms', async (req: Request, res: Response) => {
 
     const form = await DentalConsentForm.create({
       tenantId,
+      branchId: req.body.branchId || 'branch_calicut',
       patientName: patientName.trim(),
       patientPhone: patientPhone ? patientPhone.trim() : '+91 98765 43210',
       formType,
@@ -4477,6 +6783,17 @@ router.post('/forms', async (req: Request, res: Response) => {
       status: 'pending_signature',
       dispatchedViaWhatsApp: !!sendWhatsApp
     });
+
+    if (sendWhatsApp && patientPhone) {
+      const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+      const signUrl = `${publicAppUrl}/consent/${form._id.toString()}`;
+      await dispatchDentalWhatsApp({
+        tenantId,
+        phone: patientPhone.trim(),
+        patientName: patientName.trim(),
+        text: `Hello ${patientName.trim()}, please review and digitally sign your consent form "${title}" before your procedure with ${doctorName || 'Dr. Manoj'}:\n\n${signUrl}`
+      });
+    }
 
     return res.status(201).json({ success: true, form });
   } catch (err: any) {
@@ -4516,7 +6833,7 @@ router.patch('/forms/:id/sign', async (req: Request, res: Response) => {
 // 13. POST /api/dental/seed-mock
 // Seeds realistic complete week (Monday to Sunday) Dentobees-matching dataset
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/seed-mock', async (req: Request, res: Response) => {
+router.post('/seed-mock', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4529,6 +6846,8 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       await DentalLabOrder.deleteMany({ tenantId });
       await DentalPrescription.deleteMany({ tenantId });
       await DentalToothRecord.deleteMany({ tenantId });
+      await DentalInsuranceClaim.deleteMany({ tenantId });
+      syncedClaimTenants.delete(tenantId);
     } else {
       // Check if appointments already exist with full week coverage
       const count = await DentalAppointment.countDocuments({ tenantId });
@@ -4541,6 +6860,8 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       await DentalLabOrder.deleteMany({ tenantId });
       await DentalPrescription.deleteMany({ tenantId });
       await DentalToothRecord.deleteMany({ tenantId });
+      await DentalInsuranceClaim.deleteMany({ tenantId });
+      syncedClaimTenants.delete(tenantId);
     }
 
     const now = new Date();
@@ -4637,19 +6958,40 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
     const customerMap: Record<string, string> = {};
     for (const p of samplePatients) {
       let cust = await Customer.findOne({ tenantId, phone: p.phone });
+      const baseTags = ['dental_patient'];
+      const customFieldEntries = new Map<string, any>([
+        ['age', p.age],
+        ['gender', p.gender]
+      ]);
+      if (p.name === 'Ajith Kumar P') {
+        baseTags.push('penicillin_allergy', 'diabetic');
+        customFieldEntries.set('medicalAlerts', 'Penicillin Allergy, Diabetic Type 2');
+      } else if (p.name === 'Rahul Menon') {
+        baseTags.push('latex_allergy');
+        customFieldEntries.set('medicalAlerts', 'Latex Sensitive');
+      }
+
       if (!cust) {
         cust = await Customer.create({
           tenantId: new mongoose.Types.ObjectId(tenantId),
           name: p.name,
           phone: p.phone,
-          tags: ['dental_patient'],
+          tags: baseTags,
           chatStatus: 'open',
           leadStage: 'consultation_booked',
           lastInteraction: new Date(),
           slaBreached: false,
           optOut: false,
-          isDeleted: false
+          isDeleted: false,
+          customFields: customFieldEntries
         });
+      } else if (baseTags.length > 1) {
+        cust.tags = Array.from(new Set([...(cust.tags || []), ...baseTags]));
+        if (!cust.customFields) cust.customFields = new Map<string, any>();
+        for (const [k, v] of customFieldEntries.entries()) {
+          cust.customFields.set(k, v);
+        }
+        await cust.save();
       }
       customerMap[p.name] = cust._id.toString();
     }
@@ -5707,11 +8049,11 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         date: new Date(monday.getTime()),
         items: [
           {
-            medicineName: 'Amoxicillin + Clavulanic Acid (Augmentin 625)',
-            genericComposition: 'Amoxicillin 500mg + Clavulanic Acid 125mg',
+            medicineName: 'Clindamycin 300mg (Dalacin C - Safe for Penicillin Allergy)',
+            genericComposition: 'Clindamycin Hydrochloride 300mg',
             dosage: '1-0-1 (After Meals)',
             duration: '5 Days',
-            instructions: 'Take after meals with plenty of water. Complete full course.'
+            instructions: 'Alternative non-penicillin antibiotic safe for Penicillin allergy. Take with full glass of water.'
           },
           {
             medicineName: 'Aceclofenac + Paracetamol (Zerodol-P)',
@@ -5753,6 +8095,1532 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
       invoicesCount: mockInvoices.length,
       patientsCount: samplePatients.length
     });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 25. TIER 1 — TREATMENT PLANS & COST ESTIMATES (/api/dental/treatment-plans)
+// ─────────────────────────────────────────────────────────────────────────────
+const TreatmentPlanItemSchema = z.object({
+  toothNumber: z.number().optional(),
+  surfaces: z.array(z.string()).optional(),
+  serviceId: z.string().optional(),
+  procedureCode: z.string().optional(),
+  description: z.string().min(1),
+  unitPrice: z.number().min(0),
+  discount: z.number().min(0).optional().default(0),
+  phaseStatus: z.enum(['proposed', 'approved', 'in_progress', 'completed']).optional().default('proposed')
+});
+
+const TreatmentPlanSchema = z.object({
+  branchId: z.string().optional().default('branch_calicut'),
+  customerId: z.string().optional(),
+  patientName: z.string().min(2),
+  patientPhone: z.string().min(6),
+  doctorId: z.string().optional().default('doc_manoj'),
+  doctorName: z.string().optional().default('Dr. Manoj'),
+  items: z.array(TreatmentPlanItemSchema).min(1),
+  status: z.enum(['proposed', 'approved', 'in_progress', 'completed']).optional(),
+  notes: z.string().optional()
+});
+
+router.get('/treatment-plans', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
+    if (req.query.customerId) filter.customerId = String(req.query.customerId);
+
+    const plans = await DentalTreatmentPlan.find(filter).sort({ createdAt: -1 });
+    for (const plan of plans) {
+      const prevTotal = plan.totalEstimate;
+      recomputeTreatmentPlanState(plan, plan.status);
+      if (plan.totalEstimate !== prevTotal) {
+        await plan.save();
+      }
+    }
+
+    return res.status(200).json({ plans });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/treatment-plans', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = TreatmentPlanSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    let resolvedCustomerId = data.customerId;
+    if (!resolvedCustomerId) {
+      let cust = await Customer.findOne({ tenantId, phone: data.patientPhone.trim() });
+      if (!cust && safeObjectId(tenantId)) {
+        cust = await Customer.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          name: data.patientName.trim(),
+          phone: data.patientPhone.trim(),
+          tags: ['dental_patient'],
+          chatStatus: 'open',
+          leadStage: 'in_treatment',
+          lastInteraction: new Date(),
+          slaBreached: false,
+          optOut: false,
+          isDeleted: false
+        });
+      }
+      resolvedCustomerId = cust ? cust._id.toString() : new mongoose.Types.ObjectId().toString();
+    }
+
+    const plan = new DentalTreatmentPlan({
+      tenantId,
+      branchId: data.branchId,
+      customerId: resolvedCustomerId,
+      patientName: data.patientName.trim(),
+      patientPhone: data.patientPhone.trim(),
+      doctorId: data.doctorId,
+      doctorName: data.doctorName,
+      items: data.items,
+      status: data.status || 'proposed',
+      totalEstimate: 0,
+      notes: data.notes
+    });
+    recomputeTreatmentPlanState(plan, data.status);
+    await plan.save();
+
+    return res.status(201).json({ plan });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/treatment-plans/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = TreatmentPlanSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const plan = await DentalTreatmentPlan.findOne({ _id: req.params.id, tenantId });
+    if (!plan) {
+      return res.status(404).json({ error: 'Treatment plan not found' });
+    }
+
+    const data = parse.data;
+    if (data.branchId !== undefined) plan.branchId = data.branchId;
+    if (data.customerId !== undefined) plan.customerId = data.customerId;
+    if (data.patientName !== undefined) plan.patientName = data.patientName;
+    if (data.patientPhone !== undefined) plan.patientPhone = data.patientPhone;
+    if (data.doctorId !== undefined) plan.doctorId = data.doctorId;
+    if (data.doctorName !== undefined) plan.doctorName = data.doctorName;
+    if (data.items !== undefined) plan.items = data.items as any;
+    if (data.notes !== undefined) plan.notes = data.notes;
+
+    recomputeTreatmentPlanState(plan, data.status);
+    await plan.save();
+
+    return res.status(200).json({ plan });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/treatment-plans/:id/phase', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { itemIndex, itemId, phaseStatus } = req.body || {};
+    if (!['proposed', 'approved', 'in_progress', 'completed'].includes(phaseStatus)) {
+      return res.status(400).json({ error: 'Invalid phaseStatus' });
+    }
+
+    const plan = await DentalTreatmentPlan.findOne({ _id: req.params.id, tenantId });
+    if (!plan) {
+      return res.status(404).json({ error: 'Treatment plan not found' });
+    }
+
+    let updatedSpecificItem = false;
+    if (itemId) {
+      const target = plan.items.find((i: any) => i._id?.toString() === String(itemId));
+      if (!target) return res.status(404).json({ error: 'Treatment plan item not found' });
+      target.phaseStatus = phaseStatus;
+      updatedSpecificItem = true;
+    } else if (typeof itemIndex === 'number') {
+      if (!plan.items[itemIndex]) return res.status(404).json({ error: 'Treatment plan item index out of range' });
+      plan.items[itemIndex].phaseStatus = phaseStatus;
+      updatedSpecificItem = true;
+    }
+
+    if (updatedSpecificItem) {
+      recomputeTreatmentPlanState(plan);
+    } else {
+      for (const item of plan.items) {
+        item.phaseStatus = phaseStatus;
+      }
+      recomputeTreatmentPlanState(plan, phaseStatus);
+    }
+
+    await plan.save();
+    return res.status(200).json({ plan });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/treatment-plans/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalTreatmentPlan.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Treatment plan not found' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/treatment-plans/:id/send-estimate', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const plan = await DentalTreatmentPlan.findOne({ _id: req.params.id, tenantId });
+    if (!plan) {
+      return res.status(404).json({ error: 'Treatment plan not found' });
+    }
+
+    recomputeTreatmentPlanState(plan, plan.status);
+    const tenantDoc = await Tenant.findById(tenantId).lean();
+    const clinicName = tenantDoc?.name || 'Dental Clinic';
+
+    const pdfRes = await generateAndStorePdfDocument({
+      tenantId,
+      businessName: clinicName,
+      customerName: plan.patientName,
+      customerPhone: plan.patientPhone,
+      documentTitle: 'Dental Treatment Plan & Cost Estimate',
+      referenceNumber: `TP-${plan._id.toString().slice(-6).toUpperCase()}`,
+      date: new Date(),
+      items: (plan.items || []).map((i: any) => ({
+        name: `${i.description}${i.toothNumber ? ` (#${i.toothNumber})` : ''}`,
+        quantity: 1,
+        total: Math.max(0, (i.unitPrice || 0) - (i.discount || 0))
+      })),
+      subtotal: plan.totalEstimate,
+      grandTotal: plan.totalEstimate,
+      notes: plan.notes || `Prepared by ${plan.doctorName}`
+    });
+
+    const summaryLines = (plan.items || [])
+      .map((i: any) => `• ${i.description}${i.toothNumber ? ` (#${i.toothNumber})` : ''}: ₹${Math.max(0, (i.unitPrice || 0) - (i.discount || 0)).toLocaleString('en-IN')}`)
+      .join('\n');
+
+    const dispatchRes = await dispatchDentalWhatsApp({
+      tenantId,
+      customerId: plan.customerId,
+      phone: plan.patientPhone,
+      patientName: plan.patientName,
+      text: `Hello ${plan.patientName}, here is your personalized dental treatment plan & estimate from ${clinicName} (${plan.doctorName}):\n\n${summaryLines}\n\n*Total Estimate:* ₹${plan.totalEstimate.toLocaleString('en-IN')}\n\nPlease review the attached PDF estimate and reply if you would like to approve and schedule your next phase.`,
+      mediaUrl: pdfRes.publicUrl,
+      fileName: pdfRes.fileName
+    });
+
+    return res.status(200).json({
+      success: true,
+      pdfUrl: pdfRes.publicUrl,
+      dispatchedLive: dispatchRes.dispatchedLive
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/treatment-plans/:id/convert-invoice', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const plan = await DentalTreatmentPlan.findOne({ _id: req.params.id, tenantId });
+    if (!plan) {
+      return res.status(404).json({ error: 'Treatment plan not found' });
+    }
+
+    const { branchId, itemIndexes } = req.body || {};
+    const selectedIndices: number[] = Array.isArray(itemIndexes) && itemIndexes.length > 0
+      ? itemIndexes.map(Number).filter((idx: number) => Number.isInteger(idx) && Boolean(plan.items[idx]))
+      : plan.items.map((_, idx) => idx);
+
+    if (selectedIndices.length === 0) {
+      return res.status(400).json({ error: 'No valid treatment plan items selected to invoice.' });
+    }
+
+    const lineItems = selectedIndices.map(idx => {
+      const item = plan.items[idx];
+      const unitPrice = Math.max(0, Number(item.unitPrice || 0));
+      const discount = Math.max(0, Number(item.discount || 0));
+      const netAmount = Math.max(0, unitPrice - discount);
+      return {
+        procedureCode: item.procedureCode || 'TREATMENT',
+        description: item.description,
+        toothNumbers: item.toothNumber ? [item.toothNumber] : [],
+        unitPrice,
+        discount,
+        labCost: 0,
+        netAmount
+      };
+    });
+
+    const totalAmount = lineItems.reduce((sum, li) => sum + li.netAmount, 0);
+    const invoiceNumber = await generateUniqueInvoiceNumber(tenantId);
+    const targetBranchId = branchId || plan.branchId || 'branch_calicut';
+
+    const invoice = await DentalInvoice.create({
+      tenantId,
+      branchId: targetBranchId,
+      invoiceNumber,
+      customerId: plan.customerId,
+      patientName: plan.patientName,
+      patientPhone: plan.patientPhone,
+      doctorId: plan.doctorId || 'doc_manoj',
+      doctorName: plan.doctorName || 'Dr. Manoj',
+      date: new Date(),
+      lineItems,
+      totalAmount,
+      discountTotal: 0,
+      grandTotal: totalAmount,
+      payments: [],
+      paidAmount: 0,
+      pendingDue: totalAmount,
+      status: totalAmount === 0 ? 'paid' : 'pending',
+      notes: `Converted from Treatment Plan ${plan._id.toString()}`
+    });
+
+    for (const idx of selectedIndices) {
+      if (plan.items[idx].phaseStatus === 'proposed' || plan.items[idx].phaseStatus === 'approved') {
+        plan.items[idx].phaseStatus = 'in_progress';
+      }
+    }
+    recomputeTreatmentPlanState(plan);
+    await plan.save();
+
+    await deductConsumablesForProcedures(
+      tenantId,
+      targetBranchId,
+      lineItems.map(li => ({ code: li.procedureCode, name: li.description }))
+    );
+
+    return res.status(201).json({ invoice, plan });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 26. TIER 1 — CLINICAL IMAGING & X-RAY VAULT (/api/dental/imaging)
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/imaging', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
+    if (req.query.customerId) filter.customerId = String(req.query.customerId);
+    if (req.query.category && req.query.category !== 'all') filter.category = String(req.query.category);
+    if (req.query.toothNumber) {
+      const tooth = Number(req.query.toothNumber);
+      if (!Number.isNaN(tooth)) filter.toothNumbers = tooth;
+    }
+
+    const media = await DentalClinicalMedia.find(filter).sort({ capturedAt: -1, createdAt: -1 }).lean();
+    return res.status(200).json({ media });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/imaging', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const {
+      branchId = 'branch_calicut',
+      customerId,
+      patientName,
+      toothNumbers,
+      toothNumber,
+      category = 'iopa',
+      caption,
+      base64Data,
+      fileName,
+      mimeType,
+      url
+    } = req.body || {};
+
+    let finalUrl = typeof url === 'string' ? url.trim() : '';
+    let resolvedMime = typeof mimeType === 'string' && mimeType.trim() ? mimeType.trim() : 'image/jpeg';
+
+    if (req.file?.buffer) {
+      resolvedMime = req.file.mimetype || resolvedMime;
+      const uploadName = req.file.originalname || fileName || `xray_${Date.now()}.jpg`;
+      finalUrl = await uploadDirectBufferToR2(tenantId, uploadName, req.file.buffer, resolvedMime);
+    } else if (typeof base64Data === 'string' && base64Data.trim()) {
+      let cleanBase64 = base64Data.trim();
+      const dataUrlMatch = cleanBase64.match(/^data:([^;]+);base64,(.*)$/s);
+      if (dataUrlMatch) {
+        resolvedMime = dataUrlMatch[1] || resolvedMime;
+        cleanBase64 = dataUrlMatch[2];
+      }
+      const buf = Buffer.from(cleanBase64, 'base64');
+      if (buf.length === 0) {
+        return res.status(400).json({ error: 'Invalid base64Data payload.' });
+      }
+      const ext = resolvedMime.includes('png') ? 'png' : resolvedMime.includes('pdf') ? 'pdf' : 'jpg';
+      const uploadName = fileName || `xray_${Date.now()}.${ext}`;
+      finalUrl = await uploadDirectBufferToR2(tenantId, uploadName, buf, resolvedMime);
+    }
+
+    if (!finalUrl) {
+      return res.status(400).json({ error: 'Provide a multipart file, base64Data, or url.' });
+    }
+
+    let resolvedPatientName = typeof patientName === 'string' ? patientName.trim() : '';
+    if (!resolvedPatientName && customerId && safeObjectId(customerId)) {
+      const cust = await Customer.findOne({ _id: customerId, tenantId }).select('name').lean();
+      if (cust?.name) resolvedPatientName = cust.name;
+    }
+    if (!resolvedPatientName) resolvedPatientName = 'Patient';
+
+    const resolvedCustomerId = customerId ? String(customerId) : new mongoose.Types.ObjectId().toString();
+    const parsedTeeth = extractFdiToothNumbers(toothNumbers ?? toothNumber, caption);
+    const validCategories = ['iopa', 'opg', 'cbct', 'intraoral', 'document'];
+    const resolvedCategory = validCategories.includes(String(category)) ? category : 'iopa';
+
+    const mediaDoc = await DentalClinicalMedia.create({
+      tenantId,
+      branchId: branchId || 'branch_calicut',
+      customerId: resolvedCustomerId,
+      patientName: resolvedPatientName,
+      toothNumbers: parsedTeeth,
+      category: resolvedCategory,
+      url: finalUrl,
+      mimeType: resolvedMime,
+      caption: caption ? String(caption).trim() : '',
+      source: 'upload',
+      capturedAt: new Date()
+    });
+
+    return res.status(201).json({ media: mediaDoc });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/imaging/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalClinicalMedia.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Media record not found' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 27. TIER 2 — CLINIC SWEEPS & 6-MONTH RECALLS (/api/dental/sweeps/run, /recalls)
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/sweeps/run', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const summary = await runDentalClinicSweeps(tenantId);
+    return res.status(200).json({ success: true, summary });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/recalls', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const daysThreshold = Math.max(30, Number(req.query.days || 180));
+    const cutoffDate = new Date(Date.now() - daysThreshold * 24 * 60 * 60 * 1000);
+    const recentRecallWindow = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    const branchFilter = buildBranchFilter(req.query.branchId);
+
+    const completedAppts = await DentalAppointment.find({
+      tenantId,
+      ...branchFilter,
+      status: 'completed'
+    })
+      .sort({ scheduledTime: -1 })
+      .lean();
+
+    const latestByCustomer = new Map<string, any>();
+    for (const appt of completedAppts) {
+      if (!appt.customerId) continue;
+      if (!latestByCustomer.has(appt.customerId)) {
+        latestByCustomer.set(appt.customerId, appt);
+      }
+    }
+
+    const futureOrRecent = await DentalAppointment.find({
+      tenantId,
+      status: { $nin: ['cancelled', 'no_show'] },
+      scheduledTime: { $gt: cutoffDate }
+    })
+      .select('customerId')
+      .lean();
+    const activeCustomers = new Set(futureOrRecent.map((a: any) => String(a.customerId)));
+
+    const tenantObjId = safeObjectId(tenantId);
+    const recentRecalls = tenantObjId
+      ? await ScheduledMessage.find({
+          tenantId: tenantObjId,
+          'payload.templateName': 'six_month_recall',
+          createdAt: { $gte: recentRecallWindow },
+          status: { $in: ['pending', 'processing', 'sent'] }
+        })
+          .select('customerId')
+          .lean()
+      : [];
+    const messagedSet = new Set(recentRecalls.map((r: any) => String(r.customerId)));
+
+    const recalls: any[] = [];
+    for (const [custId, lastAppt] of latestByCustomer.entries()) {
+      if (activeCustomers.has(custId)) continue;
+      const visitMs = new Date(lastAppt.scheduledTime).getTime();
+      if (visitMs > cutoffDate.getTime()) continue;
+
+      const daysSinceLastVisit = Math.floor((Date.now() - visitMs) / (24 * 60 * 60 * 1000));
+      recalls.push({
+        customerId: custId,
+        patientName: lastAppt.patientName,
+        patientPhone: lastAppt.patientPhone,
+        branchId: lastAppt.branchId,
+        lastVisitDate: lastAppt.scheduledTime,
+        lastProcedure: lastAppt.reasonForVisit,
+        doctorName: lastAppt.doctorName,
+        daysSinceLastVisit,
+        recallStatus: messagedSet.has(custId) ? 'messaged' : 'due'
+      });
+    }
+
+    return res.status(200).json({ recalls, totalDue: recalls.filter(r => r.recallStatus === 'due').length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/recalls/send', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { customerIds, customerId, message } = req.body || {};
+    const targetIds: string[] = Array.isArray(customerIds)
+      ? customerIds.map(String)
+      : customerId
+      ? [String(customerId)]
+      : [];
+
+    const tenantObjId = safeObjectId(tenantId);
+    let customers: any[] = [];
+    if (targetIds.length > 0) {
+      const validIds = targetIds.filter(id => mongoose.Types.ObjectId.isValid(id));
+      customers = await Customer.find({
+        _id: { $in: validIds },
+        tenantId,
+        isDeleted: { $ne: true }
+      });
+    } else {
+      const cutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+      const oldCompleted = await DentalAppointment.find({
+        tenantId,
+        status: 'completed',
+        scheduledTime: { $lte: cutoff }
+      })
+        .select('customerId')
+        .lean();
+      const ids = Array.from(new Set(oldCompleted.map((a: any) => a.customerId).filter(id => mongoose.Types.ObjectId.isValid(id))));
+      if (ids.length > 0) {
+        customers = await Customer.find({ _id: { $in: ids }, tenantId, isDeleted: { $ne: true } });
+      }
+    }
+
+    const results: any[] = [];
+    for (const cust of customers) {
+      if (cust.optOut) continue;
+      const text =
+        message ||
+        `Hello ${cust.name}, it's time for your 6-month routine dental checkup & scaling! Keeping up with bi-annual hygiene visits prevents cavities and gum issues. Reply BOOK to schedule your visit.`;
+
+      const dispatchRes = await dispatchDentalWhatsApp({
+        tenantId,
+        customerId: cust._id.toString(),
+        phone: cust.phone,
+        patientName: cust.name,
+        text
+      });
+
+      if (tenantObjId) {
+        await ScheduledMessage.create({
+          tenantId: tenantObjId,
+          customerId: cust._id,
+          recipientPhone: cust.phone,
+          jobType: 'drip_nurture',
+          priority: 4,
+          scheduledAt: new Date(),
+          executedAt: new Date(),
+          status: 'sent',
+          payload: {
+            templateName: 'six_month_recall',
+            templateLanguage: 'en',
+            customText: text,
+            components: [cust.name]
+          }
+        });
+      }
+
+      results.push({ customerId: cust._id.toString(), phone: cust.phone, dispatchedLive: dispatchRes.dispatchedLive });
+    }
+
+    return res.status(200).json({ success: true, sentCount: results.length, results });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 28. TIER 3 — INTER-BRANCH STOCK TRANSFERS (/api/dental/stock-transfers)
+// ─────────────────────────────────────────────────────────────────────────────
+const StockTransferItemSchema = z.object({
+  inventoryItemId: z.string().min(1),
+  itemName: z.string().optional(),
+  sku: z.string().optional(),
+  batchNumber: z.string().optional(),
+  quantity: z.number().int().min(1),
+  unit: z.string().optional()
+});
+
+const CreateStockTransferSchema = z.object({
+  fromBranchId: z.string().min(1),
+  toBranchId: z.string().min(1),
+  items: z.array(StockTransferItemSchema).min(1),
+  requestedBy: z.string().optional(),
+  notes: z.string().optional()
+});
+
+router.get('/stock-transfers', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const filter: any = { tenantId };
+    if (req.query.branchId && req.query.branchId !== 'all') {
+      const b = String(req.query.branchId);
+      filter.$or = [{ fromBranchId: b }, { toBranchId: b }];
+    }
+    if (req.query.status && req.query.status !== 'all') {
+      filter.status = String(req.query.status);
+    }
+
+    const transfers = await DentalStockTransfer.find(filter).sort({ createdAt: -1 }).lean();
+    return res.status(200).json({ transfers });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/stock-transfers', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = CreateStockTransferSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    if (data.fromBranchId === data.toBranchId) {
+      return res.status(400).json({ error: 'Source and destination branches must be different.' });
+    }
+
+    const enrichedItems: any[] = [];
+    for (const reqItem of data.items) {
+      const src = await DentalInventoryItem.findOne({
+        _id: reqItem.inventoryItemId,
+        tenantId,
+        branchId: data.fromBranchId
+      }).lean();
+      if (!src) {
+        return res.status(404).json({ error: `Inventory item ${reqItem.inventoryItemId} not found in source branch ${data.fromBranchId}.` });
+      }
+      if ((src as any).currentStock < reqItem.quantity) {
+        return res.status(400).json({
+          error: `Insufficient stock for ${(src as any).name}: available ${(src as any).currentStock}, requested ${reqItem.quantity}.`
+        });
+      }
+      enrichedItems.push({
+        inventoryItemId: (src as any)._id.toString(),
+        itemName: reqItem.itemName || (src as any).name,
+        sku: reqItem.sku || (src as any).sku,
+        batchNumber: reqItem.batchNumber || (src as any).batchNumber,
+        quantity: reqItem.quantity,
+        unit: reqItem.unit || (src as any).unit
+      });
+    }
+
+    const transfer = await DentalStockTransfer.create({
+      tenantId,
+      fromBranchId: data.fromBranchId,
+      toBranchId: data.toBranchId,
+      items: enrichedItems,
+      status: 'requested',
+      requestedBy: data.requestedBy || req.user?.email || 'Clinic Admin',
+      notes: data.notes
+    });
+
+    return res.status(201).json({ transfer });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/stock-transfers/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { status } = req.body || {};
+    if (!['requested', 'in_transit', 'received', 'cancelled'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid stock transfer status' });
+    }
+
+    const transfer = await DentalStockTransfer.findOne({ _id: req.params.id, tenantId });
+    if (!transfer) {
+      return res.status(404).json({ error: 'Stock transfer not found' });
+    }
+
+    const prevStatus = transfer.status;
+    if (prevStatus === status) {
+      return res.status(200).json({ transfer });
+    }
+
+    const deductFromSource = async () => {
+      for (const item of transfer.items) {
+        const src = await DentalInventoryItem.findOne({
+          _id: item.inventoryItemId,
+          tenantId,
+          branchId: transfer.fromBranchId
+        });
+        if (!src || src.currentStock < item.quantity) {
+          throw new Error(`Insufficient stock for ${item.itemName} in ${transfer.fromBranchId}.`);
+        }
+      }
+      for (const item of transfer.items) {
+        await DentalInventoryItem.findOneAndUpdate(
+          { _id: item.inventoryItemId, tenantId, branchId: transfer.fromBranchId },
+          [{ $set: { currentStock: { $max: [0, { $subtract: ['$currentStock', item.quantity] }] } } }]
+        );
+      }
+    };
+
+    if (status === 'in_transit') {
+      if (prevStatus === 'received' || prevStatus === 'cancelled') {
+        return res.status(400).json({ error: `Cannot transition stock transfer from ${prevStatus} to in_transit.` });
+      }
+      await deductFromSource();
+      transfer.status = 'in_transit';
+      transfer.dispatchedAt = new Date();
+    } else if (status === 'received') {
+      if (prevStatus === 'cancelled') {
+        return res.status(400).json({ error: 'Cannot receive a cancelled stock transfer.' });
+      }
+      if (prevStatus === 'requested') {
+        await deductFromSource();
+        transfer.dispatchedAt = new Date();
+      }
+      for (const item of transfer.items) {
+        const src: any = await DentalInventoryItem.findOne({ _id: item.inventoryItemId, tenantId }).lean();
+        const destQuery: any = {
+          tenantId,
+          branchId: transfer.toBranchId,
+          ...(item.sku ? { sku: item.sku } : { name: item.itemName })
+        };
+        const existingDest = await DentalInventoryItem.findOne(destQuery);
+        if (existingDest) {
+          existingDest.currentStock += item.quantity;
+          existingDest.lastRestockedAt = new Date();
+          await existingDest.save();
+        } else {
+          await DentalInventoryItem.create({
+            tenantId,
+            branchId: transfer.toBranchId,
+            name: item.itemName,
+            category: src?.category || 'restorative',
+            sku: item.sku || src?.sku,
+            currentStock: item.quantity,
+            minAlertThreshold: src?.minAlertThreshold ?? 4,
+            unit: item.unit || src?.unit || 'boxes',
+            costPerUnit: src?.costPerUnit ?? 0,
+            supplierName: src?.supplierName,
+            batchNumber: item.batchNumber || src?.batchNumber,
+            expiryDate: src?.expiryDate,
+            location: src?.location || 'Branch Receiving Store',
+            lastRestockedAt: new Date()
+          });
+        }
+      }
+      transfer.status = 'received';
+      transfer.receivedAt = new Date();
+    } else if (status === 'cancelled') {
+      if (prevStatus === 'received') {
+        return res.status(400).json({ error: 'Cannot cancel an already received stock transfer.' });
+      }
+      if (prevStatus === 'in_transit') {
+        for (const item of transfer.items) {
+          await DentalInventoryItem.findOneAndUpdate(
+            { _id: item.inventoryItemId, tenantId, branchId: transfer.fromBranchId },
+            { $inc: { currentStock: item.quantity } }
+          );
+        }
+      }
+      transfer.status = 'cancelled';
+    }
+
+    await transfer.save();
+    return res.status(200).json({ transfer });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 29. TIER 3 — AUTOCLAVE & STERILIZATION CYCLE LOG (/api/dental/sterilization)
+// ─────────────────────────────────────────────────────────────────────────────
+const SterilizationCycleSchema = z.object({
+  branchId: z.string().optional().default('branch_calicut'),
+  cycleNumber: z.string().min(1),
+  autoclaveUnit: z.string().min(1),
+  cassetteIds: z.array(z.string()).optional().default([]),
+  temperatureCelsius: z.number().min(100).max(200),
+  pressurePsi: z.number().min(5).max(60),
+  durationMinutes: z.number().min(1).max(240),
+  chemicalIndicatorResult: z.enum(['pass', 'fail']).optional().default('pass'),
+  sporeTestResult: z.enum(['pass', 'fail', 'pending']).optional().default('pending'),
+  operatorStaffId: z.string().optional(),
+  operatorName: z.string().min(1),
+  signedOffAt: z.string().or(z.date()).optional(),
+  notes: z.string().optional()
+});
+
+router.get('/sterilization', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const existingCount = await DentalSterilizationCycle.countDocuments({ tenantId });
+    if (existingCount === 0) {
+      const seedBranch =
+        req.query.branchId && req.query.branchId !== 'all' ? String(req.query.branchId) : 'branch_calicut';
+      await DentalSterilizationCycle.insertMany([
+        {
+          tenantId,
+          branchId: seedBranch,
+          cycleNumber: 'AC-2026-101',
+          autoclaveUnit: 'W&H Lisa Class-B Autoclave #1',
+          cassetteIds: ['ENDO-CAS-01', 'SURG-CAS-02', 'CONS-CAS-04'],
+          temperatureCelsius: 134,
+          pressurePsi: 30,
+          durationMinutes: 18,
+          chemicalIndicatorResult: 'pass',
+          sporeTestResult: 'pass',
+          operatorStaffId: 'staff_anitha',
+          operatorName: 'Anitha R (Senior Dental Nurse)',
+          signedOffAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          notes: 'Morning Bowie-Dick & Class-5 integrator strip verified'
+        },
+        {
+          tenantId,
+          branchId: seedBranch,
+          cycleNumber: 'AC-2026-102',
+          autoclaveUnit: 'W&H Lisa Class-B Autoclave #1',
+          cassetteIds: ['IMP-KIT-03', 'PERIO-CAS-02'],
+          temperatureCelsius: 134,
+          pressurePsi: 31,
+          durationMinutes: 20,
+          chemicalIndicatorResult: 'pass',
+          sporeTestResult: 'pass',
+          operatorStaffId: 'staff_anitha',
+          operatorName: 'Anitha R (Senior Dental Nurse)',
+          signedOffAt: new Date(Date.now() - 6 * 60 * 60 * 1000),
+          notes: 'Surgical implant cassette wrapped & vacuum dried'
+        },
+        {
+          tenantId,
+          branchId: seedBranch,
+          cycleNumber: 'AC-2026-103',
+          autoclaveUnit: 'Runyes Class-B Autoclave #2',
+          cassetteIds: ['ORTHO-PLIER-01', 'SCALING-TIPS-06'],
+          temperatureCelsius: 121,
+          pressurePsi: 15,
+          durationMinutes: 30,
+          chemicalIndicatorResult: 'pass',
+          sporeTestResult: 'pending',
+          operatorStaffId: 'staff_anitha',
+          operatorName: 'Anitha R (Senior Dental Nurse)',
+          signedOffAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+          notes: 'Biological spore ampoule incubating (24h readout pending)'
+        }
+      ]);
+    }
+
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
+    const cycles = await DentalSterilizationCycle.find(filter).sort({ signedOffAt: -1, createdAt: -1 }).lean();
+    return res.status(200).json({ cycles });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/sterilization', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = SterilizationCycleSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    const cycle = await DentalSterilizationCycle.create({
+      ...data,
+      tenantId,
+      signedOffAt: data.signedOffAt ? new Date(data.signedOffAt) : new Date()
+    });
+
+    return res.status(201).json({ cycle });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/sterilization/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = SterilizationCycleSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const updatePayload: any = { ...parse.data };
+    if (updatePayload.signedOffAt) {
+      updatePayload.signedOffAt = new Date(updatePayload.signedOffAt);
+    }
+
+    const cycle = await DentalSterilizationCycle.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: updatePayload },
+      { new: true }
+    );
+    if (!cycle) {
+      return res.status(404).json({ error: 'Sterilization cycle not found' });
+    }
+    return res.status(200).json({ cycle });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/sterilization/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalSterilizationCycle.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Sterilization cycle not found' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 29. OPERATORY CHAIRS CRUD & CONFIGURATION
+// ─────────────────────────────────────────────────────────────────────────────
+const ChairSchema = z.object({
+  branchId: z.string().min(1).default('branch_calicut'),
+  chairId: z.string().min(1).optional(),
+  name: z.string().min(2, 'Chair name is required'),
+  operatoryNumber: z.number().int().min(1).max(99).optional().default(1),
+  chairType: z.enum(['general', 'surgical', 'hygiene', 'pediatric', 'ortho']).optional().default('general'),
+  status: z.enum(['active', 'maintenance', 'inactive']).optional().default('active'),
+  assignedDoctorId: z.string().optional(),
+  assignedDoctorName: z.string().optional(),
+  notes: z.string().optional()
+});
+
+router.get('/chairs', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branchId = (req.query.branchId as string) || 'branch_calicut';
+    if (branchId === 'all') {
+      const branches = await DentalBranch.find({ tenantId, isActive: true }).lean();
+      if (branches.length > 0) {
+        await Promise.all(
+          branches.map((b: any) => getActiveBranchChairs(tenantId, b.branchId, b.chairsCount || 3))
+        );
+      } else {
+        await getActiveBranchChairs(tenantId, 'branch_calicut', 3);
+      }
+      const chairs = await DentalChair.find({ tenantId }).sort({ branchId: 1, operatoryNumber: 1 }).lean();
+      return res.status(200).json({ success: true, chairs });
+    }
+
+    const branch = await DentalBranch.findOne({ tenantId, branchId }).lean();
+    const chairs = await getActiveBranchChairs(tenantId, branchId, Number((branch as any)?.chairsCount || 3));
+    return res.status(200).json({ success: true, chairs });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/chairs', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = ChairSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const data = parse.data;
+    const existingInBranch = await DentalChair.find({ tenantId, branchId: data.branchId }).lean();
+    const nextNum = data.operatoryNumber || existingInBranch.length + 1;
+    const generatedId = data.chairId?.trim() || `chair_${data.branchId}_${Date.now().toString().slice(-4)}`;
+
+    const chair = await DentalChair.create({
+      ...data,
+      tenantId,
+      chairId: generatedId,
+      operatoryNumber: nextNum
+    });
+
+    const totalBranchChairs = await DentalChair.countDocuments({ tenantId, branchId: data.branchId, status: { $ne: 'inactive' } });
+    await DentalBranch.updateOne({ tenantId, branchId: data.branchId }, { $set: { chairsCount: Math.max(1, totalBranchChairs) } });
+
+    return res.status(201).json({ success: true, chair });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/chairs/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = ChairSchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const existing = await DentalChair.findOne({ _id: req.params.id, tenantId }).lean();
+    if (!existing) {
+      return res.status(404).json({ error: 'Operatory chair not found' });
+    }
+
+    const updated = await DentalChair.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: parse.data },
+      { new: true }
+    );
+
+    if (updated && parse.data.status && parse.data.status !== (existing as any).status) {
+      await logDentalAuditEvent({
+        req,
+        tenantId,
+        branchId: updated.branchId,
+        action: 'CHAIR_MAINTENANCE',
+        entityType: 'chair',
+        entityId: updated._id.toString(),
+        entityLabel: updated.name,
+        diff: { before: { status: (existing as any).status }, after: { status: updated.status } }
+      });
+    }
+
+    const activeCount = await DentalChair.countDocuments({ tenantId, branchId: (existing as any).branchId, status: { $ne: 'inactive' } });
+    await DentalBranch.updateOne({ tenantId, branchId: (existing as any).branchId }, { $set: { chairsCount: Math.max(1, activeCount) } });
+
+    return res.status(200).json({ success: true, chair: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/chairs/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalChair.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Operatory chair not found' });
+    }
+
+    const remainingCount = await DentalChair.countDocuments({ tenantId, branchId: deleted.branchId, status: { $ne: 'inactive' } });
+    await DentalBranch.updateOne({ tenantId, branchId: deleted.branchId }, { $set: { chairsCount: Math.max(1, remainingCount) } });
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 30. HOLIDAY & CLINIC CLOSURE MARKING SYSTEM
+// ─────────────────────────────────────────────────────────────────────────────
+const HolidaySchema = z.object({
+  branchId: z.string().min(1).default('all'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  name: z.string().min(2, 'Holiday or closure title is required'),
+  type: z.enum(['clinic_holiday', 'doctor_leave', 'emergency_closure']).optional().default('clinic_holiday'),
+  doctorId: z.string().optional(),
+  doctorName: z.string().optional(),
+  isRecurringAnnual: z.boolean().optional().default(false),
+  notes: z.string().optional()
+});
+
+router.get('/holidays', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branchId = (req.query.branchId as string) || 'all';
+    const filter: any = { tenantId };
+    if (branchId && branchId !== 'all') {
+      filter.branchId = { $in: [branchId, 'all'] };
+    }
+
+    const holidays = await DentalHoliday.find(filter).sort({ date: 1 }).lean();
+    const branches = await DentalBranch.find({ tenantId, isActive: true }).select('branchId name weeklyHolidays').lean();
+    return res.status(200).json({ success: true, holidays, branchWeeklyOffs: branches });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/holidays', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = HolidaySchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const holiday = await DentalHoliday.create({
+      ...parse.data,
+      tenantId
+    });
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: holiday.branchId,
+      action: 'HOLIDAY_ADDED',
+      entityType: 'holiday',
+      entityId: holiday._id.toString(),
+      entityLabel: `${holiday.name} (${holiday.date})`,
+      diff: { before: null, after: { date: holiday.date, type: holiday.type, name: holiday.name } }
+    });
+
+    return res.status(201).json({ success: true, holiday });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/holidays/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = HolidaySchema.partial().safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const updated = await DentalHoliday.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: parse.data },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Holiday record not found' });
+    }
+    return res.status(200).json({ success: true, holiday: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/holidays/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalHoliday.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Holiday record not found' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/branches/:branchId/weekly-offs', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const weeklyHolidays = typeof req.body?.weeklyHolidays === 'string' ? req.body.weeklyHolidays.trim() : 'Sunday';
+    const updated = await DentalBranch.findOneAndUpdate(
+      { tenantId, branchId: req.params.branchId },
+      { $set: { weeklyHolidays } },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Branch not found' });
+    }
+    return res.status(200).json({ success: true, branch: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 31. TIER 4 IMMUTABLE AUDIT LOG VIEWER
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/audit-logs', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const filter: any = { tenantId };
+    if (req.query.branchId && req.query.branchId !== 'all') {
+      filter.branchId = { $in: [req.query.branchId, 'all'] };
+    }
+    if (req.query.action && req.query.action !== 'all') {
+      filter.action = req.query.action;
+    }
+
+    const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
+    const logs = await DentalAuditLog.find(filter).sort({ timestamp: -1, createdAt: -1 }).limit(limit).lean();
+    return res.status(200).json({ success: true, logs });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 32. TIER 4 BULK CSV DATA MIGRATION IMPORTERS
+// ─────────────────────────────────────────────────────────────────────────────
+const BulkPatientRowSchema = z.object({
+  name: z.string().min(1),
+  phone: z.string().min(6),
+  age: z.union([z.number(), z.string()]).optional(),
+  gender: z.enum(['male', 'female', 'other']).optional().default('female'),
+  medicalAlerts: z.union([z.array(z.string()), z.string()]).optional(),
+  branchId: z.string().optional()
+});
+
+router.post('/import/patients', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const defaultBranchId = (req.body?.branchId as string) || 'branch_calicut';
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No patient rows supplied for import.' });
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    for (const raw of rows) {
+      const parsed = BulkPatientRowSchema.safeParse(raw);
+      if (!parsed.success) {
+        skipped++;
+        continue;
+      }
+      const d = parsed.data;
+      let cleanPhone = d.phone.trim();
+      if (!cleanPhone.startsWith('+')) cleanPhone = '+91' + cleanPhone.replace(/^0+/, '').replace(/\s+/g, '');
+
+      const alertsArr = Array.isArray(d.medicalAlerts)
+        ? d.medicalAlerts
+        : typeof d.medicalAlerts === 'string' && d.medicalAlerts.trim()
+        ? d.medicalAlerts.split(/[;|,]+/).map(s => s.trim()).filter(Boolean)
+        : [];
+
+      const tags = new Set<string>(['dental_patient']);
+      alertsArr.forEach(a => {
+        const lower = a.toLowerCase();
+        if (lower.includes('penicillin')) tags.add('penicillin_allergy');
+        if (lower.includes('diabet')) tags.add('diabetic');
+        if (lower.includes('hyper') || lower.includes('bp')) tags.add('hypertension');
+      });
+
+      const existing = await Customer.findOne({ tenantId, phone: cleanPhone });
+      if (existing) {
+        existing.name = d.name.trim();
+        existing.isDeleted = false;
+        existing.tags = Array.from(new Set([...(existing.tags || []), ...tags]));
+        if (!existing.customFields) existing.customFields = new Map();
+        if (d.age !== undefined) existing.customFields.set('age', Number(d.age) || 30);
+        if (d.gender) existing.customFields.set('gender', d.gender);
+        if (alertsArr.length > 0) existing.customFields.set('medicalAlerts', alertsArr.join(', '));
+        await existing.save();
+      } else {
+        await Customer.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          name: d.name.trim(),
+          phone: cleanPhone,
+          tags: Array.from(tags),
+          chatStatus: 'open',
+          leadStage: 'consultation_booked',
+          isDeleted: false,
+          customFields: {
+            branchId: d.branchId || defaultBranchId,
+            age: d.age ? Number(d.age) : 30,
+            gender: d.gender || 'female',
+            medicalAlerts: alertsArr.join(', ')
+          }
+        });
+      }
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: defaultBranchId,
+      action: 'BULK_IMPORT',
+      entityType: 'patient',
+      entityId: `import_patients_${Date.now()}`,
+      entityLabel: `Bulk Patient CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/import/services', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No service rows supplied for import.' });
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    for (const raw of rows) {
+      const name = String(raw?.name || '').trim();
+      const price = Number(raw?.price);
+      if (!name || Number.isNaN(price) || price < 0) {
+        skipped++;
+        continue;
+      }
+      await DentalService.findOneAndUpdate(
+        { tenantId, name },
+        {
+          $set: {
+            category: String(raw?.category || 'General & Consultation').trim(),
+            code: raw?.code ? String(raw.code).trim() : undefined,
+            durationMinutes: Math.max(10, Number(raw?.durationMinutes) || 30),
+            price,
+            costPrice: Math.max(0, Number(raw?.costPrice) || 0),
+            commissionRate: Math.max(0, Math.min(100, Number(raw?.commissionRate) || 15)),
+            isActive: true
+          }
+        },
+        { upsert: true, new: true }
+      );
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      action: 'BULK_IMPORT',
+      entityType: 'service',
+      entityId: `import_services_${Date.now()}`,
+      entityLabel: `Bulk Services CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/import/inventory', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const defaultBranchId = (req.body?.branchId as string) || 'branch_calicut';
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No inventory rows supplied for import.' });
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    for (const raw of rows) {
+      const name = String(raw?.name || '').trim();
+      const currentStock = Number(raw?.currentStock ?? 0);
+      const costPerUnit = Number(raw?.costPerUnit ?? 0);
+      if (!name || Number.isNaN(currentStock)) {
+        skipped++;
+        continue;
+      }
+
+      const branchId = String(raw?.branchId || defaultBranchId);
+      await DentalInventoryItem.findOneAndUpdate(
+        { tenantId, branchId, name },
+        {
+          $set: {
+            category: String(raw?.category || 'restorative').trim(),
+            sku: raw?.sku ? String(raw.sku).trim() : undefined,
+            currentStock: Math.max(0, currentStock),
+            minAlertThreshold: Math.max(0, Number(raw?.minAlertThreshold) || 5),
+            unit: String(raw?.unit || 'units').trim(),
+            costPerUnit: Math.max(0, costPerUnit),
+            supplierName: raw?.supplierName ? String(raw.supplierName).trim() : undefined,
+            batchNumber: raw?.batchNumber ? String(raw.batchNumber).trim() : undefined,
+            expiryDate: raw?.expiryDate ? new Date(raw.expiryDate) : undefined,
+            location: raw?.location ? String(raw.location).trim() : undefined
+          }
+        },
+        { upsert: true, new: true }
+      );
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: defaultBranchId,
+      action: 'BULK_IMPORT',
+      entityType: 'inventory',
+      entityId: `import_inventory_${Date.now()}`,
+      entityLabel: `Bulk Inventory CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 33. GST-READY ACCOUNTING EXPORT (TALLY PRIME / ZOHO BOOKS)
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/accounting/tally-export', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
+    const fromDate = req.query.from as string;
+    const toDate = req.query.to as string;
+    if (fromDate || toDate) {
+      filter.date = {};
+      if (fromDate) filter.date.$gte = new Date(`${fromDate}T00:00:00.000Z`);
+      if (toDate) filter.date.$lte = new Date(`${toDate}T23:59:59.999Z`);
+    }
+
+    const format = ((req.query.format as string) || 'tally').toLowerCase();
+    const gstMode = ((req.query.gstMode as string) || 'exempt').toLowerCase(); // exempt (SAC 999312 Healthcare) vs taxable (18% Cosmetic/Aligners)
+    const invoices = await DentalInvoice.find(filter).sort({ date: -1 }).lean();
+
+    const rows = invoices.map((inv: any) => {
+      const grandTotal = Number(inv.grandTotal || 0);
+      const isTaxable = gstMode === 'taxable_18';
+      const taxableValue = isTaxable ? Number((grandTotal / 1.18).toFixed(2)) : grandTotal;
+      const totalGst = isTaxable ? Number((grandTotal - taxableValue).toFixed(2)) : 0;
+      const cgst = isTaxable ? Number((totalGst / 2).toFixed(2)) : 0;
+      const sgst = isTaxable ? Number((totalGst - cgst).toFixed(2)) : 0;
+      const lastPay = Array.isArray(inv.payments) && inv.payments.length > 0 ? inv.payments[inv.payments.length - 1] : null;
+      const isoDate = new Date(inv.date || inv.createdAt).toISOString().split('T')[0];
+
+      return {
+        voucherDate: isoDate,
+        invoiceNumber: inv.invoiceNumber,
+        voucherType: format === 'zoho' ? 'Invoice' : 'Sales',
+        partyLedgerName: inv.patientName,
+        patientPhone: inv.patientPhone,
+        branchId: inv.branchId,
+        sacCode: '999312',
+        particulars: (inv.lineItems || []).map((l: any) => l.description).join(' + ') || 'Dental Consultation & Treatment',
+        taxableValue,
+        cgstRate: isTaxable ? 9 : 0,
+        cgstAmount: cgst,
+        sgstRate: isTaxable ? 9 : 0,
+        sgstAmount: sgst,
+        igstAmount: 0,
+        grandTotal,
+        paidAmount: Number(inv.paidAmount || 0),
+        pendingDue: Number(inv.pendingDue || 0),
+        status: inv.status,
+        paymentMode: lastPay?.mode || 'unpaid',
+        paymentReference: lastPay?.transactionRef || ''
+      };
+    });
+
+    return res.status(200).json({ success: true, format, gstMode, count: rows.length, rows });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

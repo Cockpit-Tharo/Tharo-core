@@ -22,10 +22,22 @@ export interface IDentalInsuranceClaim {
   policyNumber: string;
   claimAmount: number;
   patientCoPay: number;
-  status: 'submitted' | 'approved' | 'settled' | 'rejected';
+  status: 'submitted' | 'pre_authorized' | 'approved' | 'settled' | 'rejected';
   claimReferenceNumber?: string;
   settledAt?: Date;
   notes?: string;
+}
+
+export interface IDentalInvoiceInstallment {
+  title: string;
+  amount: number;
+  dueDate: Date;
+  status: 'pending' | 'paid' | 'overdue';
+  paymentLinkId?: string;
+  paymentLinkUrl?: string;
+  paidAt?: Date;
+  transactionRef?: string;
+  remindedAt?: Date;
 }
 
 export interface IDentalInvoice extends Document {
@@ -46,6 +58,9 @@ export interface IDentalInvoice extends Document {
   paidAmount: number;
   pendingDue: number;
   status: 'paid' | 'partial' | 'pending';
+  installments?: IDentalInvoiceInstallment[];
+  paymentLinkId?: string;
+  paymentLinkUrl?: string;
   insuranceClaim?: IDentalInsuranceClaim;
   notes?: string;
   createdAt: Date;
@@ -88,12 +103,31 @@ const DentalInsuranceClaimSchema = new Schema<IDentalInsuranceClaim>(
     patientCoPay: { type: Number, required: true, default: 0 },
     status: {
       type: String,
-      enum: ['submitted', 'approved', 'settled', 'rejected'],
+      enum: ['submitted', 'pre_authorized', 'approved', 'settled', 'rejected'],
       default: 'submitted'
     },
     claimReferenceNumber: { type: String, trim: true },
     settledAt: { type: Date },
     notes: { type: String, trim: true }
+  },
+  { _id: false }
+);
+
+const DentalInvoiceInstallmentSchema = new Schema<IDentalInvoiceInstallment>(
+  {
+    title: { type: String, required: true, trim: true },
+    amount: { type: Number, required: true, min: 0 },
+    dueDate: { type: Date, required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'paid', 'overdue'],
+      default: 'pending'
+    },
+    paymentLinkId: { type: String, trim: true },
+    paymentLinkUrl: { type: String, trim: true },
+    paidAt: { type: Date },
+    transactionRef: { type: String, trim: true },
+    remindedAt: { type: Date }
   },
   { _id: false }
 );
@@ -122,6 +156,9 @@ const DentalInvoiceSchema = new Schema<IDentalInvoice>(
       default: 'pending',
       index: true
     },
+    installments: { type: [DentalInvoiceInstallmentSchema], default: [] },
+    paymentLinkId: { type: String, trim: true },
+    paymentLinkUrl: { type: String, trim: true },
     insuranceClaim: DentalInsuranceClaimSchema,
     notes: { type: String, trim: true }
   },

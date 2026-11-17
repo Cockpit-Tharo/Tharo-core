@@ -108,10 +108,20 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     const fallbackMsg = isProxyOrServerDown
       ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
       : `HTTP error ${res.status}`;
-    const errorMsg = typeof data === 'object' && data?.error 
-      ? data.error 
+    const errorMsg = typeof data === 'object' && data?.error
+      ? data.error
       : (typeof data === 'string' && data ? data : fallbackMsg);
-    throw new Error(errorMsg);
+    const err = new Error(errorMsg) as Error & {
+      code?: string;
+      status?: number;
+      data?: unknown;
+    };
+    err.status = res.status;
+    err.data = data;
+    if (typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string') {
+      err.code = (data as { code: string }).code;
+    }
+    throw err;
   }
 
   return data as T;

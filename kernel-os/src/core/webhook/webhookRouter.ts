@@ -10,7 +10,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
 import MetaTemplate from '../templates/MetaTemplate';
-import { getActiveSession } from '../session/sessionService';
+import { getActiveSession, advanceSessionStep, completeSession } from '../session/sessionService';
 import { classifyMessageIntent } from '../messaging/intentClassifier';
 import { tripCircuitBreaker } from '../resilience/circuitBreaker';
 import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
@@ -545,13 +545,29 @@ export async function processWebhookPayload(payload: any) {
 
               if (stepResult) {
                 sessionHandled = true;
+                if (stepResult.complete) {
+                  await completeSession(activeSession._id.toString(), { lastInput: content });
+                } else if (stepResult.nextStep) {
+                  await advanceSessionStep(activeSession._id.toString(), stepResult.nextStep, {
+                    lastInput: content
+                  });
+                }
+                if (stepResult.reply?.text && !isBotMuted) {
+                  await sendWhatsAppSmartMessage({
+                    tenantId: tenant._id.toString(),
+                    customerId: customer._id.toString(),
+                    customText: stepResult.reply.text,
+                    senderRole: 'ai'
+                  });
+                  adapterAutoReplied = true;
+                }
                 console.log(`[Session Engine] Advanced session ${activeSession._id} for customer ${customer.phone}`);
               }
             }
 
             // B. Interactive Reply Hook (Buttons / Lists / Flows)
             if (interactiveData && adapter.onInteractiveReply) {
-              await adapter.onInteractiveReply({
+              const interactiveResult = await adapter.onInteractiveReply({
                 tenantId: tenant._id.toString(),
                 customerId: customer._id.toString(),
                 actionId: interactiveData.actionId || '',
@@ -559,6 +575,31 @@ export async function processWebhookPayload(payload: any) {
                 payload: interactiveData,
                 session: activeSession
               });
+
+              if (interactiveResult) {
+                if (interactiveResult.targetStage && customer.leadStage !== interactiveResult.targetStage) {
+                  const prevStage = customer.leadStage;
+                  customer.leadStage = interactiveResult.targetStage;
+                  await customer.save();
+                  if (adapter.onStageChanged) {
+                    await adapter.onStageChanged({
+                      tenantId: tenant._id.toString(),
+                      customerId: customer._id.toString(),
+                      fromStage: prevStage,
+                      toStage: interactiveResult.targetStage
+                    });
+                  }
+                }
+                if (interactiveResult.suggestedReply && !isBotMuted) {
+                  await sendWhatsAppSmartMessage({
+                    tenantId: tenant._id.toString(),
+                    customerId: customer._id.toString(),
+                    customText: interactiveResult.suggestedReply,
+                    senderRole: 'ai'
+                  });
+                  adapterAutoReplied = true;
+                }
+              }
             }
 
             // C. Inbound Media Hook (Images, Floor Plans, Prescriptions, PDFs)

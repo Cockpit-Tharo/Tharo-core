@@ -72,9 +72,15 @@ export async function streamMediaToR2(
       return { publicUrl, fileBuffer };
     }
 
-    // Fallback if R2 credentials not yet configured in local dev
-    console.warn('[Cloudflare R2] Credentials missing. Returning dummy local media URL.');
-    return { publicUrl: `https://mock-cdn.local/media/${mediaId}`, fileBuffer };
+    // Fallback if R2 credentials not yet configured in local dev: persist locally for /api/dental/media/files/:filename
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const safeFileName = path.basename(String(mediaId)).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'dental-media');
+    await fs.mkdir(uploadsDir, { recursive: true });
+    await fs.writeFile(path.join(uploadsDir, safeFileName), fileBuffer);
+    console.warn('[Cloudflare R2] Credentials missing. Stored media locally at', safeFileName);
+    return { publicUrl: `/api/dental/media/files/${safeFileName}`, fileBuffer };
   } catch (err: any) {
     console.error(`[Cloudflare R2 Error] Failed to stream media ${mediaId} to R2:`, err.message);
     return { publicUrl: '', fileBuffer: Buffer.alloc(0) };
@@ -108,8 +114,14 @@ export async function uploadDirectBufferToR2(
       return publicUrl;
     }
 
-    console.warn('[Cloudflare R2] Credentials missing. Returning mock local URL.');
-    return `https://mock-cdn.local/documents/${fileName}`;
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const safeFileName = `${Date.now()}-${path.basename(String(fileName)).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'dental-media');
+    await fs.mkdir(uploadsDir, { recursive: true });
+    await fs.writeFile(path.join(uploadsDir, safeFileName), fileBuffer);
+    console.warn('[Cloudflare R2] Credentials missing. Stored document locally at', safeFileName);
+    return `/api/dental/media/files/${safeFileName}`;
   } catch (err: any) {
     console.error('[Cloudflare R2 Upload Error]', err.message);
     return `https://mock-cdn.local/documents/${fileName}`;

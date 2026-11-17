@@ -2539,6 +2539,49 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 100. Comprehensive Dental Clinic OS: Multi-Visit Treatment Plans, Operatory Chairs, Holiday Engine, Demo Hub, Enterprise Governance & Tally/Zoho Sync
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Core Clinical Data Persistence & Models (`kernel-os/src/models/dental/*`)**:
+    * **Multi-Visit Treatment Plans (`DentalTreatmentPlan.ts`)**: Replaced client-side `localStorage` with a multi-phase treatment model tracking Proposed → Approved → In-Progress → Completed tooth procedures, phase cost estimates, doctor assignments, and direct 1-click scheduling.
+    * **Clinical Imaging & X-Ray Vault (`DentalClinicalMedia.ts`, `r2StorageService.ts`)**: Cloudflare R2 storage integration (with local disk fallback under demo mode) for IOPAs, OPGs, CBCTs, and photos linked to specific FDI tooth numbers. Automated WhatsApp media listener in `DentalAdapter.ts` attaching inbound patient X-rays directly to their clinical EMR gallery.
+    * **Sterilization & Autoclave Compliance Log (`DentalSterilizationCycle.ts`)**: Daily autoclave sterilization cycle tracking with cassette/pouch IDs, chemical/biological spore indicator results (Pass/Fail), and staff digital sign-offs for NABH audit readiness.
+    * **Inter-Branch Stock Transfers (`DentalStockTransfer.ts`)**: Multi-branch consumable and implant transfer dispatch, in-transit tracking, and receipt with batch deductions.
+    * **Standalone Insurance Claims (`DentalInsuranceClaim.ts`)**: Decoupled claims from invoices, tracking pre-authorization numbers, claimed vs. settled amounts, and rejection codes.
+    * **Lab Vendor Management (`DentalLabVendor.ts`)**: Replaced hardcoded vendor list with persisted lab vendor directory and payable ledger.
+  * **Operatory Chairs & Clinic Closures Engine (`DentalChair.ts`, `DentalHoliday.ts`, `dentalRouter.ts`)**:
+    * **Operatory Chairs CRUD**: Branch-scoped operatory chairs with active/maintenance statuses, room names, and chair column views in appointment schedules. Auto-seeds default chairs per branch if empty.
+    * **Holiday & Leave Marking System**: Support for clinic-wide public holidays, branch emergency closures, custom doctor leaves, and configurable weekly offs (`PUT /branches/:branchId/weekly-offs`).
+    * **Public Booking & Schedule Guardrails**: Public booking engine (`GET /public/availability`, `POST /public/slot-request`) actively blocks appointment requests on marked holidays/weekly offs with HTTP 409 `CLINIC_CLOSED_ON_HOLIDAY` and prevents booking on chairs under maintenance.
+  * **Connected Demo & Public Links Hub (`DentalDemoLinksModal.tsx`, `DentalHubView.tsx`)**:
+    * Centralized live links launcher in the top header: 1-click copy and launch for Public Booking (`/book/:slug`), Live Unpaid Invoices with Razorpay Payment Links, Unsigned Digital Consent & Medical History Forms, Staff Onboarding Invite Generator, and WhatsApp Dispatch Simulator preview.
+  * **Workflow Bridges Across Dental Hub**:
+    * **Treatment Plan to Appointments Bridge**: "Schedule Visit" action on approved treatment phases in `FdiOdontogramInteractive.tsx` automatically switches to the Appointments tab and prefills patient name, procedure, estimated fee, and doctor.
+    * **In-Chair to Chart Jump**: 1-click "Open FDI Chart" button on in-chair appointments deep-linking into the patient's interactive odontogram.
+    * **Staff Subtab Direct Invite**: Instant "Invite Staff" button inside `DentalStaffAttendanceView.tsx` with role selection and branch assignment.
+    * **Patient Directory Badges**: Patient rows display active treatment plan count and overdue balance badges for instant receptionist context.
+  * **Tier 4 Multi-Chain Enterprise Governance & Migration**:
+    * **Role-Based PII Masking (`dentalMasking.ts`)**: Automatic phone number masking (`+91 98••• ••123`) for receptionists and assistant staff with 1-click call and WhatsApp action triggers, preventing patient roster exfiltration.
+    * **Immutable Audit Trail (`DentalAuditLog.ts`, `AuditTrailDrawer.tsx`)**: Secure logging of invoice discounts, refunds, patient deletions, service price edits, inventory adjustments, and chair maintenance with drawer viewer and actor filtering.
+    * **Self-Serve Bulk CSV Importers (`BulkCsvImporterModal.tsx`)**: CSV upload parser and downloadable sample templates for Patients, Services/Procedures, and Inventory Items.
+    * **GST-Ready Accounting Sync (`TallyZohoExportModal.tsx`)**: Dynamic XML export for Tally Prime (Sales Vouchers) and CSV export for Zoho Books (Invoices) with SAC 999312 and 18% CGST/SGST breakdowns.
+  * **Automated WhatsApp Clinic Sweeps (`workflowEngine.ts`)**:
+    * Cron jobs for 24h & 2h pre-appointment reminders, 6-month hygiene/scaling recall sweeps, no-show follow-ups, overdue balance installment reminders, and daily low-stock/expiring inventory admin digests.
+  * **UI/UX & Design Standard Compliance**:
+    * Strict adherence to `ui-design-rules.md`, `macos-tahoe-design-standard.md`, and Apple HIG: zero emojis, zero gradients, Obsidian dark theme (`#121216`, `#1C1C22`), transparent glass overlays with `<MotionConfig reducedMotion="user">`, and accessible keyboard navigation.
+  * **Verification**:
+    * 169 / 169 unit & integration tests passing in `kernel-os/src/scripts/testDentalRouter.ts`.
+    * 63 / 63 test assertions passing in `kernel-os/src/scripts/testDentalEngine.ts`.
+    * Next.js production build (`npm run build`) compiled cleanly across all routes with zero TypeScript errors.
+* **Why it was added**:
+  * Indian and global dental clinics require a complete, compliant clinic operating system spanning multi-visit treatment planning, real operatory chair scheduling, automated patient recall/WhatsApp reminders, laboratory tracking, autoclave sterilization logs for NABH audits, enterprise PII protection, and Tally/Zoho accounting synchronization.
+* **Decision Rationale**:
+  * Decoupling modular components (Chairs, Holidays, Audit Logs, Stock Transfers, Sterilization) under tenant and branch partitions ensures standalone single-chair clinics enjoy lightweight speed while multi-branch hospital chains maintain strict governance and synchronization without code duplication.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -7,6 +7,10 @@ import {
 import ScheduledMessage from '../../core/queue/ScheduledMessage';
 import Customer from '../../core/messaging/Customer';
 import DentalToothRecord from '../../models/dental/DentalToothRecord';
+import DentalBranch from '../../models/dental/DentalBranch';
+import DentalStaff from '../../models/dental/DentalStaff';
+import DentalClinicalMedia, { DentalClinicalMediaCategory } from '../../models/dental/DentalClinicalMedia';
+import Tenant from '../../core/tenant/Tenant';
 
 export class DentalAdapter implements IVerticalAdapter {
   readonly verticalId = 'dental' as const;
@@ -142,16 +146,40 @@ export class DentalAdapter implements IVerticalAdapter {
     console.log(`[DentalAdapter] Scheduled 24h Review and 6-Month Recall for patient ${customer.phone}`);
   }
 
+  private async resolveClinicContext(tenantOrId?: any) {
+    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+    let tenantDoc = tenantOrId && typeof tenantOrId === 'object' ? tenantOrId : null;
+    if (!tenantDoc && typeof tenantOrId === 'string') {
+      tenantDoc = await Tenant.findById(tenantOrId).lean().catch(() => null);
+    }
+    const tenantId = tenantDoc?._id?.toString() || (typeof tenantOrId === 'string' ? tenantOrId : '');
+    let primaryBranch: any = null;
+    if (tenantId) {
+      primaryBranch =
+        (await DentalBranch.findOne({ tenantId, isPrimary: true, isActive: true }).lean()) ||
+        (await DentalBranch.findOne({ tenantId, isActive: true }).lean());
+    }
+    const slug = tenantDoc?.slug || primaryBranch?.branchId || 'calicut-dental';
+    const clinicName = primaryBranch?.name || tenantDoc?.name || 'Dental Clinic & Implant Center';
+    const clinicAddress = [primaryBranch?.address, primaryBranch?.city, primaryBranch?.state]
+      .filter(Boolean)
+      .join(', ') || 'Please contact reception for directions';
+    const workingHours = primaryBranch?.workingHours || 'Monday to Saturday: 09:00 AM - 08:00 PM';
+    const helpline = primaryBranch?.phone || tenantDoc?.whatsappPhoneNumber || '+91 98765 43210';
+    const bookingUrl = `${publicAppUrl}/book/${slug}`;
+    return { clinicName, clinicAddress, workingHours, helpline, bookingUrl };
+  }
+
   /**
    * 4. Natural Language Parser: Extracts dental intents and clinical entities
    */
-  async parseInboundIntent(text: string): Promise<IIntentParseResult> {
+  async parseInboundIntent(text: string, context?: any): Promise<IIntentParseResult> {
     const trimmed = text.trim();
     const lower = trimmed.toLowerCase();
     const entities: Record<string, any> = {};
 
-    const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
-    const bookingUrl = `${publicAppUrl}/book/calicut-dental`;
+    const { clinicName, clinicAddress, workingHours, helpline, bookingUrl } =
+      await this.resolveClinicContext(context?.tenant || context?.tenantId);
 
     // Extract FDI tooth number mentions (e.g. "tooth 36", "tooth #14", "teeth 21", "#36")
     const toothMatch = text.match(/(?:(?:tooth|teeth)\s*#?|#)\s*([1-4][1-8]|[5-8][1-5])\b/i);
@@ -206,7 +234,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'clinic_info',
         confidence: 0.98,
         extractedEntities: entities,
-        suggestedReply: `ABC Dental Clinic & Implant Center\n\nAddress: Mavoor Road, Near Central Mall, Calicut, Kerala - 673004\n\nWorking Hours:\nMonday to Saturday: 09:00 AM - 08:00 PM\nSunday: On Call / Emergencies Only\n\nHelpline: +91 98765 43210\n\nTo book your appointment slot, reply '2' or click:\n${bookingUrl}`
+        suggestedReply: `${clinicName}\n\nAddress: ${clinicAddress}\n\nWorking Hours:\n${workingHours}\n\nHelpline: ${helpline}\n\nTo book your appointment slot, reply '2' or click:\n${bookingUrl}`
       };
     }
 
@@ -230,7 +258,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'reception_handover',
         confidence: 0.98,
         extractedEntities: entities,
-        suggestedReply: `You have been connected to our clinic reception desk. A team member is reviewing your chat and will assist you shortly, or call you directly at +91 98765 43210.`
+        suggestedReply: `You have been connected to the ${clinicName} reception desk. A team member is reviewing your chat and will assist you shortly, or call us directly at ${helpline}.`
       };
     }
 
@@ -245,7 +273,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'clinic_menu',
         confidence: 0.98,
         extractedEntities: entities,
-        suggestedReply: `Welcome to ABC Dental Clinic & Implant Center!\n\nPlease reply with a number to proceed:\n1. Clinic Timings & Location\n2. Book an Appointment (Preferred Date & Slot)\n3. Speak with Receptionist / Doctor`
+        suggestedReply: `Welcome to ${clinicName}!\n\nPlease reply with a number to proceed:\n1. Clinic Timings & Location\n2. Book an Appointment (Preferred Date & Slot)\n3. Speak with Receptionist / Doctor`
       };
     }
 
@@ -262,7 +290,7 @@ export class DentalAdapter implements IVerticalAdapter {
         intent: 'emergency_pain', 
         confidence: 0.95, 
         extractedEntities: { ...entities, urgency: 'high' },
-        suggestedReply: `I understand you are experiencing severe dental discomfort. Our clinic prioritizes emergency cases. Please call our emergency helpline at +91 98765 43210 or request an immediate emergency slot here:\n${bookingUrl}`
+        suggestedReply: `I understand you are experiencing severe dental discomfort. ${clinicName} prioritizes emergency cases. Please call our emergency helpline at ${helpline} or request an immediate emergency slot here:\n${bookingUrl}`
       };
     }
 
@@ -321,11 +349,10 @@ export class DentalAdapter implements IVerticalAdapter {
     payload?: any;
     session?: any;
   }): Promise<void | IIntentParseResult> {
-    const { actionId, title, customerId } = params;
+    const { actionId, title, customerId, tenantId } = params;
 
     if (actionId === 'book_appointment' || actionId === 'open_booking_link' || actionId === 'menu_option_2') {
-      const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
-      const bookingUrl = `${publicAppUrl}/book/calicut-dental`;
+      const { bookingUrl } = await this.resolveClinicContext(tenantId);
       return {
         intent: 'book_appointment_link',
         confidence: 0.99,
@@ -375,7 +402,7 @@ export class DentalAdapter implements IVerticalAdapter {
     customer: any;
     tenant: any;
   }): Promise<{ nextStep?: string; complete?: boolean; reply?: any }> {
-    const currentStep = params.session?.step || 'triage_start';
+    const currentStep = params.session?.currentStep || params.session?.step || 'triage_start';
     const text = params.input.text?.toLowerCase() || '';
 
     if (currentStep === 'triage_start') {
@@ -396,11 +423,16 @@ export class DentalAdapter implements IVerticalAdapter {
     }
 
     if (currentStep === 'triage_pain_duration') {
+      const tenantId = params.tenant?._id?.toString();
+      const attendingDoc = tenantId
+        ? await DentalStaff.findOne({ tenantId, accountStatus: 'Active', roleName: { $regex: /doctor|dentist|admin/i } }).lean()
+        : null;
+      const docLabel = attendingDoc?.name || 'our duty dentist';
       return {
         nextStep: 'triage_confirm_slot',
         complete: false,
         reply: {
-          text: 'Thank you for the details. Operatory 1 is available today at 11:30 AM with Dr. Manoj. Would you like us to confirm this chair?'
+          text: `Thank you for the details. Operatory 1 has an upcoming priority opening with ${docLabel}. Would you like us to confirm this chair?`
         }
       };
     }
@@ -458,7 +490,7 @@ export class DentalAdapter implements IVerticalAdapter {
     mimeType?: string;
     caption?: string;
   }): Promise<void> {
-    const { tenantId, customerId, mediaType, mediaUrl, caption } = params;
+    const { tenantId, customerId, mediaType, mediaUrl, mimeType, caption } = params;
     const customer = await Customer.findById(customerId);
     if (!customer) return;
 
@@ -475,6 +507,64 @@ export class DentalAdapter implements IVerticalAdapter {
       customer.customFields.set('lastRadiologyUrl', mediaUrl);
     }
     await customer.save();
+
+    // Extract FDI tooth numbers from caption if mentioned (e.g. "#36", "tooth 36")
+    const toothSet = new Set<number>();
+    if (caption) {
+      const fdiRegex = /(?:^|[\s#,/(])#?(1[1-8]|2[1-8]|3[1-8]|4[1-8]|5[1-5]|6[1-5]|7[1-5]|8[1-5])\b/g;
+      let match: RegExpExecArray | null;
+      while ((match = fdiRegex.exec(caption)) !== null) {
+        toothSet.add(parseInt(match[1], 10));
+      }
+    }
+
+    // Infer media category
+    const captionLower = (caption || '').toLowerCase();
+    const mimeLower = (mimeType || '').toLowerCase();
+    let category: DentalClinicalMediaCategory = 'iopa';
+    if (captionLower.includes('opg') || captionLower.includes('panoramic')) {
+      category = 'opg';
+    } else if (captionLower.includes('cbct') || captionLower.includes('cone beam') || captionLower.includes('3d')) {
+      category = 'cbct';
+    } else if (captionLower.includes('intraoral') || captionLower.includes('photo') || captionLower.includes('smile')) {
+      category = 'intraoral';
+    } else if (mediaType === 'document' || mimeLower.includes('pdf')) {
+      category = 'document';
+    } else if (captionLower.includes('iopa') || captionLower.includes('xray') || captionLower.includes('x-ray') || captionLower.includes('rvg')) {
+      category = 'iopa';
+    }
+
+    // Infer branchId from customer customFields or primary DentalBranch
+    let branchId = '';
+    if (customer.customFields) {
+      branchId = customer.customFields instanceof Map
+        ? String(customer.customFields.get('branchId') || '')
+        : String((customer.customFields as any).branchId || '');
+    }
+    if (!branchId) {
+      const primaryBranch =
+        (await DentalBranch.findOne({ tenantId, isPrimary: true, isActive: true }).lean()) ||
+        (await DentalBranch.findOne({ tenantId, isActive: true }).lean());
+      branchId = (primaryBranch as any)?.branchId || 'branch_calicut';
+    }
+
+    try {
+      await DentalClinicalMedia.create({
+        tenantId: String(tenantId),
+        branchId,
+        customerId: customer._id.toString(),
+        patientName: customer.name || customer.phone || 'Patient',
+        toothNumbers: Array.from(toothSet),
+        category,
+        url: mediaUrl,
+        mimeType: mimeType || (mediaType === 'document' ? 'application/pdf' : 'image/jpeg'),
+        caption: caption || '',
+        source: 'whatsapp',
+        capturedAt: new Date()
+      });
+    } catch (mediaErr: any) {
+      console.warn(`[DentalAdapter] Could not persist DentalClinicalMedia:`, mediaErr.message);
+    }
 
     console.log(`[DentalAdapter] Logged incoming ${mediaType} radiology media for patient ${customer.phone}: ${mediaUrl}`);
   }

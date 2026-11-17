@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'http';
 import axios from 'axios';
+import FormData from 'form-data';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import dentalRouter from '../core/dental/dentalRouter';
@@ -9,6 +10,11 @@ import User from '../core/auth/User';
 import Customer from '../core/messaging/Customer';
 import Message from '../core/messaging/Message';
 import ScheduledMessage from '../core/queue/ScheduledMessage';
+import DentalAppointment from '../models/dental/DentalAppointment';
+import DentalInvoice from '../models/dental/DentalInvoice';
+import DentalInventoryItem from '../models/dental/DentalInventoryItem';
+import DentalExpense from '../models/dental/DentalExpense';
+import DentalConsentForm from '../models/dental/DentalConsentForm';
 import { signAccessToken } from '../core/auth/authService';
 
 async function runRouterTests() {
@@ -432,6 +438,573 @@ async function runRouterTests() {
     const vendorsRes = await client.get('/vendors');
     assert(vendorsRes.status === 200, 'GET /vendors returns 200 OK');
     assert(vendorsRes.data.vendors.length >= 3, 'Dental lab partners and material vendors listed');
+
+    // 20. RBAC 403 for VIEWER role on mutations
+    const viewerToken = signAccessToken({
+      userId: new mongoose.Types.ObjectId().toString(),
+      role: 'VIEWER',
+      tenantId: tenant._id.toString(),
+      email: 'viewer@tharo.io'
+    });
+    const viewerClient = axios.create({
+      baseURL: `http://localhost:${port}/api/dental`,
+      headers: { Authorization: `Bearer ${viewerToken}` }
+    });
+    const viewerGetRes = await viewerClient.get('/appointments');
+    assert(viewerGetRes.status === 200, 'VIEWER role allowed on GET /appointments');
+    try {
+      await viewerClient.post('/appointments', {
+        patientName: 'Blocked',
+        patientPhone: '+919999999999',
+        doctorId: 'doc_manoj',
+        doctorName: 'Dr. Manoj',
+        scheduledTime: new Date().toISOString(),
+        reasonForVisit: 'Checkup'
+      });
+      assert(false, 'VIEWER POST should have failed with 403');
+    } catch (rbacErr: any) {
+      assert(rbacErr.response?.status === 403, 'VIEWER mutation rejected with HTTP 403');
+      assert(rbacErr.response?.data?.code === 'VIEWER_FORBIDDEN', 'Error code is VIEWER_FORBIDDEN');
+    }
+
+    // 21. Tier 1: Treatment Plans CRUD + Phase + Send Estimate + Convert to Invoice
+    const tpCreateRes = await client.post('/treatment-plans', {
+      branchId: 'branch_calicut',
+      customerId: custId,
+      patientName: 'Sneha Nair',
+      patientPhone: '+919876543299',
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      items: [
+        {
+          toothNumber: 36,
+          procedureCode: 'RCT-36',
+          description: 'Molar Root Canal',
+          unitPrice: 4500,
+          discount: 500
+        },
+        {
+          toothNumber: 36,
+          procedureCode: 'ZIR-36',
+          description: 'Zirconia Crown',
+          unitPrice: 6500,
+          discount: 0
+        }
+      ]
+    });
+    assert(tpCreateRes.status === 201, 'POST /treatment-plans returns 201');
+    const tp = tpCreateRes.data.plan;
+    assert(tp.totalEstimate === 10500, 'Treatment plan totalEstimate computed as ₹10,500');
+
+    const tpListRes = await client.get(`/treatment-plans?customerId=${custId}`);
+    assert(tpListRes.status === 200 && tpListRes.data.plans.length >= 1, 'GET /treatment-plans returns created plan');
+
+    const tpPhaseRes = await client.patch(`/treatment-plans/${tp._id}/phase`, {
+      itemIndex: 0,
+      phaseStatus: 'approved'
+    });
+    assert(tpPhaseRes.status === 200 && tpPhaseRes.data.plan.status === 'approved', 'PATCH /treatment-plans/:id/phase updates item & auto-updates plan status');
+
+    const tpEstRes = await client.post(`/treatment-plans/${tp._id}/send-estimate`, {});
+    assert(tpEstRes.status === 200 && Boolean(tpEstRes.data.pdfUrl), 'POST /treatment-plans/:id/send-estimate generates PDF & dispatches');
+
+    const tpConvertRes = await client.post(`/treatment-plans/${tp._id}/convert-invoice`, { itemIndexes: [0] });
+    assert(tpConvertRes.status === 201, 'POST /treatment-plans/:id/convert-invoice returns 201');
+    assert(tpConvertRes.data.invoice.grandTotal === 4000, 'Converted invoice grandTotal is ₹4,000 for item 0');
+    assert(tpConvertRes.data.plan.status === 'in_progress', 'Plan status transitioned to in_progress');
+
+    const tpTempRes = await client.post('/treatment-plans', {
+      customerId: custId,
+      patientName: 'Sneha Nair',
+      patientPhone: '+919876543299',
+      items: [{ description: 'Scaling', unitPrice: 1000 }]
+    });
+    const tpDelRes = await client.delete(`/treatment-plans/${tpTempRes.data.plan._id}`);
+    assert(tpDelRes.status === 200 && tpDelRes.data.success === true, 'DELETE /treatment-plans/:id succeeds');
+
+    // 22. Tier 1: Clinical Imaging Vault & Local Media Serving
+    const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const imgJsonRes = await client.post('/imaging', {
+      customerId: custId,
+      patientName: 'Sneha Nair',
+      category: 'iopa',
+      caption: 'IOPA #36 post-obturation',
+      fileName: 'iopa_36.png',
+      mimeType: 'image/png',
+      base64Data: tinyPngBase64
+    });
+    assert(imgJsonRes.status === 201, 'POST /imaging (base64 JSON) returns 201');
+    assert(imgJsonRes.data.media.toothNumbers.includes(36), 'Imaging auto-extracted tooth #36 from caption');
+    assert(String(imgJsonRes.data.media.url).startsWith('/api/dental/media/files/'), 'Media stored with local media serving route');
+
+    // Serve the local file cleanly over HTTP without auth (browser <img> tag compatibility)
+    const publicMediaRes = await axios.get(`http://localhost:${port}${imgJsonRes.data.media.url}`, {
+      responseType: 'arraybuffer'
+    });
+    assert(publicMediaRes.status === 200, 'GET /media/files/:filename serves uploaded file without auth');
+    assert(publicMediaRes.headers['content-type'] === 'image/png', 'Content-Type header is image/png');
+
+    // Path traversal / missing file guard
+    try {
+      await axios.get(`http://localhost:${port}/api/dental/media/files/nonexistent_file_xyz.png`);
+      assert(false, 'Missing file should 404');
+    } catch (mfErr: any) {
+      assert(mfErr.response?.status === 404, 'Missing media file returns 404');
+    }
+
+    // Multipart form-data upload test
+    const form = new FormData();
+    form.append('customerId', custId);
+    form.append('patientName', 'Sneha Nair');
+    form.append('category', 'cbct');
+    form.append('toothNumbers', JSON.stringify([46]));
+    form.append('file', Buffer.from(tinyPngBase64, 'base64'), { filename: 'cbct_46.png', contentType: 'image/png' });
+    const imgMultipartRes = await client.post('/imaging', form, {
+      headers: { ...form.getHeaders() }
+    });
+    assert(imgMultipartRes.status === 201, 'POST /imaging (multipart/form-data) returns 201');
+
+    const imgListRes = await client.get(`/imaging?customerId=${custId}&toothNumber=36`);
+    assert(imgListRes.status === 200 && imgListRes.data.media.length === 1, 'GET /imaging filters by toothNumber=36');
+
+    const imgDelRes = await client.delete(`/imaging/${imgMultipartRes.data.media._id}`);
+    assert(imgDelRes.status === 200 && imgDelRes.data.success === true, 'DELETE /imaging/:id succeeds');
+
+    // 23. Tier 1: Real Public Booking Engine & Public Consent Forms
+    const pubClient = axios.create({ baseURL: `http://localhost:${port}/api/dental` });
+    const clinicInfoRes = await pubClient.get('/public/clinic-info?slug=tharo-demo');
+    assert(clinicInfoRes.status === 200, 'GET /public/clinic-info?slug=tharo-demo returns 200');
+    assert(Array.isArray(clinicInfoRes.data.branches) && clinicInfoRes.data.branches.length >= 1, 'Returns real branches');
+    assert(Array.isArray(clinicInfoRes.data.doctors) && clinicInfoRes.data.doctors.length >= 1, 'Returns real doctors');
+
+    try {
+      await pubClient.get('/public/clinic-info?slug=unknown-nonexistent-clinic-xyz');
+      assert(false, 'Unknown slug should return 404');
+    } catch (slugErr: any) {
+      assert(slugErr.response?.status === 404, 'GET /public/clinic-info returns 404 for unknown explicit slug');
+    }
+
+    const futureDateObj = new Date(Date.now() + 5 * 86400000);
+    if (futureDateObj.getDay() === 0) futureDateObj.setDate(futureDateObj.getDate() + 1);
+    const futureDate = futureDateObj.toISOString().slice(0, 10);
+    const availRes = await pubClient.get(`/public/availability?slug=tharo-demo&branchId=branch_calicut&date=${futureDate}`);
+    assert(availRes.status === 200 && availRes.data.slots.length === 22, 'GET /public/availability generates 22 30-min slots (09:00-19:30)');
+
+    const pubBookRes = await pubClient.post('/public/slot-request', {
+      tenantSlug: 'tharo-demo',
+      branchId: 'branch_calicut',
+      patientName: 'Public Patient One',
+      patientPhone: '+919876500111',
+      preferredDate: futureDate,
+      requestedTime: '11:00',
+      doctorId: 'doc_manoj',
+      chairId: 'chair_1',
+      service: 'Consultation'
+    });
+    assert(pubBookRes.status === 201 && pubBookRes.data.appointment.status === 'confirmed', 'POST /public/slot-request books exact requestedTime');
+
+    try {
+      await pubClient.post('/public/slot-request', {
+        tenantSlug: 'tharo-demo',
+        branchId: 'branch_calicut',
+        patientName: 'Public Patient Conflict',
+        patientPhone: '+919876500222',
+        preferredDate: futureDate,
+        requestedTime: '11:00',
+        doctorId: 'doc_manoj',
+        chairId: 'chair_1',
+        service: 'Scaling'
+      });
+      assert(false, 'Duplicate public exact slot should 409');
+    } catch (pubConfErr: any) {
+      assert(pubConfErr.response?.status === 409, 'Public slot conflict returns HTTP 409');
+      assert(pubConfErr.response?.data?.code === 'SLOT_UNAVAILABLE', 'Public conflict code is SLOT_UNAVAILABLE');
+    }
+
+    // Public consent forms
+    const formDoc = await DentalConsentForm.create({
+      tenantId: tenant._id.toString(),
+      patientName: 'Sneha Nair',
+      patientPhone: '+919876543299',
+      formType: 'rct_consent',
+      title: 'RCT Informed Consent',
+      doctorName: 'Dr. Manoj',
+      content: 'Consent text',
+      status: 'pending_signature'
+    });
+    const pubFormRes = await pubClient.get(`/public/forms/${formDoc._id}`);
+    assert(pubFormRes.status === 200 && pubFormRes.data.form.title === 'RCT Informed Consent', 'GET /public/forms/:id loads consent form without auth');
+    const pubSignRes = await pubClient.post(`/public/forms/${formDoc._id}/sign`, { signatureDataUrl: 'data:image/png;base64,SIG' });
+    assert(pubSignRes.status === 200 && pubSignRes.data.form.status === 'signed', 'POST /public/forms/:id/sign signs consent form without auth');
+
+    // 24. Tier 2: EMI Installments, Payment Link & Demo Capture
+    const emiInvRes = await client.post('/invoices', {
+      customerId: custId,
+      patientName: 'Sneha Nair',
+      patientPhone: '+919876543299',
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      lineItems: [{ procedureCode: 'IMP', description: 'Implant Stage 1', unitPrice: 12000, discount: 0 }]
+    });
+    const emiInvId = emiInvRes.data.invoice._id;
+
+    const instRes = await client.put(`/invoices/${emiInvId}/installments`, {
+      installments: [
+        { title: 'EMI 1', amount: 6000, dueDate: new Date(Date.now() + 86400000).toISOString() },
+        { title: 'EMI 2', amount: 6000, dueDate: new Date(Date.now() + 30 * 86400000).toISOString() }
+      ]
+    });
+    assert(instRes.status === 200 && instRes.data.invoice.installments.length === 2, 'PUT /invoices/:id/installments configures 2 EMI tranches');
+
+    const linkRes = await client.post(`/invoices/${emiInvId}/payment-link`, { installmentIndex: 0 });
+    assert(linkRes.status === 200 && Boolean(linkRes.data.paymentLinkUrl), 'POST /invoices/:id/payment-link generates demo/UPI link');
+    assert(linkRes.data.referenceId === `dental_inst_${emiInvId}_0`, 'ReferenceId formatted as dental_inst_<id>_0');
+
+    const captureRes = await client.post(`/invoices/${emiInvId}/demo-capture`, { installmentIndex: 0 });
+    assert(captureRes.status === 200 && Boolean(captureRes.data.pdfUrl), 'POST /invoices/:id/demo-capture settles EMI 1 & creates PDF receipt');
+    assert(captureRes.data.invoice.pendingDue === 6000, 'Pending due updated to ₹6,000 after EMI 1 capture');
+    assert(captureRes.data.invoice.installments[0].status === 'paid', 'Installment 0 marked paid');
+
+    // 25. Tier 2: Consumables Auto-Deduction on Completion & Invoice
+    const invItemRes = await client.post('/inventory', {
+      branchId: 'branch_calicut',
+      name: 'Disposable Endo File Pack',
+      category: 'endodontic',
+      sku: 'ENDO-PACK-1',
+      currentStock: 10,
+      minAlertThreshold: 2,
+      unit: 'packs',
+      costPerUnit: 500
+    });
+    const invItem = invItemRes.data.item;
+
+    const srvRes = await client.post('/services', {
+      name: 'Endodontic Canal Prep',
+      code: 'ENDO-PREP',
+      category: 'Endodontics',
+      durationMinutes: 45,
+      price: 3000,
+      consumablesUsed: [
+        { inventoryItemId: invItem._id, itemName: invItem.name, quantityPerProcedure: 2 }
+      ]
+    });
+    assert(srvRes.status === 201 && srvRes.data.service.consumablesUsed.length === 1, 'POST /services saves consumablesUsed');
+
+    // Deduct 2 units on appointment completion
+    const consApptRes = await client.post('/appointments', {
+      branchId: 'branch_calicut',
+      patientName: 'Consumable Patient',
+      patientPhone: '+919876511222',
+      doctorId: 'doc_priya',
+      doctorName: 'Dr. Priya',
+      chairId: 'chair_2',
+      scheduledTime: new Date(Date.now() + 3 * 86400000).toISOString(),
+      durationMinutes: 45,
+      reasonForVisit: 'Endodontic Canal Prep'
+    });
+    await client.patch(`/appointments/${consApptRes.data.appointment._id}/status`, { status: 'completed' });
+    const afterApptItem = await DentalInventoryItem.findById(invItem._id);
+    assert(afterApptItem?.currentStock === 8, 'Appointment completion auto-deducted 2 units (10 -> 8)');
+
+    // Deduct 2 more units on invoice creation
+    await client.post('/invoices', {
+      branchId: 'branch_calicut',
+      customerId: custId,
+      patientName: 'Sneha Nair',
+      patientPhone: '+919876543299',
+      lineItems: [{ procedureCode: 'ENDO-PREP', description: 'Endodontic Canal Prep', unitPrice: 3000 }]
+    });
+    const afterInvItem = await DentalInventoryItem.findById(invItem._id);
+    assert(afterInvItem?.currentStock === 6, 'Invoice creation auto-deducted 2 more units (8 -> 6)');
+
+    // 26. Tier 2: Lab Vendors CRUD & Pay + PUT /lab-orders/:id
+    const vCreateRes = await client.post('/vendors', {
+      name: 'Malabar CAD-CAM Lab',
+      category: 'dental_lab',
+      contactPerson: 'Suhail K',
+      phone: '+919847000111',
+      city: 'Calicut',
+      turnaroundDays: 2,
+      specialties: ['Zirconia', 'Emax'],
+      outstandingPayables: 5000
+    });
+    assert(vCreateRes.status === 201 && Boolean(vCreateRes.data.vendor._id), 'POST /vendors creates vendor in DB');
+    const createdVendorId = vCreateRes.data.vendor._id;
+
+    const vUpdateRes = await client.put(`/vendors/${createdVendorId}`, { turnaroundDays: 4 });
+    assert(vUpdateRes.status === 200 && vUpdateRes.data.vendor.turnaroundDays === 4, 'PUT /vendors/:id updates vendor');
+
+    const vPayRes = await client.post(`/vendors/${createdVendorId}/pay`, {
+      amount: 2000,
+      mode: 'upi',
+      reference: 'UTR-VEN-01',
+      logExpense: true
+    });
+    assert(vPayRes.status === 200 && vPayRes.data.vendor.outstandingPayables === 3000, 'POST /vendors/:id/pay decrements outstandingPayables');
+    assert(Boolean(vPayRes.data.expense), 'Vendor payment logged DentalExpense when logExpense=true');
+
+    const vDelRes = await client.delete(`/vendors/${createdVendorId}`);
+    assert(vDelRes.status === 200 && vDelRes.data.success === true, 'DELETE /vendors/:id deletes vendor');
+
+    const putLabRes = await client.put(`/lab-orders/${newLabRes.data.labOrder._id}`, {
+      shade: 'A1',
+      notes: 'Updated shade to A1'
+    });
+    assert(putLabRes.status === 200 && putLabRes.data.labOrder.shade === 'A1', 'PUT /lab-orders/:id updates lab order');
+
+    // 27. Tier 2: Clinic Sweeps & Recalls
+    const recallCust = await Customer.create({
+      tenantId: tenant._id,
+      name: 'Old Recall Patient',
+      phone: '+919876588999',
+      tags: ['dental_patient'],
+      chatStatus: 'open',
+      leadStage: 'treatment_completed',
+      lastInteraction: new Date(Date.now() - 190 * 86400000)
+    });
+    await DentalAppointment.create({
+      tenantId: tenant._id.toString(),
+      branchId: 'branch_calicut',
+      customerId: recallCust._id.toString(),
+      patientName: recallCust.name,
+      patientPhone: recallCust.phone,
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      chairId: 'chair_1',
+      scheduledTime: new Date(Date.now() - 190 * 86400000),
+      durationMinutes: 30,
+      reasonForVisit: 'Scaling & Polish',
+      status: 'completed'
+    });
+
+    const recallsRes = await client.get('/recalls');
+    assert(recallsRes.status === 200 && recallsRes.data.recalls.some((r: any) => r.customerId === recallCust._id.toString()), 'GET /recalls surfaces 180d recall-eligible patient');
+
+    const sendRecallRes = await client.post('/recalls/send', { customerId: recallCust._id.toString() });
+    assert(sendRecallRes.status === 200 && sendRecallRes.data.sentCount === 1, 'POST /recalls/send dispatches 6-month recall');
+
+    const sweepApiRes = await client.post('/sweeps/run', {});
+    assert(sweepApiRes.status === 200 && sweepApiRes.data.success === true, 'POST /sweeps/run executes dental sweeps cleanly');
+
+    // 28. Tier 2: Staff Invite & Public Onboarding Acceptance
+    const inviteEmail = `dr.new.hire.${Date.now()}@dentobees.com`;
+    const inviteRes = await client.post('/staff/invite', {
+      name: 'Dr. Meera Nair',
+      email: inviteEmail,
+      mobile: '+919876544555',
+      roleName: 'Clinic Admin',
+      branchId: 'branch_kochi',
+      branchName: 'ABC Clinic Kochi'
+    });
+    assert(inviteRes.status === 201 && Boolean(inviteRes.data.inviteToken), 'POST /staff/invite generates inviteToken & inviteExpiresAt');
+    assert(String(inviteRes.data.inviteUrl).includes('/accept-invite?token='), 'inviteUrl points to /accept-invite?token=');
+
+    const validateInvRes = await pubClient.get(`/public/staff-invite/${inviteRes.data.inviteToken}`);
+    assert(validateInvRes.status === 200 && validateInvRes.data.valid === true, 'GET /public/staff-invite/:token validates invite');
+    assert(validateInvRes.data.invite.email === inviteEmail, 'Invite metadata returned cleanly');
+
+    const acceptInvRes = await pubClient.post('/public/staff-invite/accept', {
+      token: inviteRes.data.inviteToken,
+      password: 'SecurePassword123!'
+    });
+    assert(acceptInvRes.status === 200 && acceptInvRes.data.success === true, 'POST /public/staff-invite/accept succeeds');
+    assert(Boolean(acceptInvRes.data.accessToken), 'Returns signed JWT accessToken');
+    assert(acceptInvRes.data.user.role === 'TENANT_ADMIN', 'Admin roleName mapped to TENANT_ADMIN');
+    assert(acceptInvRes.data.staff.invitationStatus === 'Accepted', 'Staff marked Accepted');
+
+    const onboardedClient = axios.create({
+      baseURL: `http://localhost:${port}/api/dental`,
+      headers: { Authorization: `Bearer ${acceptInvRes.data.accessToken}` }
+    });
+    const onboardedBranches = await onboardedClient.get('/branches');
+    assert(onboardedBranches.status === 200, 'Onboarded staff accessToken authenticates against protected dental routes');
+
+    // 29. Tier 3: Inter-Branch Stock Transfers
+    const transferRes = await client.post('/stock-transfers', {
+      fromBranchId: 'branch_calicut',
+      toBranchId: 'branch_kochi',
+      items: [{ inventoryItemId: invItem._id.toString(), quantity: 2 }],
+      notes: 'Urgent Kochi branch request'
+    });
+    assert(transferRes.status === 201 && transferRes.data.transfer.status === 'requested', 'POST /stock-transfers creates requested transfer');
+    const transferId = transferRes.data.transfer._id;
+
+    const transitRes = await client.patch(`/stock-transfers/${transferId}/status`, { status: 'in_transit' });
+    assert(transitRes.status === 200 && transitRes.data.transfer.status === 'in_transit', 'PATCH /stock-transfers/:id/status -> in_transit');
+    const srcAfterTransit = await DentalInventoryItem.findById(invItem._id);
+    assert(srcAfterTransit?.currentStock === 4, 'Source branch stock deducted (6 -> 4) on in_transit');
+
+    const recvRes = await client.patch(`/stock-transfers/${transferId}/status`, { status: 'received' });
+    assert(recvRes.status === 200 && recvRes.data.transfer.status === 'received', 'PATCH /stock-transfers/:id/status -> received');
+    const destItem = await DentalInventoryItem.findOne({
+      tenantId: tenant._id.toString(),
+      branchId: 'branch_kochi',
+      sku: 'ENDO-PACK-1'
+    });
+    assert(destItem?.currentStock === 2, 'Destination branch stock created/incremented to 2 on received');
+
+    // 30. Tier 3: Standalone Insurance Claims CRUD (preserves DentalInvoice on delete!)
+    const standaloneClaimInvRes = await client.post('/invoices', {
+      customerId: custId,
+      patientName: 'Claim Preserve Patient',
+      patientPhone: '+919876577666',
+      lineItems: [{ procedureCode: 'CRN', description: 'Zirconia Crown', unitPrice: 8000 }]
+    });
+    const linkedInvId = standaloneClaimInvRes.data.invoice._id;
+
+    const claimCreateRes = await client.post('/insurance-claims', {
+      invoiceId: linkedInvId,
+      patientName: 'Claim Preserve Patient',
+      patientPhone: '+919876577666',
+      tpaName: 'Bajaj Allianz',
+      policyNumber: 'BA-778899',
+      claimAmount: 6000,
+      patientCoPay: 2000
+    });
+    assert(claimCreateRes.status === 201, 'POST /insurance-claims creates standalone claim');
+    const standaloneClaimId = claimCreateRes.data.claim._id;
+
+    const claimPutRes = await client.put(`/insurance-claims/${standaloneClaimId}`, { preAuthCode: 'PA-2026-88' });
+    assert(claimPutRes.status === 200 && claimPutRes.data.claim.preAuthCode === 'PA-2026-88', 'PUT /insurance-claims/:id updates claim');
+
+    const claimSettleRes = await client.patch(`/insurance-claims/${standaloneClaimId}/status`, {
+      status: 'settled',
+      claimReferenceNumber: 'UTR-STANDALONE-01'
+    });
+    assert(claimSettleRes.status === 200 && claimSettleRes.data.claim.status === 'settled', 'PATCH /insurance-claims/:id/status settles standalone claim');
+
+    const claimDeleteRes = await client.delete(`/insurance-claims/${standaloneClaimId}`);
+    assert(claimDeleteRes.status === 200 && claimDeleteRes.data.success === true, 'DELETE /insurance-claims/:id deletes claim');
+    const preservedInvoice = await DentalInvoice.findById(linkedInvId);
+    assert(Boolean(preservedInvoice), 'Deleting standalone claim preserves underlying DentalInvoice!');
+
+    // 31. Tier 3: Autoclave & Sterilization Cycle Log
+    const sterListRes = await client.get('/sterilization');
+    assert(sterListRes.status === 200 && sterListRes.data.cycles.length >= 3, 'GET /sterilization returns seeded cycles');
+
+    const sterCreateRes = await client.post('/sterilization', {
+      branchId: 'branch_calicut',
+      cycleNumber: 'AC-2026-999',
+      autoclaveUnit: 'Class-B Autoclave #1',
+      cassetteIds: ['SURG-01'],
+      temperatureCelsius: 134,
+      pressurePsi: 30,
+      durationMinutes: 18,
+      chemicalIndicatorResult: 'pass',
+      sporeTestResult: 'pending',
+      operatorName: 'Anitha R'
+    });
+    assert(sterCreateRes.status === 201, 'POST /sterilization creates cycle');
+    const cycleId = sterCreateRes.data.cycle._id;
+
+    const sterPatchRes = await client.patch(`/sterilization/${cycleId}`, { sporeTestResult: 'pass' });
+    assert(sterPatchRes.status === 200 && sterPatchRes.data.cycle.sporeTestResult === 'pass', 'PATCH /sterilization/:id updates sporeTestResult');
+
+    const sterDelRes = await client.delete(`/sterilization/${cycleId}`);
+    assert(sterDelRes.status === 200 && sterDelRes.data.success === true, 'DELETE /sterilization/:id removes cycle');
+
+    // 32. Operatory Chairs CRUD & Maintenance Block
+    const chairsGetRes = await client.get('/chairs?branchId=branch_calicut');
+    assert(chairsGetRes.status === 200 && chairsGetRes.data.chairs.length >= 3, 'GET /chairs returns branch chairs');
+
+    const chairCreateRes = await client.post('/chairs', {
+      branchId: 'branch_calicut',
+      name: 'Operatory 4 - Implant Suite',
+      operatoryNumber: 4,
+      chairType: 'surgical',
+      status: 'active'
+    });
+    assert(chairCreateRes.status === 201 && chairCreateRes.data.chair.chairId, 'POST /chairs creates custom operatory chair');
+    const newChairId = chairCreateRes.data.chair._id;
+
+    const chairMaintRes = await client.put(`/chairs/${newChairId}`, { status: 'maintenance' });
+    assert(chairMaintRes.status === 200 && chairMaintRes.data.chair.status === 'maintenance', 'PUT /chairs/:id toggles chair to maintenance');
+
+    const chairDelRes = await client.delete(`/chairs/${newChairId}`);
+    assert(chairDelRes.status === 200 && chairDelRes.data.success === true, 'DELETE /chairs/:id deletes chair');
+
+    // 33. Holidays & Clinic Closures + Public Booking Block
+    const holidayDate = '2026-12-25';
+    const holidayCreateRes = await client.post('/holidays', {
+      branchId: 'branch_calicut',
+      date: holidayDate,
+      name: 'Christmas Clinic Holiday',
+      type: 'clinic_holiday'
+    });
+    assert(holidayCreateRes.status === 201, 'POST /holidays creates clinic closure');
+    const holidayId = holidayCreateRes.data.holiday._id;
+
+    const availHolidayRes = await pubClient.get(`/public/availability?slug=${tenant.slug}&branchId=branch_calicut&date=${holidayDate}`);
+    assert(
+      availHolidayRes.status === 200 && availHolidayRes.data.isHoliday === true && availHolidayRes.data.slots.length === 0,
+      'GET /public/availability returns isHoliday: true and zero slots on marked holiday'
+    );
+
+    try {
+      await pubClient.post('/public/slot-request', {
+        slug: tenant.slug,
+        branchId: 'branch_calicut',
+        patientName: 'Holiday Test Patient',
+        patientPhone: '+919876599887',
+        preferredDate: holidayDate,
+        requestedTime: '11:00',
+        service: 'Consultation'
+      });
+      assert(false, 'POST /public/slot-request should reject holiday date with 409');
+    } catch (holErr: any) {
+      assert(
+        holErr.response?.status === 409 && holErr.response?.data?.code === 'CLINIC_CLOSED_ON_HOLIDAY',
+        'POST /public/slot-request rejects booking on marked holiday with 409 CLINIC_CLOSED_ON_HOLIDAY'
+      );
+    }
+
+    const holidayDelRes = await client.delete(`/holidays/${holidayId}`);
+    assert(holidayDelRes.status === 200 && holidayDelRes.data.success === true, 'DELETE /holidays/:id removes holiday');
+
+    // 34. Tier 4: Bulk CSV Data Migration Importers
+    const importPatRes = await client.post('/import/patients', {
+      branchId: 'branch_calicut',
+      rows: [
+        { name: 'CSV Patient One', phone: '+919847001122', age: 33, gender: 'female', medicalAlerts: 'Diabetic' }
+      ]
+    });
+    assert(importPatRes.status === 200 && importPatRes.data.imported === 1, 'POST /import/patients imports CSV patient rows');
+
+    const importSrvRes = await client.post('/import/services', {
+      rows: [
+        { name: 'CSV Imported Whitening', category: 'Cosmetic Dentistry', price: 7500, costPrice: 1200, commissionRate: 20 }
+      ]
+    });
+    assert(importSrvRes.status === 200 && importSrvRes.data.imported === 1, 'POST /import/services imports CSV services');
+
+    const importInvRes = await client.post('/import/inventory', {
+      branchId: 'branch_calicut',
+      rows: [
+        { name: 'CSV Cotton Rolls Pack', category: 'ppe_disposable', currentStock: 25, minAlertThreshold: 5, unit: 'packs', costPerUnit: 120 }
+      ]
+    });
+    assert(importInvRes.status === 200 && importInvRes.data.imported === 1, 'POST /import/inventory imports CSV stock items');
+
+    // 35. Tier 4: Tally Prime / Zoho Books GST Accounting Export
+    const tallyRes = await client.get('/accounting/tally-export?format=tally&gstMode=taxable_18');
+    assert(
+      tallyRes.status === 200 &&
+      tallyRes.data.rows.length > 0 &&
+      tallyRes.data.rows[0].sacCode === '999312' &&
+      Number(tallyRes.data.rows[0].cgstAmount) > 0,
+      'GET /accounting/tally-export returns GST-split SAC 999312 accounting rows'
+    );
+
+    // 36. Tier 4: Immutable Audit Trail
+    const auditRes = await client.get('/audit-logs?limit=50');
+    const actionsLogged = new Set((auditRes.data.logs || []).map((l: any) => l.action));
+    assert(
+      auditRes.status === 200 &&
+      actionsLogged.has('CHAIR_MAINTENANCE') &&
+      actionsLogged.has('HOLIDAY_ADDED') &&
+      actionsLogged.has('BULK_IMPORT'),
+      'GET /audit-logs records CHAIR_MAINTENANCE, HOLIDAY_ADDED, and BULK_IMPORT events'
+    );
 
     console.log(`\n=== ROUTER TEST SUITE COMPLETED: ${passed} PASSED, ${failed} FAILED ===`);
   } catch (err: any) {

@@ -597,7 +597,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           }
         }
       } catch (err: any) {
-        // Fallback to local
+        if (typeof err?.status === 'number' || activeVertical === 'dental') {
+          return {
+            success: false,
+            error: err?.message || 'Failed to create branch.',
+            upgradeRequired: Boolean(err?.data?.upgradeRequired || err?.status === 403)
+          };
+        }
       }
 
       const newId = `branch_${Date.now()}`;
@@ -649,7 +655,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           }
         }
       } catch (err: any) {
-        // Fallback
+        if (typeof err?.status === 'number' || activeVertical === 'dental') {
+          return { success: false, error: err?.message || 'Failed to update branch.' };
+        }
       }
 
       setBranches((prev) => {
@@ -677,7 +685,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           return { success: true };
         }
       } catch (err: any) {
-        // Fallback
+        if (typeof err?.status === 'number' || activeVertical === 'dental') {
+          return { success: false, error: err?.message || 'Failed to archive branch.' };
+        }
       }
 
       setBranches((prev) => {
@@ -704,7 +714,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to create staff member.' };
+      }
     }
 
     const newStaff: DentalStaff = {
@@ -746,7 +758,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to update staff member.' };
+      }
     }
 
     setStaff((prev) => {
@@ -765,7 +779,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         return { success: true };
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to remove staff member.' };
+      }
     }
 
     setStaff((prev) => {
@@ -789,10 +805,12 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to invite staff member.' };
+      }
     }
 
-    const inviteUrl = `https://tharo.tech/auth/invite?token=inv_${Date.now().toString(36)}`;
+    const inviteUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/accept-invite?token=inv_${Date.now().toString(36)}`;
     const newStaff: DentalStaff = {
       id: `stf_${Date.now()}`,
       staffId: `STF-${String(staff.length + 1).padStart(3, '0')}`,
@@ -831,7 +849,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to create role.' };
+      }
     }
 
     const newRole: DentalRole = {
@@ -868,7 +888,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to update role.' };
+      }
     }
 
     setRoles((prev) => {
@@ -887,7 +909,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         return { success: true };
       }
     } catch (err: any) {
-      // Fallback
+      if (typeof err?.status === 'number' || activeVertical === 'dental') {
+        return { success: false, error: err?.message || 'Failed to delete role.' };
+      }
     }
 
     setRoles((prev) => {
