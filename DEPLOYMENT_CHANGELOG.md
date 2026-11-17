@@ -2236,6 +2236,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 86. Apple HIG Mobile Sheet Ergonomics & Desktop Inspector Scroll/Viewport Alignment
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Desktop Scroll Pinning, Viewport Bounds & Form Ergonomics (`SalonScheduleView.tsx`)**:
+    * Updated the sticky right inspector (`sticky top-0`) height constraint from `max-h-[calc(100dvh-6rem)]` to `max-h-[calc(100dvh-11.25rem)]` across both outer and inner flex wrappers (removing `h-fit` flex-collapse interference) so headers (`shrink-0`) and action footers (`Confirm`, `Cancel`, `Done`, `Send Link`, `Send WhatsApp`) remain 100% visible without clipping off the bottom or colliding with `PipoFloatingMic`, while intermediate form fields scroll smoothly with `overscroll-contain`.
+    * Paired `Client Name` + `WhatsApp Phone` (`grid-cols-1 md:grid-cols-2`), `Service` + `Stylist` (Dispatch), and `Holiday Date` + `Name` (Holidays) side-by-side on desktop; switched desktop `Book Appointment` time slots to `grid-cols-5` (3 compact rows for 13 operating hours); added an inline holiday override notice under the Booking date picker and clickable `tel:` phone links in Appointment Details.
+  * **Mobile Bottom Sheet Apple HIG Alignment (`sheets.md`, `entering-data.md`, `accessibility.md`)**:
+    * Anchored mobile sheets edge-to-edge (`p-0 rounded-t-[24px] rounded-b-none pb-[env(safe-area-inset-bottom)]`) with `max-h-[86dvh]` and strict internal `overscroll-contain` scrolling.
+    * Added an Apple HIG top sheet grabber + `useDragControls` vertical swipe-to-dismiss (`drag="y"`, `dragListener={false}` scoped to the grabber and panel header so internal scrolling never triggers accidental dismissal).
+    * Upgraded mobile inputs/selects to `h-10 md:h-8 text-[15px] md:text-xs` (prevents iOS focus zoom and meets touch ergonomics), close buttons to `w-9 h-9 md:w-7 md:h-7`, and footer CTA buttons to `min-h-[40px] md:min-h-0`.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; ESLint confirmed 0 issues across the updated panel and sheet sections; Next.js webpack build compiled in 6.9s and generated all 6 routes cleanly.
+* **Why it was added**:
+  * User identified bottom clipping/scrolling misalignment on the desktop right inspector and requested Apple HIG-aligned mobile sheet presentation and layout arrangement.
+* **Decision Rationale**:
+  * Enforcing `max-h` consistently down the nested Flexbox chain and binding `useDragControls` strictly to the grabber/header guarantees rock-solid sticky footers on desktop and natural swipe-to-dismiss touch behavior on mobile.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
