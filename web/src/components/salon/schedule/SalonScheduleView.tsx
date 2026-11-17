@@ -466,17 +466,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   };
 
   const openHolidayPanel = (dateIso?: string) => {
+    if (activeSidePanel === 'holidays') {
+      closeAllPanels();
+      return;
+    }
     closeAllPanels();
     if (dateIso) setNewHolidayDate(dateIso);
     setIsHolidayModalOpen(true);
   };
 
   const openDispatchPanel = () => {
+    if (activeSidePanel === 'dispatch') {
+      closeAllPanels();
+      return;
+    }
     closeAllPanels();
     setIsQuickDispatchOpen(true);
   };
 
   const openDetailsPanel = (appt: SalonAppointment) => {
+    if (activeSidePanel === 'details' && selectedAppointment?._id === appt._id) {
+      closeAllPanels();
+      return;
+    }
     closeAllPanels();
     setSelectedAppointment(appt);
   };
@@ -2188,12 +2200,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             )}
 
-            {/* Primary Action Button: + Booking (icon-only when side panel is open so toolbar adjusts cleanly) */}
+            {/* Primary Action Button: + Booking (toggles open/close; icon-only when side panel is open) */}
             <button
               type="button"
-              onClick={() => handleOpenBooking()}
-              title="Book Appointment"
-              aria-label="Book Appointment"
+              onClick={() => (activeSidePanel === 'booking' ? closeAllPanels() : handleOpenBooking())}
+              title={activeSidePanel === 'booking' ? 'Close Book Appointment' : 'Book Appointment'}
+              aria-label={activeSidePanel === 'booking' ? 'Close Book Appointment' : 'Book Appointment'}
               className={`flex items-center justify-center gap-1.5 h-8 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0 active:scale-95 ${
                 isAnyPanelOpen ? 'w-8 sm:w-8 px-0' : 'px-3 sm:px-3.5'
               } ${
@@ -2394,8 +2406,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300'
                   }`}
-                  title="Configure Salon Holidays & Off-Days"
-                  aria-label="Configure Salon Holidays & Off-Days"
+                  title={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
+                  aria-label={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
                 >
                   <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
                   {!isAnyPanelOpen && <span>Holidays & Off-Days</span>}
@@ -2493,8 +2505,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600 font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
                   }`}
-                  title="Send self-booking link via WhatsApp"
-                  aria-label="Send self-booking link via WhatsApp"
+                  title={activeSidePanel === 'dispatch' ? 'Close Send Booking Link' : 'Send self-booking link via WhatsApp'}
+                  aria-label={activeSidePanel === 'dispatch' ? 'Close Send Booking Link' : 'Send self-booking link via WhatsApp'}
                 >
                   <Send className="w-3.5 h-3.5" />
                   {!isAnyPanelOpen && <span>Send Link</span>}
@@ -2544,8 +2556,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600 font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
                   }`}
-                  title="Configure Salon Holidays & Off-Days"
-                  aria-label="Configure Salon Holidays & Off-Days"
+                  title={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
+                  aria-label={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
                 >
                   <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
                   {!isAnyPanelOpen && <span className="hidden lg:inline">Holidays</span>}
@@ -3840,7 +3852,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   animate={{ x: 0, opacity: 1 }}
                   exit={{ x: 28, opacity: 0 }}
                   transition={INSPECTOR_SPRING}
-                  className="w-[340px] lg:w-[388px] max-h-[calc(100dvh-11.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+                  className="w-[340px] lg:w-[388px] max-h-[calc(100dvh-14.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -3849,7 +3861,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.14 }}
-                      className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-11.25rem)] overflow-hidden"
+                      className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-14.25rem)] overflow-hidden"
                     >
                       {renderActivePanelContent()}
                     </motion.div>

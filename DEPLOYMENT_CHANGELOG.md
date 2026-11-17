@@ -2276,6 +2276,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 88. Toggle-to-Close Behavior on Trigger Buttons & Floating Mic Clearance
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Toggle-to-Close on All Panel Opener Buttons (`SalonScheduleView.tsx`)**:
+    * Updated `openHolidayPanel`, `openDispatchPanel`, `openDetailsPanel`, and the `+ Book Appointment` CTA handler so clicking the same trigger button (or re-clicking the currently open appointment card/row) closes the active inspector panel/bottom sheet instead of requiring the `×` button alone.
+    * Updated `title` and `aria-label` attributes dynamically (e.g. `Close Book Appointment`, `Close Holidays & Off-Days`, `Close Send Booking Link`) when active.
+  * **Pipo Floating Mic Bottom Clearance**:
+    * Adjusted desktop right inspector `max-h` from `calc(100dvh - 11.25rem)` to `calc(100dvh - 14.25rem)` so the panel's bottom footer (`Confirm`, `Done`, `Send Link`, `Close`) clears the `bottom-6 right-6` Pipo floating microphone dock cleanly with zero button overlap.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; Next.js webpack production build compiled in 6.3s and generated all 6 routes cleanly.
+* **Why it was added**:
+  * User requested being able to close open inspector panels/sheets using the same button that opened them (in addition to `×`, `Cancel`, `Escape`, and swipe-down), and screenshot showed the floating Pipo mic overlapping the `Confirm` button.
+* **Decision Rationale**:
+  * Making each trigger button act as a crisp state toggle matches native macOS/Apple inspector controls (`split-views.md`) while increasing vertical clearance eliminates bottom-right dock occlusion cleanly.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
