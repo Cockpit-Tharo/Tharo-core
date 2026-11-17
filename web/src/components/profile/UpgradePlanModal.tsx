@@ -121,10 +121,10 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
     <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+        className="w-full max-w-4xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
       >
         {/* Modal Header */}
-        <div className="relative px-6 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 via-white to-indigo-50/40 dark:from-emerald-950/20 dark:via-[#0f172a] dark:to-indigo-950/20">
+        <div className="relative px-6 py-5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 via-white to-amber-50/40 dark:from-emerald-950/20 dark:via-[#121215] dark:to-zinc-900/40">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#008069] to-[#005c4b] text-white flex items-center justify-center font-bold shadow-xs">
               <Zap className="w-5 h-5 text-emerald-300" />

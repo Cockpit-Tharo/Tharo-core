@@ -352,7 +352,9 @@ function HomeContent() {
   // Hydrate theme and active vertical, tab, and subtabs on mount
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('tharo_theme');
+      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const urlTheme = params?.get('theme');
+      const saved = urlTheme || localStorage.getItem('tharo_theme');
       if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
         setIsDarkMode(true);
         document.documentElement.classList.add('dark');
@@ -672,16 +674,22 @@ function HomeContent() {
 
   return (
     <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${
-      isDarkMode 
-        ? 'dark bg-[#090d16] text-slate-100' 
-        : 'bg-[#f8fafc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-50 via-[#f8fafc] to-[#eef2f7] text-[#111b21]'
+      isDarkMode
+        ? 'dark bg-[#0a0a0c] text-zinc-100'
+        : 'bg-[#f8fafc] text-[#111b21]'
     } font-sans antialiased transition-colors duration-150 relative`}>
       {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
       <MobilePullToRefresh onRefresh={() => fetchTenantData(true)} />
 
-      {/* Subtle Studio UI Ambient Diffusion Lighting (Tactile Clean / Studio UI) */}
-      <div className="pointer-events-none absolute -top-32 left-1/4 w-[500px] h-[250px] rounded-full bg-emerald-500/4 dark:bg-emerald-500/8 blur-[100px]" />
-      <div className="pointer-events-none absolute -bottom-32 right-1/4 w-[500px] h-[250px] rounded-full bg-indigo-500/4 dark:bg-indigo-500/8 blur-[100px]" />
+      {/* ── Option 1: macOS Golden Gate Dual-Aura Ambient Mesh + Micro-Dot Grid Canvas ── */}
+      <div className="canvas-ambient-aurora pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+        {/* Top-Left Ambient Emerald Aura (Light: subtle daylight mint / Dark: quiet emerald breath) */}
+        <div className="absolute -top-36 -left-20 w-[640px] h-[380px] rounded-full bg-emerald-500/5 dark:bg-emerald-500/6 blur-[130px] pointer-events-none transform-gpu" />
+        {/* Bottom-Right Ambient Warm Golden-Amber Aura (Light: warm champagne / Dark: subtle warm carbon glow, ZERO blue) */}
+        <div className="absolute -bottom-36 -right-20 w-[640px] h-[380px] rounded-full bg-amber-500/4 dark:bg-amber-500/4 blur-[130px] pointer-events-none transform-gpu" />
+        {/* Ultra-Fine Architectural Micro-Dot Matrix */}
+        <div className="absolute inset-0 canvas-dot-grid pointer-events-none opacity-90" />
+      </div>
 
       {/* ── Left Floating Expandable Workspace Hub Sidebar (Dental Clinic Operations & Base Platform) ── */}
       <FloatingNavRail
@@ -1017,7 +1025,9 @@ function HomeContent() {
           unreadCount={notificationManager.unreadCount}
           permission={notificationManager.permission}
           isSoundEnabled={notificationManager.isSoundEnabled}
+          isPushPaused={notificationManager.isPushPaused}
           onRequestPermission={notificationManager.requestDesktopPermission}
+          onTogglePushEnabled={notificationManager.togglePushEnabled}
           onToggleSound={notificationManager.toggleSound}
           onMarkAsRead={notificationManager.markAsRead}
           onMarkAllAsRead={notificationManager.markAllAsRead}
@@ -1062,7 +1072,7 @@ function HomeContent() {
               title: 'New WhatsApp Message',
               body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
               customerName: 'Dr. Priya Mehta',
-              phone: '+919876543210',
+              phone: '+919876543211',
               priority: 'high'
             });
           }}

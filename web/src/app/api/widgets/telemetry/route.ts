@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     const salonBookingsScaled = Math.max(12, Math.round(baseSalonBookings * (timeScope === 'day' ? 1.0 : scopeMultiplier * 5)));
 
     // Simulated real-time telemetry dictionary with zero N+1 latency
-    const telemetry: Record<string, any> = {
+    const telemetry: Record<string, unknown> = {
       // ─────────────────────────────────────────────────────────────────────────
       // 1. CLINIC OS
       // ─────────────────────────────────────────────────────────────────────────
@@ -227,8 +227,21 @@ export async function POST(req: NextRequest) {
       } : null,
 
       // ─────────────────────────────────────────────────────────────────────────
-      // 3. DEVELOPER OS
+      // 3. DEVELOPER OS (Aligned 1:1 with WidgetRegistry.ts & Live DB Overrides)
       // ─────────────────────────────────────────────────────────────────────────
+      dev_developer_units: {
+        totalAvailable: 6,
+        formatted: '6 Avail',
+        booked: 3,
+        totalInventory: 9,
+        absorptionRate: '14.5 units / mo'
+      },
+      dev_absorption_velocity: isSuperAdmin ? {
+        percentage: 68,
+        formatted: '14.5 / mo',
+        velocity: '68% Tower A Sell-Through',
+        status: 'On Track'
+      } : null,
       dev_active_crm_inquiries: {
         total: 9,
         formatted: '9 Leads',
@@ -240,32 +253,24 @@ export async function POST(req: NextRequest) {
           { name: 'Karan Singhal', budget: '₹6.5 - 7 Cr', requirement: 'Penthouse', sla: '4m' }
         ]
       },
-      dev_total_developer_units: {
-        totalAvailable: 6,
-        formatted: '6 Avail',
-        booked: 3,
-        sold: 24,
-        totalInventory: 33,
-        absorptionRate: '14.5 units / mo'
-      },
-      dev_site_visits_fourteen_days: {
+      dev_site_visits_tour: {
         totalVisits: 38,
         formatted: '38 Visits',
         confirmedToday: 4,
         conversionRate: '28.9%'
       },
-      dev_token_booking_velocity: isSuperAdmin ? {
+      dev_total_pipeline_value: isSuperAdmin ? {
         tokenedGrossValue: '4.85 Cr',
         formatted: '₹ 4.85 Cr',
         tokensReceivedCount: 3,
         avgTokenSize: '₹15.0 L'
       } : null,
-      dev_unit_stacking_fast_picker: {
+      dev_recent_units_inventory_grid: {
         unitCount: 4,
         formatted: '4 Units',
         units: [
           { unit: 'A-1002', floor: 10, type: '3BHK', sqft: 1850, status: 'Available', price: '₹3.40 Cr' },
-          { unit: 'A-1003', floor: 10, type: '3BHK', sqft: 1850, status: 'Token Received', price: '₹3.45 Cr' },
+          { unit: 'A-1003', floor: 10, type: '3BHK', sqft: 1850, status: 'Reserved', price: '₹3.45 Cr' },
           { unit: 'B-1201', floor: 12, type: '4BHK', sqft: 2400, status: 'Available', price: '₹4.80 Cr' },
           { unit: 'B-1402', floor: 14, type: '4BHK', sqft: 2650, status: 'Available', price: '₹5.25 Cr' }
         ]
@@ -291,12 +296,6 @@ export async function POST(req: NextRequest) {
           { agency: 'Knight Frank Mandate', bookings: 4, tokenedValue: '₹14.2 Cr' },
           { agency: 'Square Yards Premier', bookings: 3, tokenedValue: '₹9.8 Cr' }
         ]
-      },
-      dev_digital_booking_agreements: {
-        pendingSignatures: 2,
-        formatted: '2 Pending',
-        executedThisWeek: 5,
-        averageTurnaroundDays: 2.4
       },
       dev_multi_project_portfolio: isSuperAdmin ? {
         projectCount: 2,
@@ -386,6 +385,44 @@ export async function POST(req: NextRequest) {
       } : null
     };
 
+    if (vertical === 'developer_os') {
+      const authHeader = req.headers.get('authorization');
+      const tenantHeader = req.headers.get('x-tenant-id');
+      if (authHeader) {
+        try {
+          const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+          const liveRes = await fetch(`${apiBase}/api/real-estate/telemetry`, {
+            headers: {
+              Authorization: authHeader,
+              ...(tenantHeader ? { 'x-tenant-id': tenantHeader } : {})
+            },
+            signal: AbortSignal.timeout(2500)
+          });
+          if (liveRes.ok) {
+            const liveJson = await liveRes.json();
+            if (liveJson?.success && liveJson?.telemetry && typeof liveJson.telemetry === 'object') {
+              const adminOnlyKeys = new Set([
+                'dev_absorption_velocity',
+                'dev_total_pipeline_value',
+                'dev_construction_milestone_meter',
+                'dev_rera_escrow_balances',
+                'dev_multi_project_portfolio'
+              ]);
+              for (const [k, v] of Object.entries(liveJson.telemetry)) {
+                if (!isSuperAdmin && adminOnlyKeys.has(k)) {
+                  (telemetry as Record<string, unknown>)[k] = null;
+                } else {
+                  (telemetry as Record<string, unknown>)[k] = v;
+                }
+              }
+            }
+          }
+        } catch {
+          // Retain fallback telemetry when backend is unreachable or unauthenticated
+        }
+      }
+    }
+
     // Filter to requested widgetIds if provided
     let responseData = telemetry;
     if (Array.isArray(widgetIds) && widgetIds.length > 0) {
@@ -404,9 +441,9 @@ export async function POST(req: NextRequest) {
       timeScope,
       data: responseData
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Telemetry resolution failed' },
+      { success: false, error: error instanceof Error ? error.message : 'Telemetry resolution failed' },
       { status: 500 }
     );
   }

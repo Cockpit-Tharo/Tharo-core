@@ -14,6 +14,11 @@ export interface AppNotification {
   phone?: string;
   actionUrl?: string;
   priority?: 'normal' | 'high' | 'urgent';
+  threadId?: string;
+  conversationId?: string;
+  groupKey?: string;
+  sourceApp?: string;
+  category?: string;
 }
 
 /**
@@ -23,7 +28,9 @@ export interface AppNotification {
 function playSyntheticChime() {
   if (typeof window === 'undefined') return;
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
 
     const ctx = new AudioContextClass();
@@ -101,6 +108,7 @@ export function useNotificationManager() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
+  const [isPushPaused, setIsPushPaused] = useState<boolean>(false);
   const originalTitleRef = useRef<string>('');
 
   // Initial load: Register Service Worker & check desktop permission
@@ -109,16 +117,24 @@ export function useNotificationManager() {
 
     originalTitleRef.current = document.title;
 
-    // Load sound preference
-    const storedSound = localStorage.getItem('tharo_notification_sound');
-    if (storedSound !== null) {
-      setIsSoundEnabled(storedSound === 'true');
-    }
+    // Hydrate client preferences & initial notifications after SSR mount
+    const initTimer = window.setTimeout(() => {
+      const storedSound = localStorage.getItem('tharo_notification_sound');
+      if (storedSound !== null) {
+        setIsSoundEnabled(storedSound === 'true');
+      }
 
-    // Check HTML5 Notification permission
-    if ('Notification' in window) {
-      setPermission(Notification.permission);
-    }
+      const storedPushPaused = localStorage.getItem('tharo_notification_push_paused');
+      if (storedPushPaused !== null) {
+        setIsPushPaused(storedPushPaused === 'true');
+      }
+
+      if ('Notification' in window) {
+        setPermission(Notification.permission);
+      }
+
+      setNotifications(DEFAULT_NOTIFICATIONS);
+    }, 0);
 
     // Register Service Worker for background Web Push
     if ('serviceWorker' in navigator) {
@@ -132,8 +148,7 @@ export function useNotificationManager() {
         });
     }
 
-    // Seed initial notifications if empty
-    setNotifications(DEFAULT_NOTIFICATIONS);
+    return () => window.clearTimeout(initTimer);
   }, []);
 
   // Update browser document title with unread badge count
@@ -151,7 +166,7 @@ export function useNotificationManager() {
   // Request native OS Notification permission
   const requestDesktopPermission = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      alert('Desktop notifications are not supported in this browser.');
+      console.warn('[Notifications] Desktop notifications are not supported in this browser.');
       return 'denied';
     }
 
@@ -159,8 +174,10 @@ export function useNotificationManager() {
       const res = await Notification.requestPermission();
       setPermission(res);
       if (res === 'granted') {
+        setIsPushPaused(false);
+        localStorage.setItem('tharo_notification_push_paused', 'false');
         playSyntheticChime();
-        new Notification('🔔 Notifications Enabled!', {
+        new Notification('Notifications Enabled', {
           body: 'You will now receive desktop alerts for incoming WhatsApp messages and calls.',
           icon: '/favicon.ico'
         });
@@ -171,6 +188,24 @@ export function useNotificationManager() {
       return 'denied';
     }
   }, []);
+
+  // Toggle app-level desktop push delivery when OS permission is already granted;
+  // otherwise trigger the browser permission prompt.
+  const togglePushEnabled = useCallback(async () => {
+    if (permission !== 'granted') {
+      await requestDesktopPermission();
+      return;
+    }
+
+    setIsPushPaused((prev) => {
+      const nextPaused = !prev;
+      localStorage.setItem('tharo_notification_push_paused', String(nextPaused));
+      if (!nextPaused && isSoundEnabled) {
+        playSyntheticChime();
+      }
+      return nextPaused;
+    });
+  }, [permission, requestDesktopPermission, isSoundEnabled]);
 
   // Toggle audio chime
   const toggleSound = useCallback(() => {
@@ -199,11 +234,12 @@ export function useNotificationManager() {
         playSyntheticChime();
       }
 
-      // Show native OS desktop notification if permitted
+      // Show native OS desktop notification if permitted and not paused
       if (
         typeof window !== 'undefined' &&
         'Notification' in window &&
-        Notification.permission === 'granted'
+        Notification.permission === 'granted' &&
+        !isPushPaused
       ) {
         try {
           const banner = new Notification(newNotif.title, {
@@ -220,7 +256,7 @@ export function useNotificationManager() {
         }
       }
     },
-    [isSoundEnabled]
+    [isSoundEnabled, isPushPaused]
   );
 
   const markAsRead = useCallback((id: string) => {
@@ -253,7 +289,9 @@ export function useNotificationManager() {
     unreadCount,
     permission,
     isSoundEnabled,
+    isPushPaused,
     requestDesktopPermission,
+    togglePushEnabled,
     toggleSound,
     pushNotification,
     markAsRead,

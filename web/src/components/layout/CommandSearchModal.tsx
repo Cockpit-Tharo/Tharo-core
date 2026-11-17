@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
@@ -96,20 +96,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Focus input and reset state on open
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-      loadCustomers('');
-    }
-  }, [isOpen]);
-
   // Load / Search customers from API
-  const loadCustomers = async (searchStr: string) => {
+  const loadCustomers = useCallback(async (searchStr: string, showSpinner = true) => {
     if (!tenant) return;
-    setIsLoadingCustomers(true);
+    if (showSpinner) setIsLoadingCustomers(true);
     try {
       let url = `/api/customers?tenantId=${tenant.id}&limit=8`;
       if (searchStr.trim()) {
@@ -122,7 +112,20 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     } finally {
       setIsLoadingCustomers(false);
     }
-  };
+  }, [tenant]);
+
+  // Focus input and reset state on open
+  useEffect(() => {
+    if (isOpen) {
+      const focusTimer = setTimeout(() => inputRef.current?.focus(), 50);
+      void Promise.resolve().then(() => {
+        setQuery('');
+        setSelectedIndex(0);
+        loadCustomers('', false);
+      });
+      return () => clearTimeout(focusTimer);
+    }
+  }, [isOpen, loadCustomers]);
 
   // Handle typing with debounce
   const handleQueryChange = (val: string) => {
@@ -211,6 +214,18 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       action: () => navigateToView('developer_os', 'deals')
     },
     {
+      id: 'feat-dev-visits',
+      category: 'Navigation & Tools',
+      title: 'Site Visits & Walkthroughs',
+      badge: 'Logistics',
+      badgeColor: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300 border border-cyan-200/60 dark:border-cyan-800/60',
+      subtitle: 'Model flat tours, chauffeur dispatch & visit feedback ratings',
+      icon: <Calendar className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />,
+      iconContainerClass: 'bg-cyan-50/80 dark:bg-cyan-950/50 border border-cyan-200/60 dark:border-cyan-800/60',
+      tags: ['site visits', 'tours', 'chauffeur', 'pickup', 'walkthrough'],
+      action: () => navigateToView('developer_os', 'site_visits')
+    },
+    {
       id: 'feat-dev-milestones',
       category: 'Navigation & Tools',
       title: 'Civil Milestones & Snagging',
@@ -220,7 +235,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       icon: <Briefcase className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       iconContainerClass: 'bg-amber-50/80 dark:bg-amber-950/50 border border-amber-200/60 dark:border-amber-800/60',
       tags: ['civil', 'milestones', 'construction', 'snagging', 'handover', 'delivery', 'inspection'],
-      action: () => navigateToView('developer_os', 'milestones')
+      action: () => navigateToView('developer_os', 'construction')
     },
     {
       id: 'feat-dev-brokers',
@@ -232,7 +247,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       icon: <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
       iconContainerClass: 'bg-purple-50/80 dark:bg-purple-950/50 border border-purple-200/60 dark:border-purple-800/60',
       tags: ['cp', 'channel partner', 'brokers', 'payouts', 'commission', 'mandates'],
-      action: () => navigateToView('developer_os', 'brokers')
+      action: () => navigateToView('developer_os', 'channel_partners')
     },
     {
       id: 'feat-dev-redevelopment',
@@ -244,7 +259,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       icon: <Layers className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
       iconContainerClass: 'bg-rose-50/80 dark:bg-rose-950/50 border border-rose-200/60 dark:border-rose-800/60',
       tags: ['land', 'fsi', 'redevelopment', 'sra', 'parcels', 'society', 'sec 79a'],
-      action: () => navigateToView('developer_os', 'redevelopment')
+      action: () => navigateToView('developer_os', 'society_land')
     },
     {
       id: 'feat-dev-marketing',

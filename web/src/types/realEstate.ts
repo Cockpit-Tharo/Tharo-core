@@ -17,6 +17,13 @@ export type RealEstateSubTab =
 
 export type CountryCode = 'AE' | 'IN' | 'GLOBAL';
 
+export interface RealEstateLeadActivity {
+  type: 'Note' | 'Call' | 'WhatsApp' | 'Site Visit' | 'EOI Token' | 'Recovery Nudge';
+  summary: string;
+  actor: string;
+  createdAt: string;
+}
+
 export interface RealEstateLead {
   _id: string;
   tenantId: string;
@@ -24,7 +31,18 @@ export interface RealEstateLead {
   phone: string;
   email?: string;
   country: CountryCode;
-  source: 'Meta Ads' | 'Google Ads' | 'PropertyFinder' | '99acres' | 'MagicBricks' | 'Bayut' | 'Walk-in' | 'Referral';
+  source:
+    | 'Meta Ads'
+    | 'Google Ads'
+    | 'PropertyFinder'
+    | '99acres'
+    | 'MagicBricks'
+    | 'Bayut'
+    | 'Walk-in'
+    | 'Referral'
+    | 'Channel Partner'
+    | 'Dynamic Micro-Listing'
+    | 'Website';
   stage: 'New' | 'Contacted' | 'Site Visit Scheduled' | 'Visited' | 'Negotiation' | 'Booked' | 'Lost';
   score: number; // 0 - 100
   budgetMin: number;
@@ -32,12 +50,17 @@ export interface RealEstateLead {
   currency: 'AED' | 'INR';
   preferredType: 'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot';
   preferredLocations: string[];
+  interestedProject?: string;
+  channelPartnerName?: string;
+  eoiAmount?: number;
+  eoiReceiptNumber?: string;
   assignedAgent?: string;
   assignedAgentName?: string;
   slaStatus: 'healthy' | 'warning' | 'breached';
   slaDueAt?: string;
   pipoInsight?: string;
   notes?: string;
+  activities?: RealEstateLeadActivity[];
   lastContactedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -290,8 +313,15 @@ export interface CostSheetBreakdown {
     label: string;
     amount: number;
   }[];
+  discountApplied?: number;
+  discountAmount?: number;
   grandTotal: number;
   currency: 'AED' | 'INR';
+  paymentSchedule?: {
+    milestone: string;
+    percentage: number;
+    amount: number;
+  }[];
 }
 
 export interface RealEstateDeal {
@@ -300,14 +330,23 @@ export interface RealEstateDeal {
   dealNumber: string;
   clientName: string;
   clientPhone: string;
+  clientEmail?: string;
   agentName: string;
+  channelPartnerName?: string;
+  projectId?: string;
+  projectName?: string;
+  unitId?: string;
+  unitNumber?: string;
   propertyOrUnitTitle: string;
   dealType: 'Sale' | 'Lease' | 'Off-Plan Booking';
   dealValue: number;
+  totalPaid?: number;
   commissionPercentage: number;
   grossCommission: number;
   currency: 'AED' | 'INR';
   stage: 'Qualified' | 'Proposal' | 'Negotiation' | 'Token Received' | 'Agreement Executed' | 'Closed Won' | 'Closed Lost';
+  allotmentNumber?: string;
+  bbaStatus?: 'Pending' | 'Drafted' | 'Sent for Signature' | 'Executed';
   country: CountryCode;
   offers: {
     offeredBy: 'Buyer' | 'Developer' | 'Seller';
@@ -424,4 +463,180 @@ export interface RealEstateKPIs {
   siteVisitsThisMonth: number;
   currency: 'AED' | 'INR';
   salesVelocityUnitsPerMonth: number;
+  avgConstructionProgressPct?: number;
+  escrowProtected70?: number;
+  escrowProtectedBalance?: number;
+  openSnagsCount?: number;
+  channelPartnersCount?: number;
+  verifiedChannelPartners?: number;
+}
+
+export interface RealEstateMilestone {
+  _id: string;
+  tenantId: string;
+  projectId: string;
+  projectName: string;
+  tower: string;
+  name: string;
+  sequence: number;
+  targetDate: string;
+  status: 'Scheduled' | 'In Progress' | 'Completed' | 'Delayed';
+  progress: number;
+  paymentPercentage: number;
+  architectCert: string;
+  reraFormNumber?: string;
+  demandIssuedCount: number;
+  demandBilledAmount: number;
+  currency: 'INR' | 'AED';
+  completedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateSnag {
+  _id: string;
+  tenantId: string;
+  projectId: string;
+  projectName: string;
+  tower: string;
+  unitNumber: string;
+  title: string;
+  category: 'MEP' | 'Civil & Masonry' | 'Painting & Finish' | 'Carpentry & Glazing' | 'Waterproofing' | 'RERA Compliance';
+  severity: 'Critical' | 'Major' | 'Minor';
+  status: 'Open' | 'In Remediation' | 'Verified Closed';
+  assignedContractor: string;
+  dueDate?: string;
+  resolvedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateChannelPartner {
+  _id: string;
+  tenantId: string;
+  agencyName: string;
+  contactPerson: string;
+  phone: string;
+  email?: string;
+  reraNumber: string;
+  country: 'IN' | 'AE';
+  tier: 'Platinum CP' | 'Gold CP' | 'Silver CP' | 'International CP';
+  commissionSlabPct: number;
+  bookingsCount: number;
+  bookedValue: number;
+  commissionDisbursed: number;
+  currency: 'INR' | 'AED';
+  verificationStatus: 'Verified' | 'Pending Review' | 'Suspended';
+  taggingProtectionDays: number;
+  collateralBroadcastsCount: number;
+  lastBroadcastAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstatePaymentDemand {
+  _id: string;
+  tenantId: string;
+  demandNumber: string;
+  dealId?: string;
+  dealNumber?: string;
+  milestoneId?: string;
+  projectId: string;
+  projectName: string;
+  unitNumber: string;
+  buyerName: string;
+  buyerPhone: string;
+  milestoneName: string;
+  dueDate: string;
+  baseAmount: number;
+  gstAmount: number;
+  totalDue: number;
+  paidAmount: number;
+  escrowPercent: number;
+  currency: 'INR' | 'AED';
+  status: 'Issued' | 'Partially Paid' | 'Paid' | 'Overdue';
+  paymentMode?: string;
+  transactionRef?: string;
+  paidAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateEscrowSummary {
+  totalBilled: number;
+  totalCollected: number;
+  totalOutstanding: number;
+  protectedEscrow70: number;
+  developerOperating30: number;
+  collectionEfficiencyPct: number;
+}
+
+export interface RealEstateCampaign {
+  _id: string;
+  tenantId: string;
+  name: string;
+  channel:
+    | 'Meta Ads (Instagram / FB)'
+    | 'Google Search & YouTube'
+    | 'PropertyFinder & Bayut'
+    | '99acres & MagicBricks'
+    | 'CP Roadshow & Events'
+    | 'Print & Hoarding';
+  linkedProject: string;
+  country: 'IN' | 'AE';
+  currency: 'INR' | 'AED';
+  budget: number;
+  spent: number;
+  leadsCount: number;
+  siteVisitsCount: number;
+  bookingsCount: number;
+  status: 'Draft' | 'Active' | 'Paused' | 'Completed';
+  reraDisclaimerText?: string;
+  trakheesiPermit?: string;
+  adCopyHeadline?: string;
+  utmSource?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateIntelligenceSummary {
+  recoveryOpportunities: {
+    leadId: string;
+    name: string;
+    phone: string;
+    country: CountryCode;
+    currency: 'INR' | 'AED';
+    stage: string;
+    score: number;
+    slaStatus: 'healthy' | 'warning' | 'breached';
+    stalledDays: number;
+    lastInterest: string;
+    matchedUnit: {
+      unitId: string;
+      unitNumber: string;
+      projectName: string;
+      totalAgreementValue: number;
+      currency: 'INR' | 'AED';
+    } | null;
+    opportunity: string;
+    suggestedAction: string;
+  }[];
+  priceBenchmarks: {
+    projectName: string;
+    available: number;
+    booked: number;
+    currency: string;
+    avgRate: number;
+    absorptionPct: number;
+    recommendation: string;
+  }[];
+  slaBreachesCount: number;
+  activeDealsCount: number;
+  overdueDemandsCount: number;
+  openSnagsCount: number;
+  avgConstructionProgressPct: number;
 }

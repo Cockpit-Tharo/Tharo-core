@@ -802,7 +802,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       {/* ───────────────────────────────────────────────────────────────────────── */}
       {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
       {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs">
+      <div className="glass-card rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -813,51 +813,55 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                 {currentBranchName}
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
               {scopeData.scopeSubtitle}
             </p>
           </div>
 
           {/* Toggleable Timeframe: Week / Month / Quarter / Year */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
+            <div className="flex items-center glass-pill p-1 rounded-xl text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => { setTimeScope('week'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'week'
-                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  timeScope === 'week'
+                    ? 'glass-pill-active font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                }`}
               >
                 Week
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('month'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'month'
-                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  timeScope === 'month'
+                    ? 'glass-pill-active font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                }`}
               >
                 Month
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('quarter'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'quarter'
-                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  timeScope === 'quarter'
+                    ? 'glass-pill-active font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                }`}
               >
                 Quarter
               </button>
               <button
                 type="button"
                 onClick={() => { setTimeScope('year'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${timeScope === 'year'
-                  ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  timeScope === 'year'
+                    ? 'glass-pill-active font-bold'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                }`}
               >
                 Year
               </button>
@@ -908,7 +912,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       {/* ───────────────────────────────────────────────────────────────────────── */}
       <div className="space-y-4">
         {/* Operatory Chairs Live Matrix */}
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+        <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-emerald-600" />
@@ -1013,7 +1017,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         {/* Live Operatory Queue Table & Doctor Active Windows */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Live Queue Table (2 cols) */}
-          <div className="lg:col-span-2 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden flex flex-col justify-between">
+          <div className="lg:col-span-2 glass-card rounded-2xl shadow-2xs overflow-hidden flex flex-col justify-between">
             <div>
               <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1126,7 +1130,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
           </div>
 
           {/* Doctors Currently Active Window */}
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3 flex flex-col justify-between">
+          <div className="glass-card rounded-2xl p-4 shadow-2xs space-y-3 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-2">
@@ -1236,7 +1240,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         {/* 2-Column Split: Primary Multi-Series Trend Visualizer & Specialty Donut Chart */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Chart 1: Production Multi-Series Trend Chart (2 cols) */}
-          <div className="lg:col-span-2 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div className="lg:col-span-2 glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -1375,7 +1379,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
           </div>
 
           {/* Chart 2: Clinical Service Lines Donut Chart */}
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
+          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-2">
@@ -1471,7 +1475,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         {/* 2 Additional Visualizations: Hourly Patient Flow Curve & Patient Demographics / Retention */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Chart 3: Hourly Operatory Utilization & Flow Curve */}
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-teal-600" />
@@ -1520,7 +1524,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
           </div>
 
           {/* Chart 4: Patient Demographics & Retention Cohort Visualizer */}
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
+          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-2">
@@ -1597,7 +1601,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       {/* ───────────────────────────────────────────────────────────────────────── */}
       {/* 5. HIGH-VALUE PATIENTS & ACTIVE TREATMENT TRAJECTORIES */}
       {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+      <div className="glass-card rounded-2xl shadow-2xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-teal-600" />
@@ -1714,7 +1718,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       {/* ───────────────────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Alert 1: Hygiene Recalls */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
+        <div className="p-4 rounded-2xl glass-card space-y-2">
           <div className="flex items-center justify-between">
             <span className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600">
               <Smile className="w-4 h-4" />
@@ -1741,7 +1745,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* Alert 2: Dental Lab Deliveries */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
+        <div className="p-4 rounded-2xl glass-card space-y-2">
           <div className="flex items-center justify-between">
             <span className="p-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-600">
               <PackageCheck className="w-4 h-4" />
@@ -1768,7 +1772,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* Alert 3: 24h Post-Op Check-Ins */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
+        <div className="p-4 rounded-2xl glass-card space-y-2">
           <div className="flex items-center justify-between">
             <span className="p-1.5 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-600">
               <ShieldCheck className="w-4 h-4" />
@@ -1795,7 +1799,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* Alert 4: Insurance TPA Adjudication */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
+        <div className="p-4 rounded-2xl glass-card space-y-2">
           <div className="flex items-center justify-between">
             <span className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600">
               <Shield className="w-4 h-4" />

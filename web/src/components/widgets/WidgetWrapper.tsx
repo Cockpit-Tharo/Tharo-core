@@ -81,7 +81,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       onDoubleClick={() => setIsMenuOpen(true)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`group/widget relative rounded-2xl p-4 sm:p-5 border transition-all duration-200 select-none flex flex-col justify-between ${sizeClasses} bg-white dark:bg-[#0f172a]/95 hover:bg-slate-50/50 dark:hover:bg-[#152033] border-slate-200/80 dark:border-slate-800 shadow-[0_2px_12px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_4px_20px_-2px_rgba(0,0,0,0.5)] backdrop-blur-2xl hover:-translate-y-0.5 active:translate-y-0`}
+      className={`group/widget relative rounded-2xl p-4 sm:p-5 select-none flex flex-col justify-between ${sizeClasses} glass-card hover:-translate-y-0.5 active:translate-y-0`}
     >
       {/* ── 3-DOTS ACTION TRIGGER PILL (Hover on Desktop / Persistent on Mobile) ── */}
       <button
@@ -92,8 +92,8 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
         }}
         className={`absolute top-2.5 right-2.5 z-20 w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer backdrop-blur-xl border active:scale-90 ${
           isMenuOpen
-            ? 'bg-slate-800 text-white border-slate-700 opacity-100'
-            : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-400 hover:text-slate-800 dark:hover:text-white border-slate-200/60 dark:border-white/10 opacity-0 group-hover/widget:opacity-100 sm:opacity-0 max-sm:opacity-80'
+            ? 'bg-zinc-800 text-white border-zinc-700 opacity-100'
+            : 'bg-white/80 dark:bg-zinc-800/80 text-zinc-400 hover:text-zinc-800 dark:hover:text-white border-zinc-200/60 dark:border-white/10 opacity-0 group-hover/widget:opacity-100 sm:opacity-0 max-sm:opacity-80'
         }`}
         title="Double-click or click for widget options"
         aria-label="Widget options"
@@ -106,7 +106,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
         <div
           ref={menuRef}
           onClick={(e) => e.stopPropagation()}
-          className="absolute top-10 right-2 z-40 w-56 rounded-2xl p-2.5 bg-white/95 dark:bg-[#151e28]/95 border border-slate-200/80 dark:border-white/10 shadow-2xl backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-150 text-slate-800 dark:text-slate-100"
+          className="absolute top-10 right-2 z-40 w-56 rounded-2xl p-2.5 bg-white/95 dark:bg-[#16161a]/95 border border-slate-200/80 dark:border-white/10 shadow-2xl backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-150 text-slate-800 dark:text-zinc-100"
         >
           {/* Popover Header */}
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-white/10 px-1">

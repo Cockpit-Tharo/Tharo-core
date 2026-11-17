@@ -1,294 +1,580 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '@/lib/api';
+import { RealEstateProject, RealEstateSiteVisit } from '@/types/realEstate';
 import {
-  CalendarDays,
+  Calendar,
+  Car,
+  CheckCircle2,
+  Clock,
+  Download,
+  Edit3,
+  MapPin,
   Plus,
   Search,
-  MapPin,
-  Clock,
-  Car,
-  User,
   Star,
-  CheckCircle2,
-  XCircle,
-  AlertCircle
+  Trash2
 } from 'lucide-react';
-import { apiClient } from '@/lib/api';
-import { RealEstateSiteVisit } from '@/types/realEstate';
+import {
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY,
+  RE_CARD,
+  RE_INPUT,
+  RE_LABEL,
+  RE_PILL_ACTIVE,
+  RE_PILL_BAR,
+  RE_PILL_IDLE,
+  RE_SURFACE,
+  ReConfirmDialog,
+  ReEmptyState,
+  ReModal,
+  ReToastBanner,
+  useReToast
+} from '../shared/RealEstatePrimitives';
+import { exportSafeCsv, extractErrorMessage } from '../shared/realEstateUtils';
 
 export const RealEstateSiteVisitsView: React.FC = () => {
+  const { toast, showToast, clearToast } = useReToast();
   const [visits, setVisits] = useState<RealEstateSiteVisit[]>([]);
+  const [projects, setProjects] = useState<RealEstateProject[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Form State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  // Schedule / Edit Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<RealEstateSiteVisit | null>(null);
+  const [saving, setSaving] = useState(false);
   const [formClient, setFormClient] = useState('');
   const [formPhone, setFormPhone] = useState('');
-  const [formProperty, setFormProperty] = useState('Skyline Elysium Towers BKC');
-  const [formAgent, setFormAgent] = useState('Vikram Singhania');
-  const [formDriver, setFormDriver] = useState('Ramesh Patel (Innova Crysta MH-02-CB-1234)');
-  const [formPickup, setFormPickup] = useState('Oberoi Sky Heights, Worli');
+  const [formProperty, setFormProperty] = useState('Skyline Elysium Experience Centre');
+  const [formDriver, setFormDriver] = useState('Mercedes V-Class · Chauffeur #12');
+  const [formPickup, setFormPickup] = useState('Client Residence / BKC');
+  const [formAgent, setFormAgent] = useState('Aarav Mehta');
+  const [formScheduledAt, setFormScheduledAt] = useState('');
 
-  const fetchVisits = async () => {
+  // Check-in & Feedback Modal
+  const [feedbackVisit, setFeedbackVisit] = useState<RealEstateSiteVisit | null>(null);
+  const [rating, setRating] = useState(5);
+  const [feedbackNotes, setFeedbackNotes] = useState('');
+  const [checkingIn, setCheckingIn] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<RealEstateSiteVisit | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchData = useCallback(async (showSpinner = true) => {
     try {
-      setLoading(true);
-      const res = await apiClient('/api/real-estate/site-visits');
-      if (res?.visits) setVisits(res.visits);
-    } catch {
-      // Fallback
+      if (showSpinner) setLoading(true);
+      const [visRes, prjRes] = await Promise.all([
+        apiClient<{ success: boolean; visits: RealEstateSiteVisit[] }>('/api/real-estate/site-visits'),
+        apiClient<{ success: boolean; projects: RealEstateProject[] }>('/api/real-estate/projects').catch(() => ({
+          success: true,
+          projects: [] as RealEstateProject[]
+        }))
+      ]);
+      if (visRes?.visits) setVisits(visRes.visits);
+      if (prjRes?.projects) setProjects(prjRes.projects);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to load site visits.'), 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    fetchVisits();
-  }, []);
+    void Promise.resolve().then(() => fetchData(false));
+  }, [fetchData]);
 
-  const handleCreateVisit = async (e: React.FormEvent) => {
+  const filteredVisits = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return visits.filter((v) => {
+      if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${v.clientName} ${v.clientPhone} ${v.projectNameOrProperty} ${v.agentName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [visits, statusFilter, searchQuery]);
+
+  const openCreateModal = () => {
+    setEditing(null);
+    setFormClient('');
+    setFormPhone('');
+    setFormProperty(projects[0] ? `${projects[0].name} Experience Lounge` : 'Skyline Elysium Experience Centre');
+    setFormDriver('Mercedes V-Class · Chauffeur #12');
+    setFormPickup('Client Residence / BKC');
+    setFormAgent('Aarav Mehta');
+    setFormScheduledAt(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+    setModalOpen(true);
+  };
+
+  const openEditModal = (v: RealEstateSiteVisit) => {
+    setEditing(v);
+    setFormClient(v.clientName);
+    setFormPhone(v.clientPhone);
+    setFormProperty(v.projectNameOrProperty);
+    setFormDriver(v.driverAssigned || '');
+    setFormPickup(v.cabPickupLocation || '');
+    setFormAgent(v.agentName);
+    setFormScheduledAt(v.scheduledAt ? new Date(v.scheduledAt).toISOString().slice(0, 16) : '');
+    setModalOpen(true);
+  };
+
+  const handleSaveVisit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formClient.trim() || !formPhone.trim() || !formProperty.trim()) {
+      showToast('Buyer name, phone, and project destination are required.', 'error');
+      return;
+    }
     try {
+      setSaving(true);
       const payload = {
-        clientName: formClient,
-        clientPhone: formPhone,
-        agentName: formAgent,
-        projectNameOrProperty: formProperty,
-        scheduledAt: new Date(Date.now() + 24 * 3600000),
-        status: 'Scheduled',
-        driverAssigned: formDriver,
-        cabPickupLocation: formPickup,
-        nextStep: 'Send Cost Sheet'
+        clientName: formClient.trim(),
+        clientPhone: formPhone.trim(),
+        projectNameOrProperty: formProperty.trim(),
+        agentName: formAgent.trim() || 'Relationship Manager',
+        driverAssigned: formDriver.trim(),
+        cabPickupLocation: formPickup.trim(),
+        scheduledAt: formScheduledAt ? new Date(formScheduledAt).toISOString() : new Date(Date.now() + 86400000).toISOString()
       };
-
-      await apiClient('/api/real-estate/site-visits', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      setIsModalOpen(false);
-      fetchVisits();
-    } catch (err: any) {
-      alert(`Error scheduling visit: ${err.message}`);
+      if (editing) {
+        const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+          `/api/real-estate/site-visits/${editing._id}`,
+          { method: 'PUT', body: JSON.stringify(payload) }
+        );
+        if (res?.visit) setVisits((prev) => prev.map((v) => (v._id === editing._id ? res.visit : v)));
+        showToast(`Updated itinerary for ${formClient}.`);
+      } else {
+        const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+          '/api/real-estate/site-visits',
+          { method: 'POST', body: JSON.stringify({ ...payload, status: 'Scheduled' }) }
+        );
+        if (res?.visit) setVisits((prev) => [res.visit, ...prev]);
+        showToast(`Scheduled site visit & chauffeur pickup for ${formClient}.`);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to save site visit.'), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleUpdateStatus = async (id: string, newStatus: RealEstateSiteVisit['status'], rating?: number) => {
+  const handleCheckInSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackVisit) return;
     try {
-      await apiClient(`/api/real-estate/site-visits/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          status: newStatus,
-          feedbackRating: rating || (newStatus === 'Completed' ? 5 : undefined),
-          feedbackNotes: newStatus === 'Completed' ? 'Walkthrough completed. Positive interest.' : undefined
-        })
-      });
-      fetchVisits();
-    } catch (err: any) {
-      alert(`Error updating visit: ${err.message}`);
+      setCheckingIn(true);
+      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+        `/api/real-estate/site-visits/${feedbackVisit._id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: 'Completed',
+            feedbackRating: rating,
+            feedbackNotes: feedbackNotes.trim() || 'Sample flat tour completed positively.'
+          })
+        }
+      );
+      if (res?.visit) setVisits((prev) => prev.map((v) => (v._id === feedbackVisit._id ? res.visit : v)));
+      setFeedbackVisit(null);
+      showToast(`Checked in ${feedbackVisit.clientName} with ${rating}/5 rating.`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to complete check-in.'), 'error');
+    } finally {
+      setCheckingIn(false);
     }
+  };
+
+  const handleCancelVisit = async (v: RealEstateSiteVisit) => {
+    try {
+      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+        `/api/real-estate/site-visits/${v._id}`,
+        { method: 'PUT', body: JSON.stringify({ status: 'Cancelled' }) }
+      );
+      if (res?.visit) setVisits((prev) => prev.map((item) => (item._id === v._id ? res.visit : item)));
+      showToast(`Cancelled site tour for ${v.clientName}.`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to cancel visit.'), 'error');
+    }
+  };
+
+  const handleDeleteVisit = async () => {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      await apiClient(`/api/real-estate/site-visits/${deleteTarget._id}`, { method: 'DELETE' });
+      setVisits((prev) => prev.filter((v) => v._id !== deleteTarget._id));
+      setDeleteTarget(null);
+      showToast('Site visit record removed.');
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to delete site visit.'), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    exportSafeCsv(
+      'site-visits-chauffeur-log',
+      ['Client Name', 'Phone', 'Experience Centre / Project', 'Scheduled At', 'Status', 'Chauffeur / Cab', 'Pickup', 'Host', 'Rating', 'Feedback'],
+      filteredVisits.map((v) => [
+        v.clientName,
+        v.clientPhone,
+        v.projectNameOrProperty,
+        new Date(v.scheduledAt).toLocaleString(),
+        v.status,
+        v.driverAssigned || '',
+        v.cabPickupLocation || '',
+        v.agentName,
+        v.feedbackRating || '',
+        v.feedbackNotes || ''
+      ])
+    );
+    showToast('Exported safe Site Visits CSV.');
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Site Visits & Logistics Operations
-          </h2>
-          <p className="text-xs text-slate-500">
-            Property walkthrough itineraries, chauffeur dispatch, GPS check-ins, and buyer feedback logging.
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
+            <Calendar className="w-6 h-6 text-emerald-500 shrink-0" />
+            Site Visits, Experience Centre &amp; Chauffeur Dispatch
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            VIP Client Pickup Fleet · Check-In Ratings · Relationship Manager Assignment
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setFormClient('');
-            setFormPhone('');
-            setIsModalOpen(true);
-          }}
-          className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Schedule Site Visit</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={handleExportCsv} className={RE_BTN_SECONDARY}>
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+          <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+            <Plus className="w-3.5 h-3.5" /> Schedule Site Visit
+          </button>
+        </div>
       </div>
 
-      {/* ── VISITS LIST ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visits.map((v) => (
-          <div
-            key={v._id}
-            className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-xs flex flex-col justify-between space-y-3"
-          >
-            <div>
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    {v.clientName}
-                  </h3>
-                  <div className="text-xs text-slate-500">{v.clientPhone}</div>
+      {/* Filters */}
+      <div className={`${RE_SURFACE} p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3`}>
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search buyer name, phone, experience centre or host..."
+            className={`${RE_INPUT} pl-9`}
+          />
+        </div>
+        <div className={RE_PILL_BAR}>
+          {(['all', 'Scheduled', 'Completed', 'Cancelled'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                statusFilter === st ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
+            >
+              {st === 'all' ? 'All Visits' : st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className={`${RE_CARD} h-48 animate-pulse`} />
+          ))}
+        </div>
+      ) : filteredVisits.length === 0 ? (
+        <ReEmptyState
+          icon={<Car className="w-5 h-5" />}
+          title="No site visits found"
+          description="Schedule VIP buyer showroom tours with automatic chauffeur dispatch and post-visit rating feedback."
+          action={
+            <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+              <Plus className="w-3.5 h-3.5" /> Schedule First Tour
+            </button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredVisits.map((v) => (
+            <div key={v._id} className={`${RE_CARD} p-4 sm:p-5 flex flex-col justify-between gap-3`}>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">{v.clientName}</h3>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">{v.clientPhone}</p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                      v.status === 'Completed'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                        : v.status === 'Scheduled'
+                        ? 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30'
+                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                    }`}
+                  >
+                    {v.status}
+                  </span>
                 </div>
 
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  v.status === 'Completed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' :
-                  v.status === 'Scheduled' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' :
-                  'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                }`}>
-                  {v.status}
-                </span>
-              </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-slate-800 dark:text-zinc-200 font-semibold">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="truncate">{v.projectNameOrProperty}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{new Date(v.scheduledAt).toLocaleString()}</span>
+                  </div>
+                  {v.driverAssigned && (
+                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+                      <Car className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{v.driverAssigned}</span>
+                    </div>
+                  )}
+                </div>
 
-              <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 text-xs space-y-1.5">
-                <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium">
-                  <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span className="truncate">{v.projectNameOrProperty}</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-500">
-                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>{new Date(v.scheduledAt).toLocaleString()}</span>
-                </div>
-                {v.driverAssigned && (
-                  <div className="flex items-center gap-1.5 text-slate-500">
-                    <Car className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{v.driverAssigned}</span>
+                {v.feedbackRating && (
+                  <div className="flex items-center gap-1.5 text-xs text-amber-500 font-semibold">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 shrink-0" />
+                    <span>{v.feedbackRating}/5</span>
+                    {v.feedbackNotes && (
+                      <span className="text-slate-500 dark:text-zinc-400 font-normal truncate">{v.feedbackNotes}</span>
+                    )}
                   </div>
                 )}
               </div>
 
-              {v.feedbackRating && (
-                <div className="mt-2 flex items-center gap-1 text-xs text-amber-500 font-semibold">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>Rating: {v.feedbackRating} / 5</span>
-                  {v.feedbackNotes && (
-                    <span className="text-slate-500 font-normal truncate">({v.feedbackNotes})</span>
-                  )}
-                </div>
-              )}
-            </div>
+              <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  RM: <strong className="text-slate-700 dark:text-zinc-200">{v.agentName}</strong>
+                </span>
 
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
-              <span className="text-slate-400 text-[11px]">
-                Host: <strong className="text-slate-700 dark:text-slate-300">{v.agentName}</strong>
-              </span>
-
-              {v.status === 'Scheduled' && (
                 <div className="flex items-center gap-1.5">
+                  {v.status === 'Scheduled' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedbackVisit(v);
+                          setRating(5);
+                          setFeedbackNotes('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Check In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelVisit(v)}
+                        className={RE_BTN_SECONDARY}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleUpdateStatus(v._id, 'Completed')}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] cursor-pointer shadow-2xs"
+                    onClick={() => openEditModal(v)}
+                    aria-label={`Edit visit for ${v.clientName}`}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
                   >
-                    Check In
+                    <Edit3 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleUpdateStatus(v._id, 'Cancelled')}
-                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[11px] cursor-pointer"
+                    onClick={() => setDeleteTarget(v)}
+                    aria-label={`Delete visit for ${v.clientName}`}
+                    className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                   >
-                    Cancel
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── SCHEDULE VISIT MODAL ── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
-            <h3 className="font-bold text-base text-slate-900 dark:text-white">
-              Schedule Property Site Tour
-            </h3>
-
-            <form onSubmit={handleCreateVisit} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Buyer Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formClient}
-                  onChange={(e) => setFormClient(e.target.value)}
-                  placeholder="e.g. Ramesh Chandra"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Contact Phone *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formPhone}
-                  onChange={(e) => setFormPhone(e.target.value)}
-                  placeholder="+91 98110 99881"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Project or Experience Centre *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formProperty}
-                  onChange={(e) => setFormProperty(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Chauffeur Vehicle Allocation
-                </label>
-                <input
-                  type="text"
-                  value={formDriver}
-                  onChange={(e) => setFormDriver(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Pickup Location
-                </label>
-                <input
-                  type="text"
-                  value={formPickup}
-                  onChange={(e) => setFormPickup(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs cursor-pointer"
-                >
-                  Book Itinerary
-                </button>
-              </div>
-            </form>
-          </div>
+          ))}
         </div>
       )}
+
+      {/* Schedule / Edit Modal */}
+      <ReModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Tour · ${editing.clientName}` : 'Schedule Property Site Tour'}
+        subtitle="Experience Lounge calendar & chauffeur assignment"
+        footer={
+          <>
+            <button type="button" onClick={() => setModalOpen(false)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="visit-form" disabled={saving} className={RE_BTN_PRIMARY}>
+              {saving ? 'Saving...' : editing ? 'Save Itinerary' : 'Confirm Chauffeur Tour'}
+            </button>
+          </>
+        }
+      >
+        <form id="visit-form" onSubmit={handleSaveVisit} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Buyer Name *</label>
+              <input
+                type="text"
+                required
+                value={formClient}
+                onChange={(e) => setFormClient(e.target.value)}
+                placeholder="e.g. Vikramaditya Oberoi"
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Contact Phone *</label>
+              <input
+                type="text"
+                required
+                value={formPhone}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="+91 98200 77889"
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={RE_LABEL}>Project / Experience Centre *</label>
+            <input
+              type="text"
+              required
+              list="visit-projects-list"
+              value={formProperty}
+              onChange={(e) => setFormProperty(e.target.value)}
+              className={RE_INPUT}
+            />
+            <datalist id="visit-projects-list">
+              {projects.map((p) => (
+                <option key={p._id} value={`${p.name} Experience Centre`} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Date &amp; Time</label>
+              <input
+                type="datetime-local"
+                value={formScheduledAt}
+                onChange={(e) => setFormScheduledAt(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Relationship Manager</label>
+              <input
+                type="text"
+                value={formAgent}
+                onChange={(e) => setFormAgent(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Chauffeur / Cab Details</label>
+              <input
+                type="text"
+                value={formDriver}
+                onChange={(e) => setFormDriver(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Pickup Address</label>
+              <input
+                type="text"
+                value={formPickup}
+                onChange={(e) => setFormPickup(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+        </form>
+      </ReModal>
+
+      {/* Check-In & Feedback Modal */}
+      <ReModal
+        open={Boolean(feedbackVisit)}
+        onClose={() => setFeedbackVisit(null)}
+        title={`Site Check-In · ${feedbackVisit?.clientName}`}
+        subtitle={feedbackVisit?.projectNameOrProperty}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button type="button" onClick={() => setFeedbackVisit(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="visit-feedback-form" disabled={checkingIn} className={RE_BTN_PRIMARY}>
+              {checkingIn ? 'Checking In...' : 'Mark Completed'}
+            </button>
+          </>
+        }
+      >
+        <form id="visit-feedback-form" onSubmit={handleCheckInSubmit} className="space-y-3">
+          <div>
+            <label className={RE_LABEL}>Buyer Experience Rating (1–5)</label>
+            <div className="flex items-center gap-2 pt-1">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRating(star)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                    rating >= star
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
+                      : 'border-slate-200 dark:border-white/[0.1] text-slate-400'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${rating >= star ? 'fill-amber-400' : ''}`} />
+                  {star}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={RE_LABEL}>Site Tour Feedback Notes</label>
+            <textarea
+              rows={3}
+              value={feedbackNotes}
+              onChange={(e) => setFeedbackNotes(e.target.value)}
+              placeholder="e.g. Liked Tower-A Sea View 3BHK layout, requested formal Cost Sheet with 20:80 plan."
+              className={RE_INPUT}
+            />
+          </div>
+        </form>
+      </ReModal>
+
+      <ReConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Site Visit"
+        description={`Remove scheduled tour for "${deleteTarget?.clientName}" at ${deleteTarget?.projectNameOrProperty}?`}
+        confirmLabel="Remove Tour"
+        destructive
+        loading={deleting}
+        onConfirm={handleDeleteVisit}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ReToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 };

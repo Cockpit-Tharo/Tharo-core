@@ -568,9 +568,30 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
     const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
     const skip = (page - 1) * limit;
 
+    let targetCustomerId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(targetCustomerId)) {
+      const digits = targetCustomerId.replace(/\D/g, '');
+      const candidates = Array.from(
+        new Set([targetCustomerId, digits ? `+${digits}` : '', digits].filter(Boolean))
+      );
+      const matchedCustomer = candidates.length > 0
+        ? await Customer.findOne({
+            tenantId,
+            phone: { $in: candidates },
+            isDeleted: { $ne: true }
+          })
+            .select('_id')
+            .lean()
+        : null;
+      if (!matchedCustomer) {
+        return res.status(200).json({ messages: [], total: 0, page, limit });
+      }
+      targetCustomerId = String(matchedCustomer._id);
+    }
+
     const [messages, total] = await Promise.all([
       Message.find({
-        customerId: req.params.id,
+        customerId: targetCustomerId,
         tenantId,
         isDeleted: { $ne: true }
       })
@@ -579,7 +600,7 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
         .limit(limit)
         .lean(),
       Message.countDocuments({
-        customerId: req.params.id,
+        customerId: targetCustomerId,
         tenantId,
         isDeleted: { $ne: true }
       })

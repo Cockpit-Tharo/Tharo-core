@@ -1,12 +1,30 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface IRealEstateLeadActivity {
+  type: 'Note' | 'Call' | 'WhatsApp' | 'Site Visit' | 'EOI Token' | 'Recovery Nudge';
+  summary: string;
+  actor: string;
+  createdAt: Date;
+}
+
 export interface IRealEstateLead extends Document {
   tenantId: string;
   name: string;
   phone: string;
   email?: string;
   country: 'AE' | 'IN' | 'GLOBAL';
-  source: 'Meta Ads' | 'Google Ads' | 'PropertyFinder' | '99acres' | 'MagicBricks' | 'Bayut' | 'Walk-in' | 'Referral';
+  source:
+    | 'Meta Ads'
+    | 'Google Ads'
+    | 'PropertyFinder'
+    | '99acres'
+    | 'MagicBricks'
+    | 'Bayut'
+    | 'Walk-in'
+    | 'Referral'
+    | 'Channel Partner'
+    | 'Dynamic Micro-Listing'
+    | 'Website';
   stage: 'New' | 'Contacted' | 'Site Visit Scheduled' | 'Visited' | 'Negotiation' | 'Booked' | 'Lost';
   score: number;
   budgetMin: number;
@@ -14,16 +32,35 @@ export interface IRealEstateLead extends Document {
   currency: 'AED' | 'INR';
   preferredType: 'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot';
   preferredLocations: string[];
+  interestedProject?: string;
+  channelPartnerName?: string;
+  eoiAmount?: number;
+  eoiReceiptNumber?: string;
   assignedAgent?: string;
   assignedAgentName?: string;
   slaStatus: 'healthy' | 'warning' | 'breached';
   slaDueAt?: Date;
   pipoInsight?: string;
   notes?: string;
+  activities?: IRealEstateLeadActivity[];
   lastContactedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const RealEstateLeadActivitySchema = new Schema<IRealEstateLeadActivity>(
+  {
+    type: {
+      type: String,
+      enum: ['Note', 'Call', 'WhatsApp', 'Site Visit', 'EOI Token', 'Recovery Nudge'],
+      default: 'Note'
+    },
+    summary: { type: String, required: true, trim: true },
+    actor: { type: String, default: 'Sales Desk', trim: true },
+    createdAt: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
 
 const RealEstateLeadSchema = new Schema<IRealEstateLead>(
   {
@@ -34,7 +71,19 @@ const RealEstateLeadSchema = new Schema<IRealEstateLead>(
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
     source: {
       type: String,
-      enum: ['Meta Ads', 'Google Ads', 'PropertyFinder', '99acres', 'MagicBricks', 'Bayut', 'Walk-in', 'Referral'],
+      enum: [
+        'Meta Ads',
+        'Google Ads',
+        'PropertyFinder',
+        '99acres',
+        'MagicBricks',
+        'Bayut',
+        'Walk-in',
+        'Referral',
+        'Channel Partner',
+        'Dynamic Micro-Listing',
+        'Website'
+      ],
       default: 'Walk-in'
     },
     stage: {
@@ -43,8 +92,8 @@ const RealEstateLeadSchema = new Schema<IRealEstateLead>(
       default: 'New'
     },
     score: { type: Number, default: 50, min: 0, max: 100 },
-    budgetMin: { type: Number, default: 0 },
-    budgetMax: { type: Number, default: 0 },
+    budgetMin: { type: Number, default: 0, min: 0 },
+    budgetMax: { type: Number, default: 0, min: 0 },
     currency: { type: String, enum: ['AED', 'INR'], default: 'INR' },
     preferredType: {
       type: String,
@@ -52,12 +101,17 @@ const RealEstateLeadSchema = new Schema<IRealEstateLead>(
       default: 'Apartment'
     },
     preferredLocations: [{ type: String }],
+    interestedProject: { type: String, trim: true },
+    channelPartnerName: { type: String, trim: true },
+    eoiAmount: { type: Number, min: 0, default: 0 },
+    eoiReceiptNumber: { type: String, trim: true },
     assignedAgent: { type: String },
     assignedAgentName: { type: String },
     slaStatus: { type: String, enum: ['healthy', 'warning', 'breached'], default: 'healthy' },
     slaDueAt: { type: Date },
     pipoInsight: { type: String },
     notes: { type: String },
+    activities: [RealEstateLeadActivitySchema],
     lastContactedAt: { type: Date }
   },
   { timestamps: true }

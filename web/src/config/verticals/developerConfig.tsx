@@ -2,7 +2,6 @@ import React from 'react';
 import {
   LayoutDashboard,
   Users,
-  Building2,
   FileCheck,
   Layers,
   Sparkles,
@@ -11,7 +10,8 @@ import {
   ShieldCheck,
   BrainCircuit,
   HardHat,
-  Network
+  Network,
+  CalendarDays
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
@@ -44,6 +44,7 @@ export const developerConfig: VerticalConfig = {
     { id: 'projects', label: 'Master Projects', sublabel: 'Towers, Phases & Feasibility', icon: <Layers className="w-4 h-4" /> },
     { id: 'inventory', label: 'Unit Stacking Grid', sublabel: 'Stacking Plan & Micro-Listings', icon: <Grid3X3 className="w-4 h-4" />, badge: 'Live' },
     { id: 'leads', label: 'Inquiries & EOI', sublabel: 'Launch Campaigns & Tokens', icon: <Users className="w-4 h-4" /> },
+    { id: 'site_visits', label: 'Site Visits', sublabel: 'Chauffeur & Tours', icon: <CalendarDays className="w-4 h-4" /> },
     { id: 'deals', label: 'Bookings & Allotments', sublabel: 'BBA & Payment Milestones', icon: <FileCheck className="w-4 h-4" /> },
     { id: 'construction', label: 'Civil Milestones', sublabel: 'Snagging & Key Delivery', icon: <HardHat className="w-4 h-4" /> },
     { id: 'channel_partners', label: 'CP Network', sublabel: 'Broker Sourcing & Payouts', icon: <Network className="w-4 h-4" /> },

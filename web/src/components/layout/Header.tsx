@@ -332,7 +332,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ── TOP NAVIGATION WRAPPER: RECTANGULAR FLOATING TRANSLUCENT TOOLBAR (MACOS DOCK INSPIRED) ── */}
       <div className="w-full pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-1.5 sm:pb-2 px-2 sm:px-3 lg:px-0 lg:pr-3 select-none shrink-0 z-30 transition-all duration-300">
         {/* The Floating Toolbar Rectangular Shell — Minimal curved corners, aligned symmetrically with main content container */}
-        <header className="w-full h-[52px] sm:h-[58px] px-2 sm:px-3 md:px-4 flex items-center justify-between gap-1 sm:gap-2.5 rounded-xl sm:rounded-2xl bg-white/85 dark:bg-[#0f172a]/85 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] transition-all duration-300 motion-reduce:transition-none">
+        <header className="w-full h-[52px] sm:h-[58px] px-2 sm:px-3 md:px-4 flex items-center justify-between gap-1 sm:gap-2.5 rounded-xl sm:rounded-2xl glass-panel transition-all duration-300 motion-reduce:transition-none">
           
           {/* Left Section: Back Button (desktop) + Mobile Drawer Trigger + Mobile Home + Primary Tabs */}
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden h-full">
@@ -341,7 +341,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onBack}
-                className="hidden md:flex p-2 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer items-center gap-1 text-xs font-semibold shrink-0 group active:scale-95"
+                className="hidden md:flex p-2 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-700 dark:text-zinc-200 border border-slate-200/60 dark:border-white/10 transition shadow-2xs cursor-pointer items-center gap-1 text-xs font-semibold shrink-0 group active:scale-95"
                 title="Go back to previous page"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition" />
@@ -352,7 +352,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Mobile Drawer Trigger (Mobile Only) */}
             <button
               onClick={() => setIsWorkspaceOpen(true)}
-              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
+              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-700 dark:text-zinc-200 border border-slate-200/60 dark:border-white/10 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
               title="Open Navigation"
               aria-label="Open Navigation"
             >
@@ -370,7 +370,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onTabChange('chats');
                 }
               }}
-              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
+              className="lg:hidden p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-700 dark:text-zinc-200 border border-slate-200/60 dark:border-white/10 transition shadow-2xs cursor-pointer shrink-0 active:scale-95"
               title="Home Dashboard"
               aria-label="Home Dashboard"
             >
@@ -445,12 +445,12 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl transition cursor-pointer shrink-0 border shadow-2xs hover:scale-105 active:scale-95 ${
                   isSearchOpen
                     ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600'
-                    : 'bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/60'
+                    : 'bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-600 dark:text-zinc-200 border-slate-200/60 dark:border-white/10'
                 }`}
                 title="Search commands, OS, contacts, or actions (⌘K)"
                 aria-label="Open Command Search"
               >
-                <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                <Search className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
               </button>
 
               {/* Small System Search Dropdown Bar appearing when clicked */}
@@ -484,7 +484,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onOpenProfile?.();
                 }
               }}
-              className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 hover:border-emerald-300 dark:hover:border-emerald-700 shadow-2xs active:scale-95 group"
+              className="flex items-center gap-1 sm:gap-1.5 bg-slate-100/80 dark:bg-white/10 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-zinc-200 hover:text-emerald-700 dark:hover:text-emerald-300 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-white/10 hover:border-emerald-300 dark:hover:border-emerald-700 shadow-2xs active:scale-95 group"
               title="Wallet Credits — click to manage Billing & Subscription"
               aria-label="Manage Billing and Subscription"
             >
@@ -498,11 +498,11 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenNotifications}
-              className="relative flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-slate-700/60 shadow-2xs hover:scale-105 active:scale-95"
+              className="relative flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-600 dark:text-zinc-200 transition cursor-pointer shrink-0 border border-slate-200/60 dark:border-white/10 shadow-2xs hover:scale-105 active:scale-95"
               title="Notification Center"
               aria-label="Notifications"
             >
-              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
+              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-zinc-300" />
               {unreadNotificationCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[15px] sm:min-w-[17px] h-[15px] sm:h-[17px] px-1 bg-rose-500 text-white text-[8.5px] sm:text-[9px] font-bold rounded-full flex items-center justify-center animate-pulse shadow-xs">
                   {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
@@ -517,8 +517,8 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => setIsAvatarMenuOpen((prev) => !prev)}
                 className={`flex items-center justify-center w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl transition cursor-pointer shrink-0 border shadow-2xs hover:scale-105 active:scale-95 ${
                   isAvatarMenuOpen
-                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600'
-                    : 'bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/60'
+                    ? 'bg-zinc-200 dark:bg-white/20 text-slate-900 dark:text-white border-zinc-300 dark:border-white/20'
+                    : 'bg-slate-100/80 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-600 dark:text-zinc-200 border-slate-200/60 dark:border-white/10'
                 }`}
                 title="Options Menu (Profile, Settings, Switch Branches & Demo)"
                 aria-label="Options Menu"

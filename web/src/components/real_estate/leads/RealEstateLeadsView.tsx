@@ -1,540 +1,1103 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import {
-  Users,
-  Search,
-  Plus,
-  Filter,
-  Phone,
-  Mail,
-  MapPin,
-  Clock,
-  Sparkles,
-  Edit2,
-  Trash2,
-  CheckCircle2,
-  AlertCircle,
-  ExternalLink,
-  MessageSquare,
-  DollarSign
-} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { RealEstateLead, CountryCode } from '@/types/realEstate';
+import { Customer } from '@/types';
+import { RealEstateLead, RealEstateProject, RealEstateUnit } from '@/types/realEstate';
+import {
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  Edit3,
+  LayoutGrid,
+  List,
+  MessageSquare,
+  Phone,
+  Plus,
+  Printer,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  UserPlus
+} from 'lucide-react';
+import {
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY,
+  RE_CARD,
+  RE_INPUT,
+  RE_LABEL,
+  RE_PILL_ACTIVE,
+  RE_PILL_BAR,
+  RE_PILL_IDLE,
+  RE_SURFACE,
+  ReConfirmDialog,
+  ReEmptyState,
+  ReModal,
+  ReToastBanner,
+  useReToast
+} from '../shared/RealEstatePrimitives';
+import {
+  buildWhatsAppUrl,
+  escapeHtml,
+  exportSafeCsv,
+  extractErrorMessage,
+  formatCompactMoney,
+  formatMoney,
+  openPrintableHtml
+} from '../shared/realEstateUtils';
 
 interface RealEstateLeadsViewProps {
-  onSelectCustomer?: (customer: any) => void;
+  onSelectCustomer?: (customer: Customer) => void;
   onNavigateToChats?: () => void;
 }
+
+const LEAD_STAGES: RealEstateLead['stage'][] = [
+  'New',
+  'Contacted',
+  'Site Visit Scheduled',
+  'Visited',
+  'Negotiation',
+  'Booked',
+  'Lost'
+];
+
+const LEAD_SOURCES: RealEstateLead['source'][] = [
+  'Meta Ads',
+  'Google Ads',
+  'PropertyFinder',
+  '99acres',
+  'MagicBricks',
+  'Bayut',
+  'Channel Partner',
+  'Dynamic Micro-Listing',
+  'Website',
+  'Walk-in',
+  'Referral'
+];
 
 export const RealEstateLeadsView: React.FC<RealEstateLeadsViewProps> = ({
   onSelectCustomer,
   onNavigateToChats
 }) => {
+  const { toast, showToast, clearToast } = useReToast();
   const [leads, setLeads] = useState<RealEstateLead[]>([]);
+  const [projects, setProjects] = useState<RealEstateProject[]>([]);
+  const [units, setUnits] = useState<RealEstateUnit[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [searchTerm, setSearchTerm] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const [countryFilter, setCountryFilter] = useState('all');
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingLead, setEditingLead] = useState<RealEstateLead | null>(null);
+  const [sourceFilter, setSourceFilter] = useState('all');
 
-  // Form state
+  // Create/Edit Lead Modal
+  const [leadModalOpen, setLeadModalOpen] = useState(false);
+  const [editingLead, setEditingLead] = useState<RealEstateLead | null>(null);
+  const [savingLead, setSavingLead] = useState(false);
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formEmail, setFormEmail] = useState('');
-  const [formCountry, setFormCountry] = useState<CountryCode>('IN');
+  const [formCountry, setFormCountry] = useState<'IN' | 'AE' | 'GLOBAL'>('IN');
   const [formSource, setFormSource] = useState<RealEstateLead['source']>('Meta Ads');
-  const [formPreferredType, setFormPreferredType] = useState<RealEstateLead['preferredType']>('Apartment');
-  const [formBudgetMin, setFormBudgetMin] = useState(30000000);
-  const [formBudgetMax, setFormBudgetMax] = useState(50000000);
-  const [formLocations, setFormLocations] = useState('BKC, Worli');
+  const [formStage, setFormStage] = useState<RealEstateLead['stage']>('New');
+  const [formType, setFormType] = useState<RealEstateLead['preferredType']>('Apartment');
+  const [formBudgetMin, setFormBudgetMin] = useState(15000000);
+  const [formBudgetMax, setFormBudgetMax] = useState(35000000);
+  const [formLocations, setFormLocations] = useState('Worli, BKC');
+  const [formProject, setFormProject] = useState('');
+  const [formCpName, setFormCpName] = useState('');
+  const [formAgent, setFormAgent] = useState('Aarav Mehta');
   const [formNotes, setFormNotes] = useState('');
 
-  const fetchLeads = async () => {
-    try {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (searchTerm) params.set('search', searchTerm);
-      if (stageFilter !== 'all') params.set('stage', stageFilter);
-      if (countryFilter !== 'all') params.set('country', countryFilter);
+  // Activity & EOI Token Modal
+  const [activityLead, setActivityLead] = useState<RealEstateLead | null>(null);
+  const [activityType, setActivityType] = useState<
+    'Note' | 'Call' | 'WhatsApp' | 'Site Visit' | 'EOI Token'
+  >('Call');
+  const [activitySummary, setActivitySummary] = useState('');
+  const [eoiAmount, setEoiAmount] = useState(500000);
+  const [eoiReceipt, setEoiReceipt] = useState('');
+  const [savingActivity, setSavingActivity] = useState(false);
 
-      const res = await apiClient(`/api/real-estate/leads?${params.toString()}`);
-      if (res?.leads) setLeads(res.leads);
-    } catch {
-      // Fallback
+  // Schedule Visit Quick Modal
+  const [visitLead, setVisitLead] = useState<RealEstateLead | null>(null);
+  const [visitProperty, setVisitProperty] = useState('Skyline Elysium Experience Centre');
+  const [visitDateTime, setVisitDateTime] = useState('');
+  const [visitDriver, setVisitDriver] = useState('Mercedes V-Class · Chauffeur #12');
+  const [savingVisit, setSavingVisit] = useState(false);
+
+  // Convert to Deal Quick Modal
+  const [convertLead, setConvertLead] = useState<RealEstateLead | null>(null);
+  const [convertUnitId, setConvertUnitId] = useState('');
+  const [convertTitle, setConvertTitle] = useState('');
+  const [convertValue, setConvertValue] = useState(35000000);
+  const [convertPaid, setConvertPaid] = useState(1000000);
+  const [converting, setConverting] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<RealEstateLead | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchData = useCallback(async (showSpinner = true) => {
+    try {
+      if (showSpinner) setLoading(true);
+      const [leadRes, prjRes, unitRes] = await Promise.all([
+        apiClient<{ success: boolean; leads: RealEstateLead[] }>('/api/real-estate/leads'),
+        apiClient<{ success: boolean; projects: RealEstateProject[] }>('/api/real-estate/projects').catch(() => ({
+          success: true,
+          projects: [] as RealEstateProject[]
+        })),
+        apiClient<{ success: boolean; units: RealEstateUnit[] }>('/api/real-estate/inventory').catch(() => ({
+          success: true,
+          units: [] as RealEstateUnit[]
+        }))
+      ]);
+      if (leadRes?.leads) setLeads(leadRes.leads);
+      if (prjRes?.projects) setProjects(prjRes.projects);
+      if (unitRes?.units) setUnits(unitRes.units);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to load CRM leads.'), 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    fetchLeads();
-  }, [stageFilter, countryFilter]);
+    void Promise.resolve().then(() => fetchData(false));
+  }, [fetchData]);
 
-  const handleSaveLead = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        name: formName,
-        phone: formPhone,
-        email: formEmail,
-        country: formCountry,
-        source: formSource,
-        preferredType: formPreferredType,
-        budgetMin: Number(formBudgetMin),
-        budgetMax: Number(formBudgetMax),
-        currency: formCountry === 'AE' ? 'AED' : 'INR',
-        preferredLocations: formLocations.split(',').map((l) => l.trim()),
-        notes: formNotes,
-        score: 85,
-        stage: 'New',
-        slaStatus: 'healthy',
-        pipoInsight: 'Newly registered enquiry. High intent based on budget range.'
-      };
-
-      if (editingLead) {
-        await apiClient(`/api/real-estate/leads/${editingLead._id}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload)
-        });
-      } else {
-        await apiClient('/api/real-estate/leads', {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        });
+  const filteredLeads = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return leads.filter((l) => {
+      if (stageFilter !== 'all' && l.stage !== stageFilter) return false;
+      if (countryFilter !== 'all' && l.country !== countryFilter) return false;
+      if (sourceFilter !== 'all' && l.source !== sourceFilter) return false;
+      if (q) {
+        const hay = `${l.name} ${l.phone} ${l.email || ''} ${(l.preferredLocations || []).join(' ')} ${l.interestedProject || ''} ${l.channelPartnerName || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
+      return true;
+    });
+  }, [leads, stageFilter, countryFilter, sourceFilter, searchTerm]);
 
-      setIsCreateOpen(false);
-      setEditingLead(null);
-      fetchLeads();
-    } catch (err: any) {
-      alert(`Error saving lead: ${err.message}`);
-    }
+  const openCreateModal = () => {
+    setEditingLead(null);
+    setFormName('');
+    setFormPhone('');
+    setFormEmail('');
+    setFormCountry('IN');
+    setFormSource('Meta Ads');
+    setFormStage('New');
+    setFormType('Apartment');
+    setFormBudgetMin(15000000);
+    setFormBudgetMax(35000000);
+    setFormLocations('Worli, BKC');
+    setFormProject(projects[0]?.name || 'Skyline Elysium Towers');
+    setFormCpName('');
+    setFormAgent('Aarav Mehta');
+    setFormNotes('');
+    setLeadModalOpen(true);
   };
 
-  const handleUpdateStage = async (leadId: string, newStage: RealEstateLead['stage']) => {
-    try {
-      await apiClient(`/api/real-estate/leads/${leadId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ stage: newStage })
-      });
-      fetchLeads();
-    } catch (err: any) {
-      alert(`Error updating stage: ${err.message}`);
-    }
-  };
-
-  const handleDeleteLead = async (leadId: string) => {
-    if (!confirm('Are you sure you want to delete this lead?')) return;
-    try {
-      await apiClient(`/api/real-estate/leads/${leadId}`, { method: 'DELETE' });
-      fetchLeads();
-    } catch (err: any) {
-      alert(`Error deleting lead: ${err.message}`);
-    }
-  };
-
-  const openEdit = (lead: RealEstateLead) => {
+  const openEditModal = (lead: RealEstateLead) => {
     setEditingLead(lead);
     setFormName(lead.name);
     setFormPhone(lead.phone);
     setFormEmail(lead.email || '');
     setFormCountry(lead.country);
     setFormSource(lead.source);
-    setFormPreferredType(lead.preferredType);
-    setFormBudgetMin(lead.budgetMin);
-    setFormBudgetMax(lead.budgetMax);
-    setFormLocations(lead.preferredLocations.join(', '));
+    setFormStage(lead.stage);
+    setFormType(lead.preferredType);
+    setFormBudgetMin(lead.budgetMin || 0);
+    setFormBudgetMax(lead.budgetMax || 0);
+    setFormLocations((lead.preferredLocations || []).join(', '));
+    setFormProject(lead.interestedProject || '');
+    setFormCpName(lead.channelPartnerName || '');
+    setFormAgent(lead.assignedAgentName || 'Aarav Mehta');
     setFormNotes(lead.notes || '');
-    setIsCreateOpen(true);
+    setLeadModalOpen(true);
   };
 
-  const formatPrice = (val: number, cur: string) => {
-    if (cur === 'AED') return `AED ${val.toLocaleString()}`;
-    if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
-    if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
-    return `₹${val.toLocaleString()}`;
+  const handleSaveLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName.trim() || !formPhone.trim()) {
+      showToast('Lead name and phone are required.', 'error');
+      return;
+    }
+    try {
+      setSavingLead(true);
+      const currency = formCountry === 'AE' ? 'AED' : 'INR';
+      const payload = {
+        name: formName.trim(),
+        phone: formPhone.trim(),
+        email: formEmail.trim() || undefined,
+        country: formCountry,
+        source: formSource,
+        stage: formStage,
+        preferredType: formType,
+        budgetMin: Math.max(0, Number(formBudgetMin)),
+        budgetMax: Math.max(Number(formBudgetMin), Number(formBudgetMax)),
+        currency,
+        preferredLocations: formLocations
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        interestedProject: formProject.trim() || undefined,
+        channelPartnerName: formCpName.trim() || undefined,
+        assignedAgentName: formAgent.trim() || 'Sales Desk',
+        notes: formNotes.trim() || undefined
+      };
+      if (editingLead) {
+        const res = await apiClient<{ success: boolean; lead: RealEstateLead }>(
+          `/api/real-estate/leads/${editingLead._id}`,
+          { method: 'PUT', body: JSON.stringify(payload) }
+        );
+        if (res?.lead) setLeads((prev) => prev.map((l) => (l._id === editingLead._id ? res.lead : l)));
+        showToast(`Updated lead "${payload.name}".`);
+      } else {
+        const res = await apiClient<{ success: boolean; lead: RealEstateLead }>('/api/real-estate/leads', {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, score: 78, slaStatus: 'healthy' })
+        });
+        if (res?.lead) setLeads((prev) => [res.lead, ...prev]);
+        showToast(`Captured buyer inquiry "${payload.name}".`);
+      }
+      setLeadModalOpen(false);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to save lead.'), 'error');
+    } finally {
+      setSavingLead(false);
+    }
+  };
+
+  const handleStageChange = async (leadId: string, newStage: RealEstateLead['stage']) => {
+    try {
+      const res = await apiClient<{ success: boolean; lead: RealEstateLead }>(
+        `/api/real-estate/leads/${leadId}`,
+        { method: 'PUT', body: JSON.stringify({ stage: newStage }) }
+      );
+      if (res?.lead) {
+        setLeads((prev) => prev.map((l) => (l._id === leadId ? res.lead : l)));
+      }
+      showToast(`Moved lead to "${newStage}".`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to update stage.'), 'error');
+    }
+  };
+
+  const openActivityModal = (lead: RealEstateLead) => {
+    setActivityLead(lead);
+    setActivityType('Call');
+    setActivitySummary('');
+    setEoiAmount(500000);
+    setEoiReceipt(`EOI-${lead.phone.replace(/\D/g, '').slice(-6) || '1001'}`);
+  };
+
+  const handleLogActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activityLead || !activitySummary.trim()) {
+      showToast('Activity summary note is required.', 'error');
+      return;
+    }
+    try {
+      setSavingActivity(true);
+      const res = await apiClient<{ success: boolean; lead: RealEstateLead }>(
+        `/api/real-estate/leads/${activityLead._id}/activity`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            type: activityType,
+            summary: activitySummary.trim(),
+            eoiAmount: activityType === 'EOI Token' ? Number(eoiAmount) : undefined,
+            eoiReceiptNumber: activityType === 'EOI Token' ? eoiReceipt.trim() : undefined
+          })
+        }
+      );
+      if (res?.lead) {
+        setLeads((prev) => prev.map((l) => (l._id === activityLead._id ? res.lead : l)));
+        setActivityLead(res.lead);
+        setActivitySummary('');
+      }
+      showToast(
+        activityType === 'EOI Token'
+          ? `Recorded EOI Token receipt for ${activityLead.name}!`
+          : `Logged ${activityType} interaction.`
+      );
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to log lead activity.'), 'error');
+    } finally {
+      setSavingActivity(false);
+    }
+  };
+
+  const handlePrintEoiReceipt = (lead: RealEstateLead) => {
+    const ok = openPrintableHtml(
+      `EOI Token Receipt · ${lead.eoiReceiptNumber || lead.name}`,
+      `<div class="doc-header">
+        <div>
+          <div class="doc-brand">EXPRESSION OF INTEREST (EOI) RECEIPT</div>
+          <div class="doc-sub">Receipt #: ${escapeHtml(lead.eoiReceiptNumber || 'EOI-PROVISIONAL')} · ${escapeHtml(lead.interestedProject || 'Priority Allotment Queue')}</div>
+        </div>
+        <div class="doc-meta"><div>Date: ${escapeHtml(new Date().toLocaleDateString())}</div></div>
+      </div>
+      <div class="grid-2">
+        <div><strong>Applicant:</strong> ${escapeHtml(lead.name)}</div>
+        <div><strong>Phone:</strong> ${escapeHtml(lead.phone)}</div>
+        <div><strong>Preferred Config:</strong> ${escapeHtml(lead.preferredType)} (${escapeHtml((lead.preferredLocations || []).join(', '))})</div>
+        <div><strong>RM / CP Attribution:</strong> ${escapeHtml(lead.assignedAgentName || 'Direct Desk')}${lead.channelPartnerName ? ` (${escapeHtml(lead.channelPartnerName)})` : ''}</div>
+      </div>
+      <table>
+        <thead><tr><th>Description</th><th class="text-right">Token Amount</th></tr></thead>
+        <tbody>
+          <tr class="total-row"><td>Refundable Priority Token / EOI Deposit</td><td class="text-right">${escapeHtml(formatMoney(lead.eoiAmount || 0, lead.currency))}</td></tr>
+        </tbody>
+      </table>`
+    );
+    if (!ok) showToast('Popup blocked — enable popups to print EOI receipt.', 'info');
+  };
+
+  const openVisitModal = (lead: RealEstateLead) => {
+    setVisitLead(lead);
+    setVisitProperty(
+      lead.interestedProject
+        ? `${lead.interestedProject} Experience Centre`
+        : projects[0]
+        ? `${projects[0].name} Experience Centre`
+        : 'Skyline Elysium Experience Centre'
+    );
+    setVisitDateTime(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+    setVisitDriver('Mercedes V-Class · Chauffeur #12');
+  };
+
+  const handleScheduleVisit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!visitLead) return;
+    try {
+      setSavingVisit(true);
+      await apiClient('/api/real-estate/site-visits', {
+        method: 'POST',
+        body: JSON.stringify({
+          clientName: visitLead.name,
+          clientPhone: visitLead.phone,
+          projectNameOrProperty: visitProperty,
+          agentName: visitLead.assignedAgentName || 'Relationship Manager',
+          driverAssigned: visitDriver,
+          cabPickupLocation: (visitLead.preferredLocations || [])[0] || 'Client Residence',
+          scheduledAt: visitDateTime ? new Date(visitDateTime).toISOString() : new Date(Date.now() + 86400000).toISOString(),
+          status: 'Scheduled'
+        })
+      });
+      await handleStageChange(visitLead._id, 'Site Visit Scheduled');
+      setVisitLead(null);
+      showToast(`Scheduled site visit for ${visitLead.name}.`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to schedule site visit.'), 'error');
+    } finally {
+      setSavingVisit(false);
+    }
+  };
+
+  const openConvertModal = (lead: RealEstateLead) => {
+    const avail = units.filter((u) => u.status === 'Available' || u.status === 'Held');
+    const firstUnit = avail[0];
+    setConvertLead(lead);
+    setConvertUnitId(firstUnit?._id || '');
+    setConvertTitle(
+      firstUnit
+        ? `${firstUnit.projectName} · Unit ${firstUnit.unitNumber} (${firstUnit.unitType})`
+        : `${lead.interestedProject || 'Skyline Elysium'} · ${lead.preferredType}`
+    );
+    setConvertValue(firstUnit?.totalAgreementValue || lead.budgetMax || 35000000);
+    setConvertPaid(lead.eoiAmount || 500000);
+  };
+
+  const handleConvertToDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!convertLead) return;
+    try {
+      setConverting(true);
+      await apiClient('/api/real-estate/deals', {
+        method: 'POST',
+        body: JSON.stringify({
+          dealNumber: `DL-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+          clientName: convertLead.name,
+          clientPhone: convertLead.phone,
+          clientEmail: convertLead.email,
+          agentName: convertLead.assignedAgentName || 'Closing Manager',
+          channelPartnerName: convertLead.channelPartnerName,
+          unitId: convertUnitId || undefined,
+          propertyOrUnitTitle: convertTitle,
+          dealType: 'Off-Plan Booking',
+          dealValue: Number(convertValue),
+          totalPaid: Number(convertPaid),
+          commissionPercentage: 2.0,
+          currency: convertLead.currency,
+          country: convertLead.country,
+          stage: 'Token Received',
+          expectedCloseDate: new Date(Date.now() + 21 * 86400000).toISOString()
+        })
+      });
+      await handleStageChange(convertLead._id, 'Booked');
+      setConvertLead(null);
+      showToast(`Converted ${convertLead.name} to active Booking Deal!`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to convert lead to booking.'), 'error');
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      await apiClient(`/api/real-estate/leads/${deleteTarget._id}`, { method: 'DELETE' });
+      setLeads((prev) => prev.filter((l) => l._id !== deleteTarget._id));
+      setDeleteTarget(null);
+      showToast(`Removed lead "${deleteTarget.name}".`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to delete lead.'), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    exportSafeCsv(
+      'sales-leads-crm',
+      ['Name', 'Phone', 'Email', 'Country', 'Source', 'Stage', 'Score', 'Budget Min', 'Budget Max', 'Currency', 'Preferred Type', 'Project', 'CP Agency', 'EOI Amount', 'RM'],
+      filteredLeads.map((l) => [
+        l.name,
+        l.phone,
+        l.email || '',
+        l.country,
+        l.source,
+        l.stage,
+        l.score,
+        l.budgetMin,
+        l.budgetMax,
+        l.currency,
+        l.preferredType,
+        l.interestedProject || '',
+        l.channelPartnerName || '',
+        l.eoiAmount || 0,
+        l.assignedAgentName || ''
+      ])
+    );
+    showToast('Exported safe Sales Leads CSV.');
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-      {/* ── HEADER ACTIONS & SEARCH BAR ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Buyer CRM & Lead Intelligence
-          </h2>
-          <p className="text-xs text-slate-500">
-            Real-time lead routing, SLA tracking, property matching and WhatsApp communication.
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
+            <UserPlus className="w-6 h-6 text-emerald-500 shrink-0" />
+            Buyer Inquiries, EOI Tokens &amp; Pre-Sales CRM
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            Omnichannel Source Attribution · SLA Timer Tracking · EOI Token Receipts · 1-Click Deal Conversion
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingLead(null);
-            setFormName('');
-            setFormPhone('');
-            setFormEmail('');
-            setFormNotes('');
-            setIsCreateOpen(true);
-          }}
-          className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add New Lead</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={RE_PILL_BAR}>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'table' ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
+            >
+              <List className="w-3.5 h-3.5" /> Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'kanban' ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Kanban
+            </button>
+          </div>
+
+          <button type="button" onClick={handleExportCsv} className={RE_BTN_SECONDARY}>
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+          <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+            <Plus className="w-3.5 h-3.5" /> Capture Lead
+          </button>
+        </div>
       </div>
 
-      {/* ── FILTER TOOLBAR ── */}
-      <div className="p-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      {/* Filter Bar */}
+      <div className={`${RE_SURFACE} p-3.5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3`}>
+        <div className="relative xl:col-span-2">
+          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search leads by name, phone, or email..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && fetchLeads()}
-            className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            placeholder="Search buyer name, phone, locality, project, CP..."
+            className={`${RE_INPUT} pl-9`}
           />
         </div>
-
-        <select
-          value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300 font-medium cursor-pointer"
-        >
-          <option value="all">All Stages</option>
-          <option value="New">New</option>
-          <option value="Contacted">Contacted</option>
-          <option value="Site Visit Scheduled">Site Visit Scheduled</option>
-          <option value="Visited">Visited</option>
-          <option value="Negotiation">Negotiation</option>
-          <option value="Booked">Booked</option>
-          <option value="Lost">Lost</option>
+        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className={RE_INPUT}>
+          <option value="all">All Pipeline Stages</option>
+          {LEAD_STAGES.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
         </select>
-
-        <select
-          value={countryFilter}
-          onChange={(e) => setCountryFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300 font-medium cursor-pointer"
-        >
-          <option value="all">All Countries</option>
-          <option value="IN">India (RERA)</option>
-          <option value="AE">Dubai (DLD)</option>
+        <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className={RE_INPUT}>
+          <option value="all">All Lead Sources</option>
+          {LEAD_SOURCES.map((src) => (
+            <option key={src} value={src}>
+              {src}
+            </option>
+          ))}
+        </select>
+        <select value={countryFilter} onChange={(e) => setCountryFilter(e.target.value)} className={RE_INPUT}>
+          <option value="all">All Markets</option>
+          <option value="IN">India (INR)</option>
+          <option value="AE">Dubai / UAE (AED)</option>
         </select>
       </div>
 
-      {/* ── LEADS TABLE ── */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4">Lead / Buyer</th>
-                <th className="py-3 px-3">Preference & Budget</th>
-                <th className="py-3 px-3">Source & Location</th>
-                <th className="py-3 px-3">Lead Score & SLA</th>
-                <th className="py-3 px-3">Pipeline Stage</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
-              {leads.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
-                    No leads found matching current criteria.
-                  </td>
+      {loading ? (
+        <div className={`${RE_CARD} h-72 animate-pulse`} />
+      ) : filteredLeads.length === 0 ? (
+        <ReEmptyState
+          icon={<UserPlus className="w-5 h-5" />}
+          title="No buyer inquiries match filters"
+          description="Capture walk-ins, portal inquiries, or Channel Partner tagged prospects to manage SLA & site tours."
+          action={
+            <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
+              <Plus className="w-3.5 h-3.5" /> Add First Lead
+            </button>
+          }
+        />
+      ) : viewMode === 'table' ? (
+        <div className={`${RE_CARD} overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#121216] text-[10px] uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  <th className="py-3 px-4 font-bold">Prospect &amp; Contact</th>
+                  <th className="py-3 px-4 font-bold">Requirement &amp; Project</th>
+                  <th className="py-3 px-4 font-bold">Budget &amp; EOI</th>
+                  <th className="py-3 px-4 font-bold">Stage &amp; SLA</th>
+                  <th className="py-3 px-4 font-bold text-right">Actions</th>
                 </tr>
-              ) : (
-                leads.map((lead) => (
-                  <tr key={lead._id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{lead.name}</div>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                        <span className="flex items-center gap-1">
-                          <Phone className="w-3 h-3" />
-                          {lead.phone}
-                        </span>
-                        {lead.email && (
-                          <span className="hidden sm:flex items-center gap-1">
-                            <Mail className="w-3 h-3" />
-                            {lead.email}
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                {filteredLeads.map((lead) => {
+                  const waUrl = buildWhatsAppUrl(
+                    lead.phone,
+                    `Hi ${lead.name}, following up on your ${lead.preferredType} inquiry${
+                      lead.interestedProject ? ` for ${lead.interestedProject}` : ''
+                    }.`
+                  );
+                  return (
+                    <tr key={lead._id} className="hover:bg-slate-50/60 dark:hover:bg-white/[0.02]">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">{lead.name}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                            {lead.score}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1 mt-0.5">
+                          <Phone className="w-3 h-3" /> {lead.phone} · {lead.source}
+                        </p>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-slate-800 dark:text-zinc-100">
+                          {lead.preferredType} {lead.interestedProject ? `· ${lead.interestedProject}` : ''}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                          {(lead.preferredLocations || []).join(', ') || 'All Micro-Markets'}
+                          {lead.channelPartnerName ? ` · CP: ${lead.channelPartnerName}` : ''}
+                        </p>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {formatCompactMoney(lead.budgetMax, lead.currency)}
+                        </p>
+                        {lead.eoiAmount ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            <Sparkles className="w-3 h-3" /> EOI {formatCompactMoney(lead.eoiAmount, lead.currency)}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">No EOI yet</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <select
+                          value={lead.stage}
+                          onChange={(e) => handleStageChange(lead._id, e.target.value as RealEstateLead['stage'])}
+                          aria-label={`Stage for ${lead.name}`}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#111216] border border-slate-200 dark:border-white/[0.1] text-[11px] font-bold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                        >
+                          {LEAD_STAGES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                        {lead.slaStatus !== 'healthy' && (
+                          <span className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-500">
+                            <ShieldAlert className="w-3 h-3" /> {lead.slaStatus}
                           </span>
                         )}
-                      </div>
-                    </td>
+                      </td>
 
-                    <td className="py-3 px-3">
-                      <div className="font-medium text-slate-900 dark:text-white">{lead.preferredType}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {formatPrice(lead.budgetMin, lead.currency)} - {formatPrice(lead.budgetMax, lead.currency)}
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
-                        <MapPin className="w-3 h-3 text-slate-400" />
-                        <span>{lead.preferredLocations.join(', ')}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {lead.source} · {lead.country === 'AE' ? 'Dubai' : 'India'}
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-xs">
-                          {lead.score}
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            lead.slaStatus === 'healthy'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : lead.slaStatus === 'warning'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                          }`}
-                        >
-                          SLA {lead.slaStatus}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-3">
-                      <select
-                        value={lead.stage}
-                        onChange={(e) => handleUpdateStage(lead._id, e.target.value as any)}
-                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
-                      >
-                        <option value="New">New</option>
-                        <option value="Contacted">Contacted</option>
-                        <option value="Site Visit Scheduled">Site Visit Scheduled</option>
-                        <option value="Visited">Visited</option>
-                        <option value="Negotiation">Negotiation</option>
-                        <option value="Booked">Booked</option>
-                        <option value="Lost">Lost</option>
-                      </select>
-                    </td>
-
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {onNavigateToChats && (
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              onSelectCustomer?.({ phone: lead.phone, name: lead.name });
-                              onNavigateToChats();
-                            }}
-                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
-                            title="Open WhatsApp Chat"
+                            onClick={() => openActivityModal(lead)}
+                            title="Activity Timeline & EOI Token"
+                            className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 cursor-pointer"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
+                            <ClipboardList className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEdit(lead)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                          title="Edit Lead"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteLead(lead._id)}
-                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 transition cursor-pointer"
-                          title="Delete Lead"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ── CREATE / EDIT LEAD MODAL ── */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <h3 className="font-bold text-base text-slate-900 dark:text-white">
-              {editingLead ? 'Edit Real Estate Lead' : 'Create New Lead / Buyer Ingestion'}
-            </h3>
-
-            <form onSubmit={handleSaveLead} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Vikramaditya Birla"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone Number *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
-                    placeholder="+91 98200 12345"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={formEmail}
-                    onChange={(e) => setFormEmail(e.target.value)}
-                    placeholder="buyer@domain.com"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Country Jurisdiction
-                  </label>
-                  <select
-                    value={formCountry}
-                    onChange={(e) => setFormCountry(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="IN">India (RERA)</option>
-                    <option value="AE">Dubai (DLD)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Acquisition Source
-                  </label>
-                  <select
-                    value={formSource}
-                    onChange={(e) => setFormSource(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="Meta Ads">Meta Ads</option>
-                    <option value="Google Ads">Google Ads</option>
-                    <option value="PropertyFinder">PropertyFinder</option>
-                    <option value="99acres">99acres</option>
-                    <option value="MagicBricks">MagicBricks</option>
-                    <option value="Bayut">Bayut</option>
-                    <option value="Walk-in">Walk-in</option>
-                    <option value="Referral">Referral</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Property Type
-                  </label>
-                  <select
-                    value={formPreferredType}
-                    onChange={(e) => setFormPreferredType(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="Apartment">Apartment</option>
-                    <option value="Villa">Villa</option>
-                    <option value="Penthouse">Penthouse</option>
-                    <option value="Commercial Office">Commercial Office</option>
-                    <option value="Retail Shop">Retail Shop</option>
-                    <option value="Plot">Plot</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Budget Min ({formCountry === 'AE' ? 'AED' : 'INR'})
-                  </label>
-                  <input
-                    type="number"
-                    value={formBudgetMin}
-                    onChange={(e) => setFormBudgetMin(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Budget Max ({formCountry === 'AE' ? 'AED' : 'INR'})
-                  </label>
-                  <input
-                    type="number"
-                    value={formBudgetMax}
-                    onChange={(e) => setFormBudgetMax(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Preferred Communities / Locations (comma separated)
-                </label>
-                <input
-                  type="text"
-                  value={formLocations}
-                  onChange={(e) => setFormLocations(e.target.value)}
-                  placeholder="e.g. BKC, Worli, Lower Parel"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Notes & Special Requirements
-                </label>
-                <textarea
-                  rows={2}
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  placeholder="e.g. Needs immediate possession, sea facing only, Vastu compliant."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs cursor-pointer"
-                >
-                  {editingLead ? 'Update Lead' : 'Create Lead'}
-                </button>
-              </div>
-            </form>
+                          <button
+                            type="button"
+                            onClick={() => openVisitModal(lead)}
+                            title="Schedule Site Visit"
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openConvertModal(lead)}
+                            title="Convert to Booking Deal"
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                          >
+                            <Briefcase className="w-3.5 h-3.5" />
+                          </button>
+                          {onNavigateToChats ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectCustomer?.({
+                                  _id: lead._id,
+                                  tenantId: lead.tenantId || '',
+                                  name: lead.name,
+                                  phone: lead.phone,
+                                  email: lead.email,
+                                  tags: [],
+                                  chatStatus: 'open',
+                                  leadStage: lead.stage
+                                });
+                                onNavigateToChats();
+                              }}
+                              title="Open WhatsApp Chat"
+                              className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            waUrl && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="WhatsApp Prospect"
+                                className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </a>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(lead)}
+                            title="Edit Lead"
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(lead)}
+                            title="Delete Lead"
+                            className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          {LEAD_STAGES.filter((s) => stageFilter === 'all' || stageFilter === s).map((stage) => {
+            const colLeads = filteredLeads.filter((l) => l.stage === stage);
+            return (
+              <div key={stage} className={`${RE_SURFACE} p-3 space-y-2.5`}>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{stage}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/[0.08] text-[10px] font-bold text-slate-600 dark:text-zinc-300">
+                    {colLeads.length}
+                  </span>
+                </div>
+                {colLeads.length === 0 ? (
+                  <p className="text-[11px] text-center py-6 text-slate-400 dark:text-zinc-500 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl">
+                    Empty stage
+                  </p>
+                ) : (
+                  colLeads.map((l) => (
+                    <div key={l._id} className={`${RE_CARD} p-3 space-y-2`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">{l.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                          {l.score}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {l.preferredType} · {formatCompactMoney(l.budgetMax, l.currency)}
+                      </p>
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/[0.06]">
+                        <button
+                          type="button"
+                          onClick={() => openActivityModal(l)}
+                          className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          Activity / EOI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openConvertModal(l)}
+                          className="text-[10px] font-bold text-slate-600 dark:text-zinc-300 hover:text-emerald-500 cursor-pointer"
+                        >
+                          Book →
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
+
+      {/* Create / Edit Lead Modal */}
+      <ReModal
+        open={leadModalOpen}
+        onClose={() => setLeadModalOpen(false)}
+        title={editingLead ? `Edit Prospect · ${editingLead.name}` : 'Capture Prospective Buyer Inquiry'}
+        subtitle="RERA / Sell.do lead scoring & CP attribution"
+        footer={
+          <>
+            <button type="button" onClick={() => setLeadModalOpen(false)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="lead-form" disabled={savingLead} className={RE_BTN_PRIMARY}>
+              {savingLead ? 'Saving...' : editingLead ? 'Save Prospect' : 'Capture Lead'}
+            </button>
+          </>
+        }
+      >
+        <form id="lead-form" onSubmit={handleSaveLead} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Full Name *</label>
+              <input type="text" required value={formName} onChange={(e) => setFormName(e.target.value)} className={RE_INPUT} />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Phone Number *</label>
+              <input type="text" required value={formPhone} onChange={(e) => setFormPhone(e.target.value)} className={RE_INPUT} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className={RE_LABEL}>Source</label>
+              <select value={formSource} onChange={(e) => setFormSource(e.target.value as RealEstateLead['source'])} className={RE_INPUT}>
+                {LEAD_SOURCES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={RE_LABEL}>Market</label>
+              <select value={formCountry} onChange={(e) => setFormCountry(e.target.value as 'IN' | 'AE' | 'GLOBAL')} className={RE_INPUT}>
+                <option value="IN">India (INR)</option>
+                <option value="AE">Dubai / UAE (AED)</option>
+                <option value="GLOBAL">NRI / Global</option>
+              </select>
+            </div>
+            <div>
+              <label className={RE_LABEL}>Unit Type</label>
+              <select value={formType} onChange={(e) => setFormType(e.target.value as RealEstateLead['preferredType'])} className={RE_INPUT}>
+                <option value="Apartment">Apartment</option>
+                <option value="Penthouse">Penthouse</option>
+                <option value="Villa">Villa</option>
+                <option value="Commercial Office">Commercial Office</option>
+                <option value="Retail Shop">Retail Shop</option>
+                <option value="Plot">Plot</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Budget Min</label>
+              <input type="number" min={0} value={formBudgetMin} onChange={(e) => setFormBudgetMin(Number(e.target.value))} className={RE_INPUT} />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Budget Max</label>
+              <input type="number" min={0} value={formBudgetMax} onChange={(e) => setFormBudgetMax(Number(e.target.value))} className={RE_INPUT} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Interested Project</label>
+              <input type="text" value={formProject} onChange={(e) => setFormProject(e.target.value)} className={RE_INPUT} />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Tagged Channel Partner (Optional)</label>
+              <input type="text" value={formCpName} onChange={(e) => setFormCpName(e.target.value)} className={RE_INPUT} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Preferred Localities</label>
+              <input type="text" value={formLocations} onChange={(e) => setFormLocations(e.target.value)} className={RE_INPUT} />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Assigned RM</label>
+              <input type="text" value={formAgent} onChange={(e) => setFormAgent(e.target.value)} className={RE_INPUT} />
+            </div>
+          </div>
+
+          <div>
+            <label className={RE_LABEL}>Requirements / Notes</label>
+            <textarea rows={2} value={formNotes} onChange={(e) => setFormNotes(e.target.value)} className={RE_INPUT} />
+          </div>
+        </form>
+      </ReModal>
+
+      {/* Activity Timeline & EOI Token Modal */}
+      <ReModal
+        open={Boolean(activityLead)}
+        onClose={() => setActivityLead(null)}
+        title={`Lead Timeline & EOI Desk · ${activityLead?.name}`}
+        subtitle={`${activityLead?.phone} · Stage: ${activityLead?.stage}`}
+        footer={
+          activityLead && (
+            <>
+              {(activityLead.eoiAmount || 0) > 0 && (
+                <button type="button" onClick={() => handlePrintEoiReceipt(activityLead)} className={RE_BTN_SECONDARY}>
+                  <Printer className="w-3.5 h-3.5" /> Print EOI Receipt
+                </button>
+              )}
+              <button type="button" onClick={() => setActivityLead(null)} className={RE_BTN_SECONDARY}>
+                Close
+              </button>
+            </>
+          )
+        }
+      >
+        {activityLead && (
+          <div className="space-y-4">
+            <form onSubmit={handleLogActivity} className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={RE_LABEL}>Interaction Type</label>
+                  <select
+                    value={activityType}
+                    onChange={(e) => setActivityType(e.target.value as typeof activityType)}
+                    className={RE_INPUT}
+                  >
+                    <option value="Call">Call Follow-up</option>
+                    <option value="WhatsApp">WhatsApp Outreach</option>
+                    <option value="Site Visit">Site Tour Update</option>
+                    <option value="EOI Token">Collect EOI Token Cheque / UTR</option>
+                    <option value="Note">Internal RM Note</option>
+                  </select>
+                </div>
+                {activityType === 'EOI Token' && (
+                  <div>
+                    <label className={RE_LABEL}>EOI Deposit ({activityLead.currency})</label>
+                    <input
+                      type="number"
+                      min={1000}
+                      value={eoiAmount}
+                      onChange={(e) => setEoiAmount(Number(e.target.value))}
+                      className={RE_INPUT}
+                    />
+                  </div>
+                )}
+              </div>
+              {activityType === 'EOI Token' && (
+                <div>
+                  <label className={RE_LABEL}>EOI Receipt / Cheque Ref #</label>
+                  <input type="text" value={eoiReceipt} onChange={(e) => setEoiReceipt(e.target.value)} className={RE_INPUT} />
+                </div>
+              )}
+              <div>
+                <label className={RE_LABEL}>Summary / Remarks *</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={activitySummary}
+                  onChange={(e) => setActivitySummary(e.target.value)}
+                  placeholder="e.g. Discussed Tower-A high floor 3BHK inventory; client ready to deposit ₹5L priority EOI."
+                  className={RE_INPUT}
+                />
+              </div>
+              <button type="submit" disabled={savingActivity} className={RE_BTN_PRIMARY}>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {savingActivity ? 'Logging...' : activityType === 'EOI Token' ? 'Post EOI Token Receipt' : 'Log Interaction'}
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                Chronological Log ({activityLead.activities?.length || 0})
+              </h4>
+              {(activityLead.activities || []).length === 0 ? (
+                <p className="text-xs text-slate-400">No interactions logged yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {[...(activityLead.activities || [])].reverse().map((act, idx) => (
+                    <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">{act.type}</span>
+                        <span className="text-[10px] text-slate-400">
+                          {act.actor} · {new Date(act.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-slate-700 dark:text-zinc-200 mt-1">{act.summary}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </ReModal>
+
+      {/* Schedule Visit Quick Modal */}
+      <ReModal
+        open={Boolean(visitLead)}
+        onClose={() => setVisitLead(null)}
+        title={`Schedule Chauffeur Visit · ${visitLead?.name}`}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button type="button" onClick={() => setVisitLead(null)} className={RE_BTN_SECONDARY}>Cancel</button>
+            <button type="submit" form="quick-visit-form" disabled={savingVisit} className={RE_BTN_PRIMARY}>
+              {savingVisit ? 'Booking...' : 'Book Chauffeur Tour'}
+            </button>
+          </>
+        }
+      >
+        <form id="quick-visit-form" onSubmit={handleScheduleVisit} className="space-y-3">
+          <div>
+            <label className={RE_LABEL}>Experience Centre / Project</label>
+            <input type="text" required value={visitProperty} onChange={(e) => setVisitProperty(e.target.value)} className={RE_INPUT} />
+          </div>
+          <div>
+            <label className={RE_LABEL}>Date &amp; Time</label>
+            <input type="datetime-local" value={visitDateTime} onChange={(e) => setVisitDateTime(e.target.value)} className={RE_INPUT} />
+          </div>
+          <div>
+            <label className={RE_LABEL}>Chauffeur Dispatch</label>
+            <input type="text" value={visitDriver} onChange={(e) => setVisitDriver(e.target.value)} className={RE_INPUT} />
+          </div>
+        </form>
+      </ReModal>
+
+      {/* Convert to Deal Modal */}
+      <ReModal
+        open={Boolean(convertLead)}
+        onClose={() => setConvertLead(null)}
+        title={`Convert to Booking Deal · ${convertLead?.name}`}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button type="button" onClick={() => setConvertLead(null)} className={RE_BTN_SECONDARY}>Cancel</button>
+            <button type="submit" form="convert-deal-form" disabled={converting} className={RE_BTN_PRIMARY}>
+              {converting ? 'Booking...' : 'Confirm Booking Deal'}
+            </button>
+          </>
+        }
+      >
+        <form id="convert-deal-form" onSubmit={handleConvertToDeal} className="space-y-3">
+          <div>
+            <label className={RE_LABEL}>Select Available Inventory Unit (Optional)</label>
+            <select
+              value={convertUnitId}
+              onChange={(e) => {
+                const u = units.find((item) => item._id === e.target.value);
+                setConvertUnitId(e.target.value);
+                if (u) {
+                  setConvertTitle(`${u.projectName} · Unit ${u.unitNumber} (${u.unitType})`);
+                  setConvertValue(u.totalAgreementValue);
+                }
+              }}
+              className={RE_INPUT}
+            >
+              <option value="">-- Custom / Unlisted Unit --</option>
+              {units
+                .filter((u) => u.status === 'Available' || u.status === 'Held')
+                .map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.projectName} · {u.unitNumber} ({u.unitType} · {formatCompactMoney(u.totalAgreementValue, u.currency)})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className={RE_LABEL}>Booking Unit Title</label>
+            <input type="text" required value={convertTitle} onChange={(e) => setConvertTitle(e.target.value)} className={RE_INPUT} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Agreement Value</label>
+              <input type="number" min={1000} value={convertValue} onChange={(e) => setConvertValue(Number(e.target.value))} className={RE_INPUT} />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Booking Token Paid</label>
+              <input type="number" min={0} value={convertPaid} onChange={(e) => setConvertPaid(Number(e.target.value))} className={RE_INPUT} />
+            </div>
+          </div>
+        </form>
+      </ReModal>
+
+      <ReConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Buyer Lead"
+        description={`Permanently delete "${deleteTarget?.name}" (${deleteTarget?.phone})?`}
+        confirmLabel="Delete Lead"
+        destructive
+        loading={deleting}
+        onConfirm={handleDeleteLead}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ReToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 };

@@ -1,204 +1,317 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { apiClient } from '@/lib/api';
+import { RealEstateIntelligenceSummary } from '@/types/realEstate';
 import {
-  BrainCircuit,
+  AlertTriangle,
+  Brain,
+  Copy,
+  RefreshCw,
+  Send,
+  ShieldAlert,
   Sparkles,
-  Zap,
-  TrendingDown,
-  Clock,
-  PhoneCall,
-  MessageSquare,
-  ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  AlertTriangle
+  TrendingUp
 } from 'lucide-react';
+import {
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY,
+  RE_CARD,
+  RE_INPUT,
+  RE_SURFACE,
+  ReEmptyState,
+  ReToastBanner,
+  useReToast
+} from '../shared/RealEstatePrimitives';
+import { extractErrorMessage, formatCompactMoney } from '../shared/realEstateUtils';
 
-export const RealEstateIntelligenceView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'recovery' | 'objections' | 'voice'>('recovery');
+const OBJECTION_COUNTERS = [
+  {
+    title: 'Price Too High vs Neighborhood',
+    script:
+      'While per-sqft quote reflects lower-density luxury carpet efficiency (72% vs 62% typical), the effective usable carpet rate works out 8% lower—plus 70% RERA Escrow protection & certified Tier-1 handover timelines.'
+  },
+  {
+    title: 'Want to Wait for Interest Rate Drop',
+    script:
+      'Floor-rise and next-slab escalations add 4–6% every 90 days. Locking today on a Construction-Linked Plan with an early-bird waiver preserves today’s base price while letting you refinance later at zero penalty.'
+  },
+  {
+    title: 'Possession Delay Concerns',
+    script:
+      'All tower slabs are tracked live with Form-1 Architect Certifications and ring-fenced inside our MahaRERA/DLD 70% Construction Escrow Account—meaning funds are strictly locked to site execution.'
+  }
+];
 
-  const RECOVERY_LEADS = [
-    {
-      name: 'Dr. Priya Mehta',
-      phone: '+91 98200 44102',
-      stalledDays: 42,
-      lastInterest: '3BHK Sea Facing BKC',
-      opportunity: 'New 12th Floor release in Tower B matches exact ₹5.2 Cr budget',
-      suggestedAction: 'Send WhatsApp Nudge with Floor Plan & Cost Sheet',
-      status: 'Ready to Nudge'
-    },
-    {
-      name: 'Farhan Al-Kassim',
-      phone: '+971 50 223 9012',
-      stalledDays: 28,
-      lastInterest: '2BHK Downtown Dubai Off-plan',
-      opportunity: 'Developer announced 1% monthly payment plan waiver',
-      suggestedAction: 'Send Golden Visa Eligibility Dossier',
-      status: 'Ready to Nudge'
+export function RealEstateIntelligenceView() {
+  const { toast, showToast, clearToast } = useReToast();
+  const [summary, setSummary] = useState<RealEstateIntelligenceSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [nudgingLeadId, setNudgingLeadId] = useState<string | null>(null);
+  const [customNote, setCustomNote] = useState('');
+
+  const fetchSummary = useCallback(async (showSpinner = true) => {
+    try {
+      if (showSpinner) setLoading(true);
+      const res = await apiClient<{ success: boolean; summary: RealEstateIntelligenceSummary }>(
+        '/api/real-estate/intelligence/summary'
+      );
+      if (res?.summary) setSummary(res.summary);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to load Pipo Intelligence summary.'), 'error');
+    } finally {
+      setLoading(false);
     }
-  ];
+  }, [showToast]);
 
-  const OBJECTIONS = [
-    {
-      objection: '"The price per sq.ft is too high compared to the nearby project."',
-      aiCounter: 'Highlight the 82% carpet efficiency vs competitor 68% super built-up loading, plus inclusion of 2 covered parkings and pre-installed VRV air-conditioning worth ₹1,200/sqft.',
-      context: 'Luxury Residential'
-    },
-    {
-      objection: '"I am worried about RERA possession delays given current market conditions."',
-      aiCounter: 'Demonstrate that the project is financed via HDFC Construction Finance Escrow, with structural slab completion at 80% ahead of RERA deadline (Q4 2026). Show live Drone progress feed.',
-      context: 'Under Construction'
-    },
-    {
-      objection: '"Is the rental yield in Downtown Dubai sufficient for Golden Visa?"',
-      aiCounter: 'Explain that gross rental yield is averaging 7.8% net with holiday home permit option through our managed PM desk, generating AED 220,000/year.',
-      context: 'Dubai Off-Plan Investment'
+  useEffect(() => {
+    void Promise.resolve().then(() => fetchSummary(false));
+  }, [fetchSummary]);
+
+  const handleSendNudge = async (
+    leadId: string,
+    leadName: string,
+    defaultMsg: string
+  ) => {
+    try {
+      setNudgingLeadId(leadId);
+      const message = customNote.trim() || defaultMsg;
+      const res = await apiClient<{ success: boolean; whatsappUrl: string | null }>(
+        '/api/real-estate/intelligence/nudge',
+        {
+          method: 'POST',
+          body: JSON.stringify({ leadId, message })
+        }
+      );
+      showToast(`Logged Pipo Recovery Nudge & cleared SLA warning for ${leadName}.`);
+      if (res?.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+      }
+      await fetchSummary();
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to dispatch recovery nudge.'), 'error');
+    } finally {
+      setNudgingLeadId(null);
     }
-  ];
+  };
+
+  const handleCopyCounter = async (script: string, title: string) => {
+    try {
+      await navigator.clipboard.writeText(script);
+      showToast(`Copied "${title}" script to clipboard.`);
+    } catch {
+      showToast('Clipboard access blocked by browser.', 'info');
+    }
+  };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-      {/* ── HEADER ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Pipo AI Real Estate Intelligence Layer
-          </h2>
-          <p className="text-xs text-slate-500">
-            Revenue Recovery Engine, Dead-Lead Resurrecting Automation, and Objection Intelligence.
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
+            <Brain className="w-6 h-6 text-emerald-500 shrink-0" />
+            Pipo AI Developer Intelligence &amp; Revenue Recovery
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            Live Inventory-to-Lead Matchmaking · Dynamic Escalation Benchmarks · Automated SLA Nudge Dispatch
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab('recovery')}
-            className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-              activeTab === 'recovery'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Revenue Recovery
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('objections')}
-            className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-              activeTab === 'objections'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Objection Intelligence
-          </button>
+        <button type="button" onClick={() => fetchSummary(true)} disabled={loading} className={RE_BTN_SECONDARY}>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Recompute Live Signals
+        </button>
+      </div>
+
+      {/* Live Risk Signals */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`${RE_CARD} p-4`}>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            SLA Attention Alerts
+          </p>
+          <p className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1.5">
+            {summary?.slaBreachesCount ?? 0} Leads
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">Warning or breached response SLA</p>
+        </div>
+
+        <div className={`${RE_CARD} p-4`}>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            Active Sales Deals
+          </p>
+          <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5">
+            {summary?.activeDealsCount ?? 0}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">Tokened &amp; negotiation bookings</p>
+        </div>
+
+        <div className={`${RE_CARD} p-4`}>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            Uncollected Demands
+          </p>
+          <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1.5">
+            {summary?.overdueDemandsCount ?? 0}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">Pending tranche follow-ups</p>
+        </div>
+
+        <div className={`${RE_CARD} p-4`}>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            Avg Site Progress
+          </p>
+          <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1.5">
+            {summary?.avgConstructionProgressPct ?? 0}%
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+            {summary?.openSnagsCount ?? 0} handover snag(s) open
+          </p>
         </div>
       </div>
 
-      {/* ── CONTENT SWITCHER ── */}
-      {activeTab === 'recovery' && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Zap className="w-5 h-5 text-amber-500 shrink-0" />
-              <div>
-                <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                  Revenue Recovery Engine: 2 Stalled Opportunities Identified
-                </h4>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Pipo detected high-intent buyers who stalled due to inventory unavailability, now matched with newly opened phase units.
-                </p>
+      {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className={`${RE_CARD} h-72 animate-pulse`} />
+          <div className={`${RE_CARD} h-72 animate-pulse`} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          {/* Revenue Recovery Matchmaking */}
+          <div className="xl:col-span-2 space-y-4">
+            <div className={`${RE_SURFACE} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  High-Intent Buyers Matched to Available Units
+                </h2>
               </div>
+              <input
+                type="text"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="Optional custom WhatsApp nudge override..."
+                className={`${RE_INPUT} sm:w-72`}
+              />
             </div>
 
-            <button
-              type="button"
-              onClick={() => alert('Batch WhatsApp Recovery Nudges Dispatched!')}
-              className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shadow-xs cursor-pointer shrink-0"
-            >
-              Auto-Nudge All
-            </button>
-          </div>
+            {!summary || summary.recoveryOpportunities.length === 0 ? (
+              <ReEmptyState
+                icon={<Brain className="w-5 h-5" />}
+                title="All leads healthy or converted"
+                description="Add active CRM inquiries or available units to trigger automated Pipo budget-to-unit matching."
+              />
+            ) : (
+              <div className="space-y-3">
+                {summary.recoveryOpportunities.map((opp) => (
+                  <div key={opp.leadId} className={`${RE_CARD} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">{opp.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                          AI Score {opp.score}/100
+                        </span>
+                        {opp.slaStatus !== 'healthy' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
+                            <ShieldAlert className="w-3 h-3" /> SLA {opp.slaStatus}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">{opp.stage}</span>
+                      </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {RECOVERY_LEADS.map((item, idx) => (
-              <div
-                key={idx}
-                className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-xs space-y-3"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">{item.name}</h3>
-                    <div className="text-xs text-slate-500">{item.phone}</div>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                    Stalled {item.stalledDays} days
-                  </span>
-                </div>
+                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{opp.opportunity}</p>
 
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 text-xs space-y-1.5">
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">Previous Preference:</span>
-                    <strong className="text-slate-700 dark:text-slate-300">{item.lastInterest}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">AI Matching Trigger:</span>
-                    <strong className="text-blue-600 dark:text-blue-400">{item.opportunity}</strong>
-                  </div>
-                </div>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {opp.lastInterest}
+                        {opp.matchedUnit && (
+                          <span>
+                            {' · '}Value: <strong>{formatCompactMoney(opp.matchedUnit.totalAgreementValue, opp.matchedUnit.currency)}</strong>
+                          </span>
+                        )}
+                      </p>
+                    </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <span className="text-slate-500 text-[11px] truncate max-w-[200px]">
-                    {item.suggestedAction}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => alert(`Nudge sent to ${item.name}!`)}
-                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs cursor-pointer"
-                  >
-                    Send Nudge
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      disabled={nudgingLeadId === opp.leadId}
+                      onClick={() => handleSendNudge(opp.leadId, opp.name, opp.suggestedAction)}
+                      className={`${RE_BTN_PRIMARY} shrink-0`}
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {nudgingLeadId === opp.leadId ? 'Sending...' : 'Send Recovery Nudge'}
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        </div>
-      )}
 
-      {activeTab === 'objections' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-4">
-            {OBJECTIONS.map((obj, idx) => (
-              <div
-                key={idx}
-                className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-xs space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
-                    {obj.context}
-                  </span>
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Tested Closing Script</span>
-                  </span>
-                </div>
-
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                  Buyer Objection: {obj.objection}
+          {/* Right Column: Dynamic Pricing Benchmarks & Objection Library */}
+          <div className="space-y-5">
+            <div className={`${RE_CARD} p-5 space-y-4`}>
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Live Absorption &amp; Price Guidance
                 </h3>
-
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                  <strong className="text-blue-600 dark:text-blue-400 block mb-1">
-                    Pipo AI Recommended Counter:
-                  </strong>
-                  {obj.aiCounter}
-                </div>
               </div>
-            ))}
+
+              {(summary?.priceBenchmarks || []).length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-zinc-400">No project inventory loaded yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {summary?.priceBenchmarks.map((pb) => (
+                    <div
+                      key={pb.projectName}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">{pb.projectName}</span>
+                        <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                          {pb.absorptionPct}% Absorbed
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                        {pb.recommendation}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className={`${RE_CARD} p-5 space-y-3`}>
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Executive Objection Counters
+                </h3>
+              </div>
+
+              <div className="space-y-2.5">
+                {OBJECTION_COUNTERS.map((obj) => (
+                  <div
+                    key={obj.title}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-zinc-100">{obj.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCounter(obj.script, obj.title)}
+                        className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 hover:underline cursor-pointer shrink-0"
+                      >
+                        <Copy className="w-3 h-3" /> Copy
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">{obj.script}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
+
+      <ReToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
-};
+}
