@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, LayoutGroup } from 'framer-motion';
 import {
   Package,
   Search,
@@ -2884,82 +2885,98 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           </div>
         </div>
 
-        {/* Category Navigation Bar (Direct Horizontal Text Buttons with Green Active/Hover & Inline + Add Button) */}
-        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-2 pb-1 border-t border-slate-100 dark:border-slate-800/80 -mx-1 px-1">
-          {/* All Categories Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedSubCategory('all');
-              playInventorySound('toggle', isSoundEnabled);
-            }}
-            className={`whitespace-nowrap px-1 py-1 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-              selectedSubCategory === 'all'
-                ? 'text-[#008069] dark:text-emerald-400 font-extrabold border-b-2 border-[#008069] dark:border-emerald-400'
-                : 'text-slate-600 dark:text-slate-400 font-semibold hover:text-[#008069] dark:hover:text-emerald-400'
-            }`}
-          >
-            <span>All Categories</span>
-            <span className="text-[10px] opacity-75 font-mono">
-              ({selectedCategory === 'all'
-                ? products.length
-                : selectedCategory === 'Retail'
-                ? computedStats.retailCount
-                : computedStats.supplyCount})
-            </span>
-          </button>
-
-          {/* Each Department Category */}
-          {availableSubCategories.map((cat) => {
-            const count = subCategoryCounts[cat] || 0;
-            const isSelected = selectedSubCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setSelectedSubCategory(cat);
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                className={`whitespace-nowrap px-1 py-1 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  isSelected
-                    ? 'text-[#008069] dark:text-emerald-400 font-extrabold border-b-2 border-[#008069] dark:border-emerald-400'
-                    : 'text-slate-600 dark:text-slate-400 font-semibold hover:text-[#008069] dark:hover:text-emerald-400'
-                }`}
-                title={`Filter by ${cat} (${count} items)`}
-              >
-                <span>{cat}</span>
-                <span className="text-[10px] opacity-75 font-mono">({count})</span>
-              </button>
-            );
-          })}
-
-          {/* + Add Button Placed Directly Inside the List of Categories */}
-          <button
-            type="button"
-            onClick={() => handleOpenAddCategoryModal()}
-            className="whitespace-nowrap px-2 py-1 text-xs font-bold text-[#008069] dark:text-emerald-400 hover:text-[#00705c] dark:hover:text-emerald-300 transition-colors cursor-pointer flex items-center gap-1 hover:underline shrink-0"
-            title="Add New Category and assign salon products"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add</span>
-          </button>
-
-          {/* Quick Clear Reset if a specific category is active */}
-          {selectedSubCategory !== 'all' && (
+        {/* Category Navigation Bar (Direct Horizontal Text Buttons with Smooth Moving Dash & Inline + Add Button) */}
+        <LayoutGroup id="salonInventoryCategoryTabs">
+          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-2 pb-1 border-t border-slate-100 dark:border-slate-800/80 -mx-1 px-1">
+            {/* All Categories Button */}
             <button
               type="button"
               onClick={() => {
                 setSelectedSubCategory('all');
                 playInventorySound('toggle', isSoundEnabled);
               }}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer ml-auto shrink-0"
-              title="Clear Category Filter (Show All)"
+              className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                selectedSubCategory === 'all'
+                  ? 'text-[#008069] dark:text-emerald-400 font-bold'
+                  : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <span>All Categories</span>
+              <span className="text-[10px] opacity-75 font-mono">
+                ({selectedCategory === 'all'
+                  ? products.length
+                  : selectedCategory === 'Retail'
+                  ? computedStats.retailCount
+                  : computedStats.supplyCount})
+              </span>
+              {selectedSubCategory === 'all' && (
+                <motion.div
+                  layoutId="categoryActiveDash"
+                  className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
+                  transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                />
+              )}
             </button>
-          )}
-        </div>
+
+            {/* Each Department Category */}
+            {availableSubCategories.map((cat) => {
+              const count = subCategoryCounts[cat] || 0;
+              const isSelected = selectedSubCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubCategory(cat);
+                    playInventorySound('toggle', isSoundEnabled);
+                  }}
+                  className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'text-[#008069] dark:text-emerald-400 font-bold'
+                      : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
+                  }`}
+                  title={`Filter by ${cat} (${count} items)`}
+                >
+                  <span>{cat}</span>
+                  <span className="text-[10px] opacity-75 font-mono">({count})</span>
+                  {isSelected && (
+                    <motion.div
+                      layoutId="categoryActiveDash"
+                      className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
+                      transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            {/* + Add Button Placed Directly Inside the List of Categories */}
+            <button
+              type="button"
+              onClick={() => handleOpenAddCategoryModal()}
+              className="whitespace-nowrap px-2 py-1 text-xs font-bold text-[#008069] dark:text-emerald-400 hover:text-[#00705c] dark:hover:text-emerald-300 transition-colors cursor-pointer flex items-center gap-1 hover:underline shrink-0"
+              title="Add New Category and assign salon products"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+
+            {/* Quick Clear Reset if a specific category is active */}
+            {selectedSubCategory !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSubCategory('all');
+                  playInventorySound('toggle', isSoundEnabled);
+                }}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer ml-auto shrink-0"
+                title="Clear Category Filter (Show All)"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </LayoutGroup>
 
         {/* Collapsible Secondary Filters Strip (2-col Compact on Mobile, 4-col on Desktop) */}
         {isFilterBarOpen && (
