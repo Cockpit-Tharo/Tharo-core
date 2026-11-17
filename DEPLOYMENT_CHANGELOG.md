@@ -1856,6 +1856,26 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 84. Next.js Security Patch Upgrade (`16.4.2` -> `16.4.6`) & Next Config Contract
+* **Who**: Ronak & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Upgraded Next.js and ESLint Suite (`web/package.json`, `web/package-lock.json`):**
+    * Upgraded `next` from `16.4.2` to `16.4.6` and `eslint-config-next` from `16.4.2` to `16.4.6` directly in the `web` workspace to patch published registry security advisories.
+  * **Configured Agent Security Upgrade Contract (`web/next.config.ts`):**
+    * Added `experimental: { agentUpgrade: "security" }` in `next.config.ts`.
+  * **Verification & Telemetry:**
+    * Validated `next --version` returning `Next.js v16.4.6`.
+    * Passed full TypeScript validation (`npx tsc --noEmit`) across `web` and `kernel-os`.
+    * Passed production Turbopack compilation (`npm run build`).
+    * Reported agent upgrade telemetry via Next.js internal upgrade reporting contract.
+* **Why it was added**:
+  * Next.js dev server halted with a required security upgrade advisory targeting known vulnerabilities in `16.4.2`.
+* **Decision Rationale**:
+  * Executed same-major patch upgrade directly in the `web` workspace without intermediate major breaks, ensuring complete API and Turbopack compatibility with existing React 19.3.0 and Framer Motion 14.14.0 components.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
