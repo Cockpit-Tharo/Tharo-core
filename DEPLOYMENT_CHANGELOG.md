@@ -2165,6 +2165,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 83. Salon Schedule Holiday Cross-Line Refinement & Dedicated Shaded Holiday Surfaces
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Removed "Closed" Button/Text From All Cross-Hatch Cells**:
+    * Eliminated redundant, superimposed "Closed" badges and text labels across Month View cells, Week View columns, and Day View hourly grid slots.
+    * Diagonal cross lines now serve as the sole, uncluttered visual signifier of salon unavailability for weekly off-days (e.g. recurring Mondays).
+  * **Dedicated Shaded Holiday Cards for Specific Events**:
+    * Replaced cramped, truncated 85px header spans (`Guru Nanak Jaya...`) with full-width, dedicated shaded cards (`bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 shadow-2xs`) located directly in the cell body.
+    * High-opacity (95%) background prevents underlying diagonal hatch lines from intersecting or colliding with text, ensuring full, prominent legibility for events like Guru Nanak Jayanti, Christmas Day, and New Year Day.
+  * **Refined Diagonal Cross-Line Stroke & Palette (`getHolidayHatchStyle`)**:
+    * Softened hatch stroke width from 2.5px to 1.2px and adjusted repeat spacing to 11px.
+    * Updated light mode lines from harsh 55% black (`rgba(15, 23, 42, 0.55)`) to subtle slate-400 (`rgba(148, 163, 184, 0.35)`) over an 80% soft neutral base (`rgba(248, 250, 252, 0.80)`), preventing contrast clashes with dates, numbers, and surrounding borders.
+    * Updated dark mode lines to clean 12% white (`rgba(255, 255, 255, 0.12)`) over a 70% slate-900 base.
+  * **Full Verification**:
+    * TypeScript check (`tsc --noEmit`) passes with 0 errors.
+    * Next.js production build succeeds with all static and dynamic pages generated.
+* **Why it was added**:
+  * User requested removing the centered "Closed" button from cross-line cells and properly displaying specific holiday names with an elegant, soft shaded container without cross-line text collision.
+* **Decision Rationale**:
+  * Following `.agents/rules/ui-rules.md`, status pills and tags were eliminated. Shaded solid cards protect typographic clarity against background hatching while maintaining clean, uncluttered visual rhythm across desktop and mobile views.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
