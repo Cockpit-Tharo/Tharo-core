@@ -1876,6 +1876,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 85. Automation Studio Hardening, Live Suggestions Hub & Always-On Cross-Page Next-Step Popup
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Automation Studio Diagnostics, Recovery & Inactivity Sweep (`kernel-os/src/core/automation/`, `dispatchEngine.ts`, `web/src/components/automation/`):**
+    * Separated canvas node dragging (`> 4px` pointer movement) from inspector opening (`<= 4px` clean click), expanded `STARTER_TEMPLATES` to `12` categorized flows with `trigger_inactive` win-back sweep (`sweepInactiveCustomerWorkflows`), and exposed full node configuration options (`NodeInspectorPanel.tsx`).
+    * Added pre-flight static graph validators (`workflowValidator.ts`, `AutomationValidator.ts`), `durationMs` / `errorDetail` / `variablesSnapshot` step telemetry (`WorkflowRun.ts`), `POST /api/workflows/runs/:runId/cancel` and `retry`, `GET /api/workflows/health`, `?status&since` run filters, multi-trigger & `wait_reply` simulation, and visual trace/error rings on canvas nodes.
+    * Hardened `webhook_http` against SSRF and DNS rebinding (`isPrivateIpAddress`, `assertSafeWebhookDns`, IPv4/IPv6/mapped/decimal/hex/CGNAT checks, `maxRedirects: 0`, `256 KB` payload/response cap, `0-2` bounded retries with backoff, and `saveResponseAs` variable extraction).
+  * **Live Suggestions Hub & Always-On Cross-Page Next-Step Popup (`web/src/components/suggestions/`, `customerRouter.ts`, `page.tsx`, cross-view milestone emitters):**
+    * Added `GET /api/customers/summary` and replaced static hardcoded metrics in `SuggestionsView.tsx` with `useSuggestionsEngine.ts` (true tenant counts, 5-point **Workspace Readiness** strip, live workflow health cards, vertical-adaptive Before -> During -> After playbooks, coverage gap prompts, and Obsidian `#121216`/`#1C1C22` + Adaptive Daylight styling under macOS Tahoe and Apple HIG guidelines).
+    * Added `NextStepPopup.tsx` (`NextStepPopup.module.css`) as an always-on Optical Liquid Glass floating guide across pages (synchronized via `:global(.dark)`, stationary `×` dismiss, automatic post-action surfacing toggle, mobile dock/Pipo clearance, and Studio drawer non-overlap yield).
+    * Connected bidirectional deep links (`StudioCommandPayload` queued via `consumePendingStudioCommand`), a quiet 1-line **Next Step** strip in `AutomationView.tsx`, and closed-loop milestone emitters (`emitWorkspaceAction`) across `AutomationView`, `WorkflowSimulatorModal`, `WorkflowRunLogsDrawer`, `ContactsView`, `TemplatesView`, `BroadcastView`, and `ChatsView`.
+* **Why it was added**:
+  * To eliminate workflow setup confusion by surfacing live, context-aware before/during/after next steps across every screen, ensure workflows fail visibly with 1-click inspection and recovery, and close SSRF/redirect gaps in HTTP webhook execution.
+* **Decision Rationale**:
+  * Aggregating telemetry client-side with `60s` caching, lightweight `/api/customers/summary` and `/api/workflows/health` endpoints, and a queued `StudioCommandPayload` slot keeps UI guidance reactive without hammering rate limits or dropping cross-tab navigation commands, while keeping internal database routes isolated from arbitrary HTTP node calls.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

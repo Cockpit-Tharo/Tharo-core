@@ -324,6 +324,73 @@ router.get('/tags', async (req: Request, res: Response) => {
   }
 });
 
+// ── 1b2. GET /api/customers/summary : Real Totals for Workspace Telemetry ───
+router.get('/summary', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const baseQuery: Record<string, any> = {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true }
+    };
+    await applyAgentQueueScope(req, baseQuery);
+
+    const [facetResult] = await Customer.aggregate([
+      { $match: baseQuery },
+      {
+        $facet: {
+          total: [{ $count: 'count' }],
+          optedOut: [{ $match: { optOut: true } }, { $count: 'count' }],
+          tagged: [
+            { $match: { optOut: { $ne: true }, 'tags.0': { $exists: true } } },
+            { $count: 'count' }
+          ],
+          unlabeled: [
+            {
+              $match: {
+                optOut: { $ne: true },
+                $or: [{ tags: { $exists: false } }, { tags: { $size: 0 } }]
+              }
+            },
+            { $count: 'count' }
+          ],
+          awaiting: [
+            {
+              $match: {
+                optOut: { $ne: true },
+                $or: [{ slaBreached: true }, { chatStatus: 'awaiting_reply' }]
+              }
+            },
+            { $count: 'count' }
+          ],
+          slaBreached: [{ $match: { optOut: { $ne: true }, slaBreached: true } }, { $count: 'count' }]
+        }
+      }
+    ]);
+
+    const readCount = (arr: Array<{ count?: number }> | undefined) =>
+      Array.isArray(arr) && arr[0]?.count ? Number(arr[0].count) : 0;
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        total: readCount(facetResult?.total),
+        optedOut: readCount(facetResult?.optedOut),
+        tagged: readCount(facetResult?.tagged),
+        unlabeled: readCount(facetResult?.unlabeled),
+        awaiting: readCount(facetResult?.awaiting),
+        slaBreached: readCount(facetResult?.slaBreached)
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 1c. POST /api/customers/bulk-tags : Bulk Add / Remove Labels ──────────────
 router.post('/bulk-tags', async (req: Request, res: Response) => {
   if (req.user?.role === 'VIEWER') {

@@ -5,7 +5,10 @@ import Customer from '../messaging/Customer';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { redisLeakyBucketAcquire } from '../resilience/redisClient';
-import { resumeDelayedWorkflowStep } from '../automation/workflowEngine';
+import {
+  resumeDelayedWorkflowStep,
+  sweepInactiveCustomerWorkflows
+} from '../automation/workflowEngine';
 
 const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
 
@@ -207,13 +210,22 @@ export async function handleCronDispatch(req: Request, res: Response) {
       { $set: { chatStatus: 'expired' } }
     );
 
+    // ── STEP E: INACTIVITY WORKFLOW SWEEP ────────────────────────────────────
+    let inactiveWorkflowsTriggered = 0;
+    try {
+      inactiveWorkflowsTriggered = await sweepInactiveCustomerWorkflows();
+    } catch (inactErr: any) {
+      console.warn('[Cron Inactivity Workflow Error]', inactErr.message);
+    }
+
     return res.status(200).json({
       status: 'completed',
       timestamp: now.toISOString(),
       dispatchedCount: processedJobs.length,
       errorsCount: errors.length,
       recoveredLocksCount: recoveredLocks.modifiedCount,
-      slaBreachedCount: breachedCustomers.length
+      slaBreachedCount: breachedCustomers.length,
+      inactiveWorkflowsTriggered
     });
   } catch (globalErr: any) {
     console.error('[Queue Fatal Error]:', globalErr);

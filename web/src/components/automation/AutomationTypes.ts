@@ -66,6 +66,36 @@ export interface WorkflowNodeConfig {
   description?: string;
   eventName?: string;
   url?: string;
+  adId?: string;
+  caseSensitive?: boolean;
+  excludeKeywords?: string;
+  inactiveHours?: number;
+  cooldownDays?: number;
+  requiredTag?: string;
+  excludeTag?: string;
+  fallbackTemplateName?: string;
+  fallbackTemplateLanguage?: string;
+  temperature?: number;
+  maxTokens?: number;
+  knowledgeOverride?: string;
+  daysOfWeek?: number[];
+  saveReplyAs?: string;
+  leadStage?: string;
+  clearSlaBreach?: boolean;
+  customFieldKey?: string;
+  customFieldValue?: string;
+  assignedTo?: string;
+  botMuteMinutes?: number;
+  expireInHours?: number;
+  notifyViaWhatsApp?: boolean;
+  currency?: string;
+  contentName?: string;
+  method?: string;
+  headersJson?: string;
+  customBodyJson?: string;
+  saveResponseAs?: string;
+  retries?: number;
+  preventReentryWhileActive?: boolean;
   [key: string]: unknown;
 }
 
@@ -184,6 +214,9 @@ export interface WorkflowRunStep {
   nodeType: string;
   status: 'executed' | 'waiting' | 'scheduled' | 'skipped' | 'failed';
   detail?: string;
+  errorDetail?: string;
+  durationMs?: number;
+  variablesSnapshot?: Record<string, unknown>;
   timestamp: string;
 }
 
@@ -198,6 +231,7 @@ export interface WorkflowRunRecord {
   status: 'running' | 'waiting_reply' | 'scheduled_delay' | 'completed' | 'failed' | 'cancelled';
   currentNodeId?: string;
   resumeAt?: string;
+  variables?: Record<string, unknown>;
   steps: WorkflowRunStep[];
   errorMessage?: string;
   startedAt: string;
@@ -219,9 +253,17 @@ export interface PaletteNodeDef {
   defaultConfig: WorkflowNodeConfig;
 }
 
+export type StarterTemplateCategory =
+  | 'All'
+  | 'Acquisition'
+  | 'Appointments'
+  | 'Payments'
+  | 'CRM & Support';
+
 export interface StarterWorkflowTemplate {
   id: string;
   name: string;
+  category: Exclude<StarterTemplateCategory, 'All'>;
   description: string;
   triggerType: string;
   nodes: WorkflowNodeData[];
@@ -253,14 +295,22 @@ export const CATEGORY_SINGULAR: Record<NodeCategory, string> = {
 };
 
 export const PALETTE_NODES: PaletteNodeDef[] = [
-  // Triggers (6)
+  // Triggers (7)
   {
     type: 'trigger_ctwa',
     category: 'trigger',
     label: 'Meta Ad Lead Trigger',
     subtitle: 'Starts when a Click-to-WhatsApp ad opens chat',
     accentBg: 'bg-emerald-600',
-    defaultConfig: { campaign: 'All Campaigns' }
+    defaultConfig: { campaign: 'All Campaigns', adId: '' }
+  },
+  {
+    type: 'trigger_inactive',
+    category: 'trigger',
+    label: 'Inactivity Lead Recall',
+    subtitle: 'Wakes dormant leads after N hours of silence',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { inactiveHours: 24, cooldownDays: 7, requiredTag: '', excludeTag: 'won' }
   },
   {
     type: 'trigger_keyword',
@@ -578,7 +628,11 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
     case 'trigger_tag_added':
       return cfg.tagName ? `When labeled: ${cfg.tagName}` : 'Any newly applied label';
     case 'trigger_payment':
-      return 'On confirmed Razorpay payment';
+      return cfg.minAmount && Number(cfg.minAmount) > 0
+        ? `Payments >= INR ${cfg.minAmount}`
+        : 'On confirmed Razorpay payment';
+    case 'trigger_inactive':
+      return `After ${cfg.inactiveHours || 24}h of inactivity`;
     case 'trigger_manual':
       return 'Launchable from Contacts & Chats';
     case 'send_text':
@@ -613,7 +667,11 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
     case 'delay':
       return `Wait ${cfg.duration || 15} ${cfg.unit || 'minutes'}`;
     case 'wait_reply':
-      return cfg.timeoutMinutes ? `Timeout after ${cfg.timeoutMinutes} min` : 'Pause until next customer reply';
+      return cfg.saveReplyAs
+        ? `Save reply as "${cfg.saveReplyAs}"`
+        : cfg.timeoutMinutes
+        ? `Timeout after ${cfg.timeoutMinutes} min`
+        : 'Pause until next customer reply';
     case 'wait_till':
       return cfg.targetDateTime ? `Until ${new Date(cfg.targetDateTime).toLocaleString()}` : 'Set target date/time';
     case 'stop_flow':
@@ -622,19 +680,25 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return `${cfg.action === 'remove' ? 'Remove' : 'Add'} label: ${cfg.tagName || 'unconfigured'}`;
     case 'update_status':
     case 'update_stage':
-      return `Set chat status: ${cfg.chatStatus || 'resolved'}`;
+      return cfg.leadStage
+        ? `Stage: ${cfg.leadStage}${cfg.chatStatus ? ` · ${cfg.chatStatus}` : ''}`
+        : `Set chat status: ${cfg.chatStatus || 'resolved'}`;
     case 'assign_agent':
-      return cfg.chatQueue ? `Assign to queue: ${cfg.chatQueue}` : 'Select target team queue';
+      return cfg.chatQueue
+        ? `Assign: ${cfg.chatQueue}${cfg.botMuteMinutes ? ` (mute ${cfg.botMuteMinutes}m)` : ''}`
+        : cfg.assignedTo
+        ? 'Assign to staff member'
+        : 'Select target team queue';
     case 'internal_note':
       return cfg.note || 'Internal team timeline alert';
     case 'payment_razorpay':
     case 'payment_link':
-      return `INR ${cfg.amount || '1500'} — ${cfg.description || 'Deposit'}`;
+      return `INR ${cfg.amount || '1500'} · ${cfg.description || 'Deposit'}`;
     case 'capi_milestone':
     case 'capi_event':
-      return `Event: ${cfg.eventName || 'Lead'} (INR ${cfg.value || 0})`;
+      return `Event: ${cfg.eventName || 'Lead'} (${cfg.currency || 'INR'} ${cfg.value || 0})`;
     case 'webhook_http':
-      return cfg.url || 'Configure POST endpoint URL';
+      return cfg.url ? `${cfg.method || 'POST'} ${cfg.url}` : 'Configure HTTP webhook URL';
     default:
       return node.label;
   }
@@ -644,6 +708,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
   {
     id: 'starter_ctwa_concierge',
     name: 'Meta Ad Lead Concierge',
+    category: 'Acquisition',
     description: 'Greets Instagram/Facebook ad leads with interactive options, qualifies booking intent, and sends deposit payment links.',
     triggerType: 'ctwa_lead',
     nodes: [
@@ -700,6 +765,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
   {
     id: 'starter_after_hours',
     name: 'After-Hours Triage & Callback',
+    category: 'CRM & Support',
     description: 'Checks live clinic/office hours, routes daytime inquiries to AI receptionist, and queues overnight leads cleanly.',
     triggerType: 'first_message',
     nodes: [
@@ -759,6 +825,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
   {
     id: 'starter_keyword_router',
     name: 'Keyword Intent & Queue Router',
+    category: 'CRM & Support',
     description: 'Inspects inbound phrases for pricing or booking intent, sends tailored responses, and assigns the right desk queue.',
     triggerType: 'keyword_match',
     nodes: [
@@ -829,6 +896,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
   {
     id: 'starter_payment_capi',
     name: 'Payment Receipt & Meta CAPI Feedback',
+    category: 'Payments',
     description: 'Confirms confirmed Razorpay payments cleanly, tags VIP status, resolves the ticket, and trains Meta Ads CAPI.',
     triggerType: 'payment_received',
     nodes: [
@@ -854,7 +922,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
         category: 'crm',
         label: 'Sync Meta CAPI Event',
         position: { x: 680, y: 180 },
-        config: { eventName: 'Purchase', value: 1500 }
+        config: { eventName: 'Purchase', value: 1500, currency: 'INR' }
       },
       {
         id: 'n_status',
@@ -862,13 +930,428 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
         category: 'crm',
         label: 'Mark Conversation Resolved',
         position: { x: 980, y: 180 },
-        config: { chatStatus: 'resolved' }
+        config: { chatStatus: 'resolved', leadStage: 'won' }
       }
     ],
     edges: [
       { id: 'e_p1', source: 'n_paytrig', target: 'n_tag_vip', sourceHandle: 'default' },
       { id: 'e_p2', source: 'n_tag_vip', target: 'n_capi', sourceHandle: 'default' },
       { id: 'e_p3', source: 'n_capi', target: 'n_status', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_post_visit_review',
+    name: 'Post-Visit Feedback & Google Review',
+    category: 'Appointments',
+    description: 'Waits 2 hours after a visit-completed label, checks satisfaction via quick buttons, and either sends a Google Review link or alerts manager.',
+    triggerType: 'tag_added',
+    nodes: [
+      {
+        id: 'n_rv_tr',
+        type: 'trigger_tag_added',
+        category: 'trigger',
+        label: 'Visit Completed Label',
+        position: { x: 80, y: 180 },
+        config: { tagName: 'visit-completed' }
+      },
+      {
+        id: 'n_rv_dl',
+        type: 'time_delay',
+        category: 'logic',
+        label: 'Wait 2 Hours',
+        position: { x: 380, y: 180 },
+        config: { duration: 2, unit: 'hours' }
+      },
+      {
+        id: 'n_rv_btn',
+        type: 'send_interactive',
+        category: 'messaging',
+        label: 'Ask Experience Rating',
+        position: { x: 680, y: 180 },
+        config: {
+          bodyText: 'Hi {{first_name}}, thank you for visiting us today. How was your overall experience?',
+          footerText: 'Tap one button below',
+          buttons: [
+            { id: 'btn_0', title: 'Great Experience' },
+            { id: 'btn_1', title: 'Needs Improvement' }
+          ]
+        }
+      },
+      {
+        id: 'n_rv_good',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Google Review Link',
+        position: { x: 1020, y: 80 },
+        config: {
+          message: 'Thank you so much, {{first_name}}. Would you mind sharing a quick review on Google? It helps our clinic tremendously.'
+        }
+      },
+      {
+        id: 'n_rv_esc',
+        type: 'assign_agent',
+        category: 'crm',
+        label: 'Escalate to Care Manager',
+        position: { x: 1020, y: 280 },
+        config: { chatQueue: 'care_escalation', botMuteMinutes: 60 }
+      }
+    ],
+    edges: [
+      { id: 'e_rv1', source: 'n_rv_tr', target: 'n_rv_dl', sourceHandle: 'default' },
+      { id: 'e_rv2', source: 'n_rv_dl', target: 'n_rv_btn', sourceHandle: 'default' },
+      { id: 'e_rv3', source: 'n_rv_btn', target: 'n_rv_good', sourceHandle: 'btn_0', label: 'Great Experience' },
+      { id: 'e_rv4', source: 'n_rv_btn', target: 'n_rv_esc', sourceHandle: 'btn_1', label: 'Needs Improvement' }
+    ]
+  },
+  {
+    id: 'starter_salon_booking_intake',
+    name: 'Salon Stylist & Slot Intake',
+    category: 'Appointments',
+    description: 'Guides salon inquiries through services, captures preferred day/time directly into customer profile fields, and assigns reception.',
+    triggerType: 'keyword_match',
+    nodes: [
+      {
+        id: 'n_sl_tr',
+        type: 'trigger_keyword',
+        category: 'trigger',
+        label: 'Hair & Beauty Inquiry',
+        position: { x: 80, y: 180 },
+        config: { keywords: 'haircut, facial, balayage, keratin, manicure, pedicure', matchMode: 'contains' }
+      },
+      {
+        id: 'n_sl_ask',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Ask Preferred Time Slot',
+        position: { x: 380, y: 180 },
+        config: {
+          message: 'Hi {{first_name}}, we would love to host you. Reply with your preferred day and time window (for example: Saturday 4 PM).'
+        }
+      },
+      {
+        id: 'n_sl_wait',
+        type: 'wait_reply',
+        category: 'logic',
+        label: 'Capture Preferred Slot',
+        position: { x: 680, y: 180 },
+        config: { timeoutMinutes: 120, saveReplyAs: 'preferred_slot' }
+      },
+      {
+        id: 'n_sl_crm',
+        type: 'update_status',
+        category: 'crm',
+        label: 'Set Booking Requested',
+        position: { x: 1000, y: 100 },
+        config: { chatStatus: 'awaiting_reply', leadStage: 'consultation_booked' }
+      },
+      {
+        id: 'n_sl_nudge',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Gentle Follow-Up',
+        position: { x: 1000, y: 260 },
+        config: {
+          message: 'Hi {{first_name}}, let us know whenever you are ready to reserve your salon chair.'
+        }
+      }
+    ],
+    edges: [
+      { id: 'e_sl1', source: 'n_sl_tr', target: 'n_sl_ask', sourceHandle: 'default' },
+      { id: 'e_sl2', source: 'n_sl_ask', target: 'n_sl_wait', sourceHandle: 'default' },
+      { id: 'e_sl3', source: 'n_sl_wait', target: 'n_sl_crm', sourceHandle: 'replied', label: 'Replied' },
+      { id: 'e_sl4', source: 'n_sl_wait', target: 'n_sl_nudge', sourceHandle: 'timeout', label: 'Timeout' }
+    ]
+  },
+  {
+    id: 'starter_re_site_visit',
+    name: 'Real Estate Brochure & Site Visit',
+    category: 'Acquisition',
+    description: 'Sends project PDF brochure to property leads, qualifies budget/unit preference, notifies external CRM webhook, and routes sales desk.',
+    triggerType: 'ctwa_lead',
+    nodes: [
+      {
+        id: 'n_re_tr',
+        type: 'trigger_ctwa',
+        category: 'trigger',
+        label: 'Property Campaign Lead',
+        position: { x: 80, y: 180 },
+        config: { campaign: 'All Campaigns' }
+      },
+      {
+        id: 'n_re_pdf',
+        type: 'send_media',
+        category: 'messaging',
+        label: 'Send Project Brochure',
+        position: { x: 380, y: 180 },
+        config: {
+          mediaType: 'document',
+          mediaUrl: 'https://cdn.example.com/project-brochure.pdf',
+          caption: 'Hi {{first_name}}, attached is the floor plan and pricing brochure. What budget range are you evaluating?'
+        }
+      },
+      {
+        id: 'n_re_wait',
+        type: 'wait_reply',
+        category: 'logic',
+        label: 'Capture Budget Range',
+        position: { x: 680, y: 180 },
+        config: { timeoutMinutes: 240, saveReplyAs: 'budget_range' }
+      },
+      {
+        id: 'n_re_hook',
+        type: 'webhook_http',
+        category: 'crm',
+        label: 'Push Qualified Lead to CRM',
+        position: { x: 980, y: 180 },
+        config: { method: 'POST', url: 'https://hooks.example.com/property-leads' }
+      }
+    ],
+    edges: [
+      { id: 'e_re1', source: 'n_re_tr', target: 'n_re_pdf', sourceHandle: 'default' },
+      { id: 'e_re2', source: 'n_re_pdf', target: 'n_re_wait', sourceHandle: 'default' },
+      { id: 'e_re3', source: 'n_re_wait', target: 'n_re_hook', sourceHandle: 'replied', label: 'Replied' }
+    ]
+  },
+  {
+    id: 'starter_inactive_winback',
+    name: '24-Hour Inactive Lead Win-Back',
+    category: 'Acquisition',
+    description: 'Automatically re-engages silent leads after 24 hours, checking session window and sending an approved template if closed.',
+    triggerType: 'inactive',
+    nodes: [
+      {
+        id: 'n_wb_tr',
+        type: 'trigger_inactive',
+        category: 'trigger',
+        label: '24h Inactivity Recall',
+        position: { x: 80, y: 180 },
+        config: { inactiveHours: 24, cooldownDays: 7, excludeTag: 'won' }
+      },
+      {
+        id: 'n_wb_cond',
+        type: 'condition',
+        category: 'logic',
+        label: 'Check 24h Session Open',
+        position: { x: 380, y: 180 },
+        config: { conditionRule: 'window_24h' }
+      },
+      {
+        id: 'n_wb_txt',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Quick Check-In',
+        position: { x: 720, y: 80 },
+        config: { message: 'Hi {{first_name}}, checking in to see if you had any questions about our slots this week.' }
+      },
+      {
+        id: 'n_wb_tpl',
+        type: 'send_template',
+        category: 'messaging',
+        label: 'Send Approved Template',
+        position: { x: 720, y: 280 },
+        config: { templateName: '', language: 'en', templateParams: ['{{name}}'] }
+      }
+    ],
+    edges: [
+      { id: 'e_wb1', source: 'n_wb_tr', target: 'n_wb_cond', sourceHandle: 'default' },
+      { id: 'e_wb2', source: 'n_wb_cond', target: 'n_wb_txt', sourceHandle: 'true', label: 'True' },
+      { id: 'e_wb3', source: 'n_wb_cond', target: 'n_wb_tpl', sourceHandle: 'false', label: 'False' }
+    ]
+  },
+  {
+    id: 'starter_deposit_recovery',
+    name: 'Pending Deposit Payment Recovery',
+    category: 'Payments',
+    description: 'Waits 6 hours after payment-pending tag is added, checks payment status, and sends a fresh Razorpay deposit link if unpaid.',
+    triggerType: 'tag_added',
+    nodes: [
+      {
+        id: 'n_dp_tr',
+        type: 'trigger_tag_added',
+        category: 'trigger',
+        label: 'Payment Pending Label',
+        position: { x: 80, y: 180 },
+        config: { tagName: 'payment-pending' }
+      },
+      {
+        id: 'n_dp_dl',
+        type: 'time_delay',
+        category: 'logic',
+        label: 'Wait 6 Hours',
+        position: { x: 380, y: 180 },
+        config: { duration: 6, unit: 'hours' }
+      },
+      {
+        id: 'n_dp_cond',
+        type: 'condition',
+        category: 'logic',
+        label: 'Verify Payment Status',
+        position: { x: 680, y: 180 },
+        config: { conditionRule: 'advance_paid' }
+      },
+      {
+        id: 'n_dp_stop',
+        type: 'stop_flow',
+        category: 'logic',
+        label: 'Exit Already Paid',
+        position: { x: 1000, y: 80 },
+        config: {}
+      },
+      {
+        id: 'n_dp_pay',
+        type: 'payment_razorpay',
+        category: 'crm',
+        label: 'Resend Razorpay Link',
+        position: { x: 1000, y: 280 },
+        config: { amount: '1000', description: 'Priority Slot Reservation', expireInHours: 24, notifyViaWhatsApp: true }
+      }
+    ],
+    edges: [
+      { id: 'e_dp1', source: 'n_dp_tr', target: 'n_dp_dl', sourceHandle: 'default' },
+      { id: 'e_dp2', source: 'n_dp_dl', target: 'n_dp_cond', sourceHandle: 'default' },
+      { id: 'e_dp3', source: 'n_dp_cond', target: 'n_dp_stop', sourceHandle: 'true', label: 'True' },
+      { id: 'e_dp4', source: 'n_dp_cond', target: 'n_dp_pay', sourceHandle: 'false', label: 'False' }
+    ]
+  },
+  {
+    id: 'starter_vip_nurture',
+    name: 'VIP Offer Reply & CAPI Schedule',
+    category: 'Payments',
+    description: 'Uses AI receptionist to answer promotional replies, marks contact as VIP, and syncs a Schedule conversion to Meta Ads.',
+    triggerType: 'keyword_match',
+    nodes: [
+      {
+        id: 'n_vp_tr',
+        type: 'trigger_keyword',
+        category: 'trigger',
+        label: 'Offer Reply Keywords',
+        position: { x: 80, y: 180 },
+        config: { keywords: 'offer, discount, interested, voucher', matchMode: 'contains' }
+      },
+      {
+        id: 'n_vp_ai',
+        type: 'ai_response',
+        category: 'messaging',
+        label: 'AI Concierge Answer',
+        position: { x: 380, y: 180 },
+        config: {
+          systemPrompt: 'Explain our current consultation offer clearly and offer two convenient booking times.',
+          fallbackText: 'Thank you for your interest, {{first_name}}. A coordinator will send your offer details shortly.'
+        }
+      },
+      {
+        id: 'n_vp_tag',
+        type: 'add_tag',
+        category: 'crm',
+        label: 'Apply VIP Interested',
+        position: { x: 680, y: 180 },
+        config: { action: 'add', tagName: 'vip-interested' }
+      },
+      {
+        id: 'n_vp_capi',
+        type: 'capi_milestone',
+        category: 'crm',
+        label: 'Sync Meta Schedule',
+        position: { x: 980, y: 180 },
+        config: { eventName: 'Schedule', value: 1000, currency: 'INR' }
+      }
+    ],
+    edges: [
+      { id: 'e_vp1', source: 'n_vp_tr', target: 'n_vp_ai', sourceHandle: 'default' },
+      { id: 'e_vp2', source: 'n_vp_ai', target: 'n_vp_tag', sourceHandle: 'default' },
+      { id: 'e_vp3', source: 'n_vp_tag', target: 'n_vp_capi', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_human_escalation',
+    name: 'Urgent Escalation & CoEx Handoff',
+    category: 'CRM & Support',
+    description: 'Detects urgent support phrases, pauses automated AI replies for 60 minutes, logs an internal staff alert, and routes priority queue.',
+    triggerType: 'keyword_match',
+    nodes: [
+      {
+        id: 'n_es_tr',
+        type: 'trigger_keyword',
+        category: 'trigger',
+        label: 'Urgent Support Phrase',
+        position: { x: 80, y: 180 },
+        config: { keywords: 'urgent, manager, complaint, billing issue, refund', matchMode: 'contains' }
+      },
+      {
+        id: 'n_es_assign',
+        type: 'assign_agent',
+        category: 'crm',
+        label: 'Route Triage & Mute Bot',
+        position: { x: 380, y: 180 },
+        config: { chatQueue: 'triage_desk', botMuteMinutes: 60 }
+      },
+      {
+        id: 'n_es_note',
+        type: 'internal_note',
+        category: 'crm',
+        label: 'Log Urgent Escalation Note',
+        position: { x: 680, y: 180 },
+        config: { note: 'Priority escalation triggered by customer keyword. Bot paused for 60m.' }
+      },
+      {
+        id: 'n_es_ack',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Reassure Customer',
+        position: { x: 980, y: 180 },
+        config: { message: 'Hi {{first_name}}, we have prioritized your conversation for a senior team member who will reply shortly.' }
+      }
+    ],
+    edges: [
+      { id: 'e_es1', source: 'n_es_tr', target: 'n_es_assign', sourceHandle: 'default' },
+      { id: 'e_es2', source: 'n_es_assign', target: 'n_es_note', sourceHandle: 'default' },
+      { id: 'e_es3', source: 'n_es_note', target: 'n_es_ack', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_two_stage_qualifier',
+    name: 'Multi-Step Intake Qualification',
+    category: 'Acquisition',
+    description: 'Asks city and service requirement sequentially via Wait for Reply, saves custom fields on the contact, and updates pipeline stage.',
+    triggerType: 'first_message',
+    nodes: [
+      {
+        id: 'n_qs_tr',
+        type: 'trigger_message',
+        category: 'trigger',
+        label: 'First Inbound Contact',
+        position: { x: 80, y: 180 },
+        config: { onlyFirstMessage: true }
+      },
+      {
+        id: 'n_qs_q1',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Ask Location / Branch',
+        position: { x: 380, y: 180 },
+        config: { message: 'Welcome {{first_name}}. Which city or neighborhood branch works best for you?' }
+      },
+      {
+        id: 'n_qs_w1',
+        type: 'wait_reply',
+        category: 'logic',
+        label: 'Save Preferred Location',
+        position: { x: 680, y: 180 },
+        config: { timeoutMinutes: 180, saveReplyAs: 'preferred_city' }
+      },
+      {
+        id: 'n_qs_up',
+        type: 'update_status',
+        category: 'crm',
+        label: 'Advance Stage to Qualified',
+        position: { x: 980, y: 180 },
+        config: { chatStatus: 'open', leadStage: 'qualified', clearSlaBreach: true }
+      }
+    ],
+    edges: [
+      { id: 'e_qs1', source: 'n_qs_tr', target: 'n_qs_q1', sourceHandle: 'default' },
+      { id: 'e_qs2', source: 'n_qs_q1', target: 'n_qs_w1', sourceHandle: 'default' },
+      { id: 'e_qs3', source: 'n_qs_w1', target: 'n_qs_up', sourceHandle: 'replied', label: 'Replied' }
     ]
   }
 ];

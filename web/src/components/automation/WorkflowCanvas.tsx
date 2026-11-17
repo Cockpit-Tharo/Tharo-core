@@ -19,7 +19,9 @@ import {
   Hand,
   Trash2,
   X,
-  Map as MapIcon
+  Map as MapIcon,
+  AlertCircle,
+  AlertTriangle
 } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 
@@ -35,7 +37,10 @@ interface WorkflowCanvasProps {
   selectedNodeIds: string[];
   selectedEdgeId: string | null;
   highlightedNodeId?: string | null;
+  diagnosticsByNode?: Record<string, { level: 'error' | 'warning'; message: string }>;
+  simTraceState?: { executedIds: string[]; failedId?: string | null };
   onSelectNodes: (ids: string[]) => void;
+  onInspectNode?: (nodeId: string | null) => void;
   onSelectEdge: (edgeId: string | null) => void;
   onMoveNodes: (positions: Record<string, { x: number; y: number }>, commitLabel?: string) => void;
   onDropPaletteNode: (paletteType: string, position: { x: number; y: number }) => void;
@@ -81,7 +86,10 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   selectedNodeIds,
   selectedEdgeId,
   highlightedNodeId,
+  diagnosticsByNode,
+  simTraceState,
   onSelectNodes,
+  onInspectNode,
   onSelectEdge,
   onMoveNodes,
   onDropPaletteNode,
@@ -107,6 +115,8 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
     startPanX: number;
     startPanY: number;
     anchorPositions: Record<string, { x: number; y: number }>;
+    clickedNodeId?: string;
+    wasShiftClick?: boolean;
     sourceNodeId?: string;
     sourceHandle?: string;
     sourceLabel?: string;
@@ -212,6 +222,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
     setMarqueeRect({ x1: canvasPt.x, y1: canvasPt.y, x2: canvasPt.x, y2: canvasPt.y });
     if (!e.shiftKey) {
       onSelectNodes([]);
+      onInspectNode?.(null);
     }
   };
 
@@ -246,7 +257,9 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
       startClientY: e.clientY,
       startPanX: pan.x,
       startPanY: pan.y,
-      anchorPositions: anchors
+      anchorPositions: anchors,
+      clickedNodeId: node.id,
+      wasShiftClick: e.shiftKey
     };
   };
 
@@ -332,9 +345,12 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
       dragSessionRef.current = null;
 
       if (session.type === 'nodes') {
-        const dx = (e.clientX - session.startClientX) / zoom;
-        const dy = (e.clientY - session.startClientY) / zoom;
-        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        const rawDx = e.clientX - session.startClientX;
+        const rawDy = e.clientY - session.startClientY;
+        const dist = Math.hypot(rawDx, rawDy);
+        const dx = rawDx / zoom;
+        const dy = rawDy / zoom;
+        if (dist > 4) {
           const snapped: Record<string, { x: number; y: number }> = {};
           for (const [id, anchor] of Object.entries(session.anchorPositions)) {
             snapped[id] = {
@@ -343,6 +359,8 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
             };
           }
           onMoveNodes(snapped, 'Move node');
+        } else if (!session.wasShiftClick && session.clickedNodeId && onInspectNode) {
+          onInspectNode(session.clickedNodeId);
         }
         setDragOffsets({});
       } else if (session.type === 'marquee') {
@@ -394,7 +412,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
-  }, [zoom, nodes, screenToCanvas, onMoveNodes, onSelectNodes, onConnectEdge]);
+  }, [zoom, nodes, screenToCanvas, onMoveNodes, onSelectNodes, onInspectNode, onConnectEdge]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('application/tharo-node-type')) return;
@@ -493,6 +511,9 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
             const end = getInputPortCoords(tgt);
             const { path, midX, midY } = buildBezierPath(start.x, start.y, end.x, end.y);
             const isSel = selectedEdgeId === edge.id;
+            const isTraced =
+              Boolean(simTraceState?.executedIds.includes(edge.source)) &&
+              Boolean(simTraceState?.executedIds.includes(edge.target));
 
             const edgeDisplayLabel =
               edge.label ||
@@ -517,8 +538,14 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                 <path
                   d={path}
                   fill="none"
-                  stroke={isSel ? 'var(--edge-stroke-selected)' : 'var(--edge-stroke)'}
-                  strokeWidth={isSel ? 2.5 : 1.75}
+                  stroke={
+                    isSel
+                      ? 'var(--edge-stroke-selected)'
+                      : isTraced
+                      ? '#0284c7'
+                      : 'var(--edge-stroke)'
+                  }
+                  strokeWidth={isSel || isTraced ? 2.5 : 1.75}
                   strokeLinecap="round"
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -589,6 +616,9 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
         {renderedNodes.map((node) => {
           const isSelected = selectedNodeIds.includes(node.id);
           const isSimHighlight = highlightedNodeId === node.id;
+          const isSimFailed = simTraceState?.failedId === node.id;
+          const isSimExecuted = Boolean(simTraceState?.executedIds.includes(node.id));
+          const diag = diagnosticsByNode?.[node.id];
           const isConnectTarget = hoverTargetNodeId === node.id;
           const outputs = getNodeOutputHandles(node);
           const def = getPaletteDef(node.type);
@@ -599,8 +629,14 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
               key={node.id}
               onPointerDown={(e) => handleNodePointerDown(e, node)}
               className={`group absolute rounded-2xl ${styles.workflowNode} ${
-                isSimHighlight
+                isSimFailed || diag?.level === 'error'
+                  ? 'ring-2 ring-rose-500'
+                  : isSimHighlight
                   ? styles.workflowNodeSimActive
+                  : isSimExecuted
+                  ? 'ring-1 ring-sky-500/80'
+                  : diag?.level === 'warning'
+                  ? 'ring-1 ring-amber-500/75'
                   : isSelected
                   ? styles.workflowNodeSelected
                   : ''
@@ -611,6 +647,23 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                 width: NODE_WIDTH
               }}
             >
+              {/* Inline Diagnostic Icon (no decorative pills) */}
+              {(diag || isSimFailed) && (
+                <div
+                  title={isSimFailed ? 'Failed during test trace' : diag?.message}
+                  className={`absolute -top-2 -left-2 w-5 h-5 rounded-full bg-white dark:bg-[#23232b] border flex items-center justify-center shadow-sm z-20 ${
+                    isSimFailed || diag?.level === 'error'
+                      ? 'border-rose-300 text-rose-600 dark:border-rose-500/50 dark:text-rose-400'
+                      : 'border-amber-300 text-amber-600 dark:border-amber-500/50 dark:text-amber-400'
+                  }`}
+                >
+                  {isSimFailed || diag?.level === 'error' ? (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertTriangle className="w-3 h-3" />
+                  )}
+                </div>
+              )}
               {/* Input Port (absent on triggers) */}
               {node.category !== 'trigger' && (
                 <div

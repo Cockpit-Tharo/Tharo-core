@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import {
   WorkflowDocument,
   StarterWorkflowTemplate,
+  StarterTemplateCategory,
   STARTER_TEMPLATES
 } from './AutomationTypes';
 import {
@@ -24,6 +25,8 @@ import styles from './AutomationStudio.module.css';
 interface WorkflowsLibraryDrawerProps {
   workflows: WorkflowDocument[];
   activeWorkflowId: string | null;
+  initialViewTab?: 'saved' | 'templates' | 'import';
+  initialTemplateId?: string | null;
   onSelectWorkflow: (wf: WorkflowDocument) => void;
   onCreateBlank: () => void;
   onCreateFromTemplate: (tpl: StarterWorkflowTemplate) => void;
@@ -39,6 +42,8 @@ const DRAWER_SPRING = { type: 'spring' as const, stiffness: 440, damping: 38, ma
 export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
   workflows,
   activeWorkflowId,
+  initialViewTab = 'saved',
+  initialTemplateId = null,
   onSelectWorkflow,
   onCreateBlank,
   onCreateFromTemplate,
@@ -49,8 +54,9 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
   onClose
 }) => {
   const [search, setSearch] = useState('');
-  const [viewTab, setViewTab] = useState<'saved' | 'templates' | 'import'>('saved');
+  const [viewTab, setViewTab] = useState<'saved' | 'templates' | 'import'>(initialViewTab);
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'paused'>('all');
+  const [templateCategory, setTemplateCategory] = useState<StarterTemplateCategory>('All');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
@@ -329,11 +335,45 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
       )}
 
       {viewTab === 'templates' && (
-        <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>
-          {STARTER_TEMPLATES.map((tpl) => (
+        <>
+          <div className="px-4 pb-3">
+            <div className={`grid grid-cols-5 p-0.5 rounded-xl gap-0.5 ${styles.segmentedTrack}`}>
+              {(
+                [
+                  { id: 'All', label: 'All' },
+                  { id: 'Acquisition', label: 'Leads' },
+                  { id: 'Appointments', label: 'Visits' },
+                  { id: 'Payments', label: 'Pay' },
+                  { id: 'CRM & Support', label: 'CRM' }
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setTemplateCategory(cat.id)}
+                  className={`py-1 text-[11px] font-medium rounded-[9px] text-center cursor-pointer transition ${
+                    templateCategory === cat.id
+                      ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
+                      : 'text-slate-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>
+            {STARTER_TEMPLATES.filter(
+              (tpl) => templateCategory === 'All' || tpl.category === templateCategory
+            ).map((tpl) => (
             <div
               key={tpl.id}
-              className="rounded-2xl p-3.5 bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] space-y-2"
+              className={`rounded-2xl p-3.5 bg-white/90 dark:bg-[#1c1c22]/90 border space-y-2 ${
+                initialTemplateId === tpl.id
+                  ? 'border-[#008069] dark:border-[#00a884]'
+                  : 'border-slate-200/70 dark:border-white/[0.08]'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -361,7 +401,8 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
               </button>
             </div>
           ))}
-        </div>
+          </div>
+        </>
       )}
 
       {viewTab === 'import' && (

@@ -2,8 +2,15 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig, AnimatePresence } from 'framer-motion';
-import { Tenant } from '@/types';
+import { TabType, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import {
+  consumePendingStudioCommand,
+  emitWorkspaceAction,
+  getActiveWorkflowNextStep,
+  StudioCommandPayload,
+  WorkflowHealthItem,
+} from '@/components/suggestions/useSuggestionsEngine';
 import {
   WorkflowDocument,
   WorkflowNodeData,
@@ -25,7 +32,8 @@ import { WorkflowCanvas } from './WorkflowCanvas';
 import { NodeInspectorPanel } from './NodeInspectorPanel';
 import { WorkflowsLibraryDrawer } from './WorkflowsLibraryDrawer';
 import { WorkflowRunLogsDrawer } from './WorkflowRunLogsDrawer';
-import { WorkflowSimulatorModal } from './WorkflowSimulatorModal';
+import { WorkflowSimulatorModal, SimulatorTraceState } from './WorkflowSimulatorModal';
+import { validateWorkflowClient } from './AutomationValidator';
 import {
   FolderOpen,
   Plus,
@@ -41,13 +49,16 @@ import {
   PanelLeftOpen,
   X,
   ClipboardCopy,
-  ClipboardPaste
+  ClipboardPaste,
+  AlertCircle,
+  AlertTriangle
 } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 
 interface AutomationViewProps {
   tenant: Tenant | null;
   isDarkMode?: boolean;
+  onNavigateTab?: (tab: TabType) => void;
 }
 
 interface HistorySnapshot {
@@ -146,8 +157,25 @@ function computeAutoLayout(
   return positions;
 }
 
-export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMode }) => {
+const EMPTY_NODES: WorkflowNodeData[] = [];
+const EMPTY_EDGES: WorkflowEdgeData[] = [];
+
+export const AutomationView: React.FC<AutomationViewProps> = ({
+  tenant,
+  isDarkMode,
+  onNavigateTab,
+}) => {
   const [workflows, setWorkflows] = useState<WorkflowDocument[]>([]);
+  const [workflowHealthMap, setWorkflowHealthMap] = useState<Record<string, WorkflowHealthItem>>({});
+  const [testedWorkflowMap, setTestedWorkflowMap] = useState<Record<string, boolean>>({});
+  const [libraryLaunchConfig, setLibraryLaunchConfig] = useState<{
+    tab: 'saved' | 'templates' | 'import';
+    templateId?: string | null;
+  }>({ tab: 'saved', templateId: null });
+  const [runLogsLaunchConfig, setRunLogsLaunchConfig] = useState<{
+    runId?: string | null;
+    statusFilter?: 'all' | 'completed' | 'waiting_reply' | 'scheduled_delay' | 'failed';
+  }>({ runId: null, statusFilter: 'all' });
   const [openTabIds, setOpenTabIds] = useState<string[]>([]);
   const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null);
   const [draftCache, setDraftCache] = useState<
@@ -165,6 +193,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
   >({});
 
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [highlightedNodeId, setHighlightedNodeId] = useState<string | null>(null);
   const [fitViewNonce, setFitViewNonce] = useState<number>(0);
@@ -176,6 +205,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
   const [paletteSearch, setPaletteSearch] = useState<string>('');
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
   const [rightOverlay, setRightOverlay] = useState<'none' | 'simulator' | 'runs'>('none');
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(false);
+  const [simTraceState, setSimTraceState] = useState<SimulatorTraceState>({
+    executedIds: [],
+    failedId: null
+  });
 
   // Undo / Redo per session
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
@@ -191,8 +225,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
   }, []);
 
   const activeDraft = activeWorkflowId ? draftCache[activeWorkflowId] : undefined;
-  const activeNodes = activeDraft?.nodes || [];
-  const activeEdges = activeDraft?.edges || [];
+  const activeNodes = activeDraft?.nodes ?? EMPTY_NODES;
+  const activeEdges = activeDraft?.edges ?? EMPTY_EDGES;
 
   const hydrateDraftFromDoc = useCallback((doc: WorkflowDocument) => {
     setDraftCache((prev) => ({
@@ -228,14 +262,70 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
     [hydrateDraftFromDoc]
   );
 
-  // Initial fetch
+  const refreshStudioHealth = useCallback(async () => {
+    try {
+      const hRes = await apiClient('/api/workflows/health');
+      const items: WorkflowHealthItem[] = Array.isArray(hRes.workflows) ? hRes.workflows : [];
+      const map: Record<string, WorkflowHealthItem> = {};
+      for (const item of items) {
+        map[item._id] = item;
+      }
+      setWorkflowHealthMap(map);
+    } catch {
+      // Safe silent fallback if health summary fails
+    }
+  }, []);
+
+  const applyStudioCommand = useCallback(
+    (cmd: StudioCommandPayload, workflowList: WorkflowDocument[]) => {
+      if (cmd.workflowId) {
+        const targetDoc = workflowList.find((w) => w._id === cmd.workflowId);
+        if (targetDoc) {
+          openWorkflowInTab(targetDoc);
+        }
+      }
+      if (cmd.command === 'open_simulator') {
+        setDiagnosticsOpen(false);
+        setInspectedNodeId(null);
+        setRightOverlay('simulator');
+      } else if (cmd.command === 'open_logs') {
+        setDiagnosticsOpen(false);
+        setInspectedNodeId(null);
+        setRunLogsLaunchConfig({
+          runId: cmd.runId || null,
+          statusFilter: cmd.runId ? 'failed' : 'all',
+        });
+        setRightOverlay('runs');
+      } else if (cmd.command === 'open_library') {
+        setLibraryLaunchConfig({
+          tab: cmd.templateId ? 'templates' : 'saved',
+          templateId: cmd.templateId || null,
+        });
+        setLibraryOpen(true);
+      } else if (cmd.command === 'open_node' && cmd.nodeId) {
+        setDiagnosticsOpen(false);
+        setRightOverlay('none');
+        setSelectedNodeIds([cmd.nodeId]);
+        setInspectedNodeId(cmd.nodeId);
+      } else if (cmd.command === 'open_workflow') {
+        setDiagnosticsOpen(false);
+        setRightOverlay('none');
+      }
+    },
+    [openWorkflowInTab]
+  );
+
+  // Initial fetch + consume any queued deep-link command from Suggestions
   useEffect(() => {
     let mounted = true;
     const init = async () => {
       setIsLoading(true);
       try {
-        const res = await apiClient('/api/workflows');
-        const list: WorkflowDocument[] = Array.isArray(res.workflows) ? res.workflows : [];
+        const [wfRes] = await Promise.all([
+          apiClient('/api/workflows'),
+          refreshStudioHealth(),
+        ]);
+        const list: WorkflowDocument[] = Array.isArray(wfRes.workflows) ? wfRes.workflows : [];
         if (!mounted) return;
         setWorkflows(list);
 
@@ -273,6 +363,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
           setActiveWorkflowId(initialTabs[0]);
           setTimeout(() => setFitViewNonce((n) => n + 1), 60);
         }
+
+        const pendingCmd = consumePendingStudioCommand();
+        if (pendingCmd) {
+          applyStudioCommand(pendingCmd, list);
+        }
       } catch (err: unknown) {
         if (mounted) showToast(getErrorMessage(err, 'Could not load workflows'));
       } finally {
@@ -283,7 +378,32 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
     return () => {
       mounted = false;
     };
-  }, [showToast]);
+  }, [showToast, refreshStudioHealth, applyStudioCommand]);
+
+  // Listen for live commands while Studio is already mounted
+  useEffect(() => {
+    const onStudioCommand = (evt: Event) => {
+      const customEvt = evt as CustomEvent<StudioCommandPayload>;
+      if (!customEvt.detail) return;
+      consumePendingStudioCommand();
+      applyStudioCommand(customEvt.detail, workflows);
+    };
+    window.addEventListener('tharo:automation_command', onStudioCommand);
+    return () => window.removeEventListener('tharo:automation_command', onStudioCommand);
+  }, [applyStudioCommand, workflows]);
+
+  // Broadcast whether Studio's right edge holds an active drawer/inspector so floating popup yields cleanly
+  useEffect(() => {
+    const occupied = rightOverlay !== 'none' || inspectedNodeId !== null;
+    window.dispatchEvent(
+      new CustomEvent('tharo:studio_right_panel', { detail: { occupied } })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('tharo:studio_right_panel', { detail: { occupied: false } })
+      );
+    };
+  }, [rightOverlay, inspectedNodeId]);
 
   const commitGraphEdit = useCallback(
     (
@@ -386,9 +506,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
       const res = isTempDraft
         ? await apiClient('/api/workflows', { method: 'POST', body: JSON.stringify(payload) })
         : await apiClient(`/api/workflows/${activeWorkflowId}`, {
-            method: 'PUT',
-            body: JSON.stringify(payload)
-          });
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
 
       const savedDoc: WorkflowDocument = res.workflow;
       if (isTempDraft) {
@@ -412,12 +532,18 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
         }));
       }
       showToast('Workflow saved');
+      void refreshStudioHealth();
+      emitWorkspaceAction('workflow_saved', {
+        workflowId: savedDoc._id,
+        targetName: savedDoc.name,
+        enabled: savedDoc.enabled,
+      });
     } catch (err: unknown) {
       showToast(getErrorMessage(err, 'Save failed'));
     } finally {
       setIsSaving(false);
     }
-  }, [activeWorkflowId, activeDraft, showToast]);
+  }, [activeWorkflowId, activeDraft, showToast, refreshStudioHealth]);
 
   const handleCreateBlank = async () => {
     const tempName = `Custom Workflow ${workflows.length + 1}`;
@@ -493,6 +619,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
       setWorkflows((prev) => [created, ...prev]);
       openWorkflowInTab(created);
       showToast(`Duplicated: ${created.name}`);
+      void refreshStudioHealth();
+      emitWorkspaceAction('workflow_duplicated', {
+        workflowId: created._id,
+        targetName: created.name,
+      });
     } catch (err: unknown) {
       showToast(getErrorMessage(err, 'Could not duplicate workflow'));
     }
@@ -520,6 +651,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
         }
       }
       showToast('Workflow deleted');
+      void refreshStudioHealth();
+      emitWorkspaceAction('workflow_deleted', { workflowId: wfId });
     } catch (err: unknown) {
       showToast(getErrorMessage(err, 'Delete failed'));
     }
@@ -564,17 +697,49 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
       : Boolean(activeDraft?.enabled);
     const nextEnabled = !currentEnabled;
 
+    if (nextEnabled && !targetWf && diagnostics.errors.length > 0) {
+      setDiagnosticsOpen(true);
+      showToast(diagnostics.errors[0].message);
+      return;
+    }
+
     try {
+      const updateBody: Record<string, unknown> = { enabled: nextEnabled };
+      if (!targetWf && activeDraft?.dirty) {
+        updateBody.name = activeDraft.name.trim() || 'Untitled Workflow';
+        updateBody.description = activeDraft.description;
+        updateBody.triggerType = inferTriggerType(activeDraft.nodes);
+        updateBody.nodes = serializeNodesForApi(activeDraft.nodes);
+        updateBody.edges = activeDraft.edges;
+      }
+
       const res = await apiClient(`/api/workflows/${id}`, {
         method: 'PUT',
-        body: JSON.stringify({ enabled: nextEnabled })
+        body: JSON.stringify(updateBody)
       });
       const updated: WorkflowDocument = res.workflow;
       setWorkflows((prev) => prev.map((w) => (w._id === id ? updated : w)));
       setDraftCache((prev) =>
-        prev[id] ? { ...prev, [id]: { ...prev[id], enabled: updated.enabled } } : prev
+        prev[id]
+          ? {
+            ...prev,
+            [id]: {
+              ...prev[id],
+              enabled: updated.enabled,
+              dirty: !targetWf && activeDraft?.dirty ? false : prev[id].dirty
+            }
+          }
+          : prev
       );
-      showToast(nextEnabled ? 'Workflow activated' : 'Workflow paused');
+      showToast(nextEnabled ? 'Workflow saved and activated' : 'Workflow paused');
+      void refreshStudioHealth();
+      if (nextEnabled) {
+        emitWorkspaceAction('workflow_activated', {
+          workflowId: updated._id,
+          targetName: updated.name,
+          enabled: true,
+        });
+      }
     } catch (err: unknown) {
       showToast(getErrorMessage(err, 'Status update failed'));
     }
@@ -612,7 +777,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
     if (typeof window !== 'undefined') {
       localStorage.setItem(WORKFLOW_CLIPBOARD_STORAGE_KEY, serialized);
     }
-    navigator.clipboard?.writeText(serialized).catch(() => {});
+    navigator.clipboard?.writeText(serialized).catch(() => { });
     showToast(`Copied ${copiedNodes.length} ${copiedNodes.length === 1 ? 'node' : 'nodes'}`);
   }, [activeDraft, selectedNodeIds, showToast]);
 
@@ -758,7 +923,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
         return;
       }
       if (e.key === 'Escape') {
-        if (selectedNodeIds.length > 0 || selectedEdgeId) {
+        if (inspectedNodeId) {
+          setInspectedNodeId(null);
+        } else if (selectedNodeIds.length > 0 || selectedEdgeId) {
           setSelectedNodeIds([]);
           setSelectedEdgeId(null);
         } else if (rightOverlay !== 'none') {
@@ -780,6 +947,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
     handleDeleteNodes,
     commitGraphEdit,
     selectedNodeIds,
+    inspectedNodeId,
     selectedEdgeId,
     activeDraft,
     rightOverlay,
@@ -837,17 +1005,35 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
     );
   }, [paletteSearch]);
 
-  const singleSelectedNode =
-    selectedNodeIds.length === 1
-      ? activeNodes.find((n) => n.id === selectedNodeIds[0]) || null
+  const diagnostics = validateWorkflowClient(activeNodes, activeEdges);
+
+  const inspectedNode = inspectedNodeId
+    ? activeNodes.find((n) => n.id === inspectedNodeId) || null
+    : null;
+
+  const activeWorkflowGuidance =
+    activeWorkflowId && activeDraft
+      ? getActiveWorkflowNextStep({
+        workflowId: activeWorkflowId,
+        enabled: activeDraft.enabled,
+        dirty: activeDraft.dirty,
+        errorCount: diagnostics.errors.length,
+        firstErrorNodeId: diagnostics.errors[0]?.nodeId,
+        firstErrorMessage: diagnostics.errors[0]?.message,
+        testedPassed: Boolean(testedWorkflowMap[activeWorkflowId]),
+        health: workflowHealthMap[activeWorkflowId],
+      })
       : null;
+
+  const activeRecentFailures = activeWorkflowId
+    ? (workflowHealthMap[activeWorkflowId]?.failedLast24h ?? 0)
+    : 0;
 
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${
-          isDarkMode ? styles.studioShellDark : ''
-        }`}
+        className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${isDarkMode ? styles.studioShellDark : ''
+          }`}
       >
         {/* Top Floating Optical Liquid Glass Studio Bar */}
         <header className="relative z-20 px-3 pt-3 pb-1 shrink-0">
@@ -861,13 +1047,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                 onClick={() => {
                   setRightOverlay('none');
                   setSelectedNodeIds([]);
+                  setInspectedNodeId(null);
                   setLibraryOpen((v) => !v);
                 }}
-                className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${
-                  libraryOpen
-                    ? 'bg-[#008069] text-white'
-                    : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
-                }`}
+                className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${libraryOpen
+                  ? 'bg-[#008069] text-white'
+                  : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                  }`}
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>Library</span>
@@ -900,11 +1086,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                           setSelectedEdgeId(null);
                           setFitViewNonce((n) => n + 1);
                         }}
-                        className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-[9px] text-[11.5px] font-medium cursor-pointer transition shrink-0 ${
-                          isActive
-                            ? `${styles.segmentedActivePill} text-slate-900 dark:text-white font-semibold`
-                            : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
+                        className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-[9px] text-[11.5px] font-medium cursor-pointer transition shrink-0 ${isActive
+                          ? `${styles.segmentedActivePill} text-slate-900 dark:text-white font-semibold`
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
                       >
                         <span className="max-w-[120px] truncate">{title}</span>
                         {draft?.dirty && (
@@ -1011,18 +1196,41 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
 
               {activeWorkflowId && (
                 <>
+                  {(diagnostics.errors.length > 0 || diagnostics.warnings.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setDiagnosticsOpen((v) => !v)}
+                      title="Inspect pre-flight workflow checks"
+                      className={`flex items-center gap-1 h-8 px-2.5 rounded-xl text-[11.5px] font-medium cursor-pointer transition ${diagnostics.errors.length > 0
+                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                        }`}
+                    >
+                      {diagnostics.errors.length > 0 ? (
+                        <AlertCircle className="w-3.5 h-3.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {diagnostics.errors.length > 0
+                          ? `${diagnostics.errors.length} ${diagnostics.errors.length === 1 ? 'error' : 'errors'}`
+                          : `${diagnostics.warnings.length} ${diagnostics.warnings.length === 1 ? 'note' : 'notes'}`}
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
                       setLibraryOpen(false);
+                      setDiagnosticsOpen(false);
                       setSelectedNodeIds([]);
                       setRightOverlay((v) => (v === 'simulator' ? 'none' : 'simulator'));
                     }}
-                    className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${
-                      rightOverlay === 'simulator'
-                        ? 'bg-sky-600 text-white'
-                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
-                    }`}
+                    className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${rightOverlay === 'simulator'
+                      ? 'bg-sky-600 text-white'
+                      : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                      }`}
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>Test</span>
@@ -1033,28 +1241,36 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                       type="button"
                       onClick={() => {
                         setLibraryOpen(false);
+                        setDiagnosticsOpen(false);
                         setSelectedNodeIds([]);
+                        setRunLogsLaunchConfig({
+                          runId: workflowHealthMap[activeWorkflowId]?.lastFailedRunId || null,
+                          statusFilter: activeRecentFailures > 0 ? 'failed' : 'all',
+                        });
                         setRightOverlay((v) => (v === 'runs' ? 'none' : 'runs'));
                       }}
-                      className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${
-                        rightOverlay === 'runs'
-                          ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900'
-                          : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
-                      }`}
+                      className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${rightOverlay === 'runs'
+                        ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900'
+                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                        }`}
                     >
                       <History className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Runs</span>
+                      {activeRecentFailures > 0 && (
+                        <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          ({activeRecentFailures})
+                        </span>
+                      )}
                     </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => handleToggleEnabled()}
-                    className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${
-                      activeDraft?.enabled
-                        ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-400'
-                    }`}
+                    className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${activeDraft?.enabled
+                      ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-400'
+                      }`}
                   >
                     <Power className="w-3.5 h-3.5" />
                     <span>{activeDraft?.enabled ? 'Active' : 'Paused'}</span>
@@ -1074,10 +1290,112 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
             </div>
           </div>
 
+          {/* Quiet 1-line Contextual Next-Step Strip Linked to Suggestions Engine */}
+          {activeWorkflowGuidance && (
+            <div
+              data-testid="studio-next-step-strip"
+              className="px-2.5 pt-1.5 flex items-center justify-between gap-3 text-[12px]"
+            >
+              <span
+                className={`truncate font-medium ${activeWorkflowGuidance.tone === 'error'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : activeWorkflowGuidance.tone === 'ready' || activeWorkflowGuidance.tone === 'live'
+                    ? 'text-[#008069] dark:text-[#00a884]'
+                    : 'text-slate-600 dark:text-zinc-400'
+                  }`}
+              >
+                Next step: {activeWorkflowGuidance.summary}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeWorkflowGuidance.actionKind === 'focus_node') {
+                    if (activeWorkflowGuidance.nodeId) {
+                      setSelectedNodeIds([activeWorkflowGuidance.nodeId]);
+                      setInspectedNodeId(activeWorkflowGuidance.nodeId);
+                      setRightOverlay('none');
+                    } else {
+                      setDiagnosticsOpen(true);
+                    }
+                  } else if (activeWorkflowGuidance.actionKind === 'save') {
+                    void handleSave();
+                  } else if (activeWorkflowGuidance.actionKind === 'open_logs') {
+                    setDiagnosticsOpen(false);
+                    setInspectedNodeId(null);
+                    setRunLogsLaunchConfig({
+                      runId: activeWorkflowGuidance.runId || null,
+                      statusFilter: 'failed',
+                    });
+                    setRightOverlay('runs');
+                  } else if (activeWorkflowGuidance.actionKind === 'open_simulator') {
+                    setDiagnosticsOpen(false);
+                    setInspectedNodeId(null);
+                    setRightOverlay('simulator');
+                  } else if (activeWorkflowGuidance.actionKind === 'activate') {
+                    void handleToggleEnabled();
+                  } else if (activeWorkflowGuidance.actionKind === 'open_contacts') {
+                    if (onNavigateTab) onNavigateTab('contacts');
+                    else setRightOverlay('runs');
+                  }
+                }}
+                className="shrink-0 h-7 px-2.5 rounded-lg font-semibold text-[#008069] dark:text-[#00a884] hover:bg-[#008069]/10 dark:hover:bg-[#00a884]/15 transition-colors cursor-pointer"
+              >
+                {activeWorkflowGuidance.actionLabel}
+              </button>
+            </div>
+          )}
+
           {/* Ephemeral Toast Status Feedback */}
           {statusNotice && (
-            <div className="absolute left-1/2 -translate-x-1/2 top-16 z-50 max-w-[calc(100vw-2rem)] truncate px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-medium shadow-lg pointer-events-none">
+            <div className="absolute left-1/2 -translate-x-1/2 top-20 z-50 max-w-[calc(100vw-2rem)] truncate px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-medium shadow-lg pointer-events-none">
               {statusNotice}
+            </div>
+          )}
+
+          {/* Pre-Flight Diagnostics Floating Glass Popover */}
+          {diagnosticsOpen && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`absolute right-4 top-20 w-[340px] max-w-[calc(100vw-2rem)] z-50 rounded-2xl p-3.5 space-y-2.5 ${styles.glassPanel}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                  Workflow Checks
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setDiagnosticsOpen(false)}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className={`max-h-60 overflow-y-auto space-y-1.5 ${styles.customScroll}`}>
+                {[...diagnostics.errors, ...diagnostics.warnings].map((issue, idx) => (
+                  <button
+                    key={`${issue.code}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      if (issue.nodeId) {
+                        setSelectedNodeIds([issue.nodeId]);
+                        setInspectedNodeId(issue.nodeId);
+                        setRightOverlay('none');
+                      }
+                      setDiagnosticsOpen(false);
+                    }}
+                    className="w-full text-left p-2.5 rounded-xl bg-white/80 dark:bg-[#1c1c22]/85 border border-slate-200/70 dark:border-white/[0.08] hover:border-[#008069] flex items-start gap-2 cursor-pointer transition"
+                  >
+                    {issue.level === 'error' ? (
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    )}
+                    <span className="text-[11.5px] leading-snug text-slate-700 dark:text-zinc-200">
+                      {issue.message}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </header>
@@ -1214,10 +1532,20 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                 selectedNodeIds={selectedNodeIds}
                 selectedEdgeId={selectedEdgeId}
                 highlightedNodeId={highlightedNodeId}
+                diagnosticsByNode={diagnostics.byNodeId}
+                simTraceState={simTraceState}
                 fitViewNonce={fitViewNonce}
                 onSelectNodes={(ids) => {
                   setSelectedNodeIds(ids);
+                  if (ids.length === 0 || ids.length > 1) setInspectedNodeId(null);
                   if (ids.length > 0) setRightOverlay('none');
+                }}
+                onInspectNode={(nodeId) => {
+                  setInspectedNodeId(nodeId);
+                  if (nodeId) {
+                    setSelectedNodeIds([nodeId]);
+                    setRightOverlay('none');
+                  }
                 }}
                 onSelectEdge={(eid) => setSelectedEdgeId(eid)}
                 onMoveNodes={(positions, label) => {
@@ -1269,8 +1597,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
             <AnimatePresence>
               {libraryOpen && (
                 <WorkflowsLibraryDrawer
+                  key={`${libraryLaunchConfig.tab}_${libraryLaunchConfig.templateId || 'all'}`}
                   workflows={workflows}
                   activeWorkflowId={activeWorkflowId}
+                  initialViewTab={libraryLaunchConfig.tab}
+                  initialTemplateId={libraryLaunchConfig.templateId}
                   onSelectWorkflow={(wf) => {
                     openWorkflowInTab(wf);
                     setLibraryOpen(false);
@@ -1281,14 +1612,17 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                   onToggleEnabled={(wf) => handleToggleEnabled(wf)}
                   onDeleteWorkflow={handleDeleteWorkflow}
                   onImportWorkflowJson={handleImportWorkflowJson}
-                  onClose={() => setLibraryOpen(false)}
+                  onClose={() => {
+                    setLibraryOpen(false);
+                    setLibraryLaunchConfig({ tab: 'saved', templateId: null });
+                  }}
                 />
               )}
 
-              {singleSelectedNode && activeDraft && rightOverlay === 'none' && (
+              {inspectedNode && activeDraft && rightOverlay === 'none' && (
                 <NodeInspectorPanel
-                  key={singleSelectedNode.id}
-                  node={singleSelectedNode}
+                  key={inspectedNode.id}
+                  node={inspectedNode}
                   tenant={tenant}
                   onChangeNode={(updated) => {
                     commitGraphEdit(
@@ -1299,9 +1633,38 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                     );
                   }}
                   onDuplicateNode={handleDuplicateSingleNode}
-                  onDeleteNode={(id) => handleDeleteNodes([id])}
-                  onClose={() => setSelectedNodeIds([])}
+                  onDeleteNode={(id) => {
+                    setInspectedNodeId(null);
+                    handleDeleteNodes([id]);
+                  }}
+                  onClose={() => setInspectedNodeId(null)}
                 />
+              )}
+
+              {/* Multi-Select Floating Contextual Bar */}
+              {selectedNodeIds.length > 1 && (
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full ${styles.glassPanel}`}
+                >
+                  <span className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100">
+                    {selectedNodeIds.length} selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopySelection}
+                    className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-black/5 dark:bg-white/10 text-slate-800 dark:text-zinc-100 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteNodes(selectedNodeIds)}
+                    className="px-2.5 py-1 rounded-full text-[11.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                </div>
               )}
 
               {rightOverlay === 'simulator' && activeWorkflowId && activeDraft && (
@@ -1311,15 +1674,36 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMo
                   nodes={activeNodes}
                   edges={activeEdges}
                   onHighlightNode={setHighlightedNodeId}
+                  onTraceUpdate={setSimTraceState}
+                  onSimulationOutcome={(wfId, passed) =>
+                    setTestedWorkflowMap((prev) => ({ ...prev, [wfId]: passed }))
+                  }
+                  onFocusNode={(nodeId) => {
+                    setRightOverlay('none');
+                    setSelectedNodeIds([nodeId]);
+                    setInspectedNodeId(nodeId);
+                  }}
                   onClose={() => setRightOverlay('none')}
                 />
               )}
 
               {rightOverlay === 'runs' && activeWorkflowId && !activeWorkflowId.startsWith('draft_') && activeDraft && (
                 <WorkflowRunLogsDrawer
+                  key={`${activeWorkflowId}_${runLogsLaunchConfig.runId || 'all'}`}
                   workflowId={activeWorkflowId}
                   workflowName={activeDraft.name}
-                  onClose={() => setRightOverlay('none')}
+                  initialRunId={runLogsLaunchConfig.runId}
+                  initialStatusFilter={runLogsLaunchConfig.statusFilter || 'all'}
+                  onRunsChanged={() => void refreshStudioHealth()}
+                  onFocusNode={(nodeId) => {
+                    setRightOverlay('none');
+                    setSelectedNodeIds([nodeId]);
+                    setInspectedNodeId(nodeId);
+                  }}
+                  onClose={() => {
+                    setRightOverlay('none');
+                    setRunLogsLaunchConfig({ runId: null, statusFilter: 'all' });
+                  }}
                 />
               )}
             </AnimatePresence>

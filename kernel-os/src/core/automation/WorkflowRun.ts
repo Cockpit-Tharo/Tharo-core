@@ -14,6 +14,9 @@ export interface IWorkflowRunStep {
   nodeType: string;
   status: 'executed' | 'waiting' | 'scheduled' | 'skipped' | 'failed';
   detail: string;
+  errorDetail?: string;
+  durationMs?: number;
+  variablesSnapshot?: Record<string, any>;
   timestamp: Date;
 }
 
@@ -48,6 +51,9 @@ const WorkflowRunStepSchema = new Schema<IWorkflowRunStep>(
       required: true
     },
     detail: { type: String, default: '' },
+    errorDetail: { type: String },
+    durationMs: { type: Number },
+    variablesSnapshot: { type: Schema.Types.Mixed },
     timestamp: { type: Date, default: Date.now }
   },
   { _id: false }

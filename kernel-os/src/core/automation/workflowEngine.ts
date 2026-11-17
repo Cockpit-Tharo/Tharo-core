@@ -11,6 +11,12 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
 import { sendMetaCAPIEvent } from '../../connectors/meta-ads/capiConnector';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
+import {
+  assertSafeWebhookDns,
+  isSafeExternalWebhookUrl,
+  validateNodeConfig,
+  validateWorkflowGraph
+} from './workflowValidator';
 
 const MAX_EXECUTION_STEPS = 40;
 
@@ -52,28 +58,6 @@ function interpolateText(template: string, customer: Partial<ICustomer>, vars: R
 
 function normalizeTag(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^-+|-+$/g, '');
-}
-
-function isSafeExternalWebhookUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host === '::1' ||
-      host.startsWith('127.') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('169.254.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function findNextEdge(
@@ -145,8 +129,30 @@ function evaluateCondition(
     return actualText === expected;
   }
 
-  const customVal = customer.customFields?.get?.(cfg.field || rule);
-  const actualVal = String(vars[cfg.field || rule] ?? customVal ?? '').toLowerCase();
+  if (rule === 'leadstage' || rule === 'lead_stage') {
+    const actual = String(customer.leadStage || '').toLowerCase();
+    return op === 'not_equals' ? actual !== expected : actual === expected;
+  }
+
+  if (rule === 'chatstatus' || rule === 'chat_status') {
+    const actual = String(customer.chatStatus || '').toLowerCase();
+    return op === 'not_equals' ? actual !== expected : actual === expected;
+  }
+
+  if (rule === 'chatqueue' || rule === 'chat_queue') {
+    const actual = String(customer.chatQueue || '').toLowerCase();
+    return op === 'not_equals' ? actual !== expected : actual === expected;
+  }
+
+  if (rule === 'inactive_hours') {
+    const hrs = Number(cfg.value || 24);
+    const lastMs = customer.lastInteraction ? new Date(customer.lastInteraction).getTime() : 0;
+    return Date.now() - lastMs >= hrs * 60 * 60 * 1000;
+  }
+
+  const fieldKey = String(cfg.field || cfg.customFieldKey || rule);
+  const customVal = customer.customFields?.get?.(fieldKey);
+  const actualVal = String(vars[fieldKey] ?? customVal ?? '').toLowerCase();
 
   if (op === 'contains') return actualVal.includes(expected);
   if (op === 'not_equals') return actualVal !== expected;
@@ -177,15 +183,28 @@ function isWithinWorkingHours(node: IWorkflowNode, tenant: ITenant): boolean {
   const startStr = node.config?.startTime || tenant.settings?.businessHours?.start || '09:00';
   const endStr = node.config?.endTime || tenant.settings?.businessHours?.end || '20:00';
   const tz = node.config?.timezone || tenant.settings?.businessHours?.timezone || 'Asia/Kolkata';
+  const daysOfWeek: number[] | undefined = Array.isArray(node.config?.daysOfWeek)
+    ? node.config.daysOfWeek
+    : undefined;
 
   try {
+    const now = new Date();
+    if (daysOfWeek && daysOfWeek.length > 0) {
+      const weekdayShort = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
+      const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      const dayNum = dayMap[weekdayShort];
+      if (dayNum !== undefined && !daysOfWeek.includes(dayNum)) {
+        return false;
+      }
+    }
+
     const formatter = new Intl.DateTimeFormat('en-GB', {
       timeZone: tz,
       hour: '2-digit',
       minute: '2-digit',
       hour12: false
     });
-    const current = formatter.format(new Date());
+    const current = formatter.format(now);
     return current >= startStr && current <= endStr;
   } catch {
     return true;
@@ -222,16 +241,31 @@ function matchesTriggerNode(
   if (eventType === 'manual') return true;
 
   if (node.type === 'trigger_ctwa' && eventType === 'ctwa_lead') {
+    const adFilter = String(node.config?.adId || '').trim();
+    if (adFilter && String(context.metaAdId || '') !== adFilter) return false;
+
     const filter = String(node.config?.campaign || '').trim().toLowerCase();
     if (!filter || filter === 'all' || filter === 'all campaigns') return true;
     return (context.campaignName || '').toLowerCase().includes(filter);
   }
 
   if (node.type === 'trigger_keyword' && (eventType === 'keyword_match' || eventType === 'first_message')) {
-    const text = (context.incomingText || '').trim().toLowerCase();
+    const caseSensitive = Boolean(node.config?.caseSensitive);
+    const rawText = (context.incomingText || '').trim();
+    const text = caseSensitive ? rawText : rawText.toLowerCase();
     if (!text) return false;
+
+    const excludeList = String(node.config?.excludeKeywords || '')
+      .split(',')
+      .map((k) => (caseSensitive ? k.trim() : k.trim().toLowerCase()))
+      .filter(Boolean);
+    if (excludeList.some((ex) => text.includes(ex))) return false;
+
     const rawKeywords = String(node.config?.keywords || '');
-    const list = rawKeywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+    const list = rawKeywords
+      .split(',')
+      .map((k) => (caseSensitive ? k.trim() : k.trim().toLowerCase()))
+      .filter(Boolean);
     if (list.length === 0) return false;
     const mode = String(node.config?.matchMode || 'contains');
     return list.some((kw) => {
@@ -255,6 +289,10 @@ function matchesTriggerNode(
   }
 
   if (node.type === 'trigger_payment' && eventType === 'payment_received') {
+    const minAmount = Number(node.config?.minAmount || 0);
+    if (minAmount > 0 && Number(context.paymentAmount || 0) < minAmount) {
+      return false;
+    }
     return true;
   }
 
@@ -277,10 +315,20 @@ async function advanceWorkflowRun(
   }
 
   let currentNode = workflow.nodes.find((n) => n.id === startNodeId);
+  if (!currentNode) {
+    run.status = 'failed';
+    run.errorMessage = 'Target step was removed while the workflow run was paused.';
+    run.completedAt = new Date();
+    await run.save();
+    return;
+  }
+
   let stepsExecuted = 0;
+  let stepStartedMs = Date.now();
 
   try {
     while (currentNode && stepsExecuted < MAX_EXECUTION_STEPS) {
+      stepStartedMs = Date.now();
       stepsExecuted += 1;
       let preferredHandle: string | undefined = undefined;
       let stepDetail = `Executed ${currentNode.label}`;
@@ -303,13 +351,31 @@ async function advanceWorkflowRun(
             customer,
             run.variables
           );
-          await sendWhatsAppSmartMessage({
-            tenantId: tenant._id.toString(),
-            customerId: customer._id.toString(),
-            channelId: currentNode.config?.channelId,
-            customText: text
-          });
-          stepDetail = `Sent text message: "${text.slice(0, 80)}"`;
+          const lastInboundMs = customer.lastMessageReceivedAt
+            ? new Date(customer.lastMessageReceivedAt).getTime()
+            : 0;
+          const windowOpen = Date.now() - lastInboundMs < 24 * 60 * 60 * 1000;
+          const fallbackTpl = String(currentNode.config?.fallbackTemplateName || '').trim();
+
+          if (!windowOpen && fallbackTpl) {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              channelId: currentNode.config?.channelId || undefined,
+              templateName: fallbackTpl,
+              templateLanguage: currentNode.config?.fallbackTemplateLanguage || 'en',
+              templateParams: [customer.name || 'Customer']
+            });
+            stepDetail = `24h window closed — sent fallback template "${fallbackTpl}"`;
+          } else {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              channelId: currentNode.config?.channelId || undefined,
+              customText: text
+            });
+            stepDetail = `Sent text message: "${text.slice(0, 80)}"`;
+          }
           break;
         }
 
@@ -321,6 +387,7 @@ async function advanceWorkflowRun(
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
             mediaUrl,
             mediaType,
             customText: caption || undefined
@@ -337,11 +404,14 @@ async function advanceWorkflowRun(
             : currentNode.config?.param1
             ? [String(currentNode.config.param1)]
             : ['{{name}}'];
-          const resolvedParams = rawParams.map((p) => interpolateText(String(p), customer, run.variables));
+          const resolvedParams = rawParams
+            .map((p) => interpolateText(String(p), customer, run.variables))
+            .filter((p) => p.length > 0);
 
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
             templateName: tplName,
             templateLanguage: currentNode.config?.language || 'en',
             templateParams: resolvedParams
@@ -433,14 +503,31 @@ async function advanceWorkflowRun(
           const promptOverride = currentNode.config?.systemPrompt
             ? interpolateText(String(currentNode.config.systemPrompt), customer, run.variables)
             : '';
+          const knowledgeOverride = currentNode.config?.knowledgeOverride
+            ? interpolateText(String(currentNode.config.knowledgeOverride), customer, run.variables)
+            : '';
 
-          if (promptOverride) {
+          if (
+            promptOverride ||
+            knowledgeOverride ||
+            currentNode.config?.model ||
+            currentNode.config?.temperature !== undefined
+          ) {
             const customTenant = tenant.toObject ? tenant.toObject() : { ...tenant };
             customTenant.aiConfig = {
               ...(customTenant.aiConfig || {}),
               enabled: true,
-              systemPromptOverride: promptOverride,
-              model: currentNode.config?.model || customTenant.aiConfig?.model || 'llama-3.3-70b-versatile'
+              systemPromptOverride: promptOverride || customTenant.aiConfig?.systemPromptOverride,
+              knowledgeBaseText: knowledgeOverride || customTenant.aiConfig?.knowledgeBaseText,
+              model: currentNode.config?.model || customTenant.aiConfig?.model || 'llama-3.3-70b-versatile',
+              temperature:
+                currentNode.config?.temperature !== undefined
+                  ? Number(currentNode.config.temperature)
+                  : customTenant.aiConfig?.temperature ?? 0.4,
+              maxTokens:
+                currentNode.config?.maxTokens !== undefined
+                  ? Number(currentNode.config.maxTokens)
+                  : customTenant.aiConfig?.maxTokens ?? 300
             };
             const aiRes = await handleAIAutoReply({
               tenant: customTenant as ITenant,
@@ -595,31 +682,70 @@ async function advanceWorkflowRun(
 
         case 'update_status':
         case 'update_stage': {
-          const nextStatus = currentNode.config?.chatStatus || 'resolved';
-          if (['open', 'awaiting_reply', 'resolved', 'expired'].includes(nextStatus)) {
+          const updates: string[] = [];
+          const nextStatus = currentNode.config?.chatStatus;
+          if (nextStatus && ['open', 'awaiting_reply', 'resolved', 'expired'].includes(nextStatus)) {
             customer.chatStatus = nextStatus;
+            updates.push(`status=${nextStatus}`);
+          }
+          const nextLeadStage = String(currentNode.config?.leadStage || '').trim();
+          if (nextLeadStage) {
+            customer.leadStage = nextLeadStage;
+            updates.push(`stage=${nextLeadStage}`);
+          }
+          if (currentNode.config?.clearSlaBreach) {
+            customer.slaBreached = false;
+            updates.push('slaCleared');
+          }
+          const cfKey = String(currentNode.config?.customFieldKey || '').trim();
+          if (cfKey) {
+            const cfVal = interpolateText(
+              String(currentNode.config?.customFieldValue ?? ''),
+              customer,
+              run.variables
+            );
+            if (!customer.customFields) customer.customFields = new Map();
+            customer.customFields.set(cfKey, cfVal);
+            updates.push(`${cfKey}=${cfVal}`);
+          }
+          if (updates.length > 0) {
             await customer.save();
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
             });
-            stepDetail = `Updated chat status to ${nextStatus}`;
           }
+          stepDetail = updates.length > 0 ? `Updated CRM (${updates.join(', ')})` : 'No CRM changes specified';
           break;
         }
 
         case 'assign_agent': {
           const queueName = String(currentNode.config?.chatQueue || '').trim();
+          const agentId = String(currentNode.config?.assignedTo || '').trim();
+          const muteMins = Number(currentNode.config?.botMuteMinutes || 0);
+          const notes: string[] = [];
+
           if (queueName) {
             customer.chatQueue = queueName;
+            notes.push(`queue "${queueName}"`);
+          }
+          if (agentId && mongoose.Types.ObjectId.isValid(agentId)) {
+            customer.assignedTo = new mongoose.Types.ObjectId(agentId);
+            notes.push(`agent ${agentId}`);
+          }
+          if (muteMins > 0) {
+            customer.botMutedUntil = new Date(Date.now() + muteMins * 60 * 1000);
+            notes.push(`bot muted ${muteMins}m`);
+          }
+          if (notes.length > 0) {
             await customer.save();
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
             });
-            stepDetail = `Assigned department queue "${queueName}"`;
+            stepDetail = `Assigned (${notes.join(', ')})`;
           } else {
-            stepDetail = 'Queue routing skipped (empty queue name)';
+            stepDetail = 'Agent/queue assignment skipped (unconfigured)';
           }
           break;
         }
@@ -654,22 +780,27 @@ async function advanceWorkflowRun(
             customer,
             run.variables
           );
+          const expireInHours = Number(currentNode.config?.expireInHours || 48);
+          const notifyViaWhatsApp = currentNode.config?.notifyViaWhatsApp !== false;
           try {
             const link = await createRazorpayPaymentLink({
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               amount: numericAmount,
               description: desc,
-              notifyViaWhatsApp: true
+              expireInHours: expireInHours > 0 ? expireInHours : 48,
+              notifyViaWhatsApp
             });
+            run.variables = { ...run.variables, lastPaymentLink: link.shortUrl };
             stepDetail = `Dispatched Razorpay link (${link.shortUrl})`;
           } catch (payErr: any) {
-            // Fallback text message when gateway keys are not configured yet
-            await sendWhatsAppSmartMessage({
-              tenantId: tenant._id.toString(),
-              customerId: customer._id.toString(),
-              customText: `Payment request for ${desc}: INR ${numericAmount.toFixed(2)}. Reply PAY to receive assistance.`
-            });
+            if (notifyViaWhatsApp) {
+              await sendWhatsAppSmartMessage({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                customText: `Payment request for ${desc}: INR ${numericAmount.toFixed(2)}. Reply PAY to receive assistance.`
+              });
+            }
             stepDetail = `Razorpay unconfigured (${payErr.message}); sent manual payment notice`;
           }
           break;
@@ -679,6 +810,7 @@ async function advanceWorkflowRun(
         case 'capi_event': {
           const eventName = (currentNode.config?.eventName || 'Lead') as any;
           const val = Number(currentNode.config?.value || 0);
+          const currency = String(currentNode.config?.currency || 'INR').toUpperCase();
           const pixelId = tenant.integrations?.metaAds?.pixelId || process.env.META_PIXEL_ID;
           const capiToken = tenant.integrations?.metaAds?.accessToken || tenant.channels?.[0]?.accessToken;
           if (pixelId && capiToken) {
@@ -689,9 +821,13 @@ async function advanceWorkflowRun(
               userPhone: customer.phone,
               userEmail: customer.email,
               leadId: customer.metaLeadId,
-              value: val
+              value: val,
+              currency,
+              customData: currentNode.config?.contentName
+                ? { content_name: String(currentNode.config.contentName) }
+                : undefined
             });
-            stepDetail = `Sent Meta CAPI "${eventName}" event (INR ${val})`;
+            stepDetail = `Sent Meta CAPI "${eventName}" event (${currency} ${val})`;
           } else {
             stepDetail = `Meta CAPI skipped (Pixel ID / Token not configured)`;
           }
@@ -702,26 +838,106 @@ async function advanceWorkflowRun(
           const targetUrl = String(currentNode.config?.url || '').trim();
           if (!targetUrl) throw new Error('HTTP Webhook node has no URL.');
           if (!isSafeExternalWebhookUrl(targetUrl)) {
-            throw new Error('Blocked unsafe or local webhook URL.');
+            throw new Error('Blocked unsafe, private, or local webhook URL.');
           }
-          await axios.post(
-            targetUrl,
-            {
-              event: 'workflow.webhook',
-              workflowId: workflow._id,
-              workflowName: workflow.name,
-              customer: {
-                id: customer._id,
-                name: customer.name,
-                phone: customer.phone,
-                email: customer.email,
-                tags: customer.tags
-              },
-              variables: run.variables
+          const validatedUrl = await assertSafeWebhookDns(targetUrl);
+          const method = String(currentNode.config?.method || 'POST').toUpperCase();
+          let extraHeaders: Record<string, string> = {};
+          if (currentNode.config?.headersJson) {
+            try {
+              const parsed = JSON.parse(String(currentNode.config.headersJson));
+              if (parsed && typeof parsed === 'object') {
+                extraHeaders = parsed;
+              }
+            } catch {
+              // Ignore invalid optional JSON headers
+            }
+          }
+
+          let requestBody: any = {
+            event: 'workflow.webhook',
+            workflowId: workflow._id,
+            workflowName: workflow.name,
+            customer: {
+              id: customer._id,
+              name: customer.name,
+              phone: customer.phone,
+              email: customer.email,
+              tags: customer.tags,
+              leadStage: customer.leadStage
             },
-            { timeout: 6000 }
-          );
-          stepDetail = `Webhook delivered to ${new URL(targetUrl).hostname}`;
+            variables: run.variables
+          };
+
+          if (currentNode.config?.customBodyJson && String(currentNode.config.customBodyJson).trim()) {
+            try {
+              const interpolated = interpolateText(
+                String(currentNode.config.customBodyJson),
+                customer,
+                run.variables
+              );
+              requestBody = JSON.parse(interpolated);
+            } catch {
+              // Fallback to default payload if custom template isn't valid JSON
+            }
+          }
+
+          const maxRetries = Math.min(2, Math.max(0, Number(currentNode.config?.retries) || 0));
+          let response: any = null;
+          let lastErr: unknown = null;
+
+          for (let attempt = 0; attempt <= maxRetries; attempt++) {
+            try {
+              response = await axios({
+                method: ['GET', 'POST', 'PUT', 'PATCH'].includes(method) ? (method as any) : 'POST',
+                url: validatedUrl.toString(),
+                headers: extraHeaders,
+                data: method === 'GET' ? undefined : requestBody,
+                timeout: 6000,
+                maxRedirects: 0,
+                maxContentLength: 256 * 1024,
+                maxBodyLength: 256 * 1024
+              });
+              lastErr = null;
+              break;
+            } catch (err: any) {
+              lastErr = err;
+              const statusCode = err?.response?.status;
+              const retryable =
+                !statusCode || statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
+              if (!retryable || attempt >= maxRetries) break;
+              const delayMs = attempt === 0 ? 300 : 900;
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
+            }
+          }
+
+          if (lastErr) {
+            throw lastErr;
+          }
+
+          const saveResponseAs = String(currentNode.config?.saveResponseAs || '').trim();
+          if (saveResponseAs && /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(saveResponseAs)) {
+            const rawData = response?.data;
+            let storedValue: unknown = rawData;
+            if (typeof rawData === 'string') {
+              storedValue = rawData.slice(0, 2000);
+            } else if (rawData !== undefined && rawData !== null) {
+              try {
+                const serialized = JSON.stringify(rawData);
+                storedValue = serialized.length > 8192 ? serialized.slice(0, 2000) : rawData;
+              } catch {
+                storedValue = String(rawData).slice(0, 2000);
+              }
+            }
+            run.variables = {
+              ...(run.variables || {}),
+              [saveResponseAs]: storedValue
+            };
+            run.markModified('variables');
+          }
+
+          const retryNote = maxRetries > 0 ? ` (retries capped ${maxRetries})` : '';
+          stepDetail = `${method} webhook delivered to ${validatedUrl.hostname}${saveResponseAs ? ` -> saved {{${saveResponseAs}}}` : ''}${retryNote}`;
           break;
         }
 
@@ -750,11 +966,19 @@ async function advanceWorkflowRun(
         nodeType: currentNode.type,
         status: 'executed',
         detail: stepDetail,
+        durationMs: Date.now() - stepStartedMs,
+        variablesSnapshot: { ...run.variables },
         timestamp: new Date()
       });
 
       const nextEdge = findNextEdge(workflow.edges, currentNode, preferredHandle);
       currentNode = nextEdge ? workflow.nodes.find((n) => n.id === nextEdge.target) : undefined;
+    }
+
+    if (currentNode && stepsExecuted >= MAX_EXECUTION_STEPS) {
+      throw new Error(
+        `Infinite loop guard halted execution after ${MAX_EXECUTION_STEPS} steps at "${currentNode.label}".`
+      );
     }
 
     run.status = 'completed';
@@ -773,9 +997,13 @@ async function advanceWorkflowRun(
       nodeType: currentNode?.type || 'unknown',
       status: 'failed',
       detail: err.message,
+      errorDetail: err.stack ? String(err.stack).split('\n').slice(0, 2).join(' | ') : err.message,
+      durationMs: Date.now() - stepStartedMs,
+      variablesSnapshot: { ...run.variables },
       timestamp: new Date()
     });
     run.status = 'failed';
+    run.currentNodeId = currentNode?.id || run.currentNodeId;
     run.errorMessage = err.message;
     run.completedAt = new Date();
     await run.save();
@@ -784,7 +1012,45 @@ async function advanceWorkflowRun(
       $inc: { 'executionStats.totalRuns': 1, 'executionStats.failedRuns': 1 },
       $set: { 'executionStats.lastRunAt': new Date() }
     });
+
+    await broadcastRealtimeEvent(tenant._id.toString(), 'workflow:run_failed', {
+      runId: run._id.toString(),
+      workflowId: workflow._id.toString(),
+      workflowName: workflow.name,
+      customerId: customer._id.toString(),
+      customerName: customer.name,
+      nodeId: currentNode?.id,
+      nodeLabel: currentNode?.label,
+      errorMessage: err.message
+    }).catch(() => {});
   }
+}
+
+export async function retryFailedWorkflowRun(tenantId: string, runId: string) {
+  const run = await WorkflowRun.findOne({
+    _id: runId,
+    tenantId: new mongoose.Types.ObjectId(tenantId),
+    status: 'failed'
+  });
+  if (!run) throw new Error('Failed workflow run not found.');
+  if (!run.currentNodeId) throw new Error('No failed step ID recorded on this run.');
+
+  const [wf, tenant, customer] = await Promise.all([
+    Workflow.findOne({ _id: run.workflowId, tenantId: new mongoose.Types.ObjectId(tenantId) }),
+    Tenant.findById(tenantId),
+    Customer.findById(run.customerId)
+  ]);
+  if (!wf || !tenant || !customer) {
+    throw new Error('Workflow, tenant, or customer no longer exists.');
+  }
+
+  run.status = 'running';
+  run.errorMessage = undefined;
+  run.completedAt = undefined;
+  await run.save();
+
+  await advanceWorkflowRun(wf, run, run.currentNodeId, tenant, customer);
+  return WorkflowRun.findById(run._id).lean();
 }
 
 export async function triggerWorkflowsForEvent(
@@ -803,34 +1069,52 @@ export async function triggerWorkflowsForEvent(
     enabled: true
   });
 
+  const resolvedCtx: WorkflowEventContext = {
+    metaAdId: customer.metaAdId,
+    ...context
+  };
+
   let triggered = 0;
   for (const wf of workflows) {
-    const startTrigger = wf.nodes.find((n) => matchesTriggerNode(n, eventType, context));
-    if (!startTrigger) continue;
+    const matchingTriggers = wf.nodes.filter((n) => matchesTriggerNode(n, eventType, resolvedCtx));
+    if (matchingTriggers.length === 0) continue;
 
-    const run = await WorkflowRun.create({
-      tenantId: tenant._id,
-      workflowId: wf._id,
-      workflowName: wf.name,
-      customerId: customer._id,
-      customerName: customer.name,
-      customerPhone: customer.phone,
-      triggerEvent: eventType,
-      status: 'running',
-      currentNodeId: startTrigger.id,
-      variables: {
-        incomingText: context.incomingText || '',
-        interactiveId: context.interactiveId || '',
-        campaignName: context.campaignName || '',
-        addedTags: context.addedTags || [],
-        paymentReceived: eventType === 'payment_received',
-        paymentStatus: eventType === 'payment_received' ? 'paid' : 'unpaid'
-      },
-      steps: []
-    });
+    // Respect optional re-entry guard when customer already has an active run for this workflow
+    const preventReentry = matchingTriggers.some((t) => Boolean(t.config?.preventReentryWhileActive));
+    if (preventReentry) {
+      const existingActive = await WorkflowRun.findOne({
+        workflowId: wf._id,
+        customerId: customer._id,
+        status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] }
+      }).lean();
+      if (existingActive) continue;
+    }
 
-    await advanceWorkflowRun(wf, run, startTrigger.id, tenant, customer);
-    triggered += 1;
+    for (const startTrigger of matchingTriggers) {
+      const run = await WorkflowRun.create({
+        tenantId: tenant._id,
+        workflowId: wf._id,
+        workflowName: wf.name,
+        customerId: customer._id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        triggerEvent: eventType,
+        status: 'running',
+        currentNodeId: startTrigger.id,
+        variables: {
+          incomingText: context.incomingText || '',
+          interactiveId: context.interactiveId || '',
+          campaignName: context.campaignName || '',
+          addedTags: context.addedTags || [],
+          paymentReceived: eventType === 'payment_received',
+          paymentStatus: eventType === 'payment_received' ? 'paid' : 'unpaid'
+        },
+        steps: []
+      });
+
+      await advanceWorkflowRun(wf, run, startTrigger.id, tenant, customer);
+      triggered += 1;
+    }
   }
 
   return triggered;
@@ -874,11 +1158,21 @@ export async function resumeWaitingWorkflows(
       { $set: { status: 'cancelled' } }
     );
 
-    run.variables = {
+    const nextVars: Record<string, any> = {
       ...(run.variables || {}),
       incomingText,
       interactiveId: interactiveId || ''
     };
+
+    const saveKey = String(pausedNode.config?.saveReplyAs || '').trim();
+    if (saveKey && incomingText) {
+      nextVars[saveKey] = incomingText.trim();
+      if (!customer.customFields) customer.customFields = new Map();
+      customer.customFields.set(saveKey, incomingText.trim());
+      await customer.save();
+    }
+
+    run.variables = nextVars;
     run.status = 'running';
 
     let branchHandle = 'replied';
@@ -987,6 +1281,78 @@ export async function enrollContactsInWorkflow(
   return { enrolledCount, skippedCount };
 }
 
+/**
+ * Background sweep invoked during cron dispatch to trigger 'trigger_inactive'
+ * win-back workflows for dormant leads while respecting cooldown deduplication.
+ */
+export async function sweepInactiveCustomerWorkflows(): Promise<number> {
+  const activeWorkflows = await Workflow.find({
+    enabled: true,
+    'nodes.type': 'trigger_inactive'
+  });
+
+  if (activeWorkflows.length === 0) return 0;
+
+  let triggeredCount = 0;
+
+  for (const wf of activeWorkflows) {
+    const trigNode = wf.nodes.find((n) => n.type === 'trigger_inactive');
+    if (!trigNode) continue;
+
+    const inactiveHours = Math.max(1, Number(trigNode.config?.inactiveHours || 24));
+    const cooldownDays = Math.max(1, Number(trigNode.config?.cooldownDays || 7));
+    const requiredTag = normalizeTag(String(trigNode.config?.requiredTag || ''));
+    const excludeTag = normalizeTag(String(trigNode.config?.excludeTag || ''));
+
+    const cutoffDate = new Date(Date.now() - inactiveHours * 60 * 60 * 1000);
+    const cooldownSince = new Date(Date.now() - cooldownDays * 24 * 60 * 60 * 1000);
+
+    const tenant = await Tenant.findById(wf.tenantId);
+    if (!tenant) continue;
+
+    const candidateQuery: any = {
+      tenantId: wf.tenantId,
+      optOut: { $ne: true },
+      isDeleted: { $ne: true },
+      lastInteraction: { $lt: cutoffDate }
+    };
+
+    const candidates = await Customer.find(candidateQuery).limit(15);
+
+    for (const customer of candidates) {
+      const tagSet = (customer.tags || []).map(normalizeTag);
+      if (requiredTag && !tagSet.includes(requiredTag)) continue;
+      if (excludeTag && tagSet.includes(excludeTag)) continue;
+
+      const recentRun = await WorkflowRun.findOne({
+        workflowId: wf._id,
+        customerId: customer._id,
+        startedAt: { $gte: cooldownSince }
+      }).lean();
+      if (recentRun) continue;
+
+      const run = await WorkflowRun.create({
+        tenantId: tenant._id,
+        workflowId: wf._id,
+        workflowName: wf.name,
+        customerId: customer._id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        triggerEvent: 'inactive',
+        status: 'running',
+        currentNodeId: trigNode.id,
+        variables: { incomingText: '', inactiveHours },
+        steps: []
+      });
+
+      await advanceWorkflowRun(wf, run, trigNode.id, tenant, customer);
+      triggeredCount += 1;
+    }
+  }
+
+  return triggeredCount;
+}
+
 export interface SimulatedMessageItem {
   direction: 'inbound' | 'outbound' | 'system';
   sender: string;
@@ -1004,8 +1370,12 @@ export function simulateWorkflowGraph(
     conditionResult?: boolean;
     workingHoursOpen?: boolean;
     buttonIndex?: number;
+    startTriggerId?: string;
+    simulateWaitOutcome?: 'replied' | 'timeout';
+    simulatedReplyText?: string;
   } = {}
 ) {
+  const validation = validateWorkflowGraph(nodes, edges);
   const sampleCustomer: Partial<ICustomer> = {
     name: options.sampleName || 'Ananya Sharma',
     phone: '+919876543210',
@@ -1017,6 +1387,8 @@ export function simulateWorkflowGraph(
   };
 
   const steps: any[] = [];
+  const executedNodeIds: string[] = [];
+  let failedNodeId: string | null = null;
   const chatPreview: SimulatedMessageItem[] = [
     {
       direction: 'inbound',
@@ -1026,13 +1398,37 @@ export function simulateWorkflowGraph(
     }
   ];
 
-  let current: IWorkflowNode | undefined = nodes.find((n) => n.category === 'trigger') || nodes[0];
+  let current: IWorkflowNode | undefined = options.startTriggerId
+    ? nodes.find((n) => n.id === options.startTriggerId)
+    : nodes.find((n) => n.category === 'trigger') || nodes[0];
   let guard = 0;
 
   while (current && guard < MAX_EXECUTION_STEPS) {
     guard += 1;
+    executedNodeIds.push(current.id);
     let preferredHandle: string | undefined;
     let note = '';
+
+    // Pre-flight config error check per node during test trace
+    const nodeErr = validateNodeConfig(current);
+    if (nodeErr) {
+      failedNodeId = current.id;
+      steps.push({
+        nodeId: current.id,
+        nodeLabel: current.label,
+        category: current.category,
+        type: current.type,
+        status: 'failed',
+        detail: nodeErr.message
+      });
+      chatPreview.push({
+        direction: 'system',
+        sender: 'Validation Error',
+        text: nodeErr.message,
+        nodeId: current.id
+      });
+      break;
+    }
 
     if (current.type === 'send_text') {
       const msg = interpolateText(current.config?.message || 'Hello {{name}}', sampleCustomer, vars);
@@ -1079,7 +1475,18 @@ export function simulateWorkflowGraph(
         preferredHandle = current.config?.buttons?.[chosenIdx]?.id || `btn_${chosenIdx}`;
       }
       note = `Buttons: ${btns.join(', ')}`;
-    } else if (current.type === 'ai_response') {
+    } else if (current.type === 'send_list') {
+      const body = interpolateText(current.config?.bodyText || 'Select from options:', sampleCustomer, vars);
+      const rows = (Array.isArray(current.config?.rows) ? current.config.rows : []).map((r: any) => r.title).filter(Boolean);
+      const btnTitle = current.config?.buttonTitle || 'View Menu';
+      chatPreview.push({
+        direction: 'outbound',
+        sender: 'Bot',
+        text: `${body}\n[${btnTitle}: ${rows.join(', ') || 'Menu options'}]`,
+        nodeId: current.id
+      });
+      note = `List menu: ${btnTitle}`;
+    } else if (current.type === 'ai_response' || current.type === 'ai_reply') {
       const promptHint = current.config?.systemPrompt ? 'Custom prompt' : 'Tenant AI knowledge base';
       const reply = `AI Draft Reply (${promptHint}) tailored for ${sampleCustomer.name}.`;
       chatPreview.push({ direction: 'outbound', sender: 'AI Assistant', text: reply, nodeId: current.id });
@@ -1111,13 +1518,63 @@ export function simulateWorkflowGraph(
     } else if (current.type === 'time_delay' || current.type === 'delay') {
       note = `Wait ${current.config?.duration || 15} ${current.config?.unit || 'minutes'}`;
       chatPreview.push({ direction: 'system', sender: 'Timer', text: note, nodeId: current.id });
+    } else if (current.type === 'wait_till') {
+      note = current.config?.targetDateTime
+        ? `Wait until ${new Date(current.config.targetDateTime).toLocaleString()}`
+        : 'Wait until scheduled time';
+      chatPreview.push({ direction: 'system', sender: 'Timer', text: note, nodeId: current.id });
+    } else if (current.type === 'add_tag') {
+      note = `${current.config?.action === 'remove' ? 'Removed' : 'Applied'} label: ${current.config?.tagName || 'tag'}`;
+      chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'assign_agent') {
+      note = `Assigned (${current.config?.chatQueue || 'staff member'})${current.config?.botMuteMinutes ? `, bot muted ${current.config.botMuteMinutes}m` : ''}`;
+      chatPreview.push({ direction: 'system', sender: 'Routing', text: note, nodeId: current.id });
+    } else if (current.type === 'capi_milestone' || current.type === 'capi_event') {
+      note = `Meta CAPI ${current.config?.eventName || 'Lead'} (${current.config?.currency || 'INR'} ${current.config?.value || 0})`;
+      chatPreview.push({ direction: 'system', sender: 'Meta CAPI', text: note, nodeId: current.id });
+    } else if (current.type === 'internal_note') {
+      note = `Staff note logged: ${interpolateText(current.config?.note || '', sampleCustomer, vars).slice(0, 60)}`;
+      chatPreview.push({ direction: 'system', sender: 'Note', text: note, nodeId: current.id });
     } else if (current.type === 'wait_reply') {
-      preferredHandle = 'replied';
-      note = 'Waits for customer reply (simulated reply continues)';
+      const outcome = options.simulateWaitOutcome === 'timeout' ? 'timeout' : 'replied';
+      preferredHandle = outcome;
+      if (outcome === 'timeout') {
+        note = `No reply within ${current.config?.timeoutMinutes || 60} min — taking Timeout path`;
+        chatPreview.push({ direction: 'system', sender: 'Timer', text: note, nodeId: current.id });
+      } else {
+        const simReply = options.simulatedReplyText?.trim() || 'Yes, Friday evening works for me';
+        vars.incomingText = simReply;
+        const saveKey = String(current.config?.saveReplyAs || '').trim();
+        if (saveKey) vars[saveKey] = simReply;
+        chatPreview.push({
+          direction: 'inbound',
+          sender: sampleCustomer.name!,
+          text: simReply,
+          nodeId: current.id
+        });
+        note = saveKey ? `Saved reply "${simReply}" as ${saveKey}` : `Simulated customer reply`;
+      }
+    } else if (current.type === 'update_status' || current.type === 'update_stage') {
+      const cfKey = String(current.config?.customFieldKey || '').trim();
+      if (cfKey) {
+        vars[cfKey] = interpolateText(String(current.config?.customFieldValue || ''), sampleCustomer, vars);
+      }
+      note = `CRM updated (${current.config?.leadStage || current.config?.chatStatus || 'resolved'})`;
       chatPreview.push({ direction: 'system', sender: 'Engine', text: note, nodeId: current.id });
+    } else if (current.type === 'webhook_http') {
+      const renderedBody = current.config?.customBodyJson
+        ? interpolateText(String(current.config.customBodyJson), sampleCustomer, vars)
+        : undefined;
+      const saveKey = String(current.config?.saveResponseAs || '').trim();
+      if (saveKey) {
+        vars[saveKey] = { simulated: true, ok: true };
+      }
+      note = `${current.config?.method || 'POST'} ${current.config?.url}${renderedBody ? ' with custom payload' : ''}${saveKey ? ` -> {{${saveKey}}}` : ''}`;
+      chatPreview.push({ direction: 'system', sender: 'Webhook', text: note, nodeId: current.id });
     } else if (current.type === 'payment_razorpay' || current.type === 'payment_link') {
       const amt = current.config?.amount || '1500';
       const desc = current.config?.description || 'Advance Deposit';
+      vars.lastPaymentLink = 'https://rzp.io/i/simulated';
       chatPreview.push({
         direction: 'outbound',
         sender: 'Razorpay',
@@ -1158,5 +1615,31 @@ export function simulateWorkflowGraph(
     current = nextEdge ? nodes.find((n) => n.id === nextEdge.target) : undefined;
   }
 
-  return { steps, chatPreview };
+  if (current && guard >= MAX_EXECUTION_STEPS) {
+    failedNodeId = current.id;
+    const msg = `Infinite loop detected: simulation halted after ${MAX_EXECUTION_STEPS} steps at "${current.label}".`;
+    steps.push({
+      nodeId: current.id,
+      nodeLabel: current.label,
+      category: current.category,
+      type: current.type,
+      status: 'failed',
+      detail: msg
+    });
+    chatPreview.push({
+      direction: 'system',
+      sender: 'Loop Guard',
+      text: msg,
+      nodeId: current.id
+    });
+  }
+
+  return {
+    steps,
+    chatPreview,
+    validation,
+    executedNodeIds,
+    failedNodeId,
+    finalVariables: vars
+  };
 }

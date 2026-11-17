@@ -23,6 +23,7 @@ import {
   Play
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   AddContactModal,
   ImportCsvModal,
@@ -231,6 +232,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       });
       if (!explicitTag) setBulkTagInput('');
       showNotice(res.message || 'Labels updated');
+      if (action === 'add') {
+        emitWorkspaceAction('contacts_labeled', { count: selectedIds.length, tags: rawTags });
+      }
       await Promise.all([fetchContacts(), fetchTags()]);
     } catch (err: any) {
       showNotice(err.message || 'Bulk label operation failed');
@@ -281,6 +285,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         body: JSON.stringify({ customerIds: selectedIds })
       });
       showNotice(res.message || `Enrolled ${res.enrolledCount || selectedIds.length} contact(s) into workflow.`);
+      emitWorkspaceAction('contacts_enrolled_workflow', {
+        workflowId: selectedWorkflowId,
+        count: res.enrolledCount || selectedIds.length,
+      });
     } catch (err: unknown) {
       showNotice(err instanceof Error ? err.message : 'Could not launch workflow on selection');
     } finally {
@@ -572,11 +580,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       setPage(1);
                       setSessionWindow(opt.id as 'all' | 'active' | 'expired');
                     }}
-                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${
-                      sessionWindow === opt.id
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
+                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${sessionWindow === opt.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                      }`}
                   >
                     {opt.label}
                   </button>
@@ -643,11 +650,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       setPage(1);
                       setInactiveDays(p.val);
                     }}
-                    className={`px-2.5 py-1 text-xs rounded-lg border transition cursor-pointer ${
-                      inactiveDays === p.val
-                        ? 'bg-[#008069] border-[#008069] text-white'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition cursor-pointer ${inactiveDays === p.val
+                      ? 'bg-[#008069] border-[#008069] text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
                   >
                     {p.label}
                   </button>
@@ -706,11 +712,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     return (
                       <label
                         key={tag.name}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${
-                          active
-                            ? 'bg-[#008069] text-white font-medium'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
+                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${active
+                          ? 'bg-[#008069] text-white font-medium'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <input
@@ -797,11 +802,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     return (
                       <tr
                         key={cust._id}
-                        className={`transition ${
-                          checked
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
-                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
-                        }`}
+                        className={`transition ${checked
+                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                          }`}
                       >
                         <td className="py-3 pl-5 pr-2">
                           <button
@@ -865,8 +869,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         <td className="py-3 px-3 text-slate-500 dark:text-slate-400 tabular-nums">
                           {cust.lastInteraction
                             ? new Date(cust.lastInteraction).toLocaleDateString('en-IN', {
-                                dateStyle: 'medium'
-                              })
+                              dateStyle: 'medium'
+                            })
                             : 'Never'}
                         </td>
 
@@ -927,6 +931,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           showNotice(msg);
           fetchContacts();
           fetchTags();
+          emitWorkspaceAction('contacts_imported');
         }}
       />
 
@@ -938,6 +943,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           showNotice(msg);
           fetchContacts();
           fetchTags();
+          emitWorkspaceAction('contacts_imported');
         }}
       />
 

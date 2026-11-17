@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   Megaphone,
   Plus,
@@ -253,6 +254,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       setIsWizardOpen(false);
       onRefreshWallet();
       await fetchCampaigns();
+      emitWorkspaceAction('campaign_launched', { targetName: campaignName.trim() });
     } catch (err: any) {
       const msg = err.error ? (typeof err.error === 'string' ? err.error : JSON.stringify(err.error)) : err.message;
       setWizardError(msg || 'Failed to schedule campaign.');
@@ -265,8 +267,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const displayList = campaigns.length > 0
     ? campaigns
     : showPlaybooks
-    ? DEFAULT_PLAYBOOKS
-    : [];
+      ? DEFAULT_PLAYBOOKS
+      : [];
 
   const filteredCampaigns = displayList.filter((camp) => {
     if (activeTabFilter === 'completed') return camp.status === 'COMPLETED';
@@ -460,11 +462,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 <button
                   key={tab.id}
                   onClick={() => setActiveTabFilter(tab.id as any)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer whitespace-nowrap ${
-                    activeTabFilter === tab.id
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800'
-                  }`}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer whitespace-nowrap ${activeTabFilter === tab.id
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800'
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -522,17 +523,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
                         <td className="py-3.5 px-5">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                              camp.status === 'COMPLETED'
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                : camp.status === 'RUNNING'
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${camp.status === 'COMPLETED'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : camp.status === 'RUNNING'
                                 ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
                                 : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                            }`}
+                              }`}
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${
-                              camp.status === 'COMPLETED' ? 'bg-emerald-500' : camp.status === 'RUNNING' ? 'bg-sky-500 animate-pulse' : 'bg-amber-500'
-                            }`} />
+                            <span className={`w-1.5 h-1.5 rounded-full ${camp.status === 'COMPLETED' ? 'bg-emerald-500' : camp.status === 'RUNNING' ? 'bg-sky-500 animate-pulse' : 'bg-amber-500'
+                              }`} />
                             <span>
                               {camp.status === 'COMPLETED' ? 'Completed' : camp.status === 'RUNNING' ? 'Running' : 'Scheduled'}
                             </span>
@@ -688,11 +687,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 key={t.name}
                                 type="button"
                                 onClick={() => toggleTargetTag(t.name)}
-                                className={`px-2.5 py-1 rounded-md text-xs border transition cursor-pointer ${
-                                  selected
-                                    ? 'bg-[#008069] border-[#008069] text-white font-medium'
-                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                                }`}
+                                className={`px-2.5 py-1 rounded-md text-xs border transition cursor-pointer ${selected
+                                  ? 'bg-[#008069] border-[#008069] text-white font-medium'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                  }`}
                               >
                                 {t.name}{t.count !== undefined ? ` (${t.count})` : ''}
                               </button>
@@ -791,11 +789,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setScheduleType('immediate')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                      scheduleType === 'immediate'
-                        ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${scheduleType === 'immediate'
+                      ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send Immediately</span>
@@ -803,11 +800,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setScheduleType('later')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                      scheduleType === 'later'
-                        ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${scheduleType === 'later'
+                      ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
                   >
                     <Clock className="w-3.5 h-3.5" />
                     <span>Schedule Ahead</span>

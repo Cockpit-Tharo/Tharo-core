@@ -15,6 +15,8 @@ import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
+import { NextStepPopup } from '@/components/suggestions/NextStepPopup';
+import { useSuggestionsEngine } from '@/components/suggestions/useSuggestionsEngine';
 import { DentalHubView } from '@/components/dental/DentalHubView';
 import { SalonHubView } from '@/components/salon/SalonHubView';
 import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
@@ -107,7 +109,7 @@ function HomeContent() {
       modalHistoryPushedRef.current = true;
       try {
         window.history.pushState({ modalOpen: true }, '');
-      } catch {}
+      } catch { }
     } else if (!isAnyModalOpen) {
       modalHistoryPushedRef.current = false;
     }
@@ -210,9 +212,9 @@ function HomeContent() {
     setActiveTab(newTab);
     const vert: IndustryVerticalId = newTab === 'salon' ? 'salon'
       : (newTab === 'developer_os' ? 'developer_os'
-      : (newTab === 'broker_os' ? 'broker_os'
-      : (newTab === 'real_estate' ? 'real_estate'
-      : (newTab === 'dental' ? 'dental' : activeVertical))));
+        : (newTab === 'broker_os' ? 'broker_os'
+          : (newTab === 'real_estate' ? 'real_estate'
+            : (newTab === 'dental' ? 'dental' : activeVertical))));
     if (newTab === 'salon' || newTab === 'dental' || newTab === 'developer_os' || newTab === 'broker_os' || newTab === 'real_estate') {
       setActiveVertical(vert);
     }
@@ -274,9 +276,9 @@ function HomeContent() {
       setActiveTab(previous.tab);
       const vert: IndustryVerticalId = previous.tab === 'salon' ? 'salon'
         : (previous.tab === 'developer_os' ? 'developer_os'
-        : (previous.tab === 'broker_os' ? 'broker_os'
-        : (previous.tab === 'real_estate' ? 'real_estate'
-        : (previous.tab === 'dental' ? 'dental' : activeVertical))));
+          : (previous.tab === 'broker_os' ? 'broker_os'
+            : (previous.tab === 'real_estate' ? 'real_estate'
+              : (previous.tab === 'dental' ? 'dental' : activeVertical))));
       setActiveVertical(vert);
       if (previous.dentalSubTab) {
         if (vert === 'salon') {
@@ -416,8 +418,8 @@ function HomeContent() {
         } else if (urlVertical) {
           effectiveTab = urlVertical === 'salon' ? 'salon'
             : (urlVertical === 'developer_os' ? 'developer_os'
-            : (urlVertical === 'broker_os' ? 'broker_os'
-            : (urlVertical === 'dental' ? 'dental' : 'real_estate')));
+              : (urlVertical === 'broker_os' ? 'broker_os'
+                : (urlVertical === 'dental' ? 'dental' : 'real_estate')));
         } else {
           effectiveTab = 'chats';
         }
@@ -606,78 +608,30 @@ function HomeContent() {
     setActiveTab('broadcast');
   };
 
-  // Contextual step suggestion for the current active tab
-  const getContextualStepInfo = () => {
-    switch (activeTab) {
-      case 'chats':
-        return {
-          title: 'Active Inquiries',
-          hint: 'Amit Verma awaiting consultation slot. 24h care window active (₹0 Meta fee).',
-          cta: 'Book Slot or Dispatch',
-          action: () => setActiveTab('templates')
-        };
-      case 'templates':
-        return {
-          title: '4 Templates Approved',
-          hint: 'Meta-approved templates ready for broadcast dispatches or composer.',
-          cta: 'Manage Contacts & Labels',
-          action: () => setActiveTab('contacts')
-        };
-      case 'contacts':
-        return {
-          title: 'WhatsApp Contacts Ready',
-          hint: 'Label contacts, import CSVs, and schedule outbound WhatsApp campaigns.',
-          cta: 'Launch in Broadcast',
-          action: () => setActiveTab('broadcast')
-        };
-      case 'broadcast':
-        return {
-          title: 'Tier 10K Headroom Free (95.7%)',
-          hint: 'Dispatches automatically paced at a safe 80 msg/sec to protect your WhatsApp number.',
-          cta: 'View All Playbooks',
-          action: () => setActiveTab('suggestions')
-        };
-      case 'automation':
-        return {
-          title: 'CTWA Lead Bot Active',
-          hint: 'Lead bot qualification ready. Test execution in Flow Simulator.',
-          cta: 'Open Flow Simulator',
-          action: () => setActiveTab('simulator')
-        };
-      case 'calendar':
-        return {
-          title: 'Appointment Sync Active',
-          hint: 'Booked consultations synced with Dental EHR domain adapter.',
-          cta: 'Review Connectors',
-          action: () => setActiveTab('connectors')
-        };
-      case 'connectors':
-        return {
-          title: 'Graph v21.0 Connected',
-          hint: 'Meta webhook verified with HMAC SHA256 signature check.',
-          cta: 'Explore Playbooks',
-          action: () => setActiveTab('suggestions')
-        };
-      case 'dental':
-        return {
-          title: 'Dental Practice ERP Active',
-          hint: '15 appointments scheduled today, 2 checked into lobby. Real-time chair queue active.',
-          cta: 'View Live Queue',
-          action: () => setActiveTab('dental')
-        };
-      default:
-        return null;
-    }
-  };
+  const suggestionsEngine = useSuggestionsEngine({
+    tenant,
+    activeTab,
+    activeVertical,
+  });
 
-  const currentStep = getContextualStepInfo();
+  // Automatically resurface floating guide after a milestone action when Auto-Show preference is enabled
+  useEffect(() => {
+    const handleMilestone = (evt: Event) => {
+      const customEvt = evt as CustomEvent<{ type?: string }>;
+      if (customEvt.detail?.type === 'message_sent') return;
+      if (suggestionsEngine.autoSurfaceAfterActions) {
+        setIsNextStepDismissed(false);
+      }
+    };
+    window.addEventListener('tharo:action_completed', handleMilestone);
+    return () => window.removeEventListener('tharo:action_completed', handleMilestone);
+  }, [suggestionsEngine.autoSurfaceAfterActions]);
 
   return (
-    <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${
-      isDarkMode
-        ? 'dark bg-[#0a0a0c] text-zinc-100'
-        : 'bg-[#f8fafc] text-[#111b21]'
-    } font-sans antialiased transition-colors duration-150 relative`}>
+    <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
+      ? 'dark bg-[#0a0a0c] text-zinc-100'
+      : 'bg-[#f8fafc] text-[#111b21]'
+      } font-sans antialiased transition-colors duration-150 relative`}>
       {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
       <MobilePullToRefresh onRefresh={() => fetchTenantData(true)} />
 
@@ -703,8 +657,8 @@ function HomeContent() {
           setActiveVertical(vert);
           const targetTab: TabType = vert === 'salon' ? 'salon'
             : (vert === 'developer_os' ? 'developer_os'
-            : (vert === 'broker_os' ? 'broker_os'
-            : (vert === 'real_estate' ? 'real_estate' : 'dental')));
+              : (vert === 'broker_os' ? 'broker_os'
+                : (vert === 'real_estate' ? 'real_estate' : 'dental')));
           setActiveTab(targetTab);
           const currentSub = getSubTabForVertical(vert);
           syncUrlAndStorage(vert, targetTab, currentSub);
@@ -795,21 +749,20 @@ function HomeContent() {
 
 
 
-      {/* Floating System Toast Notice */}
-      {seedNotice && (
-        <div className="fixed top-16 right-4 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
-          <span>{seedNotice}</span>
-          <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">x</button>
-        </div>
-      )}
+        {/* Floating System Toast Notice */}
+        {seedNotice && (
+          <div className="fixed top-16 right-4 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
+            <span>{seedNotice}</span>
+            <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">x</button>
+          </div>
+        )}
 
         {/* Main Bento View Shell with Depth-of-Field Rack Focus Entrance */}
-        <main 
+        <main
           id="tharo-bento-viewport"
           key={activeTab}
-          className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/70 dark:border-slate-800/80 shadow-bento ${
-            isDarkMode ? 'bg-[#0f172a]' : 'bg-white'
-          } transition-all duration-300 animate-rack-focus`}
+          className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/70 dark:border-slate-800/80 shadow-bento ${isDarkMode ? 'bg-[#0f172a]' : 'bg-white'
+            } transition-all duration-300 animate-rack-focus`}
         >
           {activeTab === 'chats' && (
             <ChatsView
@@ -873,7 +826,11 @@ function HomeContent() {
           )}
 
           {activeTab === 'automation' && (
-            <AutomationView tenant={tenant} isDarkMode={isDarkMode} />
+            <AutomationView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
+            />
           )}
 
           {activeTab === 'suggestions' && (
@@ -882,6 +839,10 @@ function HomeContent() {
               onTabChange={handleNavigateTab}
               activeCustomer={activeCustomer}
               onSelectCustomer={setActiveCustomer}
+              activeVertical={activeVertical}
+              isPopupDismissed={isNextStepDismissed}
+              onSetPopupDismissed={setIsNextStepDismissed}
+              isDarkMode={isDarkMode}
             />
           )}
 
@@ -947,9 +908,8 @@ function HomeContent() {
           <nav className="lg:hidden mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
               onClick={() => handleNavigateTab('chats')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <MessageSquare className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Chats</span>
@@ -957,9 +917,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('automation')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <Workflow className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Studio</span>
@@ -967,9 +926,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('contacts')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'contacts' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'contacts' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Contacts</span>
@@ -977,9 +935,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('templates')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <FileText className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Templates</span>
@@ -987,9 +944,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('broadcast')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <Megaphone className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Campaigns</span>
@@ -997,9 +953,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('connectors')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <Plug className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[9px] truncate">Connect</span>
@@ -1007,9 +962,8 @@ function HomeContent() {
 
             <button
               onClick={() => handleNavigateTab('suggestions')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${
-                activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
+                }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
               <span className="text-[9px] truncate">Tips</span>
@@ -1120,6 +1074,27 @@ function HomeContent() {
           isMultiBranch={isMultiBranch}
           onOpenUpgradeModal={openUpgradeModal}
           isDarkMode={isDarkMode}
+        />
+
+        {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
+        <NextStepPopup
+          isVisible={
+            !isNextStepDismissed &&
+            activeTab !== 'suggestions' &&
+            !isNotificationOpen &&
+            !isProfileOpen &&
+            !isSettingsOpen &&
+            !isSystemLogsOpen &&
+            !isEditWidgetsOpen
+          }
+          isDarkMode={isDarkMode}
+          activeTab={activeTab}
+          isMobileChat={activeTab === 'chats' && activeCustomer !== null}
+          suggestions={suggestionsEngine.popupQueue}
+          onDismissPopup={() => setIsNextStepDismissed(true)}
+          onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
+          onNavigateTab={handleNavigateTab}
+          onSelectCustomer={setActiveCustomer}
         />
 
         {/* Pipo AI: Silent Voice-to-Action Copilot (Alt+V) */}

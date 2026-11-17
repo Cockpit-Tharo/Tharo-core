@@ -46,8 +46,9 @@ export function renderNodeLucideIcon(type: string, className = 'w-4 h-4 text-whi
       return <Tag className={className} />;
     case 'trigger_payment':
       return <CreditCard className={className} />;
-    case 'trigger_manual':
     case 'trigger_inactive':
+      return <Clock className={className} />;
+    case 'trigger_manual':
       return <Play className={className} />;
     case 'send_text':
       return <Send className={className} />;

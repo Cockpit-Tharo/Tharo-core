@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MetaTemplate, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   FileText,
   Plus,
@@ -56,7 +57,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
   const [mobileView, setMobileView] = useState<'list' | 'preview'>('list');
   const [copiedVar, setCopiedVar] = useState<string | null>(null);
-  
+
   // Real-time variable tester values
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
 
@@ -210,6 +211,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     try {
       await apiClient(`/api/tenants/${tenant.slug}/templates/sync`, { method: 'POST' });
       await fetchTemplates();
+      emitWorkspaceAction('templates_synced');
     } catch (err: any) {
       console.error('Template sync error:', err.message);
     } finally {
@@ -227,6 +229,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         setActiveTemplate(null);
       }
       await fetchTemplates();
+      emitWorkspaceAction('template_deleted');
     } catch (err: any) {
       setTemplateNotice(err.message || 'Failed to delete template.');
     }
@@ -308,11 +311,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 <button
                   key={cat.id}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#008069] text-white shadow-2xs font-bold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
-                  }`}
+                  className={`px-3 py-1 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${isActive
+                    ? 'bg-[#008069] text-white shadow-2xs font-bold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
+                    }`}
                 >
                   {cat.label}
                 </button>
@@ -327,11 +329,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               <button
                 key={st}
                 onClick={() => setSelectedStatus(st)}
-                className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                  selectedStatus === st
-                    ? 'font-bold text-[#008069] dark:text-emerald-400 bg-[#008069]/10'
-                    : 'hover:text-slate-900 dark:hover:text-white'
-                }`}
+                className={`px-2 py-0.5 rounded-md transition cursor-pointer ${selectedStatus === st
+                  ? 'font-bold text-[#008069] dark:text-emerald-400 bg-[#008069]/10'
+                  : 'hover:text-slate-900 dark:hover:text-white'
+                  }`}
               >
                 {st === 'ALL' ? 'Any' : st.toLowerCase()}
               </button>
@@ -391,28 +392,25 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 <div
                   key={tpl._id}
                   onClick={() => selectTemplate(tpl, true)}
-                  className={`rounded-2xl p-4 transition-all duration-200 cursor-pointer border ${
-                    isSelected
-                      ? 'bg-white dark:bg-[#131d24] border-[#008069] dark:border-[#008069] ring-2 ring-[#008069]/15 shadow-bento'
-                      : 'bg-white/80 dark:bg-[#0f172a] border-slate-200/90 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
-                  }`}
+                  className={`rounded-2xl p-4 transition-all duration-200 cursor-pointer border ${isSelected
+                    ? 'bg-white dark:bg-[#131d24] border-[#008069] dark:border-[#008069] ring-2 ring-[#008069]/15 shadow-bento'
+                    : 'bg-white/80 dark:bg-[#0f172a] border-slate-200/90 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                    }`}
                 >
                   {/* Card Header */}
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-1.5">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${
-                        tpl.category === 'UTILITY'
-                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60'
-                          : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60'
-                      }`}>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${tpl.category === 'UTILITY'
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60'
+                        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60'
+                        }`}>
                         {tpl.category}
                       </span>
 
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
-                        isApproved
-                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20'
-                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
-                      }`}>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${isApproved
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
+                        }`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${isApproved ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                         <span>{status}</span>
                       </span>
@@ -455,11 +453,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                           e.stopPropagation();
                           selectTemplate(tpl, true);
                         }}
-                        className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#008069] text-white shadow-2xs'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/10 hover:text-[#008069]'
-                        }`}
+                        className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${isSelected
+                          ? 'bg-[#008069] text-white shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/10 hover:text-[#008069]'
+                          }`}
                       >
                         Preview & Test
                       </button>
@@ -634,6 +631,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           onSuccess={async () => {
             setIsCreateModalOpen(false);
             await fetchTemplates();
+            emitWorkspaceAction('template_created');
           }}
         />
       )}

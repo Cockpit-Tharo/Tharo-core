@@ -23,6 +23,12 @@ interface ApprovedTemplateOption {
   category?: string;
 }
 
+interface WorkspaceAgentOption {
+  _id: string;
+  name: string;
+  role?: string;
+}
+
 interface NodeInspectorPanelProps {
   node: WorkflowNodeData;
   tenant: Tenant | null;
@@ -44,6 +50,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 }) => {
   const [templates, setTemplates] = useState<ApprovedTemplateOption[]>([]);
   const [tenantTags, setTenantTags] = useState<string[]>([]);
+  const [tenantAgents, setTenantAgents] = useState<WorkspaceAgentOption[]>([]);
 
   useEffect(() => {
     if (!tenant) return;
@@ -79,6 +86,26 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
       })
       .catch(() => {
         if (active) setTenantTags([]);
+      });
+
+    apiClient('/api/agents')
+      .then((res) => {
+        if (!active) return;
+        const raw: Array<{ _id?: string; id?: string; name?: string; role?: string }> = Array.isArray(
+          res.agents
+        )
+          ? res.agents
+          : Array.isArray(res.users)
+          ? res.users
+          : [];
+        setTenantAgents(
+          raw
+            .filter((a) => (a._id || a.id) && a.name)
+            .map((a) => ({ _id: String(a._id || a.id), name: String(a.name), role: a.role }))
+        );
+      })
+      .catch(() => {
+        if (active) setTenantAgents([]);
       });
 
     return () => {
@@ -172,19 +199,75 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
         {/* TRIGGERS */}
         {node.type === 'trigger_ctwa' && (
-          <div>
-            <label className={labelCls}>Ad Campaign Filter</label>
-            <input
-              type="text"
-              value={cfg.campaign || ''}
-              onChange={(e) => setConfig({ campaign: e.target.value })}
-              placeholder="All Campaigns or partial campaign name"
-              className={inputCls}
-            />
-            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              Leave as All Campaigns or enter part of your Meta ad headline to scope triggers.
-            </p>
-          </div>
+          <>
+            <div>
+              <label className={labelCls}>Ad Campaign Filter</label>
+              <input
+                type="text"
+                value={cfg.campaign || ''}
+                onChange={(e) => setConfig({ campaign: e.target.value })}
+                placeholder="All Campaigns or partial campaign name"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Specific Meta Ad ID (optional)</label>
+              <input
+                type="text"
+                value={cfg.adId || ''}
+                onChange={(e) => setConfig({ adId: e.target.value })}
+                placeholder="e.g. 120214598234"
+                className={inputCls}
+              />
+            </div>
+          </>
+        )}
+
+        {node.type === 'trigger_inactive' && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Silent Hours</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cfg.inactiveHours ?? 24}
+                  onChange={(e) => setConfig({ inactiveHours: Number(e.target.value) })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Cooldown (Days)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cfg.cooldownDays ?? 7}
+                  onChange={(e) => setConfig({ cooldownDays: Number(e.target.value) })}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Only Contacts With Label (optional)</label>
+              <input
+                type="text"
+                value={cfg.requiredTag || ''}
+                onChange={(e) => setConfig({ requiredTag: e.target.value })}
+                placeholder="e.g. inquiry"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Exclude Contacts With Label</label>
+              <input
+                type="text"
+                value={cfg.excludeTag || ''}
+                onChange={(e) => setConfig({ excludeTag: e.target.value })}
+                placeholder="e.g. won, opted-out"
+                className={inputCls}
+              />
+            </div>
+          </>
         )}
 
         {node.type === 'trigger_keyword' && (
@@ -211,6 +294,25 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
+            <div>
+              <label className={labelCls}>Exclude Phrases (comma-separated)</label>
+              <input
+                type="text"
+                value={cfg.excludeKeywords || ''}
+                onChange={(e) => setConfig({ excludeKeywords: e.target.value })}
+                placeholder="stop, unsubscribe, test"
+                className={inputCls}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(cfg.caseSensitive)}
+                onChange={(e) => setConfig({ caseSensitive: e.target.checked })}
+                className="rounded border-slate-300 accent-[#008069]"
+              />
+              <span>Case-sensitive matching</span>
+            </label>
           </>
         )}
 
@@ -290,6 +392,18 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           </div>
         )}
 
+        {node.category === 'trigger' && node.type !== 'trigger_manual' && (
+          <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.preventReentryWhileActive)}
+              onChange={(e) => setConfig({ preventReentryWhileActive: e.target.checked })}
+              className="rounded border-slate-300 accent-[#008069]"
+            />
+            <span>Skip if contact already has an active run</span>
+          </label>
+        )}
+
         {/* MESSAGING & AI */}
         {node.type === 'send_text' && (
           <>
@@ -332,6 +446,37 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 </select>
               </div>
             )}
+            <div>
+              <label className={labelCls}>24h Closed Fallback Template (optional)</label>
+              {templates.length > 0 ? (
+                <select
+                  value={cfg.fallbackTemplateName || ''}
+                  onChange={(e) => {
+                    const picked = templates.find((t) => t.name === e.target.value);
+                    setConfig({
+                      fallbackTemplateName: e.target.value,
+                      fallbackTemplateLanguage: picked?.language || 'en'
+                    });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">None (send only if 24h open)</option>
+                  {templates.map((t) => (
+                    <option key={t.name} value={t.name}>
+                      {t.name} ({t.language})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={cfg.fallbackTemplateName || ''}
+                  onChange={(e) => setConfig({ fallbackTemplateName: e.target.value })}
+                  placeholder="Optional approved template name"
+                  className={inputCls}
+                />
+              )}
+            </div>
           </>
         )}
 
@@ -406,13 +551,59 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               )}
             </div>
             <div>
-              <label className={labelCls}>Body Parameter 1</label>
-              <input
-                type="text"
-                value={(cfg.templateParams && cfg.templateParams[0]) || '{{name}}'}
-                onChange={(e) => setConfig({ templateParams: [e.target.value] })}
-                className={inputCls}
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                  Template Variables
+                </label>
+                {(!Array.isArray(cfg.templateParams) || cfg.templateParams.length < 4) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev = Array.isArray(cfg.templateParams) ? cfg.templateParams : ['{{name}}'];
+                      setConfig({ templateParams: [...prev, ''] });
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Param</span>
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {(Array.isArray(cfg.templateParams) && cfg.templateParams.length > 0
+                  ? cfg.templateParams
+                  : ['{{name}}']
+                ).map((param, pIdx) => (
+                  <div key={pIdx} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={param}
+                      onChange={(e) => {
+                        const prev =
+                          Array.isArray(cfg.templateParams) && cfg.templateParams.length > 0
+                            ? [...cfg.templateParams]
+                            : ['{{name}}'];
+                        prev[pIdx] = e.target.value;
+                        setConfig({ templateParams: prev });
+                      }}
+                      placeholder={`Variable {{${pIdx + 1}}}`}
+                      className={inputCls}
+                    />
+                    {pIdx > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prev = Array.isArray(cfg.templateParams) ? cfg.templateParams : [];
+                          setConfig({ templateParams: prev.filter((_, idx) => idx !== pIdx) });
+                        }}
+                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </>
         )}
@@ -435,6 +626,16 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 rows={3}
                 value={cfg.bodyText || ''}
                 onChange={(e) => setConfig({ bodyText: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Footer Text (optional)</label>
+              <input
+                type="text"
+                value={cfg.footerText || ''}
+                onChange={(e) => setConfig({ footerText: e.target.value })}
+                placeholder="Tap one option below"
                 className={inputCls}
               />
             </div>
@@ -509,12 +710,31 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               />
             </div>
             <div>
+              <label className={labelCls}>Footer Text (optional)</label>
+              <input
+                type="text"
+                value={cfg.footerText || ''}
+                onChange={(e) => setConfig({ footerText: e.target.value })}
+                placeholder="Tap one option below"
+                className={inputCls}
+              />
+            </div>
+            <div>
               <label className={labelCls}>Drawer Button Title</label>
               <input
                 type="text"
                 maxLength={20}
                 value={cfg.buttonTitle || 'View Options'}
                 onChange={(e) => setConfig({ buttonTitle: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Menu Section Title</label>
+              <input
+                type="text"
+                value={cfg.sectionTitle || 'Services'}
+                onChange={(e) => setConfig({ sectionTitle: e.target.value })}
                 className={inputCls}
               />
             </div>
@@ -588,6 +808,50 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
         {(node.type === 'ai_response' || node.type === 'ai_reply') && (
           <>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>AI Model</label>
+                <select
+                  value={cfg.model || 'llama-3.3-70b-versatile'}
+                  onChange={(e) => setConfig({ model: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
+                  <option value="llama-3.1-8b-instant">Llama 3.1 8B Fast</option>
+                  <option value="gpt-4o-mini">OpenAI GPT-4o Mini</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Max Tokens</label>
+                <input
+                  type="number"
+                  min={50}
+                  max={1024}
+                  value={cfg.maxTokens ?? 300}
+                  onChange={(e) => setConfig({ maxTokens: Number(e.target.value) })}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                  Creativity (Temperature)
+                </label>
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                  {Number(cfg.temperature ?? 0.4).toFixed(1)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.1}
+                value={Number(cfg.temperature ?? 0.4)}
+                onChange={(e) => setConfig({ temperature: Number(e.target.value) })}
+                className="w-full accent-[#008069]"
+              />
+            </div>
             <div>
               <label className={labelCls}>AI System Instructions</label>
               <textarea
@@ -595,6 +859,16 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 value={cfg.systemPrompt || ''}
                 onChange={(e) => setConfig({ systemPrompt: e.target.value })}
                 placeholder="Instructions for how the AI concierge should reply in this step..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Step Knowledge Context (optional)</label>
+              <textarea
+                rows={2}
+                value={cfg.knowledgeOverride || ''}
+                onChange={(e) => setConfig({ knowledgeOverride: e.target.value })}
+                placeholder="Temporary pricing or offer notes for this step..."
                 className={inputCls}
               />
             </div>
@@ -624,6 +898,11 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="window_24h">24h Customer Session Active</option>
                 <option value="has_tag">Contact Has Specific Label</option>
                 <option value="last_message">Inbound Message Text</option>
+                <option value="leadStage">CRM Lead Stage</option>
+                <option value="chatStatus">Chat Ticket Status</option>
+                <option value="chatQueue">Assigned Team Queue</option>
+                <option value="inactive_hours">Inactive Hours Threshold</option>
+                <option value="customField">Contact Custom Field</option>
               </select>
             </div>
             {cfg.conditionRule === 'has_tag' && (
@@ -631,33 +910,67 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <label className={labelCls}>Label Name</label>
                 <input
                   type="text"
-                  value={cfg.tagName || cfg.value || ''}
+                  value={cfg.tagName || String(cfg.value || '')}
                   onChange={(e) => setConfig({ tagName: e.target.value, value: e.target.value })}
                   placeholder="e.g. vip"
                   className={inputCls}
                 />
               </div>
             )}
-            {cfg.conditionRule === 'last_message' && (
+            {cfg.conditionRule === 'customField' && (
+              <div>
+                <label className={labelCls}>Custom Field Name</label>
+                <input
+                  type="text"
+                  value={cfg.customFieldKey || cfg.field || ''}
+                  onChange={(e) => setConfig({ customFieldKey: e.target.value, field: e.target.value })}
+                  placeholder="e.g. budget_range, preferred_city"
+                  className={inputCls}
+                />
+              </div>
+            )}
+            {(cfg.conditionRule === 'last_message' ||
+              cfg.conditionRule === 'leadStage' ||
+              cfg.conditionRule === 'chatStatus' ||
+              cfg.conditionRule === 'chatQueue' ||
+              cfg.conditionRule === 'inactive_hours' ||
+              cfg.conditionRule === 'customField') && (
               <>
+                {cfg.conditionRule !== 'inactive_hours' && (
+                  <div>
+                    <label className={labelCls}>Operator</label>
+                    <select
+                      value={cfg.operator || 'contains'}
+                      onChange={(e) => setConfig({ operator: e.target.value })}
+                      className={inputCls}
+                    >
+                      <option value="equals">Equals Exactly</option>
+                      <option value="not_equals">Not Equals</option>
+                      <option value="contains">Contains</option>
+                      {cfg.conditionRule === 'last_message' && (
+                        <option value="not_contains">Does Not Contain</option>
+                      )}
+                      {cfg.conditionRule === 'customField' && (
+                        <option value="exists">Is Present / Non-Empty</option>
+                      )}
+                    </select>
+                  </div>
+                )}
                 <div>
-                  <label className={labelCls}>Operator</label>
-                  <select
-                    value={cfg.operator || 'contains'}
-                    onChange={(e) => setConfig({ operator: e.target.value })}
-                    className={inputCls}
-                  >
-                    <option value="contains">Contains</option>
-                    <option value="not_contains">Does Not Contain</option>
-                    <option value="equals">Equals Exactly</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>Match Value</label>
+                  <label className={labelCls}>
+                    {cfg.conditionRule === 'inactive_hours' ? 'Hours Threshold' : 'Match Value'}
+                  </label>
                   <input
-                    type="text"
-                    value={cfg.value || ''}
+                    type={cfg.conditionRule === 'inactive_hours' ? 'number' : 'text'}
+                    value={String(cfg.value || '')}
                     onChange={(e) => setConfig({ value: e.target.value })}
+                    placeholder={
+                      cfg.conditionRule === 'leadStage'
+                        ? 'qualified / won / consultation_booked'
+                        : cfg.conditionRule === 'inactive_hours'
+                        ? '24'
+                        : 'Expected value'
+                    }
                     className={inputCls}
                   />
                 </div>
@@ -758,6 +1071,44 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               </div>
             </div>
             <div>
+              <label className={labelCls}>Active Weekdays</label>
+              <div className="grid grid-cols-7 gap-1">
+                {[
+                  { d: 0, lbl: 'S' },
+                  { d: 1, lbl: 'M' },
+                  { d: 2, lbl: 'T' },
+                  { d: 3, lbl: 'W' },
+                  { d: 4, lbl: 'T' },
+                  { d: 5, lbl: 'F' },
+                  { d: 6, lbl: 'S' }
+                ].map((item) => {
+                  const activeDays = Array.isArray(cfg.daysOfWeek)
+                    ? cfg.daysOfWeek
+                    : [1, 2, 3, 4, 5, 6];
+                  const isOn = activeDays.includes(item.d);
+                  return (
+                    <button
+                      key={item.d}
+                      type="button"
+                      onClick={() => {
+                        const next = isOn
+                          ? activeDays.filter((x) => x !== item.d)
+                          : [...activeDays, item.d];
+                        setConfig({ daysOfWeek: next });
+                      }}
+                      className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                        isOn
+                          ? 'bg-[#008069] text-white'
+                          : 'bg-black/5 dark:bg-white/10 text-slate-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {item.lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
               <label className={labelCls}>Timezone</label>
               <input
                 type="text"
@@ -798,19 +1149,31 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         )}
 
         {node.type === 'wait_reply' && (
-          <div>
-            <label className={labelCls}>Timeout Minutes (0 for unlimited)</label>
-            <input
-              type="number"
-              min={0}
-              value={cfg.timeoutMinutes ?? 60}
-              onChange={(e) => setConfig({ timeoutMinutes: Number(e.target.value) })}
-              className={inputCls}
-            />
-            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              Pauses the customer execution thread until they reply, or follows the Timeout branch after expiry.
-            </p>
-          </div>
+          <>
+            <div>
+              <label className={labelCls}>Timeout Minutes (0 for unlimited)</label>
+              <input
+                type="number"
+                min={0}
+                value={cfg.timeoutMinutes ?? 60}
+                onChange={(e) => setConfig({ timeoutMinutes: Number(e.target.value) })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Save Customer Reply Into Profile Field</label>
+              <input
+                type="text"
+                value={cfg.saveReplyAs || ''}
+                onChange={(e) => setConfig({ saveReplyAs: e.target.value })}
+                placeholder="e.g. preferred_slot, budget_range"
+                className={inputCls}
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                Stores the reply on the contact custom attributes and makes {'{{your_key}}'} available to downstream nodes.
+              </p>
+            </div>
+          </>
         )}
 
         {node.type === 'wait_till' && (
@@ -889,44 +1252,126 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         )}
 
         {(node.type === 'update_status' || node.type === 'update_stage') && (
-          <div>
-            <label className={labelCls}>Target Chat Status</label>
-            <select
-              value={cfg.chatStatus || 'resolved'}
-              onChange={(e) => setConfig({ chatStatus: e.target.value })}
-              className={inputCls}
-            >
-              <option value="open">Open</option>
-              <option value="awaiting_reply">Awaiting Reply</option>
-              <option value="resolved">Resolved</option>
-              <option value="expired">Expired</option>
-            </select>
-          </div>
+          <>
+            <div>
+              <label className={labelCls}>Target Chat Status</label>
+              <select
+                value={cfg.chatStatus || ''}
+                onChange={(e) => setConfig({ chatStatus: e.target.value })}
+                className={inputCls}
+              >
+                <option value="">Keep Unchanged</option>
+                <option value="open">Open</option>
+                <option value="awaiting_reply">Awaiting Reply</option>
+                <option value="resolved">Resolved</option>
+                <option value="expired">Expired</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>CRM Pipeline Lead Stage</label>
+              <select
+                value={cfg.leadStage || ''}
+                onChange={(e) => setConfig({ leadStage: e.target.value })}
+                className={inputCls}
+              >
+                <option value="">Keep Unchanged</option>
+                <option value="new_lead">New Lead</option>
+                <option value="qualified">Qualified</option>
+                <option value="consultation_booked">Consultation Booked</option>
+                <option value="proposal_sent">Proposal Sent</option>
+                <option value="won">Won / Converted</option>
+                <option value="lost">Lost</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Custom Field Key</label>
+                <input
+                  type="text"
+                  value={cfg.customFieldKey || ''}
+                  onChange={(e) => setConfig({ customFieldKey: e.target.value })}
+                  placeholder="e.g. source_city"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Custom Field Value</label>
+                <input
+                  type="text"
+                  value={cfg.customFieldValue || ''}
+                  onChange={(e) => setConfig({ customFieldValue: e.target.value })}
+                  placeholder="Mumbai or {{incomingText}}"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(cfg.clearSlaBreach)}
+                onChange={(e) => setConfig({ clearSlaBreach: e.target.checked })}
+                className="rounded border-slate-300 accent-[#008069]"
+              />
+              <span>Clear SLA breach warning flag</span>
+            </label>
+          </>
         )}
 
         {node.type === 'assign_agent' && (
-          <div>
-            <label className={labelCls}>Team Queue Name</label>
-            <input
-              type="text"
-              value={cfg.chatQueue || ''}
-              onChange={(e) => setConfig({ chatQueue: e.target.value })}
-              placeholder="sales_desk"
-              className={inputCls}
-            />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {['sales_desk', 'appointments_desk', 'billing_desk', 'triage_desk'].map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => setConfig({ chatQueue: q })}
-                  className="px-2 py-1 text-[11px] font-medium rounded-lg bg-black/5 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-[#008069]/15 cursor-pointer"
+          <>
+            {tenantAgents.length > 0 && (
+              <div>
+                <label className={labelCls}>Assign Specific Staff Member</label>
+                <select
+                  value={cfg.assignedTo || ''}
+                  onChange={(e) => setConfig({ assignedTo: e.target.value })}
+                  className={inputCls}
                 >
-                  {q}
-                </button>
-              ))}
+                  <option value="">Queue Routing Only</option>
+                  {tenantAgents.map((agent) => (
+                    <option key={agent._id} value={agent._id}>
+                      {agent.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Team Queue Name</label>
+              <input
+                type="text"
+                value={cfg.chatQueue || ''}
+                onChange={(e) => setConfig({ chatQueue: e.target.value })}
+                placeholder="sales_desk"
+                className={inputCls}
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {['sales_desk', 'appointments_desk', 'billing_desk', 'triage_desk'].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setConfig({ chatQueue: q })}
+                    className="px-2 py-1 text-[11px] font-medium rounded-lg bg-black/5 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-[#008069]/15 cursor-pointer"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+            <div>
+              <label className={labelCls}>Pause Bot (CoEx Mute Minutes)</label>
+              <input
+                type="number"
+                min={0}
+                value={cfg.botMuteMinutes ?? 0}
+                onChange={(e) => setConfig({ botMuteMinutes: Number(e.target.value) })}
+                className={inputCls}
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                Set e.g. 60 to mute automated AI replies while human staff handles the chat.
+              </p>
+            </div>
+          </>
         )}
 
         {node.type === 'internal_note' && (
@@ -944,15 +1389,27 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
         {(node.type === 'payment_razorpay' || node.type === 'payment_link') && (
           <>
-            <div>
-              <label className={labelCls}>Amount (INR)</label>
-              <input
-                type="number"
-                min={1}
-                value={cfg.amount || '1500'}
-                onChange={(e) => setConfig({ amount: e.target.value })}
-                className={inputCls}
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Amount (INR)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cfg.amount || '1500'}
+                  onChange={(e) => setConfig({ amount: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Expiry (Hours)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cfg.expireInHours ?? 48}
+                  onChange={(e) => setConfig({ expireInHours: Number(e.target.value) })}
+                  className={inputCls}
+                />
+              </div>
             </div>
             <div>
               <label className={labelCls}>Payment Description</label>
@@ -964,6 +1421,15 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
+            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cfg.notifyViaWhatsApp !== false}
+                onChange={(e) => setConfig({ notifyViaWhatsApp: e.target.checked })}
+                className="rounded border-slate-300 accent-[#008069]"
+              />
+              <span>Send payment link automatically via WhatsApp</span>
+            </label>
           </>
         )}
 
@@ -978,17 +1444,42 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               >
                 <option value="Lead">Lead</option>
                 <option value="Schedule">Schedule</option>
-                <option value="InitiateCheckout">InitiateCheckout</option>
+                <option value="Contact">Contact</option>
+                <option value="CompleteRegistration">CompleteRegistration</option>
                 <option value="Purchase">Purchase</option>
               </select>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Value</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={cfg.value ?? 1500}
+                  onChange={(e) => setConfig({ value: Number(e.target.value) })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Currency</label>
+                <select
+                  value={cfg.currency || 'INR'}
+                  onChange={(e) => setConfig({ currency: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="INR">INR</option>
+                  <option value="AED">AED</option>
+                  <option value="USD">USD</option>
+                </select>
+              </div>
+            </div>
             <div>
-              <label className={labelCls}>Conversion Value (INR)</label>
+              <label className={labelCls}>Content / Treatment Name (optional)</label>
               <input
-                type="number"
-                min={0}
-                value={cfg.value ?? 1500}
-                onChange={(e) => setConfig({ value: Number(e.target.value) })}
+                type="text"
+                value={cfg.contentName || ''}
+                onChange={(e) => setConfig({ contentName: e.target.value })}
+                placeholder="e.g. Implant Consultation"
                 className={inputCls}
               />
             </div>
@@ -996,19 +1487,80 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         )}
 
         {node.type === 'webhook_http' && (
-          <div>
-            <label className={labelCls}>External Webhook HTTPS URL</label>
-            <input
-              type="url"
-              value={cfg.url || ''}
-              onChange={(e) => setConfig({ url: e.target.value })}
-              placeholder="https://api.yourcrm.com/webhooks/tharo"
-              className={inputCls}
-            />
-            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              Dispatches a JSON POST with customer profile, labels, and workflow variables (SSRF protected).
-            </p>
-          </div>
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className={labelCls}>Method</label>
+                <select
+                  value={cfg.method || 'POST'}
+                  onChange={(e) => setConfig({ method: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="POST">POST</option>
+                  <option value="PUT">PUT</option>
+                  <option value="PATCH">PATCH</option>
+                  <option value="GET">GET</option>
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className={labelCls}>HTTPS Endpoint URL</label>
+                <input
+                  type="url"
+                  value={cfg.url || ''}
+                  onChange={(e) => setConfig({ url: e.target.value })}
+                  placeholder="https://api.yourcrm.com/hooks"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Custom Headers JSON (optional)</label>
+              <textarea
+                rows={2}
+                value={cfg.headersJson || ''}
+                onChange={(e) => setConfig({ headersJson: e.target.value })}
+                placeholder='{"Authorization": "Bearer ..."}'
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Custom Body JSON Template (optional)</label>
+              <textarea
+                rows={3}
+                value={cfg.customBodyJson || ''}
+                onChange={(e) => setConfig({ customBodyJson: e.target.value })}
+                placeholder='{"lead": "{{name}}", "phone": "{{phone}}"}'
+                className={inputCls}
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                Leave empty to send default customer, labels, and workflow variables JSON (DNS + SSRF hardened, redirects blocked).
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Save Response Var (optional)</label>
+                <input
+                  type="text"
+                  value={cfg.saveResponseAs || ''}
+                  onChange={(e) => setConfig({ saveResponseAs: e.target.value })}
+                  placeholder="crm_response"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Retries on Error</label>
+                <select
+                  value={String(cfg.retries ?? 0)}
+                  onChange={(e) => setConfig({ retries: Number(e.target.value) })}
+                  className={inputCls}
+                >
+                  <option value="0">0 retries</option>
+                  <option value="1">1 retry (300ms)</option>
+                  <option value="2">2 retries (backoff)</option>
+                </select>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </motion.aside>
