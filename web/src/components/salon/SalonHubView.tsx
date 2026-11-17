@@ -48,7 +48,9 @@ import {
   Percent,
   Layers,
   Repeat,
-  UserPlus
+  UserPlus,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonClientsView } from './clients/SalonClientsView';
@@ -123,7 +125,38 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   onNavigateToChats
 }) => {
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const localTodayIso = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  });
+  const [scheduleScale, setScheduleScale] = useState<'day' | 'week' | 'month'>('day');
+
+  const handleShiftHeaderDate = (direction: 'prev' | 'next') => {
+    const factor = direction === 'prev' ? -1 : 1;
+    const [y, m, day] = selectedDate.split('-').map(Number);
+    const d = !Number.isNaN(y) && !Number.isNaN(m) && !Number.isNaN(day) ? new Date(y, m - 1, day) : new Date();
+    if (currentSubTab === 'schedule' && scheduleScale === 'week') {
+      d.setDate(d.getDate() + factor * 7);
+    } else if (currentSubTab === 'schedule' && scheduleScale === 'month') {
+      d.setMonth(d.getMonth() + factor);
+    } else {
+      d.setDate(d.getDate() + factor);
+    }
+    const ny = d.getFullYear();
+    const nm = String(d.getMonth() + 1).padStart(2, '0');
+    const nd = String(d.getDate()).padStart(2, '0');
+    setSelectedDate(`${ny}-${nm}-${nd}`);
+  };
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
 
   // Time Horizon and Comparative Analytics State (Salon Dashboard)
@@ -629,9 +662,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
+    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
       {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
-      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 min-w-0 shrink-0">
         {/* Left: Active Module Identity */}
         {currentSubTab === 'inventory' ? (
           <div className="min-w-0 py-0.5">
@@ -680,19 +713,78 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           {/* Branch / Station Location Badge */}
           <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
             <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            <span className="hidden md:inline">Tharo Salon & Spa</span>
-            <span className="md:hidden">Salon</span>
+            <span className="hidden lg:inline">Tharo Salon & Spa</span>
+            <span className="lg:hidden">Salon</span>
           </div>
 
-          {/* Date Selector */}
-          <div className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
-            <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={e => setSelectedDate(e.target.value)}
-              className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer w-24 sm:w-auto"
-            />
+          {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleShiftHeaderDate('prev')}
+                title={
+                  currentSubTab === 'schedule' && scheduleScale === 'month'
+                    ? 'Previous Month'
+                    : currentSubTab === 'schedule' && scheduleScale === 'week'
+                    ? 'Previous Week'
+                    : 'Previous Day'
+                }
+                aria-label="Previous date"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="flex items-center gap-1.5 px-1">
+                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block" />
+                {currentSubTab === 'schedule' && scheduleScale === 'month' && (
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline">
+                    {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', {
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                )}
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={e => setSelectedDate(e.target.value)}
+                  aria-label="Selected date"
+                  className={`bg-transparent focus:outline-none text-xs tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer ${
+                    currentSubTab === 'schedule' && scheduleScale === 'month'
+                      ? 'w-5 overflow-hidden opacity-75 hover:opacity-100'
+                      : 'w-24 sm:w-auto'
+                  }`}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleShiftHeaderDate('next')}
+                title={
+                  currentSubTab === 'schedule' && scheduleScale === 'month'
+                    ? 'Next Month'
+                    : currentSubTab === 'schedule' && scheduleScale === 'week'
+                    ? 'Next Week'
+                    : 'Next Day'
+                }
+                aria-label="Next date"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {selectedDate !== localTodayIso && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(localTodayIso)}
+                className="hidden sm:inline-flex h-8 px-2.5 items-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer shadow-2xs shrink-0"
+              >
+                Today
+              </button>
+            )}
           </div>
 
           {/* Contextual Action (Dashboard Return shortcut when on sub-modules) */}
@@ -709,8 +801,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         </div>
       </header>
 
-      {/* ── SCROLLABLE BODY CONTENT (Responsive padding, balanced box sizing) ── */}
-      <div className={`flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-5 ${currentSubTab === 'schedule' ? 'scrollbar-none' : ''}`}>
+      {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
+      <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 ${currentSubTab === 'schedule' ? 'scrollbar-none' : ''}`}>
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
@@ -1970,6 +2062,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             isDarkMode={isDarkMode}
             selectedDate={selectedDate}
             onDateChange={setSelectedDate}
+            calendarScale={scheduleScale}
+            onCalendarScaleChange={setScheduleScale}
             onNavigateToChats={onNavigateToChats}
           />
         )}

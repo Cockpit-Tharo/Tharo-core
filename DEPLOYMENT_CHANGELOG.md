@@ -2295,6 +2295,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 89. Unified Top-Bar Date Navigator & Horizontal Overflow Elimination on Open Side Inspector
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Unified Top-Header Date Navigation (`SalonHubView.tsx`)**:
+    * Replaced the plain top-bar date pill with a unified `<` / Date Picker / `>` stepper (plus contextual `Today` button when viewing another date), synced with local timezone (`localTodayIso`) and active schedule scale (`scheduleScale`: Day steps 1 day, Week steps 7 days, Month displays month label + calendar picker and steps 1 month).
+    * Removed the redundant `< Tue, Nov 17, 2026 >` / `< November 2026 >` date stepper from `SalonScheduleView.tsx`'s secondary toolbar, freeing ~210px of horizontal breathing room so toolbar buttons never crowd or push the right panel off-screen.
+  * **Zero Horizontal Overflow & Clean Scroll Containment Across Viewports (`SalonHubView.tsx` & `SalonScheduleView.tsx`)**:
+    * Added `overflow-x-hidden min-w-0` to `SalonHubView`'s scrollable body and `min-w-0` on its header/root flex shell so wide schedule grids never shift the top header or clip the right inspector off the right edge.
+    * Added `w-full min-w-0` and `flex-wrap` to `SalonScheduleView`'s left pane, secondary toolbar, calendar frame, and Day grid container; tightened Day column minimum width (`minmax(155px, 1fr)`) while an inspector is open.
+    * Scoped the desktop split right inspector (`w-[336px] xl:w-[384px]`) to `lg+` (`hidden lg:block`) while keeping the Apple HIG swipe-to-dismiss bottom sheet on viewports `< lg` (`lg:hidden`) per `split-views.md`.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; ESLint confirmed 0 issues across all modified sections; Next.js webpack production build compiled in 7.2s and generated all 6 routes cleanly.
+* **Why it was added**:
+  * User requested removing the duplicate date stepper from inside Salon Schedule and consolidating it into the top Salon header date widget, while fixing horizontal overflow/clipping of the right inspector across screen widths and scroll angles.
+* **Decision Rationale**:
+  * Consolidating date controls into the top header removes redundant chrome and narrows the schedule toolbar's intrinsic width, while `overflow-x-hidden min-w-0` + `lg:` split breakpoints guarantee neither the calendar nor the right inspector clips at any viewport size.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
