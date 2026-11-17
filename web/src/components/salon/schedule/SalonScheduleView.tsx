@@ -1381,7 +1381,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
 
-          <div className="p-3.5 md:p-4 space-y-3 text-xs overflow-y-auto overscroll-contain flex-1 min-h-0">
+          <div className="p-3.5 md:p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1533,7 +1533,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
 
-          <div className="p-3.5 md:p-4 space-y-2.5 md:space-y-3 text-xs overflow-y-auto overscroll-contain flex-1 min-h-0">
+          <div className="p-3.5 md:p-4 space-y-2.5 md:space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1789,7 +1789,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
 
-          <div className="p-3.5 md:p-4 space-y-3 overflow-y-auto overscroll-contain flex-1 min-h-0">
+          <div className="p-3.5 md:p-4 space-y-3 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
             <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400 font-medium">Service</span>
@@ -1947,7 +1947,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
 
-          <div className="overflow-y-auto overscroll-contain flex-1 min-h-0 divide-y divide-slate-100 dark:divide-white/10">
+          <div className="overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0 divide-y divide-slate-100 dark:divide-white/10">
             {/* Section 1: Weekly Recurring Off Days */}
             <div className="p-3.5 md:p-4 space-y-2">
               <div className="flex items-center justify-between">
@@ -3128,7 +3128,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {calendarScale === 'week' && (
             <>
               {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns) */}
-              <div className="hidden md:block p-4 overflow-x-auto">
+              <div className="hidden md:block p-4 overflow-x-auto scrollbar-none">
                 <div className={`grid grid-cols-7 gap-2.5 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
                   {weekDays.map((dayDate, idx) => {
                     const dayIso = toLocalIsoDate(dayDate);
@@ -3399,7 +3399,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {calendarScale === 'month' && (
             <>
               {/* 3A. DESKTOP FULL MONTH CALENDAR (Real Interactive 7-Column Grid) */}
-              <div className="hidden md:block p-4 overflow-x-auto">
+              <div className="hidden md:block p-4 overflow-x-auto scrollbar-none">
                 <div className={`space-y-2 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
                   {/* Month Grid Headers (Mon to Sun) */}
                 <div className="grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 text-center py-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
@@ -3726,7 +3726,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">

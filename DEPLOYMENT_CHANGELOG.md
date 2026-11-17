@@ -2257,6 +2257,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 87. Eliminated Double Side Scrollbars Across Salon Schedule & Inspector/Bottom Sheets
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Defined `.scrollbar-none` Utility (`web/src/app/globals.css`)**:
+    * Added standard cross-browser `.scrollbar-none` (`-ms-overflow-style: none`, `scrollbar-width: none`, and `::-webkit-scrollbar { display: none; width: 0; height: 0; }`) so previously unstyled `scrollbar-none` regions actually suppress visual scrollbar bars while keeping wheel, trackpad, and touch scrolling active.
+  * **Removed Outer & Inner Side Scrollbars (`SalonHubView.tsx` & `SalonScheduleView.tsx`)**:
+    * Applied `scrollbar-none` on `SalonHubView`'s scrollable body container when viewing `schedule`, eliminating the thick outer gray right-edge scrollbar.
+    * Applied `scrollbar-none` across all 4 panel/bottom-sheet scroll bodies (`dispatch`, `booking`, `details`, `holidays`) and Day/Week/Month/Table scroll containers in `SalonScheduleView.tsx`, removing the side-by-side double scrollbar pair.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; Next.js webpack production build compiled in 7.2s and generated all 6 routes cleanly.
+* **Why it was added**:
+  * User screenshot showed two thick gray side-by-side vertical scrollbars on the outer Salon Schedule container and inner Right Inspector/Bottom Sheet because `.scrollbar-none` was not defined in `globals.css`.
+* **Decision Rationale**:
+  * Implementing `.scrollbar-none` cleanly in `globals.css` rather than stripping `overflow-y-auto` preserves full touch/wheel scrolling across all viewport heights while achieving a clean, bar-free macOS/iOS aesthetic.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
