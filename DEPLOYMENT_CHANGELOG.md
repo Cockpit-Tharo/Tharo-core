@@ -2582,6 +2582,48 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 101. Broker OS: Indian Real Estate WhatsApp-First CRM, MLS Co-Broking & ERP Architecture
+* **Author / Contributor**: Neev Vora (`neevbv`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Domain Specification & Benchmarking**:
+    * Benchmarked against Sell.Do (India's leading Channel Partner CRM) and redesigned the Broker OS vertical from developer-centric real estate into a true WhatsApp-First CRM & Brokerage ERP addressing core Indian real estate brokerage dynamics (primary developer tranches, secondary commissions, broker-to-broker co-broking, Indian tax compliance, and 11-month rental management).
+  * **Backend Models & Schemas (`kernel-os/src/models/real_estate/`)**:
+    * **`RealEstateCommission.ts`**: Added milestone-linked developer payout `tranches` (Token 20%, Agreement to Sale / Registration 40%, Bank Disbursement 40% with status `Pending` | `Due` | `Overdue` | `Received` | `Clawed Back`), `gstDetails` (18% output GST with CGST 9% + SGST 9% or IGST 18%), `tdsDetails` (Section 194H 5% deduction, Form 26AS matching status, TAN), deal-level `expenses` array (Fuel/Travel, Client Dining, Site Branding, Legal), true `netProfit`, `ancillary` revenue (Home Loan DSA payouts, Interior referrals, Legal fees), and `coBroker` split records.
+    * **`RealEstateProperty.ts`**: Added `inventoryCategory` (`Primary Developer`, `Resale Direct`, `Rental`, `Co-Broking Network`), `ownerDetails` with privacy masking (`isMaskedForCoBroking`), `developerDetails` (builder name, project RERA ID, possession status), and `coBrokingDetails` (shared network status, partner broker, split terms).
+    * **`RealEstateLease.ts`**: Added Indian Leave & License 11-month agreement fields: `agreementType`, `annualEscalationPercentage` (default 5%–10%), `escalatedNewRent`, `renewalStatus` (`Not Due`, `Renewal Reminder Sent`, `Renewed`, `Vacating`), `policeVerificationStatus`, `brokerRenewalCommission`, and `stampDutyRegistrationPaid`.
+    * **`RealEstateDeal.ts`**: Added `dealCategory`, `coBroker` digital split lock with cryptographic hash, `developerTaggingRecord` with SHA-256 certificate proof, and milestone tranches progress.
+  * **Backend Router Endpoints (`kernel-os/src/core/real_estate/realEstateRouter.ts`)**:
+    * `GET /api/real-estate/broker/cockpit-summary`: Computes aggregate financial telemetry (gross brokerage, tranche receivables, overdue alerts, TDS 194H deducted, GST output liability, true net profit, rental renewal pipeline, and inventory breakdown).
+    * `POST /api/real-estate/broker/parse-group-text`: NLP/Regex parser for messy forwarded WhatsApp co-broking messages, extracting BHK, budget, buy/rent intent, locality, contact phone, and confidence score.
+    * `POST /api/real-estate/broker/lock-split`: Generates an immutable, timestamped SHA-256 digital split agreement lock between brokers before client introductions to prevent commission disputes.
+    * `POST /api/real-estate/broker/export-tally`: Generates standardized Tally Prime XML accounting vouchers with dual-entry Sales Vouchers (Brokerage income + CGST/SGST 9%) and Journal Vouchers (Section 194H TDS).
+    * `POST /api/real-estate/broker/tag-developer-lead`: Issues a timestamped Channel Partner first-visit tagging protection certificate with SHA-256 validation.
+    * `POST /api/real-estate/broker/add-deal-expense`: Attaches deal-level field expenses (fuel, meals, branding) to commission records and recalculates net profitability in real time.
+  * **Frontend Views & Modals (`web/src/components/real_estate/broker/`)**:
+    * **`BrokerModals.tsx`**: Built 5 reusable modals: `WhatsAppGroupParserModal`, `AutoBrandedBrochureModal` (masks builder phone and stamps agency name + RERA ID), `DigitalSplitLockModal`, `DealExpenseModal`, and `TallyExportModal`.
+    * **`BrokerCockpitView.tsx`**: Executive cockpit with cash flow telemetry, overdue developer tranche radar with 1-tap WhatsApp nudge, 4-category inventory hub, 45-day rental renewal alert cards, and Indian tax reconciliation ledger.
+    * **`BrokerInventoryView.tsx`**: Unified 4-category inventory hub (Primary, Resale, Rental, Co-Broking MLS Vault) with privacy-masked owner flats (`••••••`) and 1-tap unmask requests for joint site visits.
+    * **`BrokerBuyersView.tsx`**: Buyer & Tenant CRM formatted in Lakhs and Crores, featuring ±10% budget/locality AI requirement matchmaker and pre-filled WhatsApp dispatches.
+    * **`BrokerDealsView.tsx`**: Kanban pipeline with Developer CP Tagging protection certificates, Digital 50:50 Co-Broking Split Lock indicators, and deal expense logging.
+    * **`BrokerCommissionsView.tsx`**: Milestone tranche tracker (Token 20%, ATS 40%, Disbursement 40%), GST 18%, TDS 194H Form 26AS ledger, True Net Profit calculator, and Tally Prime XML export.
+    * **`BrokerRentalsView.tsx`**: 11-Month Leave & License lifecycle with 5%–10% escalation calculator, 45-day WhatsApp renewal notices, and police verification tracking.
+    * **`BrokerMarketingView.tsx`**: 99acres, MagicBricks, and Meta Click-to-WhatsApp ads telemetry paired with the Auto-Branded Collateral Studio.
+    * **`BrokerOSHubView.tsx`**: Integrated all dedicated sub-tab routers replacing legacy generic views.
+  * **UI/UX Design Compliance**:
+    * Strict adherence to `ui-design-rules.md`: zero prohibited tags/pills, zero green status dots, zero gradient backgrounds, zero negative tracking, zero decoration emojis, and zero periods in headings.
+  * **Verification**:
+    * `cd kernel-os; npx tsc --noEmit` passed with 0 errors.
+    * `cd web; npx tsc --noEmit` passed with 0 errors.
+    * `cd web; npm run build` (Next.js Turbopack) compiled cleanly across all routes with 0 errors.
+* **Why it was added**:
+  * User requested building the Broker OS based on domain expertise from real estate brokers and channel partners, specifically addressing the limitations of Sell.Do with WhatsApp-first execution, true ERP accounting, co-broking MLS privacy, builder tranche receivables, and 11-month rental renewals.
+* **Decision Rationale**:
+  * Implementing structured tranche-wise receivables and deal-level expense attribution directly at the schema layer guarantees exact net profit transparency for brokerage owners. WhatsApp-first message parsing and 1-tap unmaskable MLS vaults reflect real-world Indian co-broking practices while maintaining strict compliance with Apple HIG and Tharo UI constraints.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

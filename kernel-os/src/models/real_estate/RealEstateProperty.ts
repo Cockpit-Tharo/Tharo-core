@@ -31,6 +31,30 @@ export interface IRealEstateProperty extends Document {
     ninetyNineAcres?: boolean;
     magicBricks?: boolean;
   };
+
+  // ── Indian Brokerage Multi-Category & MLS Vault ──
+  inventoryCategory?: 'Primary Developer' | 'Resale Direct' | 'Rental' | 'Co-Broking Network';
+  ownerDetails?: {
+    name?: string;
+    phone?: string;
+    flatNumber?: string;
+    isMaskedForCoBroking?: boolean;
+    unmaskRequested?: boolean;
+  };
+  developerDetails?: {
+    builderName?: string;
+    projectReraId?: string;
+    possessionDate?: string;
+    constructionStatus?: 'Under Construction' | 'Ready to Move' | 'New Launch';
+  };
+  coBrokingDetails?: {
+    isSharedOnNetwork?: boolean;
+    partnerBrokerName?: string;
+    partnerReraId?: string;
+    splitTerms?: string;
+    listingLocked?: boolean;
+  };
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -78,6 +102,37 @@ const RealEstatePropertySchema = new Schema<IRealEstateProperty>(
       bayut: { type: Boolean, default: false },
       ninetyNineAcres: { type: Boolean, default: false },
       magicBricks: { type: Boolean, default: false }
+    },
+
+    // Broker Category & Co-Broking Schema
+    inventoryCategory: {
+      type: String,
+      enum: ['Primary Developer', 'Resale Direct', 'Rental', 'Co-Broking Network'],
+      default: 'Primary Developer'
+    },
+    ownerDetails: {
+      name: { type: String },
+      phone: { type: String },
+      flatNumber: { type: String },
+      isMaskedForCoBroking: { type: Boolean, default: false },
+      unmaskRequested: { type: Boolean, default: false }
+    },
+    developerDetails: {
+      builderName: { type: String },
+      projectReraId: { type: String },
+      possessionDate: { type: String },
+      constructionStatus: {
+        type: String,
+        enum: ['Under Construction', 'Ready to Move', 'New Launch'],
+        default: 'Under Construction'
+      }
+    },
+    coBrokingDetails: {
+      isSharedOnNetwork: { type: Boolean, default: false },
+      partnerBrokerName: { type: String },
+      partnerReraId: { type: String },
+      splitTerms: { type: String, default: '50:50 Commission Split' },
+      listingLocked: { type: Boolean, default: false }
     }
   },
   { timestamps: true }

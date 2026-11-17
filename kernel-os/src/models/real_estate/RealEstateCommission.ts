@@ -1,10 +1,32 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface ICommissionTranche {
+  trancheNumber: number;
+  name: string;
+  percentage: number;
+  amount: number;
+  dueMilestone: string;
+  status: 'Pending' | 'Due' | 'Overdue' | 'Received' | 'Clawed Back';
+  dueDate?: Date;
+  receivedDate?: Date;
+  invoiceNumber?: string;
+}
+
+export interface IDealExpense {
+  expenseId: string;
+  category: 'Fuel/Travel' | 'Client Dining' | 'Site Branding' | 'Legal/Documentation' | 'Other';
+  description: string;
+  amount: number;
+  receiptUrl?: string;
+  date: Date;
+}
+
 export interface IRealEstateCommission extends Document {
   tenantId: string;
   dealNumber: string;
   clientName: string;
   propertyTitle: string;
+  developerName?: string;
   dealValue: number;
   grossCommission: number;
   agentName: string;
@@ -16,9 +38,80 @@ export interface IRealEstateCommission extends Document {
   currency: 'AED' | 'INR';
   payoutStatus: 'Pending Approval' | 'Approved' | 'Disbursed';
   disbursedAt?: Date;
+
+  // ── Indian Brokerage ERP Enhancements ──
+  tranches: ICommissionTranche[];
+  gstDetails?: {
+    gstType?: 'CGST+SGST' | 'IGST';
+    gstRate: number;
+    gstAmount: number;
+    cgst?: number;
+    sgst?: number;
+    igst?: number;
+    invoiceNumber?: string;
+    invoiceUrl?: string;
+  };
+  tdsDetails?: {
+    section: '194H' | '194M';
+    rate: number;
+    amount: number;
+    form26asStatus: 'Matched' | 'Pending' | 'Disputed';
+    tanNumber?: string;
+  };
+  expenses: IDealExpense[];
+  netProfit: number;
+  ancillary?: {
+    homeLoanDsaPayout?: number;
+    interiorReferralPayout?: number;
+    legalRegistrationFee?: number;
+    totalAncillaryRevenue?: number;
+  };
+  coBroker?: {
+    partnerBrokerName?: string;
+    partnerReraId?: string;
+    splitPercentage?: number;
+    payoutAmount?: number;
+    agreementHash?: string;
+  };
+
   createdAt: Date;
   updatedAt: Date;
 }
+
+const CommissionTrancheSchema = new Schema<ICommissionTranche>(
+  {
+    trancheNumber: { type: Number, required: true },
+    name: { type: String, required: true },
+    percentage: { type: Number, required: true },
+    amount: { type: Number, required: true },
+    dueMilestone: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ['Pending', 'Due', 'Overdue', 'Received', 'Clawed Back'],
+      default: 'Pending'
+    },
+    dueDate: { type: Date },
+    receivedDate: { type: Date },
+    invoiceNumber: { type: String }
+  },
+  { _id: false }
+);
+
+const DealExpenseSchema = new Schema<IDealExpense>(
+  {
+    expenseId: { type: String, required: true },
+    category: {
+      type: String,
+      enum: ['Fuel/Travel', 'Client Dining', 'Site Branding', 'Legal/Documentation', 'Other'],
+      default: 'Fuel/Travel'
+    },
+    description: { type: String, required: true },
+    amount: { type: Number, required: true },
+    receiptUrl: { type: String },
+    date: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
 
 const RealEstateCommissionSchema = new Schema<IRealEstateCommission>(
   {
@@ -26,6 +119,7 @@ const RealEstateCommissionSchema = new Schema<IRealEstateCommission>(
     dealNumber: { type: String, required: true, trim: true, index: true },
     clientName: { type: String, required: true },
     propertyTitle: { type: String, required: true },
+    developerName: { type: String, trim: true },
     dealValue: { type: Number, required: true },
     grossCommission: { type: Number, required: true },
     agentName: { type: String, required: true },
@@ -40,7 +134,46 @@ const RealEstateCommissionSchema = new Schema<IRealEstateCommission>(
       enum: ['Pending Approval', 'Approved', 'Disbursed'],
       default: 'Pending Approval'
     },
-    disbursedAt: { type: Date }
+    disbursedAt: { type: Date },
+
+    // ERP Fields
+    tranches: { type: [CommissionTrancheSchema], default: [] },
+    gstDetails: {
+      gstType: { type: String, enum: ['CGST+SGST', 'IGST'], default: 'CGST+SGST' },
+      gstRate: { type: Number, default: 18 },
+      gstAmount: { type: Number, default: 0 },
+      cgst: { type: Number, default: 0 },
+      sgst: { type: Number, default: 0 },
+      igst: { type: Number, default: 0 },
+      invoiceNumber: { type: String },
+      invoiceUrl: { type: String }
+    },
+    tdsDetails: {
+      section: { type: String, enum: ['194H', '194M'], default: '194H' },
+      rate: { type: Number, default: 5 },
+      amount: { type: Number, default: 0 },
+      form26asStatus: {
+        type: String,
+        enum: ['Matched', 'Pending', 'Disputed'],
+        default: 'Pending'
+      },
+      tanNumber: { type: String }
+    },
+    expenses: { type: [DealExpenseSchema], default: [] },
+    netProfit: { type: Number, default: 0 },
+    ancillary: {
+      homeLoanDsaPayout: { type: Number, default: 0 },
+      interiorReferralPayout: { type: Number, default: 0 },
+      legalRegistrationFee: { type: Number, default: 0 },
+      totalAncillaryRevenue: { type: Number, default: 0 }
+    },
+    coBroker: {
+      partnerBrokerName: { type: String },
+      partnerReraId: { type: String },
+      splitPercentage: { type: Number, default: 0 },
+      payoutAmount: { type: Number, default: 0 },
+      agreementHash: { type: String }
+    }
   },
   { timestamps: true }
 );

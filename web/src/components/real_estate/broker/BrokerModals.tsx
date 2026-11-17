@@ -1,0 +1,746 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  X,
+  Sparkles,
+  Copy,
+  Check,
+  Send,
+  ShieldCheck,
+  FileText,
+  DollarSign,
+  Download,
+  Building2,
+  Phone,
+  Hash,
+  AlertCircle
+} from 'lucide-react';
+import { apiClient } from '@/lib/api';
+
+export function formatINR(val: number): string {
+  if (!val || isNaN(val)) return '₹0';
+  if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
+  if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
+  if (val >= 1000) return `₹${(val / 1000).toFixed(1)}k`;
+  return `₹${val.toLocaleString('en-IN')}`;
+}
+
+// ── 1. WHATSAPP GROUP PARSER MODAL ──────────────────────────────────────────
+
+interface WhatsAppGroupParserModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: (parsedData: any) => void;
+}
+
+export const WhatsAppGroupParserModal: React.FC<WhatsAppGroupParserModalProps> = ({
+  isOpen,
+  onClose,
+  onSuccess
+}) => {
+  const [rawText, setRawText] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [copied, setCopied] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleParse = async () => {
+    if (!rawText.trim()) return;
+    try {
+      setParsing(true);
+      const res = await apiClient('/api/real-estate/broker/parse-group-text', {
+        method: 'POST',
+        body: JSON.stringify({ rawText })
+      });
+      if (res?.parsed) {
+        setResult(res.parsed);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to parse message');
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handleCopy = () => {
+    if (!result) return;
+    const text = `Parsed ${result.intent}: ${result.bhk} in ${result.locality} (${result.budgetDisplay}) - Contact: ${result.contactPhone || 'N/A'}`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleAddToCRM = () => {
+    onSuccess?.(result);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-amber-500" />
+            <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">
+              WhatsApp Group Message Parser
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4 overflow-y-auto">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+              Forwarded WhatsApp Text from Broker Group
+            </label>
+            <textarea
+              rows={4}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder="e.g. Urgent req direct buyer 3BHK ready in Lodha World One or Park Worli, budget 8.5 to 10 Cr east facing. Contact Rahul 9820011223"
+              className="w-full p-3 text-sm bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/80 rounded-xl focus:outline-none focus:border-amber-500 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => {
+                setRawText('Direct Inventory: 2BHK Lodha Parkside Worli, 880 sqft carpet, higher floor sea view, 4.25 Cr all inclusive negotiable, key in hand with me. CP welcome 50:50 split. 9819098765');
+              }}
+              className="text-xs text-amber-600 dark:text-amber-400 hover:underline px-2 py-1"
+            >
+              Load Sample Listing
+            </button>
+            <button
+              onClick={handleParse}
+              disabled={parsing || !rawText.trim()}
+              className="px-4 py-2 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-medium text-xs rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40"
+            >
+              {parsing ? 'Extracting Structure...' : 'Parse Message'}
+            </button>
+          </div>
+
+          {result && (
+            <div className="p-4 bg-slate-50 dark:bg-zinc-800/40 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                  Extracted Intelligence
+                </span>
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  {result.confidenceScore}% Confidence
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">Intent</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.intent}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">BHK / Type</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.bhk}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">Budget / Price</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.budgetDisplay}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">Locality</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.locality}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">Furnishing</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.furnishing}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-zinc-500 block">Contact Phone</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{result.contactPhone || 'Not detected'}</span>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 dark:border-zinc-700/60">
+                <button
+                  onClick={handleCopy}
+                  className="px-3 py-1.5 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  Copy Summary
+                </button>
+                <button
+                  onClick={handleAddToCRM}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Convert to {result.intent.includes('Requirement') ? 'Lead' : 'Inventory'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── 2. AUTO-BRANDED COLLATERAL MODAL ────────────────────────────────────────
+
+interface AutoBrandedBrochureModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  property?: any;
+}
+
+export const AutoBrandedBrochureModal: React.FC<AutoBrandedBrochureModalProps> = ({
+  isOpen,
+  onClose,
+  property
+}) => {
+  const [brokerFirm, setBrokerFirm] = useState('Apex Realty Advisory LLC');
+  const [brokerPhone, setBrokerPhone] = useState('+91 98200 12345');
+  const [brokerRera, setBrokerRera] = useState('MH-RERA-A51800012345');
+  const [copied, setCopied] = useState(false);
+
+  if (!isOpen) return null;
+
+  const propTitle = property?.title || 'Skyline Elysium Luxury 3BHK';
+  const propCity = property?.city || 'Mumbai';
+  const propPrice = property?.price ? formatINR(property.price) : '₹4.85 Cr';
+
+  const shareableText = `*Exclusive Property Presentation*\n\n` +
+    `*${propTitle}*\n` +
+    `Location: ${propCity}\n` +
+    `Price: ${propPrice} (All-Inclusive)\n` +
+    `Configuration: ${property?.bedrooms || 3} BHK | ${property?.builtUpAreaSqFt || 1450} sq.ft\n\n` +
+    `*Presented by:*\n` +
+    `${brokerFirm}\n` +
+    `RERA Registered Broker: ${brokerRera}\n` +
+    `Direct Consultation: ${brokerPhone}\n\n` +
+    `_Builder direct contact numbers have been masked. For private site visit and verified inventory sheet, reply to this message._`;
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(shareableText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleWhatsApp = () => {
+    const encoded = encodeURIComponent(shareableText);
+    window.open(`https://wa.me/?text=${encoded}`, '_blank');
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-amber-500" />
+            <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">
+              Auto-Branded Collateral Generator
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-5 overflow-y-auto">
+          {/* Developer Contact Masking Notice */}
+          <div className="p-3 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 dark:text-amber-200">
+              <span className="font-semibold block">Builder Contact Stripping Active</span>
+              Developer sales contact numbers and generic builder emails are stripped from this sheet. Your brokerage name, phone, and RERA registration ID are stamped.
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                Agency Name
+              </label>
+              <input
+                type="text"
+                value={brokerFirm}
+                onChange={(e) => setBrokerFirm(e.target.value)}
+                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                Consultant Phone
+              </label>
+              <input
+                type="text"
+                value={brokerPhone}
+                onChange={(e) => setBrokerPhone(e.target.value)}
+                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                RERA Reg. ID
+              </label>
+              <input
+                type="text"
+                value={brokerRera}
+                onChange={(e) => setBrokerRera(e.target.value)}
+                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          {/* Stamped Preview Card */}
+          <div className="p-4 bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-700 rounded-xl space-y-3 font-mono text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-700 pb-2">
+              <span className="font-semibold text-slate-900 dark:text-zinc-100 font-sans">
+                {propTitle}
+              </span>
+              <span className="text-amber-600 dark:text-amber-400 font-bold">{propPrice}</span>
+            </div>
+            <p className="text-slate-600 dark:text-zinc-300 font-sans leading-relaxed">
+              Configuration: {property?.bedrooms || 3} BHK | Carpet: {property?.builtUpAreaSqFt || 1450} sqft | {propCity}
+            </p>
+            <div className="pt-2 border-t border-dashed border-slate-200 dark:border-zinc-700 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-sans">
+              <div>
+                <span className="font-medium text-slate-900 dark:text-zinc-100 block">{brokerFirm}</span>
+                <span>RERA: {brokerRera}</span>
+              </div>
+              <span className="text-slate-900 dark:text-zinc-100 font-medium">{brokerPhone}</span>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              onClick={handleCopy}
+              className="px-4 py-2 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+              Copy WhatsApp Copy
+            </button>
+            <button
+              onClick={handleWhatsApp}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl flex items-center gap-1.5 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+              Share on WhatsApp
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── 3. DIGITAL CO-BROKING SPLIT LOCK MODAL ──────────────────────────────────
+
+interface DigitalSplitLockModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  deal?: any;
+  onLocked?: (lockRecord: any) => void;
+}
+
+export const DigitalSplitLockModal: React.FC<DigitalSplitLockModalProps> = ({
+  isOpen,
+  onClose,
+  deal,
+  onLocked
+}) => {
+  const [partnerBrokerName, setPartnerBrokerName] = useState('Kapadia Realtors');
+  const [partnerReraId, setPartnerReraId] = useState('MH-RERA-A51900098765');
+  const [splitRatio, setSplitRatio] = useState('50:50');
+  const [locking, setLocking] = useState(false);
+  const [lockRecord, setLockRecord] = useState<any>(null);
+
+  if (!isOpen) return null;
+
+  const handleLock = async () => {
+    if (!partnerBrokerName || !partnerReraId) return;
+    try {
+      setLocking(true);
+      const res = await apiClient('/api/real-estate/broker/lock-split', {
+        method: 'POST',
+        body: JSON.stringify({
+          dealId: deal?._id,
+          dealNumber: deal?.dealNumber || 'DL-2026-001',
+          clientName: deal?.clientName || 'Aditi Sharma',
+          propertyTitle: deal?.propertyOrUnitTitle || 'Skyline Elysium A-1002',
+          partnerBrokerName,
+          partnerReraId,
+          splitRatio
+        })
+      });
+      if (res?.lockRecord) {
+        setLockRecord(res.lockRecord);
+        onLocked?.(res.lockRecord);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to lock digital split');
+    } finally {
+      setLocking(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-amber-500" />
+            <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">
+              Digital Co-Broking Split Lock
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4 overflow-y-auto">
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Generate an immutable timestamped split confirmation before introducing clients to eliminate commission disputes.
+          </p>
+
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                Partner Broker Firm Name
+              </label>
+              <input
+                type="text"
+                value={partnerBrokerName}
+                onChange={(e) => setPartnerBrokerName(e.target.value)}
+                placeholder="e.g. Kapadia Realtors"
+                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                Partner RERA Registration ID
+              </label>
+              <input
+                type="text"
+                value={partnerReraId}
+                onChange={(e) => setPartnerReraId(e.target.value)}
+                placeholder="e.g. MH-RERA-A51900098765"
+                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+                Commission Split Ratio
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {['50:50', '60:40', '70:30'].map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    onClick={() => setSplitRatio(ratio)}
+                    className={`py-2 text-xs font-medium rounded-lg border transition-colors ${
+                      splitRatio === ratio
+                        ? 'bg-amber-500/10 border-amber-500 text-amber-600 dark:text-amber-400'
+                        : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    {ratio} Split
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {lockRecord && (
+            <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40 rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
+                <Check className="w-4 h-4" />
+                <span>Split Lock Executed</span>
+              </div>
+              <div className="text-[11px] font-mono text-slate-700 dark:text-zinc-300 space-y-1">
+                <div>Hash: {lockRecord.agreementHash}</div>
+                <div>Status: {lockRecord.status}</div>
+                <div>Partner: {lockRecord.partnerBrokerName} ({lockRecord.partnerReraId})</div>
+                <div>Split: {lockRecord.splitRatio}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleLock}
+              disabled={locking || !partnerBrokerName || !partnerReraId}
+              className="px-4 py-2 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40"
+            >
+              {locking ? 'Locking...' : 'Lock Split Now'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── 4. DEAL EXPENSE LOGGER MODAL ────────────────────────────────────────────
+
+interface DealExpenseModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  dealNumber: string;
+  onAdded?: () => void;
+}
+
+export const DealExpenseModal: React.FC<DealExpenseModalProps> = ({
+  isOpen,
+  onClose,
+  dealNumber,
+  onAdded
+}) => {
+  const [category, setCategory] = useState<'Fuel/Travel' | 'Client Dining' | 'Site Branding' | 'Legal/Documentation' | 'Other'>('Fuel/Travel');
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleSave = async () => {
+    if (!amount || !description) return;
+    try {
+      setSaving(true);
+      await apiClient('/api/real-estate/broker/add-deal-expense', {
+        method: 'POST',
+        body: JSON.stringify({
+          dealNumber,
+          category,
+          description,
+          amount: Number(amount)
+        })
+      });
+      onAdded?.();
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Failed to log expense');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <DollarSign className="w-5 h-5 text-amber-500" />
+            <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">
+              Log Deal Expense
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div className="text-xs text-slate-500 dark:text-zinc-400">
+            Attaching expenses to deal <span className="font-medium text-slate-900 dark:text-zinc-100">{dealNumber}</span> calculates true net profit.
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+              Category
+            </label>
+            <select
+              value={category}
+              onChange={(e: any) => setCategory(e.target.value)}
+              className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+            >
+              <option value="Fuel/Travel">Fuel / Travel (Client Escort)</option>
+              <option value="Client Dining">Client Dining / Hospitality</option>
+              <option value="Site Branding">Site Branding / Standee</option>
+              <option value="Legal/Documentation">Legal / Title Search / Notary</option>
+              <option value="Other">Other Ancillary Expense</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+              Amount (₹ INR)
+            </label>
+            <input
+              type="number"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="e.g. 4500"
+              className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 dark:text-zinc-400 block mb-1">
+              Description
+            </label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g. Cab and fuel for 3 weekend client visits"
+              className="w-full p-2.5 text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving || !amount || !description}
+              className="px-4 py-2 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40"
+            >
+              {saving ? 'Logging...' : 'Save Expense'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── 5. TALLY PRIME XML EXPORT MODAL ─────────────────────────────────────────
+
+interface TallyExportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const TallyExportModal: React.FC<TallyExportModalProps> = ({
+  isOpen,
+  onClose
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [xmlData, setXmlData] = useState<string | null>(null);
+  const [voucherCount, setVoucherCount] = useState(0);
+
+  if (!isOpen) return null;
+
+  const handleFetchTallyXml = async () => {
+    try {
+      setLoading(true);
+      const res = await apiClient('/api/real-estate/broker/export-tally', {
+        method: 'POST'
+      });
+      if (res?.xmlContent) {
+        setXmlData(res.xmlContent);
+        setVoucherCount(res.voucherCount || 0);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to generate Tally XML');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!xmlData) return;
+    const blob = new Blob([xmlData], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Tally_Prime_Brokerage_Vouchers_${new Date().toISOString().slice(0, 10)}.xml`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <FileText className="w-5 h-5 text-amber-500" />
+            <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">
+              Export to Tally Prime / Zoho Books
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4 overflow-y-auto">
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Generates standardized Tally Prime XML vouchers with dual-entry accounting: Sales Vouchers (Brokerage Income with 18% GST split into Output CGST 9% and SGST 9%) and Journal Vouchers (TDS Section 194H Receivables).
+          </p>
+
+          {!xmlData ? (
+            <div className="p-8 text-center space-y-3 border border-dashed border-slate-200 dark:border-zinc-800 rounded-xl">
+              <FileText className="w-8 h-8 text-slate-400 mx-auto" />
+              <div className="text-xs text-slate-600 dark:text-zinc-400">
+                Ready to compile all current financial year brokerage invoices and TDS journal vouchers.
+              </div>
+              <button
+                onClick={handleFetchTallyXml}
+                disabled={loading}
+                className="px-4 py-2 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40"
+              >
+                {loading ? 'Compiling Vouchers...' : 'Generate Tally Prime XML'}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-900 dark:text-zinc-100">
+                  Generated {voucherCount} Vouchers
+                </span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                  Tally Prime XML 9.0 Compliant
+                </span>
+              </div>
+              <pre className="p-3 bg-slate-900 text-zinc-300 rounded-xl text-[11px] font-mono max-h-56 overflow-y-auto">
+                {xmlData.slice(0, 800)}...
+              </pre>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  onClick={handleDownload}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl flex items-center gap-1.5 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  Download XML File
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

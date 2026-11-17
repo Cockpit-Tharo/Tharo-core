@@ -34,6 +34,32 @@ export interface IRealEstateDeal extends Document {
   offers: IRealEstateOffer[];
   expectedCloseDate: Date;
   notes?: string;
+
+  // ── Indian Brokerage ERP Fields ──
+  dealCategory?: 'Primary Developer' | 'Resale' | 'Commercial' | 'Rental';
+  coBroker?: {
+    isCoBrokered?: boolean;
+    partnerBrokerName?: string;
+    partnerReraId?: string;
+    splitRatio?: string;
+    splitLockedAt?: Date;
+    agreementHash?: string;
+  };
+  developerTaggingRecord?: {
+    isDeveloperTagged?: boolean;
+    developerName?: string;
+    taggedAt?: Date;
+    certificateHash?: string;
+    proofDocumentUrl?: string;
+  };
+  tranches?: Array<{
+    trancheNumber: number;
+    name: string;
+    percentage: number;
+    amount: number;
+    status: 'Pending' | 'Due' | 'Disbursed';
+  }>;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -87,7 +113,37 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
     offers: [RealEstateOfferSchema],
     expectedCloseDate: { type: Date, required: true },
-    notes: { type: String }
+    notes: { type: String },
+
+    dealCategory: {
+      type: String,
+      enum: ['Primary Developer', 'Resale', 'Commercial', 'Rental'],
+      default: 'Primary Developer'
+    },
+    coBroker: {
+      isCoBrokered: { type: Boolean, default: false },
+      partnerBrokerName: { type: String },
+      partnerReraId: { type: String },
+      splitRatio: { type: String, default: '50:50' },
+      splitLockedAt: { type: Date },
+      agreementHash: { type: String }
+    },
+    developerTaggingRecord: {
+      isDeveloperTagged: { type: Boolean, default: false },
+      developerName: { type: String },
+      taggedAt: { type: Date },
+      certificateHash: { type: String },
+      proofDocumentUrl: { type: String }
+    },
+    tranches: [
+      {
+        trancheNumber: { type: Number },
+        name: { type: String },
+        percentage: { type: Number },
+        amount: { type: Number },
+        status: { type: String, enum: ['Pending', 'Due', 'Disbursed'], default: 'Pending' }
+      }
+    ]
   },
   { timestamps: true }
 );
