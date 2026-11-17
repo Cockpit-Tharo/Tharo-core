@@ -2212,6 +2212,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 85. Salon Schedule Right-Side Split Inspector Drawer, Adaptive Icon Toolbar & Centered Modal Backup
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Preserved Full Backup of Previous Centered Popup Modals**:
+    * Created git backup tag `backup-salon-centered-modals-20261117` pointing to commit `f09c74c`.
+    * Added archival reference snapshot [BACKUP_CENTERED_MODALS.md](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/salon/schedule/BACKUP_CENTERED_MODALS.md) containing the complete legacy centered modal JSX for instant restoration.
+  * **Desktop Right-Side Split Inspector Drawer (`SalonScheduleView.tsx`)**:
+    * Replaced all 4 full-screen dark-dimmed centered modals (**Book Appointment**, **Appointment Details**, **Working Days & Holidays**, **Send Booking Link**) on `md+` screens with a sticky right-hand split inspector (`w-[340px] lg:w-[388px]`, `sticky top-3`) aligned opposite the left Operations sidebar and below the top Header/Notification Center bar.
+    * Left calendar/table workspace remains 100% sharp, un-blurred, un-dimmed, and live-interactive (`flex-1 min-w-0`), smoothly resizing alongside the inspector via Framer Motion (`INSPECTOR_SPRING`, `AnimatePresence`, and `<MotionConfig reducedMotion="user">`), with `Escape` key dismissal and single-panel focus (no stacked overlays).
+    * Styled using Apple HIG Regular Liquid Glass (`bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl`), clean Title Case headings (`Working Days & Holidays`, `Appointment Details`, `Change Stylist`, `Appointment Status`), and accessible `28×28px` close targets per `ui-design-rules.md` and Apple HIG (`split-views.md`, `panels.md`, `liquid-glass.md`, `motion.md`, `accessibility.md`).
+  * **Adaptive Icon-Only Left Toolbar & Responsive Grids**:
+    * When any right inspector panel is open (`isAnyPanelOpen`), desktop toolbar actions (`Table`, `Calendar`, `+ Book Appointment`, `+ Holiday`, `Holidays & Off-Days`, `Send Link`, `Search`, `Filter`, `Holidays`) compact automatically into crisp `w-8 h-8` icon-only buttons with `title`/`aria-label` tooltips and active selection highlights so left-side operations fit cleanly without awkward wrapping.
+    * Added `overflow-x-auto` safeguards on Desktop Week (`min-w-[660px]`) and Month (`min-w-[620px]`) grids when the side panel is open; mobile (`< md`) retains a smooth slide-up bottom sheet.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; ESLint confirmed 0 issues across all modified sections; Next.js webpack build compiled in 6.0s and generated all 6 routes cleanly.
+* **Why it was added**:
+  * User requested a Google-Calendar-style un-blurred split inspector positioned on the right side (opposite Operations sidebar, below Notification Center), smooth opening transitions, automatic icon-only compaction of left-side schedule buttons while open, and a safe backup of the previous centered modals.
+* **Decision Rationale**:
+  * Animating the outer drawer container alongside a fixed-width inner card (`w-[340px] lg:w-[388px]`) prevents text reflow mid-spring while keeping the calendar completely legible and interactive without blocking modals.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

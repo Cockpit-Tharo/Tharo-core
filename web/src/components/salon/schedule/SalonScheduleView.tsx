@@ -1,9 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Tenant } from '@/types';
 import { SalonAppointment, SalonStaff } from '@/types/salon';
 import { apiClient, getStoredTenantId } from '@/lib/api';
+
+const INSPECTOR_SPRING = {
+  type: 'spring',
+  stiffness: 420,
+  damping: 36,
+  mass: 0.85,
+} as const;
 import {
   Table as TableIcon,
   Calendar as CalendarIcon,
@@ -436,6 +444,52 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [isHolidayModalOpen, setIsHolidayModalOpen] = useState<boolean>(false);
   const [newHolidayDate, setNewHolidayDate] = useState<string>(toLocalIsoDate(new Date()));
   const [newHolidayName, setNewHolidayName] = useState<string>('');
+
+  // Unified Side Inspector Panel State (Split View beside Calendar, un-dimmed)
+  const activeSidePanel: 'booking' | 'details' | 'holidays' | 'dispatch' | null = isBookingModalOpen
+    ? 'booking'
+    : selectedAppointment
+    ? 'details'
+    : isHolidayModalOpen
+    ? 'holidays'
+    : isQuickDispatchOpen
+    ? 'dispatch'
+    : null;
+  const isAnyPanelOpen = activeSidePanel !== null;
+
+  const closeAllPanels = () => {
+    setIsBookingModalOpen(false);
+    setSelectedAppointment(null);
+    setIsHolidayModalOpen(false);
+    setIsQuickDispatchOpen(false);
+  };
+
+  const openHolidayPanel = (dateIso?: string) => {
+    closeAllPanels();
+    if (dateIso) setNewHolidayDate(dateIso);
+    setIsHolidayModalOpen(true);
+  };
+
+  const openDispatchPanel = () => {
+    closeAllPanels();
+    setIsQuickDispatchOpen(true);
+  };
+
+  const openDetailsPanel = (appt: SalonAppointment) => {
+    closeAllPanels();
+    setSelectedAppointment(appt);
+  };
+
+  useEffect(() => {
+    if (!isAnyPanelOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAllPanels();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAnyPanelOpen]);
 
   const saveHolidays = (
     updatedHolidays: SalonHoliday[],
@@ -1038,6 +1092,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       notes: ''
     });
 
+    closeAllPanels();
     setIsBookingModalOpen(true);
   };
 
@@ -1247,7 +1302,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             >
               <button
                 type="button"
-                onClick={() => setSelectedAppointment(a)}
+                onClick={() => openDetailsPanel(a)}
                 className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
                 Manage / Edit
@@ -1290,17 +1345,735 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     );
   };
 
-  return (
-    <div className="space-y-4 animate-in fade-in duration-200">
-      {/* ── TOAST NOTIFICATION ── */}
-      {toastMessage && (
-        <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+  // Unified Side Inspector Panel Content (shared by Desktop Right Split Drawer & Mobile Sheet)
+  const renderActivePanelContent = () => {
+    if (activeSidePanel === 'dispatch') {
+      return (
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Send Booking Link
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Send live self-booking link to client via WhatsApp
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close panel"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-      {/* ── PRIMARY HEADER BAR (Minimal, Uniform Height on Mobile & Desktop) ── */}
+          <div className="p-4 space-y-3 text-xs overflow-y-auto flex-1">
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Client Name
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Priya Sharma"
+                  value={quickClientName}
+                  onChange={(e) => setQuickClientName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  WhatsApp Phone
+                </label>
+                <input
+                  type="tel"
+                  placeholder="+91 98765 43210"
+                  value={quickClientPhone}
+                  onChange={(e) => setQuickClientPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Pre-select Service (Optional)
+                </label>
+                <select
+                  value={quickServiceId}
+                  onChange={(e) => setQuickServiceId(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                >
+                  <option value="">Any Service</option>
+                  {ALL_SALON_SERVICES.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} (₹{s.price})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Pre-select Stylist (Optional)
+                </label>
+                <select
+                  value={quickStylistName}
+                  onChange={(e) => setQuickStylistName(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                >
+                  <option value="all">Client Chooses Stylist</option>
+                  {stylists.map(s => (
+                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                      {s.name}{s.status === 'off_duty' ? ' (Absent)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Booking Link Preview
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(getPublicBookingUrl());
+                        showToast('Booking link copied to clipboard!');
+                      } catch {}
+                    }}
+                    className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy</span>
+                  </button>
+                  <a
+                    href={getPublicBookingUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Open</span>
+                  </a>
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 break-all select-all">
+                {getPublicBookingUrl()}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSendBookingLink}
+              disabled={isSendingLink}
+              className="px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+            >
+              {isSendingLink ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>Send Link</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeSidePanel === 'booking') {
+      return (
+        <form onSubmit={handleSaveBooking} className="flex flex-col min-h-0 flex-1">
+          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Book Appointment
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Select service, stylist, and an available time slot
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close panel"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-4 space-y-3.5 text-xs overflow-y-auto flex-1">
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Client Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Priya Sharma"
+                  value={bookingForm.clientName}
+                  onChange={e => setBookingForm({ ...bookingForm, clientName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-600 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  WhatsApp Phone *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="+91 98765 43210"
+                  value={bookingForm.clientPhone}
+                  onChange={e => setBookingForm({ ...bookingForm, clientPhone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-teal-600 tabular-nums text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Services *
+                </label>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Duration: {bookingForm.durationMinutes} mins
+                </span>
+              </div>
+              <select
+                value={bookingForm.serviceId}
+                onChange={e => {
+                  const srv = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
+                  if (srv) {
+                    setBookingForm({
+                      ...bookingForm,
+                      serviceId: srv.id,
+                      serviceName: srv.name,
+                      price: srv.price,
+                      durationMinutes: srv.durationMinutes,
+                      stylistName: srv.recommendedStylist
+                    });
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+              >
+                {SERVICE_GROUPS.map(group => (
+                  <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                    {ALL_SALON_SERVICES.filter(s => s.category === group).map(s => (
+                      <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
+                        {s.name} - ₹{s.price} ({s.durationMinutes} mins)
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Stylist *
+                </label>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Matches specialty
+                </span>
+              </div>
+              <select
+                value={bookingForm.stylistName}
+                onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+              >
+                {stylists.map(s => (
+                  <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                    {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Date *
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBookingForm({ ...bookingForm, date: toLocalIsoDate(new Date()) });
+                    }}
+                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tmrw = new Date();
+                      tmrw.setDate(tmrw.getDate() + 1);
+                      setBookingForm({ ...bookingForm, date: toLocalIsoDate(tmrw) });
+                    }}
+                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    Tomorrow
+                  </button>
+                </div>
+              </div>
+              <input
+                type="date"
+                required
+                value={bookingForm.date}
+                onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Time Slot *
+                </label>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Busy slots dimmed
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {OPERATING_HOURS.map(hour => {
+                  const timeStr = `${String(hour).padStart(2, '0')}:00`;
+                  const isBusy = checkSlotBusy(hour, bookingForm.stylistName, bookingForm.date);
+                  const isSelected = bookingForm.timeStr === timeStr;
+
+                  if (isBusy) {
+                    return (
+                      <div
+                        key={hour}
+                        title={`${bookingForm.stylistName} is already booked at ${timeStr}`}
+                        className="py-1.5 px-2 rounded-lg text-center text-[11px] tabular-nums border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed"
+                      >
+                        {timeStr}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={hour}
+                      type="button"
+                      onClick={() => setBookingForm({ ...bookingForm, timeStr })}
+                      className={`py-1.5 px-2 rounded-lg text-center text-[11px] tabular-nums font-semibold transition cursor-pointer border ${
+                        isSelected
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                      }`}
+                    >
+                      {timeStr}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1.5">
+                Selected: <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">{bookingForm.timeStr}</span> with {bookingForm.stylistName} on {bookingForm.date}
+              </p>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Styling Notes / Preferences
+              </label>
+              <input
+                type="text"
+                placeholder="Notes, formula, scalp sensitivity..."
+                value={bookingForm.notes}
+                onChange={e => setBookingForm({ ...bookingForm, notes: e.target.value })}
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="text-xs">
+              <span className="text-slate-500 dark:text-slate-400">Total: </span>
+              <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                ₹{bookingForm.price}
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 text-[10.5px]"> ({bookingForm.durationMinutes}m)</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={closeAllPanels}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </form>
+      );
+    }
+
+    if (activeSidePanel === 'details' && selectedAppointment) {
+      return (
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {selectedAppointment.clientName}
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Appointment Details
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close panel"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-4 space-y-3 overflow-y-auto flex-1">
+            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Service</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{selectedAppointment.serviceName}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Stylist</span>
+                <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.stylistName}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Scheduled Time</span>
+                <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                  {formatTimeDisplay(selectedAppointment.scheduledTime)} ({selectedAppointment.durationMinutes} mins)
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Service Fee</span>
+                <span className="font-bold text-slate-900 dark:text-white tabular-nums">₹{selectedAppointment.price}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Client Phone</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{selectedAppointment.clientPhone}</span>
+              </div>
+              {selectedAppointment.notes && (
+                <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block">Notes</span>
+                  <p className="text-slate-700 dark:text-slate-300 text-[11px] mt-0.5">&ldquo;{selectedAppointment.notes}&rdquo;</p>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 space-y-1.5 text-xs">
+              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                Change Stylist
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={assignStylistVal}
+                  onChange={e => setAssignStylistVal(e.target.value)}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                >
+                  {stylists.map(s => (
+                    <option key={s.id} value={s.name}>
+                      {s.name} ({s.specialty})
+                    </option>
+                  ))}
+                </select>
+                {assignStylistVal && assignStylistVal !== selectedAppointment.stylistName && (
+                  <button
+                    type="button"
+                    onClick={() => handleReassignStylist(selectedAppointment._id, assignStylistVal)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    Update
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
+                Appointment Status
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleUpdateStatus(selectedAppointment._id, 'confirmed')}
+                  className={`py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    selectedAppointment.status === 'confirmed'
+                      ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700'
+                  }`}
+                >
+                  Confirmed
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleUpdateStatus(selectedAppointment._id, 'in_chair')}
+                  className={`py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    selectedAppointment.status === 'in_chair'
+                      ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700'
+                  }`}
+                >
+                  In Chair
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleUpdateStatus(selectedAppointment._id, 'completed')}
+                  className={`py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    selectedAppointment.status === 'completed'
+                      ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700'
+                  }`}
+                >
+                  Completed
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigateToChats?.(selectedAppointment.clientPhone);
+                closeAllPanels();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Send WhatsApp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeSidePanel === 'holidays') {
+      return (
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <CalendarOff className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Working Days & Holidays
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close panel"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-white/10">
+            {/* Section 1: Weekly Recurring Off Days */}
+            <div className="p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Weekly Closed Days
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Regular weekly closure
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Tap any day to toggle regular closure (e.g. closed Mondays)
+              </p>
+              <div className="grid grid-cols-7 gap-1 pt-0.5">
+                {[
+                  { id: 1, label: 'Mon' },
+                  { id: 2, label: 'Tue' },
+                  { id: 3, label: 'Wed' },
+                  { id: 4, label: 'Thu' },
+                  { id: 5, label: 'Fri' },
+                  { id: 6, label: 'Sat' },
+                  { id: 0, label: 'Sun' }
+                ].map(d => {
+                  const isActive = weeklyOffDays.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => handleToggleWeeklyOff(d.id)}
+                      className={`h-12 rounded-lg text-xs font-semibold transition cursor-pointer flex flex-col items-center justify-center border ${
+                        isActive
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-2xs'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span className="font-bold">{d.label}</span>
+                      <span className="text-[9px] leading-none mt-1 opacity-80">
+                        {isActive ? 'Closed' : 'Open'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Section 2: Add Custom Holiday Date */}
+            <form onSubmit={handleAddCustomHoliday} className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Add Specific Holiday Date
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Single date closure
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 text-xs">
+                <div>
+                  <input
+                    type="date"
+                    value={newHolidayDate}
+                    onChange={e => setNewHolidayDate(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums"
+                    required
+                  />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Holiday name (e.g. Diwali)"
+                    value={newHolidayName}
+                    onChange={e => setNewHolidayName(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end pt-0.5">
+                <button
+                  type="submit"
+                  className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-600 dark:hover:bg-teal-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Holiday</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Section 3: List of Configured Specific Holidays */}
+            <div className="p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Configured Holidays ({holidays.length})
+                </span>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Upcoming dates show cross lines
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto">
+                {holidays.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-slate-400">
+                    No custom holidays added
+                  </div>
+                ) : (
+                  holidays.map(h => (
+                    <div
+                      key={h.date}
+                      className="py-2 flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums shrink-0">
+                          {h.date}
+                        </span>
+                        <span className="font-medium text-slate-900 dark:text-white truncate">
+                          {h.name}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHoliday(h.date)}
+                        className="p-1 text-slate-400 hover:text-red-500 transition cursor-pointer shrink-0"
+                        title={`Delete holiday ${h.name}`}
+                        aria-label={`Delete holiday ${h.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end shrink-0">
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold transition cursor-pointer shadow-2xs"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="animate-in fade-in duration-200">
+        {/* ── TOAST NOTIFICATION ── */}
+        {toastMessage && (
+          <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{toastMessage}</span>
+          </div>
+        )}
+
+        {/* ── SPLIT WORKSPACE: LEFT CALENDAR/TABLE + RIGHT INSPECTOR DRAWER (UN-BLURRED) ── */}
+        <div className="flex items-start">
+          <div className="flex-1 min-w-0 space-y-3 sm:space-y-4">
+            {/* ── PRIMARY HEADER BAR (Minimal, Uniform Height on Mobile & Desktop) ── */}
       <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
         {/* Top Row: Title + Compact Floor Count + Primary Actions */}
         <div className="flex items-center justify-between gap-2">
@@ -1328,33 +2101,41 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* View Mode Toggle: Desktop inline next to Book */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* View Mode Toggle: Desktop inline next to Book (compact icons when side panel is open) */}
             <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 h-8">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
+                title="Table View"
+                aria-label="Table View"
+                className={`flex items-center justify-center gap-1.5 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isAnyPanelOpen ? 'w-8 px-0' : 'px-3'
+                } ${
                   viewMode === 'table'
                     ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
                 }`}
               >
                 <TableIcon className={`w-3.5 h-3.5 ${viewMode === 'table' ? 'text-teal-700 dark:text-teal-300' : 'text-slate-600 dark:text-slate-400'}`} />
-                <span>Table</span>
+                {!isAnyPanelOpen && <span>Table</span>}
               </button>
 
               <button
                 type="button"
                 onClick={() => setViewMode('calendar')}
-                className={`flex items-center gap-1.5 px-3 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
+                title="Calendar View"
+                aria-label="Calendar View"
+                className={`flex items-center justify-center gap-1.5 h-full rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isAnyPanelOpen ? 'w-8 px-0' : 'px-3'
+                } ${
                   viewMode === 'calendar'
                     ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
                 }`}
               >
                 <CalendarIcon className={`w-3.5 h-3.5 ${viewMode === 'calendar' ? 'text-teal-700 dark:text-teal-300' : 'text-slate-600 dark:text-slate-400'}`} />
-                <span>Calendar</span>
+                {!isAnyPanelOpen && <span>Calendar</span>}
               </button>
             </div>
 
@@ -1364,20 +2145,31 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 onClick={handleRefreshAll}
                 className="hidden sm:flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
                 title="Refresh Schedule & Staff"
+                aria-label="Refresh Schedule & Staff"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               </button>
             )}
 
-            {/* Primary Action Button: + Booking */}
+            {/* Primary Action Button: + Booking (icon-only when side panel is open so toolbar adjusts cleanly) */}
             <button
               type="button"
               onClick={() => handleOpenBooking()}
-              className="flex items-center gap-1.5 h-8 px-3 sm:px-3.5 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0 active:scale-95"
+              title="Book Appointment"
+              aria-label="Book Appointment"
+              className={`flex items-center justify-center gap-1.5 h-8 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0 active:scale-95 ${
+                isAnyPanelOpen ? 'w-8 sm:w-8 px-0' : 'px-3 sm:px-3.5'
+              } ${
+                activeSidePanel === 'booking' ? 'ring-2 ring-teal-500/40 ring-offset-1 dark:ring-offset-slate-900' : ''
+              }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Book</span>
-              <span className="hidden sm:inline">Book Appointment</span>
+              {!isAnyPanelOpen && (
+                <>
+                  <span className="sm:hidden">Book</span>
+                  <span className="hidden sm:inline">Book Appointment</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -1414,9 +2206,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setIsQuickDispatchOpen(true)}
-              className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 transition shadow-2xs"
+              onClick={openDispatchPanel}
+              className={`h-8 w-8 flex items-center justify-center rounded-xl border transition shadow-2xs ${
+                activeSidePanel === 'dispatch'
+                  ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+              }`}
               title="Send booking link"
+              aria-label="Send booking link"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
@@ -1431,6 +2228,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                   }`}
                   title="Search appointments"
+                  aria-label="Search appointments"
                 >
                   <Search className="w-3.5 h-3.5" />
                 </button>
@@ -1443,19 +2241,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                   }`}
                   title="Filter by status"
+                  aria-label="Filter by status"
                 >
                   <Filter className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setNewHolidayDate(selectedDayIso);
-                    setIsHolidayModalOpen(true);
-                  }}
-                  className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 transition shadow-2xs"
-                  title="Configure Closed Days & Holidays"
+                  onClick={() => openHolidayPanel(selectedDayIso)}
+                  className={`h-8 w-8 flex items-center justify-center rounded-xl border transition shadow-2xs ${
+                    activeSidePanel === 'holidays'
+                      ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                  }`}
+                  title="Configure Holidays & Off-Days"
+                  aria-label="Configure Holidays & Off-Days"
                 >
-                  <CalendarOff className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                  <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
                 </button>
               </>
             )}
@@ -1464,6 +2265,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               onClick={handleRefreshAll}
               className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 transition shadow-2xs"
               title="Refresh Schedule & Staff"
+              aria-label="Refresh Schedule & Staff"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
@@ -1474,17 +2276,18 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {viewMode === 'calendar' && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
             {/* Left: Minimal Prev / Period Label / Next Stepper (synced with top bar date) */}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
               <div className="flex-1 sm:flex-none flex items-center justify-between gap-0.5 h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-1 shadow-2xs min-w-0">
                 <button
                   type="button"
                   onClick={() => handleShiftCalendar('prev')}
                   className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
                   title="Previous"
+                  aria-label="Previous"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-2 font-bold text-slate-900 dark:text-white whitespace-nowrap truncate text-center text-[11.5px] sm:text-xs font-mono sm:min-w-32">
+                <span className={`px-2 font-bold text-slate-900 dark:text-white whitespace-nowrap truncate text-center text-[11.5px] sm:text-xs font-mono ${isAnyPanelOpen ? 'sm:min-w-24' : 'sm:min-w-32'}`}>
                   <span className="sm:hidden">
                     {calendarScale === 'day' ? dayMobileLabel : calendarScale === 'week' ? weekHeadingLabel : monthHeadingLabel}
                   </span>
@@ -1497,6 +2300,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   onClick={() => handleShiftCalendar('next')}
                   className="p-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
                   title="Next"
+                  aria-label="Next"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -1516,13 +2320,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               {calendarScale === 'day' ? (
                 selectedDayHoliday ? (
                   <div className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 shadow-2xs shrink-0">
-                    <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span className="truncate max-w-[130px]">{selectedDayHoliday.name}</span>
+                    <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                    {!isAnyPanelOpen && <span className="truncate max-w-[130px]">{selectedDayHoliday.name}</span>}
                     <button
                       type="button"
                       onClick={() => handleToggleDateHoliday(selectedDayIso)}
                       className="ml-0.5 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                      title="Unmark Holiday (Open Today)"
+                      title={`Unmark Holiday: ${selectedDayHoliday.name} (Open Today)`}
+                      aria-label={`Unmark Holiday: ${selectedDayHoliday.name}`}
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -1531,37 +2336,44 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleDateHoliday(selectedDayIso)}
-                    className="hidden sm:flex items-center gap-1 px-2.5 h-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-400 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0"
+                    className={`hidden sm:flex items-center justify-center gap-1 h-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-400 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0 ${
+                      isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                    }`}
                     title={`Mark ${selectedDayIso} as Holiday`}
+                    aria-label={`Mark ${selectedDayIso} as Holiday`}
                   >
                     <CalendarOff className="w-3.5 h-3.5" />
-                    <span>+ Holiday</span>
+                    {!isAnyPanelOpen && <span>+ Holiday</span>}
                   </button>
                 )
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setNewHolidayDate(selectedDayIso);
-                    setIsHolidayModalOpen(true);
-                  }}
-                  className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0"
+                  onClick={() => openHolidayPanel(selectedDayIso)}
+                  className={`hidden sm:flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0 ${
+                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                  } ${
+                    activeSidePanel === 'holidays'
+                      ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300'
+                  }`}
                   title="Configure Salon Holidays & Off-Days"
+                  aria-label="Configure Salon Holidays & Off-Days"
                 >
-                  <CalendarOff className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-                  <span>Holidays & Off-Days</span>
+                  <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
+                  {!isAnyPanelOpen && <span>Holidays & Off-Days</span>}
                 </button>
               )}
             </div>
 
-            {/* Right: [Day|Week|Month] + Team Select + Separate Send Link / Search / Filter / Refresh */}
+            {/* Right: [Day|Week|Month] + Team Select + Separate Send Link / Search / Filter / Holidays / Refresh */}
             <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap w-full sm:w-auto">
               {/* Scale Switcher: Full-width equal 3 cols on Mobile, inline on Desktop */}
               <div className="grid grid-cols-3 sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs w-full sm:w-auto h-8">
                 <button
                   type="button"
                   onClick={() => setCalendarScale('day')}
-                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                  className={`${isAnyPanelOpen ? 'px-2' : 'px-2.5'} h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
                     calendarScale === 'day'
                       ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -1572,7 +2384,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setCalendarScale('week')}
-                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                  className={`${isAnyPanelOpen ? 'px-2' : 'px-2.5'} h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
                     calendarScale === 'week'
                       ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -1583,7 +2395,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setCalendarScale('month')}
-                  className={`px-2.5 h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
+                  className={`${isAnyPanelOpen ? 'px-2' : 'px-2.5'} h-full text-xs font-semibold rounded-lg transition cursor-pointer flex items-center justify-center ${
                     calendarScale === 'month'
                       ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -1601,7 +2413,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     setStylistCluster(e.target.value as 'all' | 'haircuts' | 'color_spa' | 'skin_nails');
                     setStylistFilter('all');
                   }}
-                  className="hidden md:block h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                  className={`hidden md:block h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer ${
+                    isAnyPanelOpen ? 'max-w-[116px]' : ''
+                  }`}
                   title="Filter stylist columns"
                 >
                   <option value="all">All Stylists ({stylists.length})</option>
@@ -1616,7 +2430,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     setStylistFilter(e.target.value);
                     setMobileSelectedStylist(e.target.value);
                   }}
-                  className="w-full sm:w-auto h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                  className={`w-full sm:w-auto h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer ${
+                    isAnyPanelOpen ? 'sm:max-w-[116px]' : ''
+                  }`}
                   title="Filter by stylist"
                 >
                   <option value="all">All Stylists ({stylists.length})</option>
@@ -1628,57 +2444,74 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </select>
               )}
 
-              {/* Desktop Utility Buttons: Send Link + Separate Search + Separate Filter + Refresh */}
+              {/* Desktop Utility Buttons: Icon-only automatically when any right panel is open */}
               <div className="hidden sm:flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setIsQuickDispatchOpen(true)}
-                  className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
+                  onClick={openDispatchPanel}
+                  className={`flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold cursor-pointer transition shadow-2xs ${
+                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                  } ${
+                    activeSidePanel === 'dispatch'
+                      ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600 font-bold'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
                   title="Send self-booking link via WhatsApp"
+                  aria-label="Send self-booking link via WhatsApp"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Send Link</span>
+                  {!isAnyPanelOpen && <span>Send Link</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsSearchOpen(!isSearchOpen)}
-                  className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                  className={`flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                  } ${
                     isSearchOpen || searchTerm
                       ? 'bg-teal-700 text-white dark:bg-teal-600 dark:text-white border-teal-700 dark:border-teal-600 font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 hover:text-teal-700 dark:hover:text-teal-300'
                   }`}
                   title="Search appointments"
+                  aria-label="Search appointments"
                 >
                   <Search className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Search</span>
+                  {!isAnyPanelOpen && <span className="hidden lg:inline">Search</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsFilterOpen(!isFilterOpen)}
-                  className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                  className={`flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-2xs ${
+                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                  } ${
                     isFilterOpen || statusFilter !== 'all'
                       ? 'bg-teal-700 text-white dark:bg-teal-600 dark:text-white border-teal-700 dark:border-teal-600 font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 hover:text-teal-700 dark:hover:text-teal-300'
                   }`}
                   title="Filter by appointment status"
+                  aria-label="Filter by appointment status"
                 >
                   <Filter className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Filter</span>
+                  {!isAnyPanelOpen && <span className="hidden lg:inline">Filter</span>}
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setNewHolidayDate(selectedDayIso);
-                    setIsHolidayModalOpen(true);
-                  }}
-                  className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
+                  onClick={() => openHolidayPanel(selectedDayIso)}
+                  className={`flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold cursor-pointer transition shadow-2xs ${
+                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                  } ${
+                    activeSidePanel === 'holidays'
+                      ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600 font-bold'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
                   title="Configure Salon Holidays & Off-Days"
+                  aria-label="Configure Salon Holidays & Off-Days"
                 >
-                  <CalendarOff className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-                  <span className="hidden lg:inline">Holidays</span>
+                  <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
+                  {!isAnyPanelOpen && <span className="hidden lg:inline">Holidays</span>}
                 </button>
 
                 <button
@@ -1686,6 +2519,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   onClick={handleRefreshAll}
                   className="h-8 w-8 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer shadow-2xs"
                   title="Refresh Schedule & Staff"
+                  aria-label="Refresh Schedule & Staff"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
                 </button>
@@ -1972,7 +2806,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 cellAppts.map(appt => (
                                   <div
                                     key={appt._id}
-                                    onClick={() => setSelectedAppointment(appt)}
+                                    onClick={() => openDetailsPanel(appt)}
                                     className={`p-2.5 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] ${getEventCardStyles(appt.status)}`}
                                   >
                                     <div className="flex items-center justify-between gap-1.5">
@@ -2257,8 +3091,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {calendarScale === 'week' && (
             <>
               {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns) */}
-              <div className="hidden md:block p-4">
-                <div className="grid grid-cols-7 gap-2.5">
+              <div className="hidden md:block p-4 overflow-x-auto">
+                <div className={`grid grid-cols-7 gap-2.5 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
                   {weekDays.map((dayDate, idx) => {
                     const dayIso = toLocalIsoDate(dayDate);
                     const isToday = dayIso === todayIso;
@@ -2390,7 +3224,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             dayAppts.map(a => (
                               <div
                                 key={a._id}
-                                onClick={() => setSelectedAppointment(a)}
+                                onClick={() => openDetailsPanel(a)}
                                 className={`p-2 rounded-xl border text-left cursor-pointer transition text-xs shadow-2xs hover:scale-[1.01] ${getEventCardStyles(a.status)}`}
                               >
                                 <div className="flex items-center justify-between font-bold text-[11px] gap-1">
@@ -2528,8 +3362,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {calendarScale === 'month' && (
             <>
               {/* 3A. DESKTOP FULL MONTH CALENDAR (Real Interactive 7-Column Grid) */}
-              <div className="hidden md:block p-4 space-y-2">
-                {/* Month Grid Headers (Mon to Sun) */}
+              <div className="hidden md:block p-4 overflow-x-auto">
+                <div className={`space-y-2 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
+                  {/* Month Grid Headers (Mon to Sun) */}
                 <div className="grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 text-center py-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
                   <div>Mon</div>
                   <div>Tue</div>
@@ -2642,7 +3477,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 key={a._id}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setSelectedAppointment(a);
+                                  openDetailsPanel(a);
                                 }}
                                 className={`px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 ${
                                   a.status === 'confirmed'
@@ -2688,6 +3523,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       </div>
                     );
                   })}
+                </div>
                 </div>
               </div>
 
@@ -2878,7 +3714,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <tr
                       key={appt._id}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
-                      onClick={() => setSelectedAppointment(appt)}
+                      onClick={() => openDetailsPanel(appt)}
                     >
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900 dark:text-white">{appt.clientName}</div>
@@ -2920,7 +3756,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           )}
                           <button
                             type="button"
-                            onClick={() => setSelectedAppointment(appt)}
+                            onClick={() => openDetailsPanel(appt)}
                             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white transition"
                             title="View details"
                           >
@@ -2948,731 +3784,72 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
       )}
 
-      {/* ── MODAL 0: SEND REAL SALON SELF-BOOKING LINK ── */}
-      {isQuickDispatchOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0f172a] border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 overflow-y-auto animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Send Booking Link
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Send live self-booking link to client via WhatsApp
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQuickDispatchOpen(false)}
-                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Client Name
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Priya Sharma"
-                    value={quickClientName}
-                    onChange={(e) => setQuickClientName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    WhatsApp Phone
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    value={quickClientPhone}
-                    onChange={(e) => setQuickClientPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Pre-select Service (Optional)
-                  </label>
-                  <select
-                    value={quickServiceId}
-                    onChange={(e) => setQuickServiceId(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    <option value="">Any Service</option>
-                    {ALL_SALON_SERVICES.map(s => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} (₹{s.price})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Pre-select Stylist (Optional)
-                  </label>
-                  <select
-                    value={quickStylistName}
-                    onChange={(e) => setQuickStylistName(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    <option value="all">Client Chooses Stylist</option>
-                    {stylists.map(s => (
-                      <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                        {s.name}{s.status === 'off_duty' ? ' (Absent)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Booking Link Preview
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(getPublicBookingUrl());
-                          showToast('Booking link copied to clipboard!');
-                        } catch {}
-                      }}
-                      className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      <span>Copy</span>
-                    </button>
-                    <a
-                      href={getPublicBookingUrl()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Open</span>
-                    </a>
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-400 break-all select-all">
-                  {getPublicBookingUrl()}
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsQuickDispatchOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSendBookingLink}
-                  disabled={isSendingLink}
-                  className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white dark:bg-white dark:text-slate-900 text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  {isSendingLink ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Send className="w-3.5 h-3.5" />
-                  )}
-                  <span>Send Link</span>
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
-      )}
 
-      {/* ── MODAL 1: NEW SALON APPOINTMENT (Clean, Monochrome, All Services Visible, Live Availability Grid) ── */}
-      {isBookingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0f172a] border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Book Appointment
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Select service, stylist, and an available time slot
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsBookingModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition"
+          {/* ── RIGHT SIDE INSPECTOR DRAWER (Desktop Split Pane — Opposite Operations Sidebar, Below Header) ── */}
+          <AnimatePresence initial={false}>
+            {isAnyPanelOpen && (
+              <motion.aside
+                key="salon-schedule-right-inspector"
+                aria-label="Schedule Inspector Panel"
+                initial={{ width: 0, opacity: 0, marginLeft: 0 }}
+                animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
+                exit={{ width: 0, opacity: 0, marginLeft: 0 }}
+                transition={INSPECTOR_SPRING}
+                className="hidden md:block shrink-0 overflow-hidden sticky top-3 z-30"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveBooking} className="p-4 space-y-4 text-xs overflow-y-auto">
-              {/* Client Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Client Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Priya Sharma"
-                    value={bookingForm.clientName}
-                    onChange={e => setBookingForm({ ...bookingForm, clientName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    WhatsApp Phone *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    placeholder="+91 98765 43210"
-                    value={bookingForm.clientPhone}
-                    onChange={e => setBookingForm({ ...bookingForm, clientPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* FIELD: Services (Every service visible from basic haircutting onward) */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Services *
-                  </label>
-                  <span className="text-[10px] text-slate-400">
-                    Duration: {bookingForm.durationMinutes} mins
-                  </span>
-                </div>
-                <select
-                  value={bookingForm.serviceId}
-                  onChange={e => {
-                    const srv = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
-                    if (srv) {
-                      setBookingForm({
-                        ...bookingForm,
-                        serviceId: srv.id,
-                        serviceName: srv.name,
-                        price: srv.price,
-                        durationMinutes: srv.durationMinutes,
-                        stylistName: srv.recommendedStylist
-                      });
-                    }
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                <motion.div
+                  initial={{ x: 28, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  exit={{ x: 28, opacity: 0 }}
+                  transition={INSPECTOR_SPRING}
+                  className="w-[340px] lg:w-[388px] max-h-[calc(100dvh-6rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
                 >
-                  {SERVICE_GROUPS.map(group => (
-                    <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
-                      {ALL_SALON_SERVICES.filter(s => s.category === group).map(s => (
-                        <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
-                          {s.name} - ₹{s.price} ({s.durationMinutes} mins)
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </div>
-
-              {/* FIELD: Stylist (Named stylists only) */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Stylist *
-                  </label>
-                  <span className="text-[10px] text-slate-400">
-                    Matches service specialty
-                  </span>
-                </div>
-                <select
-                  value={bookingForm.stylistName}
-                  onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                >
-                  {stylists.map(s => (
-                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                      {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Date & Quick Switchers */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Date *
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBookingForm({ ...bookingForm, date: toLocalIsoDate(new Date()) });
-                      }}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={activeSidePanel}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14 }}
+                      className="flex flex-col max-h-[calc(100dvh-6rem)] min-h-0"
                     >
-                      Today
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const tmrw = new Date();
-                        tmrw.setDate(tmrw.getDate() + 1);
-                        setBookingForm({ ...bookingForm, date: toLocalIsoDate(tmrw) });
-                      }}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                    >
-                      Tomorrow
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="date"
-                  required
-                  value={bookingForm.date}
-                  onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
-                />
-              </div>
-
-              {/* LIVE TIME SLOT AVAILABILITY: Available slots normal, busy slots in low colour */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Time Slot *
-                  </label>
-                  <span className="text-[10px] text-slate-400">
-                    Busy slots shown in low colour
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                  {OPERATING_HOURS.map(hour => {
-                    const timeStr = `${String(hour).padStart(2, '0')}:00`;
-                    const isBusy = checkSlotBusy(hour, bookingForm.stylistName, bookingForm.date);
-                    const isSelected = bookingForm.timeStr === timeStr;
-
-                    if (isBusy) {
-                      // Low colour, disabled style as requested by user
-                      return (
-                        <div
-                          key={hour}
-                          title={`${bookingForm.stylistName} is already booked at ${timeStr}`}
-                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed"
-                        >
-                          {timeStr}
-                        </div>
-                      );
-                    }
-
-                    // Available slot (normal clickable style)
-                    return (
-                      <button
-                        key={hour}
-                        type="button"
-                        onClick={() => setBookingForm({ ...bookingForm, timeStr })}
-                        className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono font-semibold transition cursor-pointer border ${
-                          isSelected
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-2xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
-                        }`}
-                      >
-                        {timeStr}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <p className="text-[10px] text-slate-400 mt-1.5">
-                  Selected: <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{bookingForm.timeStr}</span> with {bookingForm.stylistName} on {bookingForm.date}
-                </p>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Styling Notes / Preferences
-                </label>
-                <input
-                  type="text"
-                  placeholder="Notes, formula, scalp sensitivity..."
-                  value={bookingForm.notes}
-                  onChange={e => setBookingForm({ ...bookingForm, notes: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                />
-              </div>
-
-              {/* Modal Footer */}
-              <div className="pt-2 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
-                <div className="text-xs">
-                  <span className="text-slate-400">Total: </span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">
-                    ₹{bookingForm.price}
-                  </span>
-                  <span className="text-slate-400 text-[10px]"> ({bookingForm.durationMinutes} mins)</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsBookingModalOpen(false)}
-                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
-                  >
-                    Confirm Appointment
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
+                      {renderActivePanelContent()}
+                    </motion.div>
+                  </AnimatePresence>
+                </motion.div>
+              </motion.aside>
+            )}
+          </AnimatePresence>
         </div>
-      )}
 
-      {/* ── MODAL 2: APPOINTMENT DETAILS ── */}
-      {selectedAppointment && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0f172a] border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <div>
-                <span className="text-[10px] font-mono font-bold text-slate-500 uppercase">
-                  Appointment Details
-                </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {selectedAppointment.clientName}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAppointment(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition"
+        {/* ── MOBILE BOTTOM SHEET PRESENTATION (< md viewports) ── */}
+        <AnimatePresence>
+          {isAnyPanelOpen && (
+            <motion.div
+              key="salon-schedule-mobile-sheet"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={closeAllPanels}
+              className="fixed inset-0 z-50 md:hidden bg-black/25 flex items-end justify-center p-2"
+            >
+              <motion.div
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%' }}
+                transition={INSPECTOR_SPRING}
+                onClick={e => e.stopPropagation()}
+                className="w-full max-h-[88dvh] flex flex-col rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-3 overflow-y-auto">
-              {/* Service Info Card */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Service</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.serviceName}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Stylist</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.stylistName}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Scheduled Time</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">
-                    {formatTimeDisplay(selectedAppointment.scheduledTime)} ({selectedAppointment.durationMinutes} mins)
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Service Fee</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">₹{selectedAppointment.price}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Client Phone</span>
-                  <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{selectedAppointment.clientPhone}</span>
-                </div>
-                {selectedAppointment.notes && (
-                  <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Notes</span>
-                    <p className="text-slate-700 dark:text-slate-300 text-[11px] mt-0.5">"{selectedAppointment.notes}"</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Change Stylist Selector */}
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1.5 text-xs">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Change Stylist
-                </label>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={assignStylistVal}
-                    onChange={e => setAssignStylistVal(e.target.value)}
-                    className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    {stylists.map(s => (
-                      <option key={s.id} value={s.name}>
-                        {s.name} ({s.specialty})
-                      </option>
-                    ))}
-                  </select>
-                  {assignStylistVal && assignStylistVal !== selectedAppointment.stylistName && (
-                    <button
-                      type="button"
-                      onClick={() => handleReassignStylist(selectedAppointment._id, assignStylistVal)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xs"
-                    >
-                      Update
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Status Action Buttons */}
-              <div className="space-y-2">
-                <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Update Appointment State
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'confirmed')}
-                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
-                      selectedAppointment.status === 'confirmed'
-                        ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 hover:text-teal-700'
-                    }`}
-                  >
-                    Confirmed
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'in_chair')}
-                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
-                      selectedAppointment.status === 'in_chair'
-                        ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 hover:text-teal-700'
-                    }`}
-                  >
-                    In Chair
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(selectedAppointment._id, 'completed')}
-                    className={`py-1.5 rounded-xl text-xs font-bold border transition ${
-                      selectedAppointment.status === 'completed'
-                        ? 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 hover:text-teal-700'
-                    }`}
-                  >
-                    Completed
-                  </button>
-                </div>
-              </div>
-
-              {/* WhatsApp Trigger */}
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigateToChats?.(selectedAppointment.clientPhone);
-                    setSelectedAppointment(null);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 text-xs font-semibold transition"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Send WhatsApp</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedAppointment(null)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 transition"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 3: SALON WORKING DAYS & HOLIDAYS (Edge-to-Edge Spaceless, Mobile Bottom-Sheet) ── */}
-      {isHolidayModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0f172a] border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <CalendarOff className="w-4 h-4 text-teal-700 dark:text-teal-300" />
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  Working Days & Holidays
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsHolidayModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Modal Body: Spaceless Edge-to-Edge Sections */}
-            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-slate-800">
-              {/* Section 1: Weekly Recurring Off Days */}
-              <div className="p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Weekly Closed Days
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Regular weekly closure
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Tap any day to toggle regular closure (e.g. salons closed on Mondays):
-                </p>
-                <div className="grid grid-cols-7 gap-1 pt-0.5">
-                  {[
-                    { id: 1, label: 'Mon' },
-                    { id: 2, label: 'Tue' },
-                    { id: 3, label: 'Wed' },
-                    { id: 4, label: 'Thu' },
-                    { id: 5, label: 'Fri' },
-                    { id: 6, label: 'Sat' },
-                    { id: 0, label: 'Sun' }
-                  ].map(d => {
-                    const isActive = weeklyOffDays.includes(d.id);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => handleToggleWeeklyOff(d.id)}
-                        className={`h-12 rounded-lg text-xs font-semibold transition cursor-pointer flex flex-col items-center justify-center border ${
-                          isActive
-                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-2xs'
-                            : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="font-bold">{d.label}</span>
-                        <span className="text-[8.5px] font-mono leading-none mt-1 opacity-80">
-                          {isActive ? 'Closed' : 'Open'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Section 2: Add Custom Holiday Date */}
-              <form onSubmit={handleAddCustomHoliday} className="p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Add Specific Holiday Date
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Single date closure
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <input
-                      type="date"
-                      value={newHolidayDate}
-                      onChange={e => setNewHolidayDate(e.target.value)}
-                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      placeholder="Holiday name (e.g. Diwali)"
-                      value={newHolidayName}
-                      onChange={e => setNewHolidayName(e.target.value)}
-                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end pt-0.5">
-                  <button
-                    type="submit"
-                    className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-600 dark:hover:bg-teal-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Holiday</span>
-                  </button>
-                </div>
-              </form>
-
-              {/* Section 3: List of Configured Specific Holidays */}
-              <div className="p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Configured Holidays ({holidays.length})
-                  </span>
-                  <span className="text-[10.5px] text-slate-400">
-                    Upcoming dates show cross lines
-                  </span>
-                </div>
-
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto">
-                  {holidays.length === 0 ? (
-                    <div className="py-4 text-center text-xs text-slate-400">
-                      No custom holidays added
-                    </div>
-                  ) : (
-                    holidays.map(h => (
-                      <div
-                        key={h.date}
-                        className="py-2 flex items-center justify-between text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-400 shrink-0">
-                            {h.date}
-                          </span>
-                          <span className="font-medium text-slate-900 dark:text-white truncate">
-                            {h.name}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteHoliday(h.date)}
-                          className="p-1 text-slate-400 hover:text-red-500 transition cursor-pointer shrink-0"
-                          title={`Delete holiday ${h.name}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsHolidayModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold transition cursor-pointer shadow-2xs"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+                {renderActivePanelContent()}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 };
 
