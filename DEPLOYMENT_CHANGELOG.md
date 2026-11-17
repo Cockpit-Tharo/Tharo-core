@@ -2519,6 +2519,22 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 99. Standardized KPI-First Header Hierarchy Across Salon Inventory, Clients, Invoices & Expenses
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Swapped Top Summary & Filter Containers**:
+    * `SalonInventoryView.tsx` (commit `a8f403b`), `SalonClientsView.tsx`, `SalonInvoicesView.tsx`, and `SalonExpensesView.tsx`: Moved the **4-Card KPI Summary Strip** directly above the **Command, Search & Filters Bar** so every Salon module with both blocks follows a consistent **KPI Cards -> Search & Filters -> Workspace Content** reading flow (matching `SalonWaitlistView`, `SalonStaffView`, `SalonLoyaltyView`, and `SalonFormsView`).
+  * **Verification**:
+    * `tsc --noEmit --project web/tsconfig.json` passed with `0` errors; ESLint on `SalonClientsView.tsx` passed with `0` errors/warnings; `npx next build --webpack` compiled cleanly across all 6 routes.
+* **Why it was added**:
+  * User requested placing the KPI metric card strip above the search/filter bar in Salon Inventory and applying the same order across Clients, Invoices, and Expenses.
+* **Decision Rationale**:
+  * Preserved original markup, click-to-filter bindings on KPI cards, responsive breakpoints, and exact line endings while reordering containers cleanly so every operational table/grid is immediately preceded by its search and filter controls.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

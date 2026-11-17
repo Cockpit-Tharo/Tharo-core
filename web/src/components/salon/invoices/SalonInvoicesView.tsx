@@ -268,6 +268,70 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         </div>
       )}
 
+      {/* ── TOP KPI PULSE CARDS ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Gross Sales */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gross Invoiced</span>
+            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <DollarSign className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.totalBilled.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
+            <Check className="w-3 h-3" />
+            <span>Across {metrics.count} bills</span>
+          </p>
+        </div>
+
+        {/* Card 2: GST Collected */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.totalTax.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-slate-400 font-mono">
+            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} • SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
+          </p>
+        </div>
+
+        {/* Card 3: Digital Payments Share */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <QrCode className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            {metrics.digitalShare}%
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">UPI, Card & Split settlement</p>
+        </div>
+
+        {/* Card 4: Average Bill Value */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            ₹{metrics.avgBill.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">Per salon transaction</p>
+        </div>
+      </div>
+
       {/* ── TOP ACTION BAR & CONTROLS ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -381,70 +445,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               {st}
             </button>
           ))}
-        </div>
-      </div>
-
-      {/* ── TOP KPI PULSE CARDS ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        {/* Card 1: Gross Sales */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gross Invoiced</span>
-            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            ₹{metrics.totalBilled.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
-            <Check className="w-3 h-3" />
-            <span>Across {metrics.count} bills</span>
-          </p>
-        </div>
-
-        {/* Card 2: GST Collected */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            ₹{metrics.totalTax.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono">
-            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} • SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
-          </p>
-        </div>
-
-        {/* Card 3: Digital Payments Share */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <QrCode className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {metrics.digitalShare}%
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">UPI, Card & Split settlement</p>
-        </div>
-
-        {/* Card 4: Average Bill Value */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
-            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Sparkles className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            ₹{metrics.avgBill.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Per salon transaction</p>
         </div>
       </div>
 

@@ -432,6 +432,69 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       <div className="flex items-start min-w-0">
       <div className="flex-1 min-w-0 space-y-5">
 
+      {/* ── 4 KPI PULSE CARDS ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Monthly Total Expenses */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+            <span>This Month Outflow</span>
+            <Receipt className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+            ₹{(stats?.monthlyTotal || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex items-center justify-between">
+            <span>All-time: ₹{(stats?.totalExpenses || 0).toLocaleString('en-IN')}</span>
+            <span className="font-semibold text-rose-600 dark:text-rose-400">{stats?.totalCount || 0} Bills</span>
+          </div>
+        </div>
+
+        {/* Card 2: Top Expense Category */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+            <span>Top Cost Driver</span>
+            <TrendingUp className="w-4 h-4 text-indigo-500" />
+          </div>
+          <div className="text-base font-bold text-slate-900 dark:text-white mt-1 truncate" title={stats?.topCategory || 'N/A'}>
+            {stats?.topCategory || 'Rent & Lease'}
+          </div>
+          <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-0.5">
+            ₹{(stats?.topCategoryAmount || 0).toLocaleString('en-IN')}{' '}
+            <span className="text-slate-400 font-normal">
+              ({stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend)
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Petty Cash Outflow */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+            <span>Petty Cash Drawer</span>
+            <Coins className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+            ₹{(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+            Hospitality, laundry & cash tips
+          </div>
+        </div>
+
+        {/* Card 4: Pending Vendor Bills */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+            <span>Pending Invoices</span>
+            <Clock className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+            ₹{(stats?.pendingExpenses || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+            {stats?.pendingCount || 0} Bills due for vendor clearance
+          </div>
+        </div>
+      </div>
+
       {/* ── TOP ACTION BAR & CONTROLS ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -549,69 +612,6 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               Clear filters
             </button>
           )}
-        </div>
-      </div>
-
-      {/* ── 4 KPI PULSE CARDS ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Monthly Total Expenses */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>This Month Outflow</span>
-            <Receipt className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            ₹{(stats?.monthlyTotal || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex items-center justify-between">
-            <span>All-time: ₹{(stats?.totalExpenses || 0).toLocaleString('en-IN')}</span>
-            <span className="font-semibold text-rose-600 dark:text-rose-400">{stats?.totalCount || 0} Bills</span>
-          </div>
-        </div>
-
-        {/* Card 2: Top Expense Category */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Top Cost Driver</span>
-            <TrendingUp className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="text-base font-bold text-slate-900 dark:text-white mt-1 truncate" title={stats?.topCategory || 'N/A'}>
-            {stats?.topCategory || 'Rent & Lease'}
-          </div>
-          <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-0.5">
-            ₹{(stats?.topCategoryAmount || 0).toLocaleString('en-IN')}{' '}
-            <span className="text-slate-400 font-normal">
-              ({stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend)
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Petty Cash Outflow */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Petty Cash Drawer</span>
-            <Coins className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            ₹{(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-            Hospitality, laundry & cash tips
-          </div>
-        </div>
-
-        {/* Card 4: Pending Vendor Bills */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
-            <span>Pending Invoices</span>
-            <Clock className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            ₹{(stats?.pendingExpenses || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-            {stats?.pendingCount || 0} Bills due for vendor clearance
-          </div>
         </div>
       </div>
 

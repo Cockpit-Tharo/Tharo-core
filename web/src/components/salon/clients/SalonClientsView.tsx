@@ -1339,6 +1339,73 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         <div className="flex items-start min-w-0">
           {/* Main Left Workspace */}
           <div className="flex-1 min-w-0 space-y-4">
+            {/* ── EXECUTIVE MONOCHROME KPI STRIP (All Real Computed Values) ── */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedSegment('All')}
+                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
+              >
+                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                  Total Clients
+                </div>
+                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {summaryStats.totalClients}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                  {summaryStats.totalVisitsAll.toLocaleString('en-IN')} visits recorded
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedSegment('VIP')}
+                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
+              >
+                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                  VIP &amp; Tier Members
+                </div>
+                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {summaryStats.vipAndTierCount}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                  ₹{summaryStats.totalRevenueAll.toLocaleString('en-IN')} lifetime spend
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSegment((prev) => (prev === 'At-Risk' ? 'All' : 'At-Risk'))
+                }
+                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
+              >
+                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                  Follow-Up Due
+                </div>
+                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {summaryStats.followUpDueCount}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {summaryStats.followUpDueCount > 0
+                    ? 'Tap to review inactive clients'
+                    : 'All clients recently active'}
+                </div>
+              </button>
+
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10">
+                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                  Active Packages
+                </div>
+                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {summaryStats.activePackagePasses}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                  {summaryStats.remainingPackageSessions} sessions remaining
+                </div>
+              </div>
+            </div>
+
             {/* ── UNIFIED CONTROLS TOOLBAR ── */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
               {/* Segment Filter Track (No decorative pill-inside-pill clutter) */}
@@ -1484,73 +1551,6 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   <span className={isAnyPanelOpen ? 'hidden' : 'inline'}>Add Client</span>
                 </button>
-              </div>
-            </div>
-
-            {/* ── EXECUTIVE MONOCHROME KPI STRIP (All Real Computed Values) ── */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <button
-                type="button"
-                onClick={() => setSelectedSegment('All')}
-                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
-              >
-                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-                  Total Clients
-                </div>
-                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
-                  {summaryStats.totalClients}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                  {summaryStats.totalVisitsAll.toLocaleString('en-IN')} visits recorded
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedSegment('VIP')}
-                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
-              >
-                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-                  VIP &amp; Tier Members
-                </div>
-                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
-                  {summaryStats.vipAndTierCount}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                  ₹{summaryStats.totalRevenueAll.toLocaleString('en-IN')} lifetime spend
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSegment((prev) => (prev === 'At-Risk' ? 'All' : 'At-Risk'))
-                }
-                className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition cursor-pointer"
-              >
-                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-                  Follow-Up Due
-                </div>
-                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
-                  {summaryStats.followUpDueCount}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                  {summaryStats.followUpDueCount > 0
-                    ? 'Tap to review inactive clients'
-                    : 'All clients recently active'}
-                </div>
-              </button>
-
-              <div className="p-3.5 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10">
-                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-                  Active Packages
-                </div>
-                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
-                  {summaryStats.activePackagePasses}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                  {summaryStats.remainingPackageSessions} sessions remaining
-                </div>
               </div>
             </div>
 
