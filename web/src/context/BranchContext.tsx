@@ -8,6 +8,51 @@ import { getVerticalConfig } from '@/config/verticals';
 
 export type PresenceStatus = 'online' | 'inclinic' | 'away' | 'offline';
 export type DemoPlanTier = 'BASIC' | 'PRO' | 'ULTRA';
+export type AppLanguage = 'en' | 'hi';
+
+export interface DemoPersona {
+  id: string;
+  name: string;
+  role: string;
+  designation: string;
+  avatarInitials: string;
+  description: string;
+}
+
+export const DEMO_PERSONAS: DemoPersona[] = [
+  {
+    id: 'super_admin',
+    name: 'Dr. Aryan Mehta',
+    role: 'Super Admin',
+    designation: 'Chief Medical & Managing Director',
+    avatarInitials: 'AM',
+    description: 'Full unconstrained system authority across legal entities & financial controls.'
+  },
+  {
+    id: 'developer_lead',
+    name: 'Vikram Singhania',
+    role: 'VP Developer Projects',
+    designation: 'Real Estate Developer Lead & Master Asset Admin',
+    avatarInitials: 'VS',
+    description: 'Stacking plans, unit micro-listings, civil milestones & CP networks.'
+  },
+  {
+    id: 'broker_admin',
+    name: 'Rajesh Nair',
+    role: 'Principal Broker',
+    designation: 'Brokerage Ops & Commission Manager',
+    avatarInitials: 'RN',
+    description: 'Resale property inventory, viewing logistics & 50/50 split approvals.'
+  },
+  {
+    id: 'branch_manager',
+    name: 'Sarah Jenkins',
+    role: 'Branch Manager',
+    designation: 'Location Ops & Staff Lead',
+    avatarInitials: 'SJ',
+    description: 'Single-branch management, chair availability & daily receipts.'
+  }
+];
 
 export interface BranchContextType {
   // Vertical Configuration & Terminology
@@ -15,6 +60,12 @@ export interface BranchContextType {
   setActiveVertical: (vertical: IndustryVerticalId) => void;
   verticalConfig: VerticalConfig;
   terminology: VerticalTerminology;
+
+  // Global Preferences & Persona Simulation
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
+  selectedPersona: DemoPersona;
+  setSelectedPersona: (persona: DemoPersona) => void;
 
   // Multi-Branch Management
   branches: DentalBranch[];
@@ -198,6 +249,8 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [isLoadingBranches, setIsLoadingBranches] = useState<boolean>(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState<boolean>(false);
   const [presenceStatus, setLocalPresenceStatus] = useState<PresenceStatus>('online');
+  const [language, setLanguageState] = useState<AppLanguage>('en');
+  const [selectedPersona, setSelectedPersonaState] = useState<DemoPersona>(DEMO_PERSONAS[0]);
 
   // Switch vertical handler
   const setActiveVertical = useCallback(
@@ -286,7 +339,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       // 1. Check if an active vertical was stored
       if (!controlledVertical) {
         const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
-        if (storedVert && ['dental', 'salon', 'real_estate'].includes(storedVert)) {
+        if (storedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate'].includes(storedVert)) {
           currentActive = storedVert;
           setInternalVertical(storedVert);
         }
@@ -320,9 +373,37 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         setDemoPlanState(storedDemo);
         applyPlanEntitlements(storedDemo);
       }
+
+      const storedLanguage = localStorage.getItem('tharo_language') as AppLanguage | null;
+      if (storedLanguage === 'en' || storedLanguage === 'hi') {
+        setLanguageState(storedLanguage);
+      }
+
+      const storedPersonaRaw = localStorage.getItem('tharo_demo_persona');
+      if (storedPersonaRaw) {
+        const parsedPersona = JSON.parse(storedPersonaRaw) as DemoPersona;
+        if (parsedPersona && parsedPersona.id) {
+          setSelectedPersonaState(parsedPersona);
+        }
+      }
     } catch {
       // Safe fallback
     }
+  }, []);
+
+  const setLanguage = useCallback((lang: AppLanguage) => {
+    setLanguageState(lang);
+    try {
+      localStorage.setItem('tharo_language', lang);
+      window.dispatchEvent(new CustomEvent('tharo:language_changed', { detail: { language: lang } }));
+    } catch {}
+  }, []);
+
+  const setSelectedPersona = useCallback((persona: DemoPersona) => {
+    setSelectedPersonaState(persona);
+    try {
+      localStorage.setItem('tharo_demo_persona', JSON.stringify(persona));
+    } catch {}
   }, []);
 
   const applyPlanEntitlements = (plan: DemoPlanTier) => {
@@ -834,6 +915,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         setActiveVertical,
         verticalConfig,
         terminology,
+        language,
+        setLanguage,
+        selectedPersona,
+        setSelectedPersona,
         branches,
         currentBranch,
         selectedBranchId,

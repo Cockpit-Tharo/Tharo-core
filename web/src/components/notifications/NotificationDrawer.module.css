@@ -4,6 +4,7 @@
  * LAYER 1: Ultra-Transparent Feathered Outer Tray (Sibling Backdrop)
  * Zero hard outline / border / box-shadow. Soft 2-axis perimeter feather mask
  * dissolves outer glass mist seamlessly into 100% transparency around the workspace.
+ * transform: translateZ(0) promotes the blurred mask layer on Frame 1 without lag.
  */
 .trayGlassDark {
   background-color: rgba(18, 18, 22, 0.16);
@@ -11,6 +12,7 @@
   backdrop-filter: blur(14px) saturate(135%);
   border: none;
   box-shadow: none;
+  transform: translateZ(0);
   -webkit-mask-image:
     linear-gradient(
       to right,
@@ -59,6 +61,7 @@
   backdrop-filter: blur(14px) saturate(140%);
   border: none;
   box-shadow: none;
+  transform: translateZ(0);
   -webkit-mask-image:
     linear-gradient(
       to right,
@@ -287,38 +290,17 @@
   }
 }
 
-/* Scrollable body with dynamic Scroll Edge Effect alpha masks & 4px overlay scrollbar */
+/* Scrollable body with dynamic Scroll Edge Effect alpha masks & zero visible scrollbar */
 .scrollViewport {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-
-.scrollViewport:hover,
-.scrollViewport:active {
-  scrollbar-color: rgba(100, 116, 139, 0.3) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
 }
 
 .scrollViewport::-webkit-scrollbar {
-  width: 4px;
-}
-
-.scrollViewport::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollViewport::-webkit-scrollbar-thumb {
-  background-color: transparent;
-  border-radius: 9999px;
-}
-
-.scrollViewport:hover::-webkit-scrollbar-thumb,
-.scrollViewport:focus-within::-webkit-scrollbar-thumb {
-  background-color: rgba(100, 116, 139, 0.32);
-}
-
-.scrollViewportDark:hover::-webkit-scrollbar-thumb,
-.scrollViewportDark:focus-within::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.24);
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .scrollViewport[data-scroll-top='true'][data-scroll-bottom='false'] {

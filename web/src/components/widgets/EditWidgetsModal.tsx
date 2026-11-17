@@ -92,28 +92,32 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
         aria-hidden="true"
       />
 
-      {/* ── MACOS SEQUOIA BOTTOM-LEFT FLOATING WIDGET GALLERY HUD ── */}
+      {/* ── TAHOE SIDE-ANCHORED WIDGET GALLERY SHEET ── */}
       <div
-        className="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-50 w-[min(940px,calc(100vw-1.5rem))] h-[380px] max-h-[420px] bg-white/95 dark:bg-[#121215]/95 border border-slate-200/90 dark:border-white/10 rounded-3xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] backdrop-blur-3xl flex flex-col overflow-hidden text-slate-800 dark:text-zinc-100 select-none animate-in slide-in-from-bottom-6 duration-200"
+        role="dialog"
+        aria-modal="false"
+        aria-label="Widget Gallery"
+        data-testid="edit-widgets-sheet"
+        className="fixed bottom-3 left-3 sm:bottom-3 sm:left-4 lg:left-[60px] z-50 w-[min(880px,calc(100vw-1.5rem))] lg:w-[min(880px,calc(100vw-76px))] h-[390px] max-h-[calc(100dvh-1.5rem)] bg-white/94 dark:bg-[#18181d]/94 border border-slate-200/80 dark:border-white/12 rounded-[24px] shadow-[0_20px_50px_rgba(0,0,0,0.34)] backdrop-blur-3xl flex flex-col overflow-hidden text-slate-800 dark:text-zinc-100 select-none animate-in fade-in slide-in-from-left-4 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* HUD Header */}
-        <div className="px-5 py-3 border-b border-slate-100 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-white/[0.02]">
+        {/* Sheet Header */}
+        <div className="px-5 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-teal-500/12 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
               <LayoutGrid className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white">
                   Widget Gallery
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#008069] text-white">
-                  {verticalLabel}
+                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                  · {verticalLabel}
                 </span>
               </div>
-              <p className="text-[10.5px] text-slate-400 dark:text-slate-500 leading-tight">
-                Add or remove widgets. Updates your dashboard simultaneously in real time.
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight">
+                Add or remove widgets to customize your live dashboard
               </p>
             </div>
           </div>
@@ -180,21 +184,17 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                 className={`p-3 rounded-2xl border transition-all duration-200 flex flex-col justify-between ${
                   isActive
                     ? 'bg-emerald-500/5 border-emerald-500/30 dark:bg-emerald-500/10 dark:border-emerald-500/20 shadow-2xs'
-                    : 'bg-white dark:bg-slate-800/60 border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                    : 'bg-white dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    <span className="text-[11px] font-medium capitalize text-slate-400 dark:text-zinc-500">
                       {def.category}
                     </span>
-                    <div className="flex items-center gap-1 text-[8.5px] font-bold text-slate-400">
-                      {def.supportedSizes.map((s) => (
-                        <span key={s} className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-white/10 uppercase">
-                          {s}
-                        </span>
-                      ))}
-                    </div>
+                    <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">
+                      {def.supportedSizes.join(' · ')}
+                    </span>
                   </div>
 
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">

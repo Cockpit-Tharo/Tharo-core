@@ -1,0 +1,248 @@
+/* Scoped macOS 26 (Tahoe / Golden Gate) 4-Zone Split-View & Optical Material Styles */
+
+/* Far-Left Stationary Utility Rail (52px) */
+.utilityRailLight {
+  background-color: rgba(248, 250, 252, 0.9);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.utilityRailDark {
+  background-color: rgba(12, 12, 15, 0.92);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Collapsible OS Features Drawer (Column 2) */
+.featuresRailLight {
+  background-color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.featuresRailDark {
+  background-color: rgba(16, 16, 20, 0.88);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Slim Fixed Upper Platform Bar (46px) */
+.topBarLight {
+  background-color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.topBarDark {
+  background-color: rgba(16, 16, 20, 0.88);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Nested WhatsApp Apple Segmented Control Track (Inside Upper Bar) */
+.waSegmentTrackLight {
+  background-color: rgba(15, 23, 42, 0.055);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.waSegmentTrackDark {
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.waSegmentThumbLight {
+  background-color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+    0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.waSegmentThumbDark {
+  background-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+/* Hover Rail Item + Right-Floating Tahoe Label Pill */
+.railItem {
+  position: relative;
+}
+
+.railTooltipPillLight,
+.railTooltipPillDark {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  z-index: 60;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.railTooltipPillLight {
+  background-color: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.railTooltipPillDark {
+  background-color: rgba(36, 36, 42, 0.94);
+  color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .railItem:hover .railTooltipPillLight,
+  .railItem:hover .railTooltipPillDark,
+  .railItem:focus-visible .railTooltipPillLight,
+  .railItem:focus-visible .railTooltipPillDark {
+    opacity: 1;
+  }
+}
+
+/* Two-Stage Floating Tahoe Side Popovers (ChatGPT-Style Side Menus) */
+.sidePopoverLight {
+  background-color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  border-radius: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    0 16px 40px rgba(15, 23, 42, 0.12);
+}
+
+.sidePopoverDark {
+  background-color: rgba(28, 28, 33, 0.92);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.11),
+    0 16px 40px rgba(0, 0, 0, 0.48);
+}
+
+/* Invisible Hover Bridge Across Stage-1 -> Stage-2 Popover Gap */
+.submenuCorridor {
+  position: relative;
+}
+
+.submenuCorridor::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  width: 18px;
+  background: transparent;
+  pointer-events: auto;
+}
+
+/* Right Collapsible Pipo AI Drawer (Antigravity Style) */
+.pipoDrawerLight {
+  background-color: #ffffff;
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.pipoDrawerDark {
+  background-color: #111115;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Clean Scroll Edge Masks (replaces gradient overlay bars) */
+.scrollEdgeMask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 10px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 10px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+}
+
+/* Mandatory Fallbacks */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .utilityRailLight,
+  .featuresRailLight,
+  .topBarLight,
+  .sidePopoverLight {
+    background-color: rgba(255, 255, 255, 0.97);
+  }
+
+  .utilityRailDark,
+  .featuresRailDark,
+  .topBarDark,
+  .sidePopoverDark {
+    background-color: rgba(20, 20, 24, 0.98);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .utilityRailLight,
+  .featuresRailLight,
+  .topBarLight,
+  .sidePopoverLight,
+  .railTooltipPillLight {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.2), 0 8px 24px rgba(15, 23, 42, 0.14);
+  }
+
+  .utilityRailDark,
+  .featuresRailDark,
+  .topBarDark,
+  .sidePopoverDark,
+  .railTooltipPillDark {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: #141418;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26), 0 12px 28px rgba(0, 0, 0, 0.55);
+  }
+
+  .scrollEdgeMask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featuresRailLight,
+  .featuresRailDark,
+  .railTooltipPillLight,
+  .railTooltipPillDark {
+    transition-duration: 0.01ms !important;
+  }
+}

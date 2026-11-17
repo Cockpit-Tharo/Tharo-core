@@ -1932,6 +1932,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 87. macOS 26 Tahoe 4-Zone Split-View Shell, Pipo AI IDE-Panel, Notification Center & Top-Bar Ergonomics
+* **Who**: Ronak Rathod & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **macOS 26 Tahoe 4-Zone Split-View Shell Architecture (`web/src/components/layout/`, `page.tsx`):**
+    * **Zone 1 — 48px Immovable Utility Rail (`UtilityRail.tsx`, `TahoeShell.module.css`):** Built leftmost permanent obsidian rail (`#0d0d11`) with top Profile anchor (`UserProfileModal.tsx`), bottom controls for Appearance (Light/Dark mode toggle), Edit Widgets (`EditWidgetsModal.tsx`), and Settings drawer, complete with ChatGPT-style hover tooltips rendered under Apple HIG optics.
+    * **Zone 2 — Collapsible Features Drawer (`FloatingNavRail.tsx`):** Implemented horizontal accordion drawer that expands to full vertical feature navigation or collapses into a compact 60px icon-only strip, dynamically expanding the main workspace canvas.
+    * **Zone 3 — Immovable 46px Upper Platform Bar (`Header.tsx`):** Engineered fixed top platform toolbar housing the WhatsApp collapsible segmented pill (Chats, Contacts, Templates, Broadcast) default open on load, Hairline Partition + constant Automate/Connectors actions, and trailing icon controls reordered to **Wallet → Suggestions → Search → Pipo AI → Notifications**. Added auto-expanding search input on collapsed WhatsApp state, and connected inline `CommandSearchModal.tsx`.
+    * **Zone 4 — Collapsible Pipo AI Drawer (`PipoAIDrawer.tsx`):** Created right-anchored conversational copilot panel styled after the Antigravity IDE sidebar panel, toggled directly via the AI chip in the Upper Bar.
+    * **Z-Index Layering Hierarchy (`page.tsx`):** Re-architected root-level stacking so side panels (Settings, Profile, Widgets, Notifications, Pipo AI) render at `z-50` cleanly over the Features drawer and main canvas without element occlusion or collision.
+  * **macOS 26 Tahoe Notification Center Refinements (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`, `useNotificationManager.ts`):**
+    * **Zero Scrollbar Visibility**: Configured `.scrollViewport` to hide the scrollbar completely (`scrollbar-width: none; -ms-overflow-style: none; ::-webkit-scrollbar: none;`) while preserving smooth trackpad/wheel vertical scrolling and Tahoe dynamic Scroll Edge Effect fades.
+    * **Instant Frame-1 GPU Liquid Glass & Smooth Stack Performance**: Restored the 5-layer optical Liquid Glass architecture (`trayGlass*` edgeless feathered backdrop, `blur(36px)`/`32px` cards, and `blur(16px)` specular lenses) with `transform: translateZ(0)` on Layer 1, fixed `motion.aside` at `opacity: 1` during slide-in (`0.22s`), throttled scroll bounds via `requestAnimationFrame`, memoized `SingleNotificationCard`, and replaced timer delays in `useNotificationManager.ts` with `queueMicrotask` post-mount hydration, eliminating the 2–3s blur lag and accordion/scroll jank.
+    * **Upper Bar Header Alignment & Constant Bell Toggle**: Aligned drawer header Row 1 flush with the 46px Upper Bar, replacing the top-right `×` close button with the constant Notification Bell toggle button.
+    * **Clean Stack Controls**: Removed redundant repeated sender/group titles (e.g. `Dr. Priya Mehta`) above expanded stacks, displaying only right-aligned `[Show less]` and `[×]` actions.
+* **Why it was added**:
+  * Standardized the unified 4-zone workspace shell across all operating systems and verticals, eliminating menu overlaps and visual clutter, while polishing Notification Center and Upper Bar ergonomics according to Apple Human Interface Guidelines and macOS 26 Tahoe optical standards.
+* **Decision Rationale**:
+  * Immovable outer utility and header rails keep core controls globally accessible at all times while collapsible feature and AI drawers give maximum screen real estate to the primary content system. Preserving the 5-layer edgeless Liquid Glass architecture while fixing GPU layer promotion ensures authentic Tahoe visual depth without multi-second compositor stall.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -117,35 +117,42 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <>
+      {/* Transparent Click-Outside Layer (Zero Workspace Dimming) */}
       <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 z-40 bg-transparent"
+      />
+
+      {/* Side-Anchored Personal Profile Sheet */}
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label="Personal Profile"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(860px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
-        {/* Profile Modal Header */}
-        <div className="relative px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-50/50 via-white to-slate-50/50 dark:from-emerald-950/20 dark:via-[#121215] dark:to-zinc-900/40 shrink-0">
+        {/* Profile Header */}
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0">
               <User className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="font-extrabold text-base text-slate-900 dark:text-white leading-tight">
-                  Personal Profile
-                </h2>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-emerald-50 text-[#008069] dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Profile Editor
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                Admin identity, contact verification, dynamic initials & avatar appearance.
+              <h2 className="font-semibold text-base text-slate-900 dark:text-white leading-tight">
+                Personal Profile
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                Admin identity, contact verification, dynamic initials & avatar appearance
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
             aria-label="Close Profile"
           >
             <X className="w-4 h-4" />
@@ -162,20 +169,21 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
         </div>
 
         {/* Profile Modal Footer */}
-        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 flex items-center justify-between shrink-0">
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium truncate">
-            Active Context: <span className="font-bold text-slate-700 dark:text-slate-300">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
+        <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between shrink-0">
+          <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+            Active Context: <span className="font-semibold text-slate-800 dark:text-zinc-200">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
+            className="px-4 py-1.5 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer"
           >
             Done
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 };
 
@@ -190,6 +198,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     branches,
     currentBranch,
     selectedBranchId,
+    selectedPersona,
     presenceStatus,
     setPresenceStatus,
     activeVertical,
@@ -267,70 +276,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const currentPresence = presenceLabels[presenceStatus] || presenceLabels.online;
-  const adminName = 'Dr. Aryan Mehta';
-  const dynamicInitials = computeInitials(adminName);
+  const adminName = selectedPersona.name;
+  const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <>
+      {/* Transparent Click-Outside Layer (Zero Workspace Dimming) */}
       <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 z-40 bg-transparent"
+      />
+
+      {/* Side-Anchored Settings Control Centre Sheet */}
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label="Workspace Settings"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(860px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
         {/* Settings Header */}
-        <div className="relative px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-50/50 via-white to-slate-50/50 dark:from-emerald-950/20 dark:via-[#121215] dark:to-zinc-900/40 shrink-0">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            {/* Dynamic Avatar with Presence Indicator Dot */}
-            <div className="relative shrink-0">
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-[#008069] to-[#005c4b] text-white flex items-center justify-center font-extrabold text-base shadow-xs ring-4 ring-emerald-500/10">
-                {dynamicInitials}
-              </div>
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-[#121215] ${currentPresence.dot} shadow-xs`}
-                title={`Status: ${currentPresence.label}`}
-              />
+            <div className="w-11 h-11 rounded-2xl bg-[#008069] text-white flex items-center justify-center font-semibold text-base shrink-0">
+              {dynamicInitials}
             </div>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h2 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-tight truncate">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white leading-tight truncate">
                   {adminName}
                 </h2>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  Super Admin
+                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                  {selectedPersona.role}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                <span className="flex items-center gap-1 truncate text-[11px] sm:text-xs">
+              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                <span className="flex items-center gap-1 truncate text-[11.5px]">
                   <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 truncate">
-                    {currentBranch?.name || 'ABC Clinic Calicut'}
+                  <span className="font-medium text-slate-700 dark:text-zinc-300 truncate">
+                    {currentBranch?.name || terminology.orgEntityNameDefault}
                   </span>
                 </span>
-                <span className="hidden sm:inline">•</span>
-                <span className="hidden sm:inline text-[11px]">Settings & Enterprise Control Centre</span>
+                <span className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline text-[11px]">Settings & Control Centre</span>
               </div>
             </div>
           </div>
 
           {/* Right Header Controls: Presence Selector + Close Button */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Operator Availability Status Dropdown */}
             <div className="relative" ref={presenceMenuRef}>
               <button
                 type="button"
                 onClick={() => setPresenceMenuOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer shadow-2xs ${currentPresence.color}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/8 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-medium transition cursor-pointer"
                 title="Change operator presence status"
               >
-                <span className={`w-2 h-2 rounded-full ${currentPresence.dot}`} />
                 <span className="hidden sm:inline">{currentPresence.label}</span>
               </button>
 
               {presenceMenuOpen && (
-                <div className="absolute right-0 mt-2 w-40 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Operator Presence
+                <div className="absolute right-0 mt-2 w-40 bg-white dark:bg-[#1c1c21] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xl p-1.5 z-50">
+                  <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                    Availability
                   </div>
                   {(['online', 'inclinic', 'away', 'offline'] as PresenceStatus[]).map((st) => (
                     <button
@@ -340,27 +351,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setPresenceStatus(st);
                         setPresenceMenuOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                         presenceStatus === st
-                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white'
+                          : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-900/4 dark:hover:bg-white/6'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${presenceLabels[st].dot}`} />
-                        <span>{presenceLabels[st].label}</span>
-                      </div>
-                      {presenceStatus === st && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                      <span>{presenceLabels[st].label}</span>
+                      {presenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Modal Close Button */}
             <button
+              type="button"
               onClick={onClose}
-              className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
               aria-label="Close Settings"
             >
               <X className="w-4 h-4" />
@@ -432,10 +440,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
 
                 <div className="text-right">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
                     Control Centre Module
                   </span>
-                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {navCards.find((c) => c.id === activeSection)?.title}
                   </div>
                 </div>
@@ -453,21 +461,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* ── MODAL FOOTER ── */}
         {activeSection !== null && (
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 flex items-center justify-between shrink-0">
-            <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
-              Active Context: <span className="font-bold text-slate-700 dark:text-slate-300">{currentBranch?.name || 'ABC Clinic Calicut'}</span>
+          <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between shrink-0">
+            <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium">
+              Active Context: <span className="font-semibold text-slate-800 dark:text-zinc-200">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
             </div>
 
             <button
+              type="button"
               onClick={() => setActiveSection(null)}
-              className="px-4 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white font-bold text-xs transition cursor-pointer shadow-xs hover:scale-105 active:scale-95 flex items-center gap-1.5"
+              className="px-4 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
             >
               <span>Back to Settings Cards</span>
             </button>
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 };
 

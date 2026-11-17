@@ -1,0 +1,719 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  User,
+  Settings,
+  Building2,
+  Layers,
+  Sliders,
+  Globe,
+  Terminal,
+  ChevronRight,
+  Check,
+  ShieldCheck,
+  MessageSquare,
+  Wallet,
+  Lock,
+  Search,
+  RotateCw,
+  ArrowRight,
+  X
+} from 'lucide-react';
+import {
+  useBranch,
+  DEMO_PERSONAS,
+  PresenceStatus,
+  DemoPlanTier,
+  AppLanguage
+} from '@/context/BranchContext';
+import { IndustryVerticalId } from '@/config/verticals/types';
+import { SettingsSectionId } from '@/components/profile/UserProfileModal';
+import { OS_CATALOG, OS_SWITCH_ORDER } from './FloatingNavRail';
+import { UtilityPanelType } from './UtilityRail';
+import styles from './TahoeShell.module.css';
+
+type SettingsSubmenuId = 'modules' | 'branches' | 'os' | 'demo' | 'language' | null;
+
+interface UtilitySidePanelsProps {
+  activePanel: UtilityPanelType;
+  onClose: () => void;
+  isDarkMode: boolean;
+  onOpenProfile: () => void;
+  onOpenSettings: (section?: SettingsSectionId | null) => void;
+  onOpenSystemLogs: () => void;
+  onSelectVertical: (vertical: IndustryVerticalId) => void;
+  onSeedDemo: () => Promise<void>;
+  isLoadingDemo: boolean;
+}
+
+const POPOVER_SPRING = { type: 'spring' as const, stiffness: 460, damping: 38, mass: 0.8 };
+
+export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
+  activePanel,
+  onClose,
+  isDarkMode,
+  onOpenProfile,
+  onOpenSettings,
+  onOpenSystemLogs,
+  onSelectVertical,
+  onSeedDemo,
+  isLoadingDemo
+}) => {
+  const {
+    activeVertical,
+    verticalConfig,
+    terminology,
+    language,
+    setLanguage,
+    selectedPersona,
+    setSelectedPersona,
+    presenceStatus,
+    setPresenceStatus,
+    branches,
+    currentBranch,
+    selectedBranchId,
+    switchBranch,
+    demoPlan,
+    setDemoPlan,
+    openUpgradeModal
+  } = useBranch();
+
+  const [selectedSubmenu, setActiveSubmenu] = useState<SettingsSubmenuId>(null);
+  const [osSearchQuery, setOsSearchQuery] = useState('');
+  const activeSubmenu = activePanel === 'settings' ? selectedSubmenu : null;
+
+  const handleClose = () => {
+    setActiveSubmenu(null);
+    setOsSearchQuery('');
+    onClose();
+  };
+
+  // Close cleanly on Escape key
+  useEffect(() => {
+    if (!activePanel) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveSubmenu(null);
+        setOsSearchQuery('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activePanel, onClose]);
+
+  const popoverClass = isDarkMode ? styles.sidePopoverDark : styles.sidePopoverLight;
+
+  const rowClass = (isActiveRow = false) =>
+    `w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left text-[12.5px] transition-colors duration-150 cursor-pointer ${
+      isActiveRow
+        ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white font-semibold'
+        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/8'
+    }`;
+
+  const presenceOptions: { id: PresenceStatus; label: string }[] = [
+    { id: 'online', label: 'Online' },
+    { id: 'inclinic', label: terminology.presenceInOfficeLabel },
+    { id: 'away', label: 'Away' },
+    { id: 'offline', label: 'Offline' }
+  ];
+
+  const settingsModules: { id: SettingsSectionId; title: string; subtitle: string; icon: React.ReactNode }[] = [
+    {
+      id: 'roles',
+      title: 'Roles & Permissions',
+      subtitle: `${terminology.staffLabelPlural} & role access matrix`,
+      icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+    },
+    {
+      id: 'clinic',
+      title: terminology.orgLabelFull,
+      subtitle: `${terminology.orgLabel} identity & branches`,
+      icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+    },
+    {
+      id: 'integrations',
+      title: 'Integrations & Communication',
+      subtitle: 'Meta WhatsApp WABA & API registry',
+      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+    },
+    {
+      id: 'billing',
+      title: 'Billing & Subscription',
+      subtitle: 'Credits, plan tier & invoices',
+      icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+    },
+    {
+      id: 'security',
+      title: 'Security & Privacy',
+      subtitle: 'Sessions, 2FA & privacy audit',
+      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+    }
+  ];
+
+  const filteredOS = !osSearchQuery.trim()
+    ? OS_CATALOG
+    : OS_CATALOG.filter((os) => {
+        const q = osSearchQuery.toLowerCase().trim();
+        return (
+          os.name.toLowerCase().includes(q) ||
+          os.shortName.toLowerCase().includes(q) ||
+          os.tagline.toLowerCase().includes(q) ||
+          os.keywords.some((k) => k.includes(q))
+        );
+      });
+
+  const handleCycleNextOS = () => {
+    const idx = OS_SWITCH_ORDER.indexOf(activeVertical);
+    const nextIdx = idx >= 0 ? (idx + 1) % OS_SWITCH_ORDER.length : 0;
+    onSelectVertical(OS_SWITCH_ORDER[nextIdx]);
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {activePanel && (
+        <>
+          {/* Zero-Dimming Click-Outside Backdrop */}
+          <div
+            onClick={handleClose}
+            aria-hidden="true"
+            className="fixed inset-0 z-40 bg-transparent"
+          />
+
+          {/* Top-Left Side Popover: Profile */}
+          {activePanel === 'profile' && (
+            <motion.div
+              key="utility-profile-popover"
+              role="dialog"
+              aria-label="Account Profile"
+              data-testid="profile-side-popover"
+              initial={{ opacity: 0, x: -10, scale: 0.98 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -8, scale: 0.98 }}
+              transition={POPOVER_SPRING}
+              className={`fixed left-[60px] top-3 z-50 w-[280px] p-2.5 select-none ${popoverClass}`}
+            >
+              {/* Identity Summary */}
+              <div className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-slate-900/4 dark:bg-white/5 mb-2">
+                <div className="w-9 h-9 rounded-full bg-[#008069] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                  {selectedPersona.avatarInitials}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-semibold text-slate-950 dark:text-white truncate">
+                    {selectedPersona.name}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                    {selectedPersona.role} · {currentBranch?.name || terminology.orgEntityNameDefault}
+                  </div>
+                </div>
+              </div>
+
+              {/* Operator Availability */}
+              <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                Availability
+              </div>
+              <div className="space-y-0.5 mb-2">
+                {presenceOptions.map((opt) => {
+                  const isSelected = presenceStatus === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => void setPresenceStatus(opt.id)}
+                      className={rowClass(isSelected)}
+                    >
+                      <span>{opt.label}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenProfile();
+                  }}
+                  data-testid="open-full-profile-btn"
+                  className={rowClass(false)}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <User className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                    <span className="font-medium">Edit Personal Profile</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* Bottom-Left Two-Stage Side Popover: Settings */}
+          {activePanel === 'settings' && (
+            <motion.div
+              key="utility-settings-popover"
+              role="dialog"
+              aria-label="Workspace Settings Menu"
+              data-testid="settings-side-popover"
+              initial={{ opacity: 0, x: -10, scale: 0.98 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -8, scale: 0.98 }}
+              transition={POPOVER_SPRING}
+              className="fixed left-[60px] bottom-3 z-50 flex items-end gap-2 select-none max-w-[calc(100vw-72px)]"
+            >
+              {/* Stage 1 Menu */}
+              <div className={`w-[272px] p-2 shrink-0 ${popoverClass}`}>
+                {/* Active Context Header */}
+                <div className="px-2.5 py-2 mb-1 rounded-xl bg-slate-900/4 dark:bg-white/5">
+                  <div className="text-[12.5px] font-semibold text-slate-950 dark:text-white truncate">
+                    {verticalConfig.displayName}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                    {currentBranch?.name || terminology.orgEntityNameDefault}
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveSubmenu('modules')}
+                    onClick={() => setActiveSubmenu((prev) => (prev === 'modules' ? null : 'modules'))}
+                    className={rowClass(activeSubmenu === 'modules')}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Settings className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate">Workspace Settings</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveSubmenu('branches')}
+                    onClick={() => setActiveSubmenu((prev) => (prev === 'branches' ? null : 'branches'))}
+                    className={rowClass(activeSubmenu === 'branches')}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Building2 className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate">Switch Branches</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                      <span>{branches.length}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveSubmenu('os')}
+                    onClick={() => setActiveSubmenu((prev) => (prev === 'os' ? null : 'os'))}
+                    data-testid="settings-switch-os-trigger"
+                    className={rowClass(activeSubmenu === 'os')}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Layers className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate">Switch Operating System</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                      <span>{verticalConfig.shortName}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveSubmenu('demo')}
+                    onClick={() => setActiveSubmenu((prev) => (prev === 'demo' ? null : 'demo'))}
+                    className={rowClass(activeSubmenu === 'demo')}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Sliders className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate">Demo & Simulation</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                      <span>{demoPlan === 'BASIC' ? 'Basic' : demoPlan === 'PRO' ? 'Pro' : 'Ultra'}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveSubmenu('language')}
+                    onClick={() => setActiveSubmenu((prev) => (prev === 'language' ? null : 'language'))}
+                    data-testid="settings-language-trigger"
+                    className={rowClass(activeSubmenu === 'language')}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Globe className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate">Language</span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                      <span>{language === 'hi' ? 'हिन्दी' : 'English'}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                </div>
+
+                <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSystemLogs();
+                    }}
+                    className={rowClass(false)}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                      <span>Audit & System Logs</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Stage 2 Adjacent Submenu Card */}
+              <AnimatePresence mode="wait">
+                {activeSubmenu && (
+                  <motion.div
+                    key={`submenu-${activeSubmenu}`}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -6 }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                    data-testid={`settings-submenu-${activeSubmenu}`}
+                    className={`w-[308px] p-2.5 max-h-[min(520px,calc(100dvh-2rem))] flex flex-col ${popoverClass} ${styles.submenuCorridor}`}
+                  >
+                    {activeSubmenu === 'modules' && (
+                      <div className="space-y-0.5">
+                        <div className="px-2 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          Control Centre Modules
+                        </div>
+                        {settingsModules.map((mod) => (
+                          <button
+                            key={mod.id}
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenSettings(mod.id);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                          >
+                            <span className="w-7 h-7 rounded-lg bg-slate-900/4 dark:bg-white/8 flex items-center justify-center shrink-0">
+                              {mod.icon}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                {mod.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                {mod.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenSettings(null);
+                            }}
+                            className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
+                          >
+                            Open Full Settings Overview
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSubmenu === 'branches' && (
+                      <div className="flex flex-col min-h-0 space-y-2">
+                        <div className="px-1.5 flex items-center justify-between">
+                          <span className="text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                            Active Locations
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            {branches.length} Total
+                          </span>
+                        </div>
+
+                        {demoPlan === 'BASIC' && (
+                          <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] leading-snug">
+                            Basic Plan allows 1 active branch. Upgrade to Pro or Ultra to switch multi-branch locations.
+                          </div>
+                        )}
+
+                        <div className="overflow-y-auto space-y-1 max-h-64 pr-0.5 [scrollbar-width:thin]">
+                          {branches.map((b) => {
+                            const branchId = b.id || b.branchId || '';
+                            const isSelected = branchId === selectedBranchId;
+                            return (
+                              <button
+                                key={branchId}
+                                type="button"
+                                onClick={async () => {
+                                  if (demoPlan === 'BASIC' && !b.isPrimary) {
+                                    onClose();
+                                    openUpgradeModal();
+                                    return;
+                                  }
+                                  const ok = await switchBranch(branchId);
+                                  if (ok) onClose();
+                                }}
+                                className={`w-full text-left p-2 rounded-xl flex items-start justify-between gap-2 transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white'
+                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[12.5px] font-semibold truncate">{b.name}</span>
+                                    {b.isPrimary && (
+                                      <span className="text-[10.5px] font-medium text-indigo-600 dark:text-indigo-400 shrink-0">
+                                        Primary
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                                    {b.address}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                    {b.chairsCount ?? b.unitsCount} Units · {b.city || 'Regional'}
+                                  </div>
+                                </div>
+                                {isSelected ? (
+                                  <Check className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0 mt-0.5" />
+                                ) : demoPlan === 'BASIC' && !b.isPrimary ? (
+                                  <span className="text-[10.5px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                                    Upgrade
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenSettings('clinic');
+                            }}
+                            className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
+                          >
+                            Manage & Add Branches
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSubmenu === 'os' && (
+                      <div className="flex flex-col min-h-0 space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                            Operating Systems
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCycleNextOS}
+                            className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            <span>Cycle Next</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
+                          <input
+                            type="text"
+                            value={osSearchQuery}
+                            onChange={(e) => setOsSearchQuery(e.target.value)}
+                            placeholder="Filter operating system..."
+                            className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-900/4 dark:bg-white/6 border border-slate-200/80 dark:border-white/10 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                          />
+                          {osSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setOsSearchQuery('')}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="overflow-y-auto space-y-1 max-h-64 pr-0.5 [scrollbar-width:thin]">
+                          {filteredOS.map((os) => {
+                            const isCurrent = activeVertical === os.id;
+                            return (
+                              <button
+                                key={os.id}
+                                type="button"
+                                onClick={() => {
+                                  onSelectVertical(os.id);
+                                  onClose();
+                                }}
+                                data-testid={`switch-os-option-${os.id}`}
+                                className={`w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition-colors cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white'
+                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`w-7.5 h-7.5 rounded-xl ${os.accentBg} ${os.accentText} flex items-center justify-center shrink-0`}
+                                  >
+                                    {os.icon('w-4 h-4')}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold truncate">{os.name}</div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                      {os.tagline}
+                                    </div>
+                                  </div>
+                                </div>
+                                {isCurrent && <Check className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSubmenu === 'demo' && (
+                      <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[420px] pr-0.5 [scrollbar-width:thin]">
+                        <div>
+                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                            Switch Plan Tier
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                { id: 'BASIC', label: 'Basic', hint: '1 Branch' },
+                                { id: 'PRO', label: 'Pro', hint: '3 Branches' },
+                                { id: 'ULTRA', label: 'Ultra', hint: '15 Branches' }
+                              ] as { id: DemoPlanTier; label: string; hint: string }[]
+                            ).map((tier) => {
+                              const isActive = demoPlan === tier.id;
+                              return (
+                                <button
+                                  key={tier.id}
+                                  type="button"
+                                  onClick={() => setDemoPlan(tier.id)}
+                                  className={`p-2 rounded-xl text-left transition-colors cursor-pointer border ${
+                                    isActive
+                                      ? 'bg-slate-900/7 dark:bg-white/12 border-slate-300 dark:border-white/20 text-slate-950 dark:text-white'
+                                      : 'border-transparent hover:bg-slate-900/4 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  <div className="text-[12px] font-semibold">{tier.label}</div>
+                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500">{tier.hint}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-2">
+                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                            User Persona
+                          </div>
+                          <div className="space-y-0.5">
+                            {DEMO_PERSONAS.map((persona) => {
+                              const isSelected = selectedPersona.id === persona.id;
+                              return (
+                                <button
+                                  key={persona.id}
+                                  type="button"
+                                  onClick={() => setSelectedPersona(persona)}
+                                  className={rowClass(isSelected)}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-[12px] font-semibold truncate">{persona.name}</div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                      {persona.role}
+                                    </div>
+                                  </div>
+                                  {isSelected && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              void onSeedDemo();
+                            }}
+                            disabled={isLoadingDemo}
+                            className="w-full py-2 px-3 rounded-xl bg-slate-900/6 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-slate-900 dark:text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+                            <span>Reset & Re-Seed Mock Datasets</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSubmenu === 'language' && (
+                      <div className="space-y-1.5">
+                        <div className="px-1.5 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          System Display Language
+                        </div>
+
+                        {(
+                          [
+                            { id: 'en', label: 'English', sublabel: 'Default system language' },
+                            { id: 'hi', label: 'हिन्दी (Hindi)', sublabel: 'Devanagari regional translation' }
+                          ] as { id: AppLanguage; label: string; sublabel: string }[]
+                        ).map((langOpt) => {
+                          const isSelected = language === langOpt.id;
+                          return (
+                            <button
+                              key={langOpt.id}
+                              type="button"
+                              onClick={() => setLanguage(langOpt.id)}
+                              data-testid={`language-option-${langOpt.id}`}
+                              className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white'
+                                  : 'hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[12.5px] font-semibold">{langOpt.label}</div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                  {langOpt.sublabel}
+                                </div>
+                              </div>
+                              {isSelected && <Check className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                            </button>
+                          );
+                        })}
+
+                        <p className="px-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                          Language selection is saved in UI state. Full string translation rolls out in the final localization phase.
+                        </p>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </>
+      )}
+    </AnimatePresence>
+  );
+};

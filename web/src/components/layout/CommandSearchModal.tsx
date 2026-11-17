@@ -56,6 +56,9 @@ export interface CommandSearchModalProps {
   onOpenProfile?: () => void;
   onOpenSettings?: (section?: 'roles' | 'clinic' | 'integrations' | 'billing' | 'security' | null) => void;
   onOpenBilling?: () => void;
+  externalQuery?: string;
+  onExternalQueryChange?: (q: string) => void;
+  hideInternalInput?: boolean;
 }
 
 interface SearchItem {
@@ -85,9 +88,17 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onNavigateSubTab,
   onOpenProfile,
   onOpenSettings,
-  onOpenBilling
+  onOpenBilling,
+  externalQuery,
+  onExternalQueryChange,
+  hideInternalInput = false
 }) => {
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = externalQuery !== undefined ? externalQuery : internalQuery;
+  const setQuery = (val: string) => {
+    setInternalQuery(val);
+    onExternalQueryChange?.(val);
+  };
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -117,15 +128,31 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   // Focus input and reset state on open
   useEffect(() => {
     if (isOpen) {
-      const focusTimer = setTimeout(() => inputRef.current?.focus(), 50);
+      const focusTimer = !hideInternalInput ? setTimeout(() => inputRef.current?.focus(), 50) : null;
       void Promise.resolve().then(() => {
-        setQuery('');
+        if (externalQuery === undefined) {
+          setInternalQuery('');
+        }
         setSelectedIndex(0);
-        loadCustomers('', false);
+        loadCustomers(externalQuery || '', false);
       });
-      return () => clearTimeout(focusTimer);
+      return () => {
+        if (focusTimer) clearTimeout(focusTimer);
+      };
     }
-  }, [isOpen, loadCustomers]);
+  }, [isOpen, hideInternalInput, externalQuery, loadCustomers]);
+
+  // Trigger customer search when externalQuery changes while open
+  useEffect(() => {
+    if (!isOpen || externalQuery === undefined) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      loadCustomers(externalQuery);
+    }, 200);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [externalQuery, isOpen, loadCustomers]);
 
   // Handle typing with debounce
   const handleQueryChange = (val: string) => {
@@ -767,18 +794,18 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] sm:w-[420px] max-w-sm bg-white/95 dark:bg-[#0f172a]/95 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl shadow-slate-900/15 dark:shadow-black/50 p-3 z-50 flex flex-col max-h-[82vh] sm:max-h-[520px] overflow-hidden backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150"
+      className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] sm:w-[420px] max-w-sm bg-white/95 dark:bg-[#18181d]/95 rounded-[22px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.34)] p-3 z-50 flex flex-col max-h-[82vh] sm:max-h-[520px] overflow-hidden backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150"
     >
-      {/* ── TOP HEADER (Clean Apple-Style) ── */}
-      <div className="flex items-center justify-between px-1.5 pb-2.5 shrink-0">
+      {/* ── TOP HEADER ── */}
+      <div className="flex items-center justify-between px-1.5 pb-2 shrink-0">
         <div className="flex items-center gap-1.5">
-          <Compass className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-          <span className="text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            System Search & Navigator
+          <Compass className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+          <span className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-300">
+            Search & Navigator
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-white/10">
+          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400">
             ⌘K
           </span>
           <button
@@ -792,33 +819,35 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         </div>
       </div>
 
-      {/* ── REFINED APPLE TACTILE SEARCH INPUT CONTAINER (No harsh green border) ── */}
-      <div className="relative flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 shadow-inner mb-2 shrink-0 focus-within:bg-white dark:focus-within:bg-white/10 focus-within:border-slate-300 dark:focus-within:border-white/20 focus-within:ring-3 focus-within:ring-slate-400/10 transition-all duration-200">
-        <Search className="w-4 h-4 text-slate-400 dark:text-slate-400 shrink-0" />
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(e) => handleQueryChange(e.target.value)}
-          placeholder="Search features, leads, projects, settings..."
-          className="flex-1 bg-transparent text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
-        />
+      {/* ── TACTILE SEARCH INPUT CONTAINER (hidden when Top Bar search input is expanded inline) ── */}
+      {!hideInternalInput && (
+        <div className="relative flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-100/90 dark:bg-white/6 border border-slate-200/70 dark:border-white/10 mb-2 shrink-0 focus-within:bg-white dark:focus-within:bg-white/10 focus-within:border-slate-300 dark:focus-within:border-white/20 transition-colors duration-150">
+          <Search className="w-4 h-4 text-slate-400 dark:text-zinc-400 shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            placeholder="Search features, leads, projects, settings..."
+            className="flex-1 bg-transparent text-xs sm:text-[13px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+          />
 
-        {isLoadingCustomers && (
-          <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin shrink-0" />
-        )}
+          {isLoadingCustomers && (
+            <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin shrink-0" />
+          )}
 
-        {query && (
-          <button
-            type="button"
-            onClick={() => handleQueryChange('')}
-            className="p-0.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-            title="Clear search query"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+          {query && (
+            <button
+              type="button"
+              onClick={() => handleQueryChange('')}
+              className="p-0.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+              title="Clear search query"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ── FREQUENT SEARCH QUICK TAGS (Apple Pill Style) ── */}
       {!query && (

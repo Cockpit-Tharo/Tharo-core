@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { flushSync } from 'react-dom';
+import { MotionConfig } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
+import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
+import { UtilitySidePanels } from '@/components/layout/UtilitySidePanels';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { ContactsView } from '@/components/contacts/ContactsView';
 import { TemplatesView } from '@/components/templates/TemplatesView';
@@ -22,7 +24,7 @@ import { SalonHubView } from '@/components/salon/SalonHubView';
 import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
 import { DeveloperOSHubView } from '@/components/real_estate/developer/DeveloperOSHubView';
 import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView';
-import { PipoFloatingMic } from '@/components/pipo/PipoFloatingMic';
+import { PipoAIDrawer } from '@/components/pipo/PipoAIDrawer';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/components/profile/UserProfileModal';
@@ -82,6 +84,8 @@ function HomeContent() {
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | null>(null);
   const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
   const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
+  const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>(null);
+  const [isPipoOpen, setIsPipoOpen] = useState(false);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const modalHistoryPushedRef = useRef(false);
 
@@ -627,6 +631,23 @@ function HomeContent() {
     return () => window.removeEventListener('tharo:action_completed', handleMilestone);
   }, [suggestionsEngine.autoSurfaceAfterActions]);
 
+  const handleSelectVertical = (vert: IndustryVerticalId) => {
+    setActiveVertical(vert);
+    const targetTab: TabType =
+      vert === 'salon'
+        ? 'salon'
+        : vert === 'developer_os'
+        ? 'developer_os'
+        : vert === 'broker_os'
+        ? 'broker_os'
+        : vert === 'real_estate'
+        ? 'real_estate'
+        : 'dental';
+    setActiveTab(targetTab);
+    const currentSub = getSubTabForVertical(vert);
+    syncUrlAndStorage(vert, targetTab, currentSub);
+  };
+
   return (
     <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
       ? 'dark bg-[#0a0a0c] text-zinc-100'
@@ -645,7 +666,27 @@ function HomeContent() {
         <div className="absolute inset-0 canvas-dot-grid pointer-events-none opacity-90" />
       </div>
 
-      {/* ── Left Floating Expandable Workspace Hub Sidebar (Dental Clinic Operations & Base Platform) ── */}
+      {/* ── Column 1: Far-Left Stationary Utility Rail (Profile, Edit Widgets, Appearance, Settings) ── */}
+      <UtilityRail
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={handleToggleTheme}
+        activePanel={activeUtilityPanel}
+        onTogglePanel={(panel) => {
+          setIsEditWidgetsOpen(false);
+          setIsProfileOpen(false);
+          setIsSettingsOpen(false);
+          setActiveUtilityPanel((prev) => (prev === panel ? null : panel));
+        }}
+        onOpenEditWidgets={() => {
+          setActiveUtilityPanel(null);
+          setIsProfileOpen(false);
+          setIsSettingsOpen(false);
+          setIsEditWidgetsOpen((prev) => !prev);
+        }}
+        isEditWidgetsOpen={isEditWidgetsOpen}
+      />
+
+      {/* ── Column 2: Collapsible Pure-OS Features Drawer ── */}
       <FloatingNavRail
         isDarkMode={isDarkMode}
         onToggleDarkMode={handleToggleTheme}
@@ -653,16 +694,7 @@ function HomeContent() {
         activeTab={activeTab}
         onTabChange={handleNavigateTab}
         activeVertical={activeVertical}
-        onVerticalChange={(vert) => {
-          setActiveVertical(vert);
-          const targetTab: TabType = vert === 'salon' ? 'salon'
-            : (vert === 'developer_os' ? 'developer_os'
-              : (vert === 'broker_os' ? 'broker_os'
-                : (vert === 'real_estate' ? 'real_estate' : 'dental')));
-          setActiveTab(targetTab);
-          const currentSub = getSubTabForVertical(vert);
-          syncUrlAndStorage(vert, targetTab, currentSub);
-        }}
+        onVerticalChange={handleSelectVertical}
         dentalSubTab={dentalSubTab}
         onDentalSubTabChange={handleNavigateDentalSubTab}
         salonSubTab={salonSubTab}
@@ -679,11 +711,13 @@ function HomeContent() {
         onCloseMobile={() => setIsWorkspaceOpen(false)}
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
+        onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
-      {/* ── Main Viewport Column with Floating Top Bar & Bento Container ── */}
+      {/* ── Column 3+4 Wrapper: Slim Fixed Top Bar + Workspace / Pipo Split View ── */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative z-10">
-        {/* Top Header */}
+        {/* Top Platform Bar (46px Fixed, Expands Automatically When Features Drawer Collapses) */}
         <Header
           activeTab={activeTab}
           onTabChange={handleNavigateTab}
@@ -696,7 +730,7 @@ function HomeContent() {
           onSelectCustomer={setActiveCustomer}
           onToggleDarkMode={handleToggleTheme}
           isDarkMode={isDarkMode}
-          onOpenNotifications={() => setIsNotificationOpen(true)}
+          onOpenNotifications={() => setIsNotificationOpen((prev) => !prev)}
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
           onOpenSettings={(section) => {
@@ -707,6 +741,8 @@ function HomeContent() {
             setSettingsInitialSection('billing');
             setIsSettingsOpen(true);
           }}
+          isPipoOpen={isPipoOpen}
+          onTogglePipo={() => setIsPipoOpen((prev) => !prev)}
           onNavigateSubTab={(vert, subTab) => {
             if (vert === 'developer_os') handleNavigateDeveloperSubTab(subTab);
             else if (vert === 'broker_os') handleNavigateBrokerSubTab(subTab);
@@ -747,23 +783,23 @@ function HomeContent() {
           onNavigateToTab={(tab) => handleNavigateTab(tab as TabType)}
         />
 
+      {/* Floating System Toast Notice */}
+      {seedNotice && (
+        <div className="fixed top-14 right-4 z-50 bg-[#18181d] text-white px-4 py-2.5 rounded-xl shadow-xl text-xs flex items-center gap-2 border border-white/10">
+          <span>{seedNotice}</span>
+          <button type="button" onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-semibold ml-2 cursor-pointer">×</button>
+        </div>
+      )}
 
-
-        {/* Floating System Toast Notice */}
-        {seedNotice && (
-          <div className="fixed top-16 right-4 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
-            <span>{seedNotice}</span>
-            <button onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-bold ml-2">x</button>
-          </div>
-        )}
-
-        {/* Main Bento View Shell with Depth-of-Field Rack Focus Entrance */}
-        <main
-          id="tharo-bento-viewport"
-          key={activeTab}
-          className={`flex-1 flex overflow-hidden relative mr-0 lg:mr-3 mb-0 lg:mb-3 rounded-none lg:rounded-3xl border-0 lg:border border-slate-200/70 dark:border-slate-800/80 shadow-bento ${isDarkMode ? 'bg-[#0f172a]' : 'bg-white'
-            } transition-all duration-300 animate-rack-focus`}
-        >
+        {/* Workspace Row: Main System Canvas + Right Collapsible Pipo AI Drawer */}
+        <div className="flex-1 flex min-h-0 overflow-hidden relative">
+          <main
+            id="tharo-bento-viewport"
+            key={activeTab}
+            className={`flex-1 flex min-w-0 overflow-hidden relative ${
+              isDarkMode ? 'bg-[#0c0c0f]' : 'bg-white'
+            } transition-colors duration-200`}
+          >
           {activeTab === 'chats' && (
             <ChatsView
               tenant={tenant}
@@ -907,9 +943,20 @@ function HomeContent() {
           )}
         </main>
 
+        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style) */}
+        <PipoAIDrawer
+          isOpen={isPipoOpen}
+          onClose={() => setIsPipoOpen(false)}
+          onOpen={() => setIsPipoOpen(true)}
+          tenantId={tenant?.id}
+          onActionComplete={fetchTenantData}
+          isDarkMode={isDarkMode}
+        />
+        </div>
+
         {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav className="lg:hidden mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-14 bg-white/95 dark:bg-[#0b141a]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 rounded-full flex items-center justify-around text-[#54656f] dark:text-slate-400 shrink-0 z-30 select-none shadow-xl px-2">
+          <nav className="lg:hidden mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-14 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-md border border-slate-200/90 dark:border-white/10 rounded-full flex items-center justify-around text-[#54656f] dark:text-zinc-400 shrink-0 z-30 select-none shadow-xl px-2">
             <button
               onClick={() => handleNavigateTab('chats')}
               className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
@@ -974,151 +1021,157 @@ function HomeContent() {
             </button>
           </nav>
         )}
-
-        {/* Real-time Notification Flyout Drawer */}
-        <NotificationDrawer
-          isOpen={isNotificationOpen}
-          onClose={() => setIsNotificationOpen(false)}
-          notifications={notificationManager.notifications}
-          unreadCount={notificationManager.unreadCount}
-          permission={notificationManager.permission}
-          isSoundEnabled={notificationManager.isSoundEnabled}
-          isPushPaused={notificationManager.isPushPaused}
-          onRequestPermission={notificationManager.requestDesktopPermission}
-          onTogglePushEnabled={notificationManager.togglePushEnabled}
-          onToggleSound={notificationManager.toggleSound}
-          onMarkAsRead={notificationManager.markAsRead}
-          onMarkAllAsRead={notificationManager.markAllAsRead}
-          onClearAll={notificationManager.clearAll}
-          onDismissNotification={notificationManager.dismissNotification}
-          onDismissStack={notificationManager.dismissNotifications}
-          onNotificationClick={(notif) => {
-            if (notif.type === 'message' || notif.type === 'sla_breach') {
-              setActiveTab('chats');
-              setActiveCustomer({
-                _id: notif.customerId || (notif.phone ? notif.phone.replace(/\D/g, '') : 'c_active'),
-                tenantId: tenant?.id || '',
-                name: notif.customerName || notif.title,
-                phone: notif.phone || '+919876543210',
-                tags: ['Lead'],
-                chatStatus: 'open',
-                leadStage: 'Active Lead'
-              } as Customer);
-            } else if (notif.type === 'wallet') {
-              setIsWorkspaceOpen(true);
-            } else if (notif.actionUrl) {
-              window.location.href = notif.actionUrl;
-            }
-          }}
-          onSelectCustomer={(idOrPhone) => {
-            setActiveTab('chats');
-            if (idOrPhone) {
-              setActiveCustomer({
-                _id: idOrPhone,
-                tenantId: tenant?.id || '',
-                name: idOrPhone,
-                phone: idOrPhone,
-                tags: ['Lead'],
-                chatStatus: 'open',
-                leadStage: 'Active Lead'
-              } as Customer);
-            }
-          }}
-          onTestNotification={() => {
-            notificationManager.pushNotification({
-              type: 'message',
-              title: 'New WhatsApp Message',
-              body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
-              customerName: 'Dr. Priya Mehta',
-              phone: '+919876543211',
-              priority: 'high'
-            });
-          }}
-          isDarkMode={isDarkMode}
-        />
-
-        {/* User Personal Profile Modal (Edit Identity & Personal Credentials Only) */}
-        <PersonalProfileModal
-          isOpen={isProfileOpen}
-          onClose={() => setIsProfileOpen(false)}
-          tenant={tenant}
-          isDarkMode={isDarkMode}
-        />
-
-        {/* Super Admin Enterprise Settings Modal (5 Enterprise Modules: Roles, Branches/Org, Integrations, Billing, Security) */}
-        <SettingsModal
-          isOpen={isSettingsOpen}
-          onClose={() => {
-            setIsSettingsOpen(false);
-            setSettingsInitialSection(null);
-          }}
-          tenant={tenant}
-          isDarkMode={isDarkMode}
-          initialSection={settingsInitialSection}
-        />
-
-        {/* Super Admin System Audit & Resolution Logs Modal */}
-        <SystemLogsModal
-          isOpen={isSystemLogsOpen}
-          onClose={() => setIsSystemLogsOpen(false)}
-          isDarkMode={isDarkMode}
-          initialVertical={activeVertical}
-        />
-
-        {/* Apple-Grade Modular Dashboard Edit Widgets Modal */}
-        <EditWidgetsModal
-          isOpen={isEditWidgetsOpen}
-          onClose={() => setIsEditWidgetsOpen(false)}
-          vertical={activeVertical}
-          activeWidgets={widgetEngine.widgets}
-          onAddWidget={widgetEngine.addWidget}
-          onRemoveWidget={widgetEngine.removeWidget}
-          onResetDefaults={widgetEngine.resetToDefaults}
-          isSuperAdmin={true}
-          isMultiBranch={isMultiBranch}
-          onOpenUpgradeModal={openUpgradeModal}
-          isDarkMode={isDarkMode}
-        />
-
-        {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
-        <NextStepPopup
-          isVisible={
-            !isNextStepDismissed &&
-            activeTab !== 'suggestions' &&
-            !isNotificationOpen &&
-            !isProfileOpen &&
-            !isSettingsOpen &&
-            !isSystemLogsOpen &&
-            !isEditWidgetsOpen
-          }
-          isDarkMode={isDarkMode}
-          activeTab={activeTab}
-          isMobileChat={activeTab === 'chats' && activeCustomer !== null}
-          suggestions={suggestionsEngine.popupQueue}
-          onDismissPopup={() => setIsNextStepDismissed(true)}
-          onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
-          onNavigateTab={handleNavigateTab}
-          onSelectCustomer={setActiveCustomer}
-        />
-
-        {/* Pipo AI: Silent Voice-to-Action Copilot (Alt+V) */}
-        <PipoFloatingMic
-          tenantId={tenant?.id}
-          onActionComplete={fetchTenantData}
-          isMobileChat={activeTab === 'chats' && activeCustomer !== null}
-        />
-
-        {/* Global Multi-Branch Upgrade Plan Modal */}
-        <GlobalUpgradePlanModal />
       </div>
+
+      {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
+      <NextStepPopup
+        isVisible={
+          !isNextStepDismissed &&
+          activeTab !== 'suggestions' &&
+          !isNotificationOpen &&
+          !isProfileOpen &&
+          !isSettingsOpen &&
+          !isSystemLogsOpen &&
+          !isEditWidgetsOpen &&
+          !isPipoOpen
+        }
+        isDarkMode={isDarkMode}
+        activeTab={activeTab}
+        isMobileChat={activeTab === 'chats' && activeCustomer !== null}
+        suggestions={suggestionsEngine.popupQueue}
+        onDismissPopup={() => setIsNextStepDismissed(true)}
+        onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
+        onNavigateTab={handleNavigateTab}
+        onSelectCustomer={setActiveCustomer}
+      />
+
+      {/* ── Root-Level Floating Overlays & Side-Anchored Tahoe Panels (Above Features Drawer & Workspace) ── */}
+      <NotificationDrawer
+        isOpen={isNotificationOpen}
+        onClose={() => setIsNotificationOpen(false)}
+        notifications={notificationManager.notifications}
+        unreadCount={notificationManager.unreadCount}
+        permission={notificationManager.permission}
+        isSoundEnabled={notificationManager.isSoundEnabled}
+        isPushPaused={notificationManager.isPushPaused}
+        onRequestPermission={notificationManager.requestDesktopPermission}
+        onTogglePushEnabled={notificationManager.togglePushEnabled}
+        onToggleSound={notificationManager.toggleSound}
+        onMarkAsRead={notificationManager.markAsRead}
+        onMarkAllAsRead={notificationManager.markAllAsRead}
+        onClearAll={notificationManager.clearAll}
+        onDismissNotification={notificationManager.dismissNotification}
+        onDismissStack={notificationManager.dismissNotifications}
+        onNotificationClick={(notif) => {
+          if (notif.type === 'message' || notif.type === 'sla_breach') {
+            setActiveTab('chats');
+            setActiveCustomer({
+              _id: notif.customerId || (notif.phone ? notif.phone.replace(/\D/g, '') : 'c_active'),
+              tenantId: tenant?.id || '',
+              name: notif.customerName || notif.title,
+              phone: notif.phone || '+919876543210',
+              tags: ['Lead'],
+              chatStatus: 'open',
+              leadStage: 'Active Lead'
+            } as Customer);
+          } else if (notif.type === 'wallet') {
+            setIsWorkspaceOpen(true);
+          } else if (notif.actionUrl) {
+            window.location.href = notif.actionUrl;
+          }
+        }}
+        onSelectCustomer={(idOrPhone) => {
+          setActiveTab('chats');
+          if (idOrPhone) {
+            setActiveCustomer({
+              _id: idOrPhone,
+              tenantId: tenant?.id || '',
+              name: idOrPhone,
+              phone: idOrPhone,
+              tags: ['Lead'],
+              chatStatus: 'open',
+              leadStage: 'Active Lead'
+            } as Customer);
+          }
+        }}
+        onTestNotification={() => {
+          notificationManager.pushNotification({
+            type: 'message',
+            title: 'New WhatsApp Message',
+            body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
+            customerName: 'Dr. Priya Mehta',
+            phone: '+919876543211',
+            priority: 'high'
+          });
+        }}
+        isDarkMode={isDarkMode}
+      />
+
+      <PersonalProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        tenant={tenant}
+        isDarkMode={isDarkMode}
+      />
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => {
+          setIsSettingsOpen(false);
+          setSettingsInitialSection(null);
+        }}
+        tenant={tenant}
+        isDarkMode={isDarkMode}
+        initialSection={settingsInitialSection}
+      />
+
+      <SystemLogsModal
+        isOpen={isSystemLogsOpen}
+        onClose={() => setIsSystemLogsOpen(false)}
+        isDarkMode={isDarkMode}
+        initialVertical={activeVertical}
+      />
+
+      <EditWidgetsModal
+        isOpen={isEditWidgetsOpen}
+        onClose={() => setIsEditWidgetsOpen(false)}
+        vertical={activeVertical}
+        activeWidgets={widgetEngine.widgets}
+        onAddWidget={widgetEngine.addWidget}
+        onRemoveWidget={widgetEngine.removeWidget}
+        onResetDefaults={widgetEngine.resetToDefaults}
+        isSuperAdmin={true}
+        isMultiBranch={isMultiBranch}
+        onOpenUpgradeModal={openUpgradeModal}
+        isDarkMode={isDarkMode}
+      />
+
+      <UtilitySidePanels
+        activePanel={activeUtilityPanel}
+        onClose={() => setActiveUtilityPanel(null)}
+        isDarkMode={isDarkMode}
+        onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenSettings={(sec) => {
+          setSettingsInitialSection(sec || null);
+          setIsSettingsOpen(true);
+        }}
+        onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
+        onSelectVertical={handleSelectVertical}
+        onSeedDemo={handleSeedDemo}
+        isLoadingDemo={isLoadingDemo}
+      />
+
+      <GlobalUpgradePlanModal />
     </div>
   );
 }
 
 export default function Home() {
   return (
-    <BranchProvider>
-      <HomeContent />
-    </BranchProvider>
+    <MotionConfig reducedMotion="user">
+      <BranchProvider>
+        <HomeContent />
+      </BranchProvider>
+    </MotionConfig>
   );
 }
