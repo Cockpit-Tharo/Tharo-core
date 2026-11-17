@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Customer, Tenant } from '@/types';
+import { Customer, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
   Users,
@@ -20,7 +20,8 @@ import {
   CheckSquare,
   Square,
   Trash2,
-  Play
+  Play,
+  Send
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
@@ -30,6 +31,7 @@ import {
   ManageLabelsModal,
   TenantTagSummary
 } from './ContactsModals';
+import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 
 export interface BroadcastTargetPayload {
   customerIds?: string[];
@@ -81,6 +83,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
   const [isImportOpen, setIsImportOpen] = useState<boolean>(false);
   const [isLabelsModalOpen, setIsLabelsModalOpen] = useState<boolean>(false);
+  const [selectedTemplateCustomer, setSelectedTemplateCustomer] = useState<Customer | null>(null);
+  const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -160,6 +164,20 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   useEffect(() => {
     fetchContacts();
   }, [fetchContacts]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
+      .then((res) => setApprovedTemplates(res.templates || []))
+      .catch(() => setApprovedTemplates([]));
+
+    const handleMetadataSync = () => {
+      fetchTags();
+      fetchContacts();
+    };
+    window.addEventListener('tharo:metadata_updated', handleMetadataSync);
+    return () => window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+  }, [tenant, fetchTags, fetchContacts]);
 
   useEffect(() => {
     if (!tenant) return;
@@ -875,14 +893,25 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         </td>
 
                         <td className="py-3 pl-3 pr-5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onOpenChat(cust)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#008069] hover:text-[#008069] transition cursor-pointer"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Chat</span>
-                          </button>
+                          <div className="inline-flex items-center gap-1.5 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => onOpenChat(cust)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#008069] hover:text-[#008069] transition cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTemplateCustomer(cust)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#008069]/10 hover:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 text-xs font-medium transition cursor-pointer"
+                              title="Dispatch approved Meta template directly"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Template</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -958,6 +987,21 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         }}
         onNotice={showNotice}
       />
+
+      {selectedTemplateCustomer && (
+        <DispatchTemplateModal
+          tenant={tenant}
+          templates={approvedTemplates}
+          defaultTemplate={approvedTemplates[0] || null}
+          activeCustomer={selectedTemplateCustomer}
+          onClose={() => setSelectedTemplateCustomer(null)}
+          onSuccess={() => {
+            showNotice(`Template dispatched to ${selectedTemplateCustomer.name || selectedTemplateCustomer.phone}`);
+            fetchContacts();
+            window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
+          }}
+        />
+      )}
     </div>
   );
 };

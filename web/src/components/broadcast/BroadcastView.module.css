@@ -1,0 +1,342 @@
+/* Scoped macOS 26 (Tahoe / Golden Gate) 5-Layer Optical Liquid Glass Styles for Broadcasts Studio */
+
+/*
+ * LAYER 1: Seamless Ultra-Transparent Feathered Outer Tray (Sibling Backdrop Pattern)
+ * Mounted as a pointer-events-none aria-hidden sibling behind content stack.
+ * Zero hard outline / border / box-shadow. Soft 2-axis perimeter feather mask
+ * dissolves outer glass mist into 100% transparency around workspace edges.
+ */
+.trayGlassDark {
+  background-color: rgba(18, 18, 22, 0.16);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  border: none;
+  box-shadow: none;
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+.trayGlassLight {
+  background-color: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border: none;
+  box-shadow: none;
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+/*
+ * LAYER 3: Tier-2 High-Density Glass Cards with Directional Perimeter Bevels
+ * Strict No-Gradient solid translucent fills.
+ */
+.metricCardDark {
+  background-color: rgba(42, 42, 46, 0.72);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.05),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.metricCardDark:hover {
+  background-color: rgba(42, 42, 46, 0.82);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.07),
+    0 12px 28px rgba(0, 0, 0, 0.34);
+}
+
+.metricCardLight {
+  background-color: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.74),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.05),
+    inset -1px 0 0 0 rgba(15, 23, 42, 0.04),
+    0 6px 20px rgba(15, 23, 42, 0.08);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.metricCardLight:hover {
+  background-color: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
+    0 10px 24px rgba(15, 23, 42, 0.11);
+}
+
+/* Pipeline Table Container */
+.pipelineCardDark {
+  background-color: rgba(30, 30, 34, 0.68);
+  -webkit-backdrop-filter: blur(32px) saturate(170%);
+  backdrop-filter: blur(32px) saturate(170%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
+    0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.pipelineCardLight {
+  background-color: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(32px) saturate(170%);
+  backdrop-filter: blur(32px) saturate(170%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
+    0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+/* LAYER 4: Floating Specular Liquid Glass Pills & Segmented Controls */
+.segmentedTrackDark {
+  background-color: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.segmentedTrackLight {
+  background-color: rgba(15, 23, 42, 0.055);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.specularControlDark {
+  background-color: rgba(255, 255, 255, 0.11);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.specularControlDark:hover {
+  background-color: rgba(255, 255, 255, 0.19);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.specularControlLight {
+  background-color: rgba(255, 255, 255, 0.68);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.specularControlLight:hover {
+  background-color: rgba(255, 255, 255, 0.9);
+  border-color: rgba(255, 255, 255, 1);
+}
+
+/* Stationary Hover Invariant (0px Movement Cursor Stability) */
+.stationaryAction {
+  transform: none !important;
+  transition: opacity 120ms ease, background-color 140ms ease, color 140ms ease !important;
+}
+
+/* Scroll Edge Fading Mask */
+.scrollEdgeFade {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+.scrollEdgeFade[data-scroll-top="true"][data-scroll-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 16px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 16px, #000 calc(100% - 18px), transparent 100%);
+}
+
+.scrollEdgeFade[data-scroll-top="true"][data-scroll-bottom="false"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 16px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 16px, #000 100%);
+}
+
+/* Slide-Over Tahoe Drawer */
+.drawerSurfaceDark {
+  background-color: rgba(24, 24, 28, 0.88);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  backdrop-filter: blur(40px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
+}
+
+.drawerSurfaceLight {
+  background-color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  backdrop-filter: blur(40px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: -8px 0 32px rgba(15, 23, 42, 0.12);
+}
+
+/* Custom Minimal Scrollbar */
+.tahoeScrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.tahoeScrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tahoeScrollbar::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+
+.tahoeScrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+}
+
+/*
+ * SECTION 4: Mandatory Accessibility & Fallbacks
+ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .trayGlassDark,
+  .metricCardDark,
+  .pipelineCardDark,
+  .drawerSurfaceDark {
+    background-color: #1a1a1e !important;
+  }
+
+  .trayGlassLight,
+  .metricCardLight,
+  .pipelineCardLight,
+  .drawerSurfaceLight {
+    background-color: #f8fafc !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .trayGlassDark,
+  .trayGlassLight,
+  .metricCardDark,
+  .metricCardLight,
+  .pipelineCardDark,
+  .pipelineCardLight,
+  .drawerSurfaceDark,
+  .drawerSurfaceLight {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  .metricCardDark,
+  .pipelineCardDark,
+  .drawerSurfaceDark {
+    background-color: #16161a !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  }
+
+  .metricCardLight,
+  .pipelineCardLight,
+  .drawerSurfaceLight {
+    background-color: #ffffff !important;
+    border: 1px solid rgba(15, 23, 42, 0.2) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stationaryAction,
+  .metricCardDark,
+  .metricCardLight,
+  .pipelineCardDark,
+  .pipelineCardLight,
+  .specularControlDark,
+  .specularControlLight {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

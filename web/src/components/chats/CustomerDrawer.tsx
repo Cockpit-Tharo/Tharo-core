@@ -24,7 +24,8 @@ import {
   Activity,
   Building,
   FileSpreadsheet,
-  Play
+  Play,
+  Megaphone
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 
@@ -50,6 +51,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [availableWorkflows, setAvailableWorkflows] = useState<Array<{ _id: string; name: string; enabled: boolean }>>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState('');
   const [customerRuns, setCustomerRuns] = useState<Array<{ _id: string; workflowName: string; status: string; startedAt: string }>>([]);
+  const [campaignHistory, setCampaignHistory] = useState<Array<{ id: string; campaignName: string; templateName: string; status: string; executedAt: string }>>([]);
   const [isEnrollingWorkflow, setIsEnrollingWorkflow] = useState(false);
 
   useEffect(() => {
@@ -67,6 +69,13 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       .then((res) => {
         if (!active) return;
         setCustomerRuns(Array.isArray(res.runs) ? res.runs : []);
+      })
+      .catch(() => {});
+
+    apiClient(`/api/campaigns/customer/${customer._id}/history`)
+      .then((res) => {
+        if (!active) return;
+        setCampaignHistory(Array.isArray(res.history) ? res.history : []);
       })
       .catch(() => {});
 
@@ -522,6 +531,46 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                   <span className="text-[#54656f] dark:text-[#8696a0] shrink-0 capitalize">
                     {run.status.replace('_', ' ')}
                   </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Recent Broadcast Campaigns History */}
+        <div className="bg-white dark:bg-[#111b21] p-3.5 rounded-xl border border-[#e9edef] dark:border-[#222d34] shadow-2xs space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">
+            <Megaphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+            <span>Recent Broadcast Campaigns</span>
+          </div>
+
+          {campaignHistory.length === 0 ? (
+            <p className="text-[11px] text-[#54656f] dark:text-[#8696a0]">
+              No broadcast campaigns dispatched to this contact yet.
+            </p>
+          ) : (
+            <div className="space-y-1.5 pt-1">
+              {campaignHistory.slice(0, 4).map((camp) => (
+                <div
+                  key={camp.id}
+                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#f0f2f5] dark:border-[#202c33]"
+                >
+                  <div className="truncate">
+                    <div className="font-medium text-[#111b21] dark:text-[#e9edef] truncate">
+                      {camp.campaignName}
+                    </div>
+                    <div className="text-[10px] text-[#54656f] dark:text-[#8696a0] truncate">
+                      Template: {camp.templateName}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="capitalize px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      {camp.status}
+                    </span>
+                    <div className="text-[9px] text-[#54656f] dark:text-[#8696a0] mt-0.5">
+                      {camp.executedAt ? new Date(camp.executedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : ''}
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>

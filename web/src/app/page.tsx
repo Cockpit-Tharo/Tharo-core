@@ -72,7 +72,7 @@ function HomeContent() {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
-  const [initialSegmentRules, setInitialSegmentRules] = useState<any>(null);
+  const [broadcastDraft, setBroadcastDraft] = useState<any>(null);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
@@ -219,9 +219,6 @@ function HomeContent() {
       setActiveVertical(vert);
     }
     syncUrlAndStorage(vert, newTab, getSubTabForVertical(vert));
-    if (newTab !== 'broadcast') {
-      setInitialSegmentRules(null);
-    }
   };
 
   const handleNavigateDentalSubTab = (newSubTab: string) => {
@@ -604,7 +601,10 @@ function HomeContent() {
   };
 
   const handleLaunchCampaignFromSegment = (segmentRules: any) => {
-    setInitialSegmentRules(segmentRules);
+    setBroadcastDraft((prev: any) => ({
+      ...prev,
+      ...segmentRules
+    }));
     setActiveTab('broadcast');
   };
 
@@ -792,7 +792,11 @@ function HomeContent() {
               tenant={tenant}
               activeCustomer={activeCustomer}
               onRefreshWallet={fetchTenantData}
-              onSelectForBroadcast={(_tplName) => {
+              onSelectForBroadcast={(tplName) => {
+                setBroadcastDraft((prev: any) => ({
+                  ...prev,
+                  templateName: tplName
+                }));
                 handleNavigateTab('broadcast');
               }}
             />
@@ -817,7 +821,7 @@ function HomeContent() {
             <BroadcastView
               tenant={tenant}
               onRefreshWallet={fetchTenantData}
-              initialSegmentRules={initialSegmentRules}
+              initialSegmentRules={broadcastDraft}
             />
           )}
 

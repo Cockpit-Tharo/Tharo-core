@@ -609,6 +609,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     fetchCustomers();
     fetchTemplates();
     fetchLabels();
+
+    const handleSync = () => {
+      fetchCustomers();
+      fetchTemplates();
+      fetchLabels();
+    };
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    return () => window.removeEventListener('tharo:metadata_updated', handleSync);
   }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
 
   useEffect(() => {
@@ -1458,6 +1466,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           {!isOutbound && m.senderType && m.senderType !== 'customer' && (
                             <div className="text-[10px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
                               {m.senderType.toUpperCase()}
+                            </div>
+                          )}
+
+                          {m.messageType === 'template' && (
+                            <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#008069] dark:text-emerald-400 mb-1 pb-1 border-b border-black/5 dark:border-white/10">
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              <span>Meta Template Message</span>
                             </div>
                           )}
                           <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>

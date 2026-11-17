@@ -17,6 +17,15 @@ export interface ICreateCampaignOptions {
   templateLanguage?: string;
   templateParams?: string[];
   channelPhoneNumberId?: string;
+  mediaHeaderUrl?: string;
+  domainContext?: {
+    industry?: string;
+    filters?: Record<string, any>;
+  };
+  pacing?: {
+    ratePerSecond?: number;
+    quietHoursEnabled?: boolean;
+  };
   segmentFilters: IBroadcastCampaign['segmentFilters'];
   scheduledAt: Date;
   timezone?: string;
@@ -118,21 +127,14 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   }
 
   const estimatedCost = totalRecipients * TEMPLATE_COST_INR;
-  const walletSufficient = tenant.wallet.balance >= estimatedCost;
-
-  if (!walletSufficient) {
-    throw new Error(
-      `Insufficient wallet balance. ` +
-      `Campaign requires ₹${estimatedCost.toFixed(2)} but wallet has ₹${tenant.wallet.balance.toFixed(2)}. ` +
-      `Please recharge at least ₹${(estimatedCost - tenant.wallet.balance).toFixed(2)} more.`
-    );
-  }
+  const currentBalance = tenant.wallet?.balance ?? 0;
+  const walletSufficient = currentBalance >= estimatedCost;
 
   const campaign = await BroadcastCampaign.create({
     ...options,
     totalRecipients,
     estimatedCost,
-    walletBalanceAtCreation: tenant.wallet.balance,
+    walletBalanceAtCreation: currentBalance,
     walletSufficientAtCreation: walletSufficient,
     status: 'scheduled'
   });
@@ -248,4 +250,64 @@ export async function cancelCampaign(campaignId: string, tenantId: string): Prom
   campaign.status = 'cancelled';
   campaign.completedAt = new Date();
   await campaign.save();
+}
+
+/**
+ * Pause a running or scheduled campaign.
+ */
+export async function pauseCampaign(campaignId: string, tenantId: string): Promise<void> {
+  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId });
+  if (!campaign) throw new Error('Campaign not found.');
+
+  if (!['running', 'scheduled'].includes(campaign.status)) {
+    throw new Error(`Cannot pause a campaign in "${campaign.status}" status.`);
+  }
+
+  campaign.status = 'paused';
+  await campaign.save();
+}
+
+/**
+ * Resume a paused campaign.
+ */
+export async function resumeCampaign(campaignId: string, tenantId: string): Promise<void> {
+  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId });
+  if (!campaign) throw new Error('Campaign not found.');
+
+  if (campaign.status !== 'paused') {
+    throw new Error(`Cannot resume a campaign that is "${campaign.status}".`);
+  }
+
+  campaign.status = 'scheduled';
+  await campaign.save();
+}
+
+/**
+ * Get recipient-level audit records for a campaign.
+ */
+export async function getCampaignAudit(campaignId: string, tenantId: string) {
+  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId }).lean();
+  if (!campaign) throw new Error('Campaign not found or access denied.');
+
+  const messages = await ScheduledMessage.find({ campaignId })
+    .select('recipientPhone status executedAt lastError createdAt')
+    .sort({ createdAt: -1 })
+    .limit(500)
+    .lean();
+
+  return {
+    campaignId: campaign._id,
+    name: campaign.name,
+    status: campaign.status,
+    totalRecipients: campaign.totalRecipients,
+    deliveredCount: campaign.deliveredCount,
+    readCount: campaign.readCount,
+    failedCount: campaign.failedCount,
+    recipients: messages.map(m => ({
+      phone: m.recipientPhone,
+      status: m.status,
+      error: m.lastError || null,
+      timestamp: m.executedAt || m.createdAt
+    }))
+  };
 }

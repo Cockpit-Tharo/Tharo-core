@@ -1895,6 +1895,43 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 86. macOS 26 Tahoe Broadcast & Templates Deep-Sync, Anti-Ban Pacing & Cross-Module Dispatch Architecture
+* **Who**: Neev Vora (neevbv) & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **macOS 26 Tahoe Optical Liquid Glass Redesign for Broadcast & Templates (`web/src/components/broadcast/`, `web/src/components/templates/`):**
+    * Re-engineered `BroadcastView.tsx` with dedicated `BroadcastView.module.css`:
+      * Implemented Layer 1 Sibling Backdrop Pattern (`-top-3 -right-3 -bottom-3 -left-3 rounded-[34px]`) to isolate Chromium Backdrop Root and maintain crisp multi-tiered blur.
+      * Built Unboxed Metrics Strip (WABA Daily Quota & Telemetry, Delivery Rate, Read Rate, Total Messages Dispatched).
+      * Built anti-ban rate pacing controls (`1–50 msg/sec`) with quiet hours protection (`10 PM – 8 AM`) preventing carrier spam flags.
+      * Created interactive Split-Pane Broadcast Campaign Studio with live parameter substitution and real-time audience estimation (`POST /api/campaigns/preview-audience`).
+      * Cleaned all status indicators to comply with `ui-design-rules.md` (zero rounded-full pills, zero green status dots, zero background gradients).
+    * Re-engineered `TemplatesView.tsx` with dedicated `TemplatesView.module.css`:
+      * Built authentic WhatsApp phone simulator with live parameter test bench and real-time variable playground.
+      * Built collapsible parameter drawer inside preview canvas with quick-fill presets (`Dental Recall`, `Billing & Invoice`, `Care Follow-up`, `Auth OTP`).
+      * Implemented gliding segmented control tabs (`CATEGORY_TABS`) with Framer Motion `layoutId="template-category-tab"` and `TAB_SPRING`.
+      * Upgraded `CreateTemplateModal.tsx` with template cloning support, live Meta syntax linter (adjacent variable checks, trailing variable warnings), and escape key handling.
+      * Integrated two-step destructive morph confirmation for template deletion.
+  * **Deep Cross-Module Synchronization (`ChatsView.tsx`, `ContactsView.tsx`, `CustomerDrawer.tsx`, `page.tsx`):**
+    * **Templates ➔ Broadcast**: "Use in Broadcast" CTA smoothly populates the draft into the composer studio via `broadcastDraft` state in `page.tsx`.
+    * **Contacts ➔ Broadcast**: Filter-based segment launching carries target customer IDs and tags directly into broadcast audience rules.
+    * **Contacts ➔ Direct Dispatch**: Added 1-click `DispatchTemplateModal` directly on each contact row in `ContactsView.tsx`.
+    * **Chats ➔ Broadcast History**: Customer drawer renders recent broadcast campaign history via `GET /api/campaigns/customer/:id/history`.
+    * **Chats ➔ Template Badging**: Meta-approved template messages in conversation streams are badged with clear metadata badges.
+    * **Cross-Tab Metadata Sync**: Added `tharo:metadata_updated` custom event dispatching to synchronize template and contact caches instantly across views without full page reloads.
+  * **Kernel OS Campaign Engine Hardening (`kernel-os/src/core/campaign/`):**
+    * Extended `BroadcastCampaign.ts` schema with `domainContext` (industry filters, dental/salon/real estate tags) and `pacing` (rate per second, quiet hours).
+    * Added `POST /api/campaigns/preview-audience` endpoint to dynamically compute recipient counts matching segment filters before dispatch.
+    * Added `GET /api/campaigns/customer/:customerId/history` endpoint to query customer campaign participation.
+  * **Suggestions Engine Harmonization:**
+    * Preserved all closed-loop workspace action emissions (`campaign_launched`, `templates_synced`, `template_created`, `template_deleted`) aligned with upstream `useSuggestionsEngine`.
+* **Why it was added**:
+  * Broadcast campaigns, WhatsApp templates, contacts, and customer chat threads operated in disconnected silos without live previewing or safety pacing, risking expensive Meta template rejection fees, WABA carrier bans, and agent context switching.
+* **Decision Rationale**:
+  * Using the Sibling Backdrop Pattern prevents Chromium from flattening inner card blurs. Server-side audience preview computation prevents client memory bloat when evaluating thousands of customer records. Lightweight custom events (`tharo:metadata_updated`) eliminate the need for redundant polling or complex global store overhead.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

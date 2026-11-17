@@ -907,7 +907,7 @@ async function bootstrap() {
       if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI || isPlaceholderUri) {
         console.warn(`️ [Database] Could not connect to "${mongoUri}". Spawning embedded dev MongoDB instance...`);
         const { MongoMemoryServer } = await import('mongodb-memory-server');
-        const mongod = await MongoMemoryServer.create();
+        const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
         mongoUri = mongod.getUri();
         await mongoose.connect(mongoUri, mongooseConnectionOptions);
         console.log(` [Database] Embedded in-memory MongoDB online: ${mongoUri}`);
