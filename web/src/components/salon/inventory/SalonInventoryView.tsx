@@ -2333,6 +2333,143 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       <div className="flex items-start min-w-0">
       <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4">
 
+      {/* ── KPI SUMMARY CARDS (Operational Row First on Mobile) ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedCategory('all');
+            setSelectedStockFilter('all');
+            playInventorySound('toggle', isSoundEnabled);
+          }}
+          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer ${
+            selectedCategory === 'all' && selectedStockFilter === 'all' && selectedAutoFilter === 'all'
+              ? 'ring-2 ring-slate-900/15 dark:ring-white/20'
+              : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+              Active SKUs
+            </span>
+            <Boxes className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+            {computedStats.totalProducts}
+          </p>
+          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {computedStats.retailCount} {channelSettings.retailLabel || 'Retail'} • {computedStats.supplyCount} {channelSettings.backbarLabel || 'Backbar'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            playInventorySound('toggle', isSoundEnabled);
+            if (selectedStockFilter === 'critical') {
+              setSelectedStockFilter('all');
+            } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
+              setSelectedStockFilter('critical');
+              setIsFilterBarOpen(true);
+            } else {
+              setSelectedStockFilter('in_stock');
+              setIsFilterBarOpen(true);
+            }
+          }}
+          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-4 ${
+            selectedStockFilter === 'critical'
+              ? 'ring-2 ring-slate-800/20 dark:ring-white/20 shadow-sm'
+              : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+              Attention Needed
+            </span>
+            <ShieldAlert
+              className={`w-3.5 h-3.5 shrink-0 ${
+                computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
+                  ? 'text-amber-500 dark:text-amber-400'
+                  : 'text-slate-400'
+              }`}
+            />
+          </div>
+          <div className="text-sm sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono flex items-center flex-wrap gap-1.5 min-h-[24px] sm:min-h-[28px]">
+            {computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
+              <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
+            ) : (
+              <>
+                {computedStats.lowStockCount > 0 && (
+                  <span className="text-amber-600 dark:text-amber-400 font-extrabold">
+                    {computedStats.lowStockCount} Low
+                  </span>
+                )}
+                {computedStats.outOfStockCount > 0 && (
+                  <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/80 font-bold dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60">
+                    {computedStats.outOfStockCount} Out
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            Tap to filter stock level
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
+            playInventorySound('toggle', isSoundEnabled);
+          }}
+          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-2 ${
+            selectedCategory === 'Retail' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+              {channelSettings.retailLabel || 'Retail'} Value
+            </span>
+            <TrendingUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
+            ₹{computedStats.totalRetailValue.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            Margin: ₹{computedStats.potentialMargin.toLocaleString('en-IN')}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            playInventorySound('toggle', isSoundEnabled);
+            if (onNavigateToExpenses) {
+              onNavigateToExpenses();
+            } else {
+              setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
+            }
+          }}
+          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-3 ${
+            selectedCategory === 'Professional_Supply' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+              Stock Cost
+            </span>
+            <Archive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
+            ₹{computedStats.totalCostValue.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
+          </p>
+        </button>
+      </div>
+
       {/* ── CLEAN COMMAND BAR (Responsive Desktop + Thumb-Friendly Mobile) ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-3 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
         {/* Top Row: Search (paired with Filter & Tools on Mobile) + Desktop Right Actions */}
@@ -3381,143 +3518,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </button>
           </div>
         )}
-      </div>
-
-      {/* ── KPI SUMMARY CARDS (Operational Row First on Mobile) ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5">
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCategory('all');
-            setSelectedStockFilter('all');
-            playInventorySound('toggle', isSoundEnabled);
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer ${
-            selectedCategory === 'all' && selectedStockFilter === 'all' && selectedAutoFilter === 'all'
-              ? 'ring-2 ring-slate-900/15 dark:ring-white/20'
-              : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Active SKUs
-            </span>
-            <Boxes className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {computedStats.totalProducts}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {computedStats.retailCount} {channelSettings.retailLabel || 'Retail'} • {computedStats.supplyCount} {channelSettings.backbarLabel || 'Backbar'}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            playInventorySound('toggle', isSoundEnabled);
-            if (selectedStockFilter === 'critical') {
-              setSelectedStockFilter('all');
-            } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
-              setSelectedStockFilter('critical');
-              setIsFilterBarOpen(true);
-            } else {
-              setSelectedStockFilter('in_stock');
-              setIsFilterBarOpen(true);
-            }
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-4 ${
-            selectedStockFilter === 'critical'
-              ? 'ring-2 ring-slate-800/20 dark:ring-white/20 shadow-sm'
-              : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Attention Needed
-            </span>
-            <ShieldAlert
-              className={`w-3.5 h-3.5 shrink-0 ${
-                computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
-                  ? 'text-amber-500 dark:text-amber-400'
-                  : 'text-slate-400'
-              }`}
-            />
-          </div>
-          <div className="text-sm sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono flex items-center flex-wrap gap-1.5 min-h-[24px] sm:min-h-[28px]">
-            {computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
-              <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
-            ) : (
-              <>
-                {computedStats.lowStockCount > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400 font-extrabold">
-                    {computedStats.lowStockCount} Low
-                  </span>
-                )}
-                {computedStats.outOfStockCount > 0 && (
-                  <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/80 font-bold dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60">
-                    {computedStats.outOfStockCount} Out
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            Tap to filter stock level
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
-            playInventorySound('toggle', isSoundEnabled);
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-2 ${
-            selectedCategory === 'Retail' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              {channelSettings.retailLabel || 'Retail'} Value
-            </span>
-            <TrendingUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
-            ₹{computedStats.totalRetailValue.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            Margin: ₹{computedStats.potentialMargin.toLocaleString('en-IN')}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            playInventorySound('toggle', isSoundEnabled);
-            if (onNavigateToExpenses) {
-              onNavigateToExpenses();
-            } else {
-              setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
-            }
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-3 ${
-            selectedCategory === 'Professional_Supply' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Stock Cost
-            </span>
-            <Archive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
-            ₹{computedStats.totalCostValue.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
-          </p>
-        </button>
       </div>
 
       {/* ── INVENTORY CATALOG ── */}
