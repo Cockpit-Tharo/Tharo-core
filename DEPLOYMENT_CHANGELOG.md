@@ -2514,6 +2514,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 99. Suggestion Popup Warm Liquid Glass & Refresh Hydration Fix, Broadcast Theme Sync, Clean Settings Default & Top-Left Back Navigation
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Bottom-Right Suggestion Popup Warm Liquid Glass, System Notification Routing & Refresh Flash Elimination (`NextStepPopup.tsx`, `NextStepPopup.module.css`, `useSuggestionsEngine.ts`, `useNotificationManager.ts`, `NotificationDrawer.tsx`, `page.tsx`)**:
+    * Aligned `NextStepPopup` cleanly to the bottom-right corner (`20px` desktop inset, yielding `right-[428px]` when Automation Studio's right panel is open), styled with translucent warm cream / champagne optical Liquid Glass (`rgba(255, 250, 232, 0.86)` Light / `rgba(44, 39, 28, 0.84)` Dark, `blur(28px) saturate(180%)`), and added horizontal slide-in/slide-out transitions (`x: 'calc(100% + 28px)' <-> 0`).
+    * Dismissing the popup (`×`) suppresses repeated auto-pop prompts (`popupSuppressed: true`, cleared on visiting Suggestions) and silently pushes a persisted `type: 'system'` notification into Notification Center (`tharo_custom_notifications_v1`), with Notification Center defaulting cleanly to `"All"`.
+    * Added `telemetryState` tenant binding and `isReady` (`Boolean(tenantId) && telemetry !== null`) in `useSuggestionsEngine.ts` so `NextStepPopup` never mounts or flashes in/out during page refresh before `tenant.id` and `localStorage` suppression state hydrate.
+  * **Broadcasts Light/Dark Glass Synchronization (`BroadcastView.tsx`)**:
+    * Updated `BroadcastView` to derive `isDark` exclusively from `document.documentElement.classList.contains('dark')` rather than `window.matchMedia('(prefers-color-scheme: dark)').matches`, eliminating dark charcoal glass cards with dark text when macOS uses Dark Mode while Tharo is set to Light Mode.
+  * **Settings Popover Stage-1 Default State (`UtilitySidePanels.tsx`)**:
+    * Reset `selectedSubmenu` and `osSearchQuery` whenever `activePanel !== 'settings'`, standardized inner close handlers on `handleClose()`, and added a `260ms` pointer hover-arming guard (`hoverArmedRef`) on open so clicking Settings always opens only the primary Stage-1 menu first while preserving normal hover & click submenu behavior afterward.
+  * **Top-Left Back Button Above Profile & In-App History Stack (`UtilityRail.tsx`, `page.tsx`)**:
+    * Added an `ArrowLeft` Back button directly above the Profile avatar in the top-left corner of `UtilityRail` (`data-testid="utility-back-btn"`), kept stationary at all times (muted/disabled at the root OS dashboard when history is empty; active with `"Go Back"` tooltip pill when `canGoBack` is `true`).
+    * Upgraded `navHistory` to record `{ vertical, tab, subTab, activeCustomer }` across tab switches, OS switches, sub-tab navigation, Home clicks, and notification clicks, preventing fallback exits via `window.history.back()`.
+  * **Verification**:
+    * `npx tsc --noEmit`, targeted ESLint checks (`0` errors on modified components), and `npm run build` across both `web/` and `kernel-os/` passed cleanly.
+* **Why it was added**:
+  * Resolved the suggestion popup refresh pop-and-slide flash, aligned suggestion styling and dismissal routing into System notifications, fixed Broadcast card contrast mismatch under system-dark/app-light configurations, stopped Settings from opening a pre-expanded submenu on click, and added top-left in-app back navigation.
+* **Decision Rationale**:
+  * Gating suggestion popup visibility on tenant-scoped `isReady`, aligning Broadcast glass directly with the root `.dark` class, resetting submenu state with an entrance hover guard on Settings, and maintaining an explicit in-app `navHistory` tuple ensure predictable, flicker-free desktop/mobile navigation without surprising side effects.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

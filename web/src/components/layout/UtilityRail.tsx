@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { LayoutGrid, Sun, Moon, Settings } from 'lucide-react';
+import { LayoutGrid, Sun, Moon, Settings, ArrowLeft } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
 import styles from './TahoeShell.module.css';
 
@@ -14,6 +14,8 @@ interface UtilityRailProps {
   onTogglePanel: (panel: Exclude<UtilityPanelType, null>) => void;
   onOpenEditWidgets: () => void;
   isEditWidgetsOpen: boolean;
+  canGoBack?: boolean;
+  onGoBack?: () => void;
 }
 
 export const UtilityRail: React.FC<UtilityRailProps> = ({
@@ -22,7 +24,9 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
   activePanel,
   onTogglePanel,
   onOpenEditWidgets,
-  isEditWidgetsOpen
+  isEditWidgetsOpen,
+  canGoBack = false,
+  onGoBack
 }) => {
   const { selectedPersona, presenceStatus } = useBranch();
 
@@ -56,8 +60,37 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
         isDarkMode ? styles.utilityRailDark : styles.utilityRailLight
       }`}
     >
-      {/* Top Corner: Profile */}
-      <div className="flex flex-col items-center gap-2">
+      {/* Top Corner: Back Navigation + Profile */}
+      <div className="flex flex-col items-center gap-1.5">
+        <div className={styles.railItem}>
+          <button
+            type="button"
+            onClick={() => {
+              if (canGoBack) onGoBack?.();
+            }}
+            disabled={!canGoBack}
+            aria-label="Go Back"
+            aria-disabled={!canGoBack}
+            data-testid="utility-back-btn"
+            className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+              isDarkMode ? 'focus-visible:ring-white/40' : 'focus-visible:ring-slate-900/30'
+            } ${
+              canGoBack
+                ? `${inactiveTone} cursor-pointer`
+                : isDarkMode
+                ? 'text-zinc-600 opacity-40 cursor-not-allowed'
+                : 'text-slate-400 opacity-45 cursor-not-allowed'
+            }`}
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          {canGoBack && (
+            <span role="tooltip" className={tooltipClass}>
+              Go Back
+            </span>
+          )}
+        </div>
+
         <div className={styles.railItem}>
           <button
             type="button"

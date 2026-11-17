@@ -18,7 +18,11 @@ import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
 import { NextStepPopup } from '@/components/suggestions/NextStepPopup';
-import { useSuggestionsEngine } from '@/components/suggestions/useSuggestionsEngine';
+import {
+  dispatchStudioCommand,
+  StudioCommandPayload,
+  useSuggestionsEngine,
+} from '@/components/suggestions/useSuggestionsEngine';
 import { DentalHubView } from '@/components/dental/DentalHubView';
 import { SalonHubView } from '@/components/salon/SalonHubView';
 import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
@@ -140,11 +144,12 @@ function HomeContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [isProfileOpen, isSettingsOpen, isWorkspaceOpen, isNotificationOpen, isSystemLogsOpen, isEditWidgetsOpen]);
 
-  // In-App Navigation History Stack (for small back buttons across all views)
+  // In-App Navigation History Stack (top-left Back button & sub-view back propagation)
   const [navHistory, setNavHistory] = useState<Array<{
+    vertical: IndustryVerticalId;
     tab: TabType;
-    dentalSubTab?: string;
-    activeCustomer?: Customer | null;
+    subTab: string;
+    activeCustomer: Customer | null;
   }>>([]);
 
   const syncUrlAndStorage = (
@@ -186,21 +191,6 @@ function HomeContent() {
     }
   };
 
-  const pushNavState = (currentTab: TabType, currentSubTab?: string, currentCustomer?: Customer | null) => {
-    setNavHistory((prev) => {
-      const last = prev[prev.length - 1];
-      if (
-        last &&
-        last.tab === currentTab &&
-        last.dentalSubTab === currentSubTab &&
-        last.activeCustomer?._id === currentCustomer?._id
-      ) {
-        return prev;
-      }
-      return [...prev.slice(-30), { tab: currentTab, dentalSubTab: currentSubTab, activeCustomer: currentCustomer }];
-    });
-  };
-
   const getSubTabForVertical = (vert: IndustryVerticalId) => {
     if (vert === 'salon') return salonSubTab;
     if (vert === 'developer_os') return developerSubTab;
@@ -209,10 +199,51 @@ function HomeContent() {
     return dentalSubTab;
   };
 
+  const setSubTabForVertical = (vert: IndustryVerticalId, subTab: string) => {
+    if (vert === 'salon') setSalonSubTab(subTab);
+    else if (vert === 'developer_os') setDeveloperSubTab(subTab);
+    else if (vert === 'broker_os') setBrokerSubTab(subTab);
+    else if (vert === 'real_estate') setRealEstateSubTab(subTab);
+    else setDentalSubTab(subTab);
+  };
+
+  const pushNavState = (
+    currentVertical: IndustryVerticalId,
+    currentTab: TabType,
+    currentSubTab: string,
+    currentCustomer: Customer | null
+  ) => {
+    setNavHistory((prev) => {
+      const last = prev[prev.length - 1];
+      if (
+        last &&
+        last.vertical === currentVertical &&
+        last.tab === currentTab &&
+        last.subTab === currentSubTab &&
+        last.activeCustomer?._id === currentCustomer?._id
+      ) {
+        return prev;
+      }
+      return [
+        ...prev.slice(-30),
+        {
+          vertical: currentVertical,
+          tab: currentTab,
+          subTab: currentSubTab,
+          activeCustomer: currentCustomer,
+        },
+      ];
+    });
+  };
+
   const handleNavigateTab = (newTab: TabType) => {
+    if (newTab === 'suggestions') {
+      suggestionsEngine.resetPopupSuppression();
+      setIsNextStepDismissed(false);
+    }
     if (newTab === activeTab) return;
     const currentSub = getSubTabForVertical(activeVertical);
-    pushNavState(activeTab, currentSub, activeCustomer);
+    pushNavState(activeVertical, activeTab, currentSub, activeCustomer);
     setActiveTab(newTab);
     const vert: IndustryVerticalId = newTab === 'salon' ? 'salon'
       : (newTab === 'developer_os' ? 'developer_os'
@@ -225,127 +256,51 @@ function HomeContent() {
     syncUrlAndStorage(vert, newTab, getSubTabForVertical(vert));
   };
 
-  const handleNavigateDentalSubTab = (newSubTab: string) => {
-    if (newSubTab === dentalSubTab && activeTab === 'dental') return;
-    pushNavState(activeTab, dentalSubTab, activeCustomer);
-    setDentalSubTab(newSubTab);
-    setActiveTab('dental');
-    setActiveVertical('dental');
-    syncUrlAndStorage('dental', 'dental', newSubTab);
+  const navigateVerticalSubTab = (vert: IndustryVerticalId, newSubTab: string) => {
+    const currentSub = getSubTabForVertical(vert);
+    if (newSubTab === currentSub && activeTab === vert && activeVertical === vert) return;
+    pushNavState(activeVertical, activeTab, getSubTabForVertical(activeVertical), activeCustomer);
+    setSubTabForVertical(vert, newSubTab);
+    setActiveTab(vert);
+    setActiveVertical(vert);
+    syncUrlAndStorage(vert, vert, newSubTab);
   };
 
-  const handleNavigateSalonSubTab = (newSubTab: string) => {
-    if (newSubTab === salonSubTab && activeTab === 'salon') return;
-    pushNavState(activeTab, salonSubTab, activeCustomer);
-    setSalonSubTab(newSubTab);
-    setActiveTab('salon');
-    setActiveVertical('salon');
-    syncUrlAndStorage('salon', 'salon', newSubTab);
-  };
+  const handleNavigateDentalSubTab = (newSubTab: string) => navigateVerticalSubTab('dental', newSubTab);
+  const handleNavigateSalonSubTab = (newSubTab: string) => navigateVerticalSubTab('salon', newSubTab);
+  const handleNavigateDeveloperSubTab = (newSubTab: string) => navigateVerticalSubTab('developer_os', newSubTab);
+  const handleNavigateBrokerSubTab = (newSubTab: string) => navigateVerticalSubTab('broker_os', newSubTab);
+  const handleNavigateRealEstateSubTab = (newSubTab: string) => navigateVerticalSubTab('real_estate', newSubTab);
 
-  const handleNavigateDeveloperSubTab = (newSubTab: string) => {
-    if (newSubTab === developerSubTab && activeTab === 'developer_os') return;
-    pushNavState(activeTab, developerSubTab, activeCustomer);
-    setDeveloperSubTab(newSubTab);
-    setActiveTab('developer_os');
-    setActiveVertical('developer_os');
-    syncUrlAndStorage('developer_os', 'developer_os', newSubTab);
-  };
-
-  const handleNavigateBrokerSubTab = (newSubTab: string) => {
-    if (newSubTab === brokerSubTab && activeTab === 'broker_os') return;
-    pushNavState(activeTab, brokerSubTab, activeCustomer);
-    setBrokerSubTab(newSubTab);
-    setActiveTab('broker_os');
-    setActiveVertical('broker_os');
-    syncUrlAndStorage('broker_os', 'broker_os', newSubTab);
-  };
-
-  const handleNavigateRealEstateSubTab = (newSubTab: string) => {
-    if (newSubTab === realEstateSubTab && activeTab === 'real_estate') return;
-    pushNavState(activeTab, realEstateSubTab, activeCustomer);
-    setRealEstateSubTab(newSubTab);
-    setActiveTab('real_estate');
-    setActiveVertical('real_estate');
-    syncUrlAndStorage('real_estate', 'real_estate', newSubTab);
-  };
+  const currentSubTab = getSubTabForVertical(activeVertical);
+  const isAtRootDashboard =
+    activeTab === activeVertical &&
+    currentSubTab === 'dashboard' &&
+    activeCustomer === null;
+  const canGoBack = navHistory.length > 0 || !isAtRootDashboard;
 
   const handleGoBack = () => {
     if (navHistory.length > 0) {
       const previous = navHistory[navHistory.length - 1];
       setNavHistory((prev) => prev.slice(0, -1));
+      setActiveVertical(previous.vertical);
       setActiveTab(previous.tab);
-      const vert: IndustryVerticalId = previous.tab === 'salon' ? 'salon'
-        : (previous.tab === 'developer_os' ? 'developer_os'
-          : (previous.tab === 'broker_os' ? 'broker_os'
-            : (previous.tab === 'real_estate' ? 'real_estate'
-              : (previous.tab === 'dental' ? 'dental' : activeVertical))));
-      setActiveVertical(vert);
-      if (previous.dentalSubTab) {
-        if (vert === 'salon') {
-          setSalonSubTab(previous.dentalSubTab);
-        } else if (vert === 'developer_os') {
-          setDeveloperSubTab(previous.dentalSubTab);
-        } else if (vert === 'broker_os') {
-          setBrokerSubTab(previous.dentalSubTab);
-        } else if (vert === 'real_estate') {
-          setRealEstateSubTab(previous.dentalSubTab);
-        } else {
-          setDentalSubTab(previous.dentalSubTab);
-        }
-      }
-      if (previous.activeCustomer !== undefined) {
-        setActiveCustomer(previous.activeCustomer);
-      }
-      syncUrlAndStorage(vert, previous.tab, previous.dentalSubTab);
-    } else {
-      // If history is empty, return to the active vertical dashboard
-      if (activeVertical === 'salon') {
-        if (activeTab !== 'salon' || salonSubTab !== 'dashboard') {
-          setActiveTab('salon');
-          setSalonSubTab('dashboard');
-          setActiveCustomer(null);
-          syncUrlAndStorage('salon', 'salon', 'dashboard');
-        } else if (typeof window !== 'undefined' && window.history.length > 1) {
-          window.history.back();
-        }
-      } else if (activeVertical === 'developer_os') {
-        if (activeTab !== 'developer_os' || developerSubTab !== 'dashboard') {
-          setActiveTab('developer_os');
-          setDeveloperSubTab('dashboard');
-          setActiveCustomer(null);
-          syncUrlAndStorage('developer_os', 'developer_os', 'dashboard');
-        } else if (typeof window !== 'undefined' && window.history.length > 1) {
-          window.history.back();
-        }
-      } else if (activeVertical === 'broker_os') {
-        if (activeTab !== 'broker_os' || brokerSubTab !== 'dashboard') {
-          setActiveTab('broker_os');
-          setBrokerSubTab('dashboard');
-          setActiveCustomer(null);
-          syncUrlAndStorage('broker_os', 'broker_os', 'dashboard');
-        } else if (typeof window !== 'undefined' && window.history.length > 1) {
-          window.history.back();
-        }
-      } else if (activeVertical === 'real_estate') {
-        if (activeTab !== 'real_estate' || realEstateSubTab !== 'dashboard') {
-          setActiveTab('real_estate');
-          setRealEstateSubTab('dashboard');
-          setActiveCustomer(null);
-          syncUrlAndStorage('real_estate', 'real_estate', 'dashboard');
-        } else if (typeof window !== 'undefined' && window.history.length > 1) {
-          window.history.back();
-        }
-      } else {
-        if (activeTab !== 'dental' || dentalSubTab !== 'dashboard') {
-          setActiveTab('dental');
-          setDentalSubTab('dashboard');
-          setActiveCustomer(null);
-          syncUrlAndStorage('dental', 'dental', 'dashboard');
-        } else if (typeof window !== 'undefined' && window.history.length > 1) {
-          window.history.back();
-        }
-      }
+      setSubTabForVertical(previous.vertical, previous.subTab);
+      setActiveCustomer(previous.activeCustomer);
+      syncUrlAndStorage(previous.vertical, previous.tab, previous.subTab);
+      return;
+    }
+
+    if (activeTab === 'chats' && activeCustomer !== null) {
+      setActiveCustomer(null);
+      return;
+    }
+
+    if (!isAtRootDashboard) {
+      setActiveTab(activeVertical);
+      setSubTabForVertical(activeVertical, 'dashboard');
+      setActiveCustomer(null);
+      syncUrlAndStorage(activeVertical, activeVertical, 'dashboard');
     }
   };
 
@@ -618,21 +573,20 @@ function HomeContent() {
     activeVertical,
   });
 
-  // Automatically resurface floating guide after a milestone action when Auto-Show preference is enabled
+  // Automatically resurface floating guide after a milestone action when Auto-Show is active and popup wasn't suppressed
   useEffect(() => {
     const handleMilestone = (evt: Event) => {
       const customEvt = evt as CustomEvent<{ type?: string }>;
       if (customEvt.detail?.type === 'message_sent') return;
-      if (suggestionsEngine.autoSurfaceAfterActions) {
+      if (!suggestionsEngine.isPopupSuppressed && suggestionsEngine.autoSurfaceAfterActions) {
         setIsNextStepDismissed(false);
       }
     };
     window.addEventListener('tharo:action_completed', handleMilestone);
     return () => window.removeEventListener('tharo:action_completed', handleMilestone);
-  }, [suggestionsEngine.autoSurfaceAfterActions]);
+  }, [suggestionsEngine.autoSurfaceAfterActions, suggestionsEngine.isPopupSuppressed]);
 
   const handleSelectVertical = (vert: IndustryVerticalId) => {
-    setActiveVertical(vert);
     const targetTab: TabType =
       vert === 'salon'
         ? 'salon'
@@ -643,6 +597,10 @@ function HomeContent() {
         : vert === 'real_estate'
         ? 'real_estate'
         : 'dental';
+    if (activeVertical !== vert || activeTab !== targetTab) {
+      pushNavState(activeVertical, activeTab, getSubTabForVertical(activeVertical), activeCustomer);
+    }
+    setActiveVertical(vert);
     setActiveTab(targetTab);
     const currentSub = getSubTabForVertical(vert);
     syncUrlAndStorage(vert, targetTab, currentSub);
@@ -666,7 +624,7 @@ function HomeContent() {
         <div className="absolute inset-0 canvas-dot-grid pointer-events-none opacity-90" />
       </div>
 
-      {/* ── Column 1: Far-Left Stationary Utility Rail (Profile, Edit Widgets, Appearance, Settings) ── */}
+      {/* ── Column 1: Far-Left Stationary Utility Rail (Back, Profile, Edit Widgets, Appearance, Settings) ── */}
       <UtilityRail
         isDarkMode={isDarkMode}
         onToggleDarkMode={handleToggleTheme}
@@ -684,6 +642,8 @@ function HomeContent() {
           setIsEditWidgetsOpen((prev) => !prev);
         }}
         isEditWidgetsOpen={isEditWidgetsOpen}
+        canGoBack={canGoBack}
+        onGoBack={handleGoBack}
       />
 
       {/* ── Column 2: Collapsible Pure-OS Features Drawer ── */}
@@ -751,7 +711,7 @@ function HomeContent() {
           }}
           onHomeClick={() => {
             const currentSub = getSubTabForVertical(activeVertical);
-            pushNavState(activeTab, currentSub, activeCustomer);
+            pushNavState(activeVertical, activeTab, currentSub, activeCustomer);
             if (activeVertical === 'salon') {
               setActiveTab('salon');
               setSalonSubTab('dashboard');
@@ -1026,6 +986,8 @@ function HomeContent() {
       {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
       <NextStepPopup
         isVisible={
+          suggestionsEngine.isReady &&
+          !suggestionsEngine.isPopupSuppressed &&
           !isNextStepDismissed &&
           activeTab !== 'suggestions' &&
           !isNotificationOpen &&
@@ -1039,7 +1001,35 @@ function HomeContent() {
         activeTab={activeTab}
         isMobileChat={activeTab === 'chats' && activeCustomer !== null}
         suggestions={suggestionsEngine.popupQueue}
-        onDismissPopup={() => setIsNextStepDismissed(true)}
+        onDismissPopup={(dismissedItem) => {
+          setIsNextStepDismissed(true);
+          suggestionsEngine.dismissSuggestion(dismissedItem.id);
+          suggestionsEngine.suppressPopup();
+          notificationManager.pushNotification(
+            {
+              type: 'system',
+              sourceApp: 'suggestions',
+              title: dismissedItem.title,
+              body: dismissedItem.description,
+              customerName: dismissedItem.customer?.name,
+              phone: dismissedItem.customer?.phone,
+              customerId: dismissedItem.customer?._id,
+              actionTab: dismissedItem.targetTab,
+              actionCustomer: dismissedItem.customer
+                ? {
+                    _id: dismissedItem.customer._id,
+                    name: dismissedItem.customer.name,
+                    phone: dismissedItem.customer.phone,
+                  }
+                : undefined,
+              studioCommand: dismissedItem.studioCommand,
+              suggestionId: dismissedItem.id,
+              persist: true,
+              priority: dismissedItem.phase === 'urgent' ? 'high' : 'normal',
+            },
+            { silent: true }
+          );
+        }}
         onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
         onNavigateTab={handleNavigateTab}
         onSelectCustomer={setActiveCustomer}
@@ -1063,8 +1053,29 @@ function HomeContent() {
         onDismissNotification={notificationManager.dismissNotification}
         onDismissStack={notificationManager.dismissNotifications}
         onNotificationClick={(notif) => {
-          if (notif.type === 'message' || notif.type === 'sla_breach') {
-            setActiveTab('chats');
+          if (notif.actionTab) {
+            if (notif.actionCustomer) {
+              setActiveCustomer({
+                _id:
+                  notif.actionCustomer._id ||
+                  (notif.actionCustomer.phone
+                    ? notif.actionCustomer.phone.replace(/\D/g, '')
+                    : 'c_active'),
+                tenantId: tenant?.id || '',
+                name: notif.actionCustomer.name || notif.title,
+                phone: notif.actionCustomer.phone || '+919876543210',
+                tags: ['Lead'],
+                chatStatus: 'open',
+                leadStage: 'Active Lead',
+              } as Customer);
+            }
+            handleNavigateTab(notif.actionTab as TabType);
+            if (notif.studioCommand) {
+              dispatchStudioCommand(notif.studioCommand as StudioCommandPayload);
+            }
+            setIsNotificationOpen(false);
+          } else if (notif.type === 'message' || notif.type === 'sla_breach') {
+            handleNavigateTab('chats');
             setActiveCustomer({
               _id: notif.customerId || (notif.phone ? notif.phone.replace(/\D/g, '') : 'c_active'),
               tenantId: tenant?.id || '',
@@ -1081,7 +1092,7 @@ function HomeContent() {
           }
         }}
         onSelectCustomer={(idOrPhone) => {
-          setActiveTab('chats');
+          handleNavigateTab('chats');
           if (idOrPhone) {
             setActiveCustomer({
               _id: idOrPhone,

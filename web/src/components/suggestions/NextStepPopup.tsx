@@ -29,17 +29,15 @@ interface NextStepPopupProps {
   activeTab?: TabType;
   isMobileChat?: boolean;
   suggestions: SuggestionItem[];
-  onDismissPopup: () => void;
+  onDismissPopup: (dismissedItem: SuggestionItem) => void;
   onMarkStepDone: (id: string) => void;
   onNavigateTab: (tab: TabType) => void;
   onSelectCustomer?: (customer: Customer | null) => void;
 }
 
-const POPUP_SPRING = {
-  type: 'spring',
-  stiffness: 420,
-  damping: 34,
-  mass: 0.85,
+const POPUP_SLIDE_TRANSITION = {
+  duration: 0.26,
+  ease: [0.22, 1, 0.36, 1],
 } as const;
 
 function getAnchorVisuals(category: SuggestionCategory): {
@@ -127,12 +125,12 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && activeItem) {
         e.stopPropagation();
-        onDismissPopup();
+        onDismissPopup(activeItem);
       }
     },
-    [onDismissPopup]
+    [activeItem, onDismissPopup]
   );
 
   const shouldYieldStudioPanel = activeTab === 'automation' && studioRightOccupied;
@@ -144,30 +142,30 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
         {shouldRender && activeItem && (
           <motion.aside
             key="next-step-popup"
-            initial={{ opacity: 0, y: 14, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.98 }}
-            transition={POPUP_SPRING}
+            initial={{ x: 'calc(100% + 28px)' }}
+            animate={{ x: 0 }}
+            exit={{ x: 'calc(100% + 28px)' }}
+            transition={POPUP_SLIDE_TRANSITION}
             onKeyDown={handleKeyDown}
             role="complementary"
             aria-label="Next step guide"
             data-testid="next-step-popup"
             className={`fixed z-30 w-[356px] max-w-[calc(100vw-2rem)] select-none transition-[right,bottom] duration-200 ${shouldYieldStudioPanel
-                ? 'hidden xl:block xl:bottom-6 xl:right-[428px]'
+                ? 'hidden xl:block xl:bottom-5 xl:right-[428px]'
                 : isMobileChat
-                  ? 'hidden xl:block xl:bottom-24 xl:right-6'
-                  : 'bottom-36 right-4 sm:bottom-38 sm:right-6 xl:bottom-24 xl:right-6 block'
+                  ? 'hidden xl:block xl:bottom-5 xl:right-5'
+                  : 'bottom-20 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
               }`}
           >
             <div className={styles.popupWrapper}>
               {/* Stationary Top-Left Specular Glass Dismiss Button (zero hover scale/shift) */}
               <button
                 type="button"
-                onClick={onDismissPopup}
-                title="Dismiss guide"
-                aria-label="Dismiss next step guide"
+                onClick={() => onDismissPopup(activeItem)}
+                title="Move to Notifications"
+                aria-label="Dismiss suggestion to Notifications"
                 data-testid="next-step-dismiss"
-                className={`${styles.cornerDismiss} ${styles.pillGlass} absolute -top-2 -left-2 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer text-slate-700 hover:text-slate-900 dark:text-zinc-200 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884]`}
+                className={`${styles.cornerDismiss} ${styles.pillGlass} absolute -top-2 -left-2 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer text-slate-700 hover:text-slate-900 dark:text-amber-100/90 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884]`}
               >
                 <X className="w-3 h-3" strokeWidth={2.5} />
               </button>

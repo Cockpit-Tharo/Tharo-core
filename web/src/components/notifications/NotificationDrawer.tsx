@@ -93,7 +93,17 @@ interface ChannelVisuals {
  * Layer 3 left anchor: solid, vibrant 36x36px app squircle (never translucent)
  * so the eye anchors immediately against Liquid Glass surfaces.
  */
-function getChannelVisuals(type: AppNotification['type']): ChannelVisuals {
+function getChannelVisuals(
+  type: AppNotification['type'],
+  sourceApp?: string
+): ChannelVisuals {
+  if (type === 'system' && sourceApp === 'suggestions') {
+    return {
+      displayName: 'Suggestions',
+      solidSquircleClass: 'bg-amber-500 text-white shadow-[0_2px_6px_rgba(245,158,11,0.28)]',
+      Icon: Sparkles,
+    };
+  }
   switch (type) {
     case 'message':
       return {
@@ -234,6 +244,12 @@ export function NotificationDrawer({
   const scrollRafRef = useRef<number | null>(null);
   const clearConfirmRef = useRef<HTMLDivElement>(null);
 
+  const handleCloseDrawer = useCallback(() => {
+    setIsConfirmingClear(false);
+    setActiveFilter('all');
+    onClose();
+  }, [onClose]);
+
   const isVisibleConfirm = isConfirmingClear && notifications.length > 0 && isOpen;
 
   // Refresh clock asynchronously on open and every 60s while drawer stays visible
@@ -285,7 +301,7 @@ export function NotificationDrawer({
         if (isVisibleConfirm) {
           setIsConfirmingClear(false);
         } else {
-          onClose();
+          handleCloseDrawer();
         }
       }
     };
@@ -295,8 +311,7 @@ export function NotificationDrawer({
       if (!target) return;
       if (panelRef.current?.contains(target)) return;
       if (target.closest('button[aria-label="Notifications"]')) return;
-      setIsConfirmingClear(false);
-      onClose();
+      handleCloseDrawer();
     };
 
     document.addEventListener('keydown', handleKeyDown);
@@ -307,7 +322,7 @@ export function NotificationDrawer({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('touchstart', handlePointerDown);
     };
-  }, [isOpen, isVisibleConfirm, onClose]);
+  }, [isOpen, isVisibleConfirm, handleCloseDrawer]);
 
   const sections = useMemo(
     () => buildNotificationSections(notifications, activeFilter, now),
@@ -400,15 +415,20 @@ export function NotificationDrawer({
     (notif: AppNotification) => {
       if (!notif.read) onMarkAsRead(notif.id);
       onNotificationClick?.(notif);
+      if (notif.actionTab) {
+        handleCloseDrawer();
+      }
     },
-    [onMarkAsRead, onNotificationClick]
+    [onMarkAsRead, onNotificationClick, handleCloseDrawer]
   );
 
   const handleOpenChat = useCallback(
     (event: React.MouseEvent, notif: AppNotification) => {
       event.stopPropagation();
       if (!notif.read) onMarkAsRead(notif.id);
-      if (onNotificationClick && (notif.type === 'message' || notif.type === 'sla_breach')) {
+      if (notif.actionTab) {
+        onNotificationClick?.(notif);
+      } else if (onNotificationClick && (notif.type === 'message' || notif.type === 'sla_breach')) {
         onNotificationClick(notif);
       } else {
         const customerKey = notif.customerId || notif.phone;
@@ -418,9 +438,9 @@ export function NotificationDrawer({
           onNotificationClick?.(notif);
         }
       }
-      onClose();
+      handleCloseDrawer();
     },
-    [onMarkAsRead, onSelectCustomer, onNotificationClick, onClose]
+    [onMarkAsRead, onSelectCustomer, onNotificationClick, handleCloseDrawer]
   );
 
   const handlePushButtonClick = () => {
@@ -546,10 +566,7 @@ export function NotificationDrawer({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsConfirmingClear(false);
-                        onClose();
-                      }}
+                      onClick={handleCloseDrawer}
                       data-testid="drawer-close-btn"
                       aria-expanded={true}
                       aria-label="Close Notification Center"
@@ -934,11 +951,12 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
   stackUnreadCount,
   hasUrgentInStack = false,
 }: SingleNotificationCardProps) {
-  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type);
+  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp);
   const isUnread = isStackSummary ? stackUnreadCount > 0 : !notif.read;
   const isUrgent = notif.priority === 'urgent' || (isStackSummary && hasUrgentInStack);
   const formattedTime = formatNotificationTimestamp(notif.timestamp, now, sectionKey);
-  const canOpenChat = !isStackSummary && Boolean(notif.phone || notif.customerId);
+  const canOpenChat =
+    !isStackSummary && Boolean(notif.phone || notif.customerId || notif.actionTab);
   const { primaryTitle, secondaryContext, previewBody } = formatCardLines(notif, displayName);
   const actionLabel = notif.type === 'message' || notif.type === 'call' ? 'Reply' : 'Open';
 
