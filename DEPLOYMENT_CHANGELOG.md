@@ -2145,6 +2145,26 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 82. Next.js 16.4.6 Production Security Upgrade & Zero-Vulnerability Workspace Hardening
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Upgraded Next.js to 16.4.6 & eslint-config-next to 16.4.6**:
+    * Resolved security advisory GHSA-mfr8-8qww-v76h (information disclosure across root params when a `'use cache'` function is called through `unstable_cache()`).
+  * **Zero-Vulnerability Security Audit**:
+    * Resolved all remaining transitive devDependency advisories via `npm audit fix`.
+    * Clean `npm audit` report: **found 0 vulnerabilities** across the entire `web` workspace.
+  * **Full Production Build Verification**:
+    * Successfully compiled with Next.js 16.4.6 (Turbopack) in 7.8s with 0 TypeScript errors.
+    * Generated and optimized all static and dynamic production routes (`/`, `/_not-found`, `/book`, `/book/[slug]`, `/p/[...slug]`, `/api/widgets/telemetry`).
+* **Why it was added**:
+  * Launched directly in the web workspace per user request to remediate Next.js security advisories before production staging.
+* **Decision Rationale**:
+  * Upgrading to Next.js 16.4.6 patch release resolves the CVE without breaking changes, maintaining full compatibility with React 19, Turbopack, and Tailwind v4.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
