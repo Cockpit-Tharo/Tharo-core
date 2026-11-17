@@ -2492,6 +2492,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 98. Collapsed Features Menu Hover Tooltip Pills Across All OS Verticals
+* **Author / Contributor**: Neev Vora (neevbv) & Antigravity
+* **Target Environment**: Local Workspace Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **macOS 26 Tahoe Floating Text Pill Tooltips on Collapsed Features Drawer (`FloatingNavRail.tsx`, `TahoeShell.module.css`)**:
+    * Implemented breakout floating text pill tooltips for the desktop collapsed features menu bar (`w-[56px]`) across all OS platforms (Clinic OS / Dental, Salon OS, Developer OS, Broker OS, Real Estate).
+    * Fixed the horizontal clipping bug caused by the scroll container's `overflow-y: auto` by implementing an unclipped breakout tooltip (`position: absolute; left: calc(100% + 6px); z-index: 80; pointer-events: none;`) directly inside the features drawer container, tightly snug to the menu bar right border with minimal 6px distance, centered vertically on the hovered icon.
+    * Attached hover and focus listeners to all feature items (`onMouseEnter`, `onMouseLeave`, `onFocus`, `onBlur`) displaying clean feature titles only (e.g. `Dashboard`, `Appointments`, `Patients`, `Odontogram`, `Invoices`).
+    * Configured the top header toggle icon to display `"Toggle Sidebar"` on hover when collapsed.
+    * Ensured tooltips are strictly dismissed when the sidebar is expanded (`isExpanded === true`), when toggling, and during vertical scrolling.
+    * Added `.floatingTooltipPillLight` and `.floatingTooltipPillDark` styles in `TahoeShell.module.css` with directional bevels, dual-elevation drop shadows, and `tooltipFadeIn 120ms ease-out` entrance animation.
+  * **Verification**:
+    * Full workspace TypeScript check (`tsc --noEmit`) passed with 0 errors across `kernel-os` and `web`.
+    * `npm run build` compiled cleanly in Next.js Turbopack across all routes.
+* **Why it was added**:
+  * User requested that hovering on collapsed feature menu icons display the exact same floating text pill tooltip as seen when hovering on Settings, Profile, and Edit Widgets on the stationary utility rail, while remaining completely hidden when the sidebar is expanded.
+* **Decision Rationale**:
+  * A fixed breakout positioning architecture prevents the browser from clipping tooltips horizontally within scrollable navigation containers while maintaining 60fps performance and zero DOM clutter.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
