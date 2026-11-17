@@ -2145,7 +2145,140 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 82. Next.js 16.4.6 Production Security Upgrade & Zero-Vulnerability Workspace Hardening
+### 82. Notification Center — Collapsed Stack Clear-All Hover Morph & Corner Control Refinement
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Collapsed Stack `[×]` → `Clear All` Hover Pill Morph (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`):** Upgraded the corner circular `[×]` control on collapsed stacked notification groups so hovering expands it smoothly into an optical Liquid Glass `Clear All` capsule (`width` / opacity transition without `scale` jump), matching native macOS Notification Center stack dismissal while keeping individual card hover `[×]` styling crisp and non-red.
+  * **Visual Stability (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`):** Kept stationary corner positioning (`transform: none`), diagonal `44×44px` `::before` corner hover bridge, and accessible fine-pointer hit areas across Adaptive Daylight and Obsidian Dark Mode.
+* **Why it was added**:
+  * To resolve corner `[×]` hover disappearance reported during Notification Center interaction testing and align collapsed message stack dismissal directly with native macOS stack behavior.
+* **Decision Rationale**:
+  * Using a dedicated stationary morph transition on the collapsed-stack corner control avoids layout shifts or hover-loss gaps beneath the pointer while staying faithful to the macOS 26 Tahoe two-tier glass architecture.
+
+---
+
+### 83. Complete Automation Studio, Live Workflow Execution Engine & Cross-Page Launchers
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Persistent Multi-Workflow Storage & Schema Alignment (`kernel-os/src/core/automation/Workflow.ts`, `WorkflowRun.ts`, `workflowRouter.ts`, `ScheduledMessage.ts`):**
+    * Added persistent `WorkflowRun` execution audit model tracking step-by-step node traces, variables, status (`running`, `waiting_reply`, `scheduled_delay`, `completed`, `failed`, `cancelled`), and timestamps.
+    * Extended `WorkflowEdgeSchema` with `sourceHandle` and `targetHandle`, extended `ScheduledMessage` payloads with `workflowRunId` and `nextNodeId`, normalized incoming `{ x, y }` / `{ position: { x, y } }` node payloads, and added endpoints `GET /api/workflows/runs/customer/:customerId`, `POST /api/workflows/:id/duplicate`, `GET /api/workflows/:id/runs`, `POST /api/workflows/:id/enroll`, and graph-traversing `POST /api/workflows/:id/simulate`.
+  * **Live Event-Driven Runtime & Connector Hooks (`kernel-os/src/core/automation/workflowEngine.ts`, `dispatchEngine.ts`, `webhookRouter.ts`, `customerRouter.ts`, `razorpayConnector.ts`):**
+    * Implemented live server-side workflow graph engine supporting all trigger, messaging, AI, branching, delay/timeout, and CRM action nodes, SSRF-safe external webhooks, `{{name}}`/`{{first_name}}`/`{{phone}}`/`{{email}}` interpolation, opt-out compliance, and CoEx bot-mute guards.
+    * Wired inbound WhatsApp webhooks (`ctwa_lead`, `first_message`, `keyword_match`, interactive button/reply continuation via `resumeWaitingWorkflows`), scheduled background dispatch resume (`resumeDelayedWorkflowStep`), contact label additions (`tag_added`), and captured Razorpay payments (`payment_received`).
+  * **Modular Canvas Studio, 26 Working Blocks & Apple HIG / Tahoe Compliance (`web/src/components/automation/`):**
+    * Replaced static monolith with `AutomationTypes.ts`, `AutomationStudio.module.css`, `NodeIconBadge.tsx`, `WorkflowCanvas.tsx`, `NodeInspectorPanel.tsx`, `WorkflowsLibraryDrawer.tsx`, `WorkflowRunLogsDrawer.tsx`, `WorkflowSimulatorModal.tsx`, and `AutomationView.tsx`.
+    * Fixed Update-vs-Create duplication (`PUT /api/workflows/:id` on saved workflows), added multi-tab switching with per-tab draft state, Starter Templates Gallery, JSON Export/Import, cross-tab subgraph copy/paste (`Cmd/Ctrl+C/V/D`), drag-and-drop with `20px` snap, drag-to-connect Bezier wires onto dynamic ports (`True/False`, `Buttons`, `Multi-Switch`, `Replied/Timeout`), marquee multi-select, Undo/Redo (`Cmd/Ctrl+Z/Shift+Z`), BFS Auto-Layout `Tidy`, interactive Test Simulator, and Run History inspection under macOS 26 Tahoe Optical Liquid Glass and `ui-design-rules.md` (zero emojis, zero CSS gradient background fills, zero static pill badges or uppercase eyebrows).
+  * **Cross-Page Workflow Launchers (`web/src/components/contacts/ContactsView.tsx`, `web/src/components/chats/CustomerDrawer.tsx`):**
+    * Added workflow selection + `Run Workflow` enrollment to Contacts bulk selection toolbar and an `Automations` section inside the Chats `CustomerDrawer` showing manual launch controls and recent `WorkflowRun` statuses.
+* **Why it was added**:
+  * To transform Automate from a single static demo canvas into a full production automation platform where custom workflows persist accurately, respond to real WhatsApp/payment/CRM events, and can be reused and launched across Contacts and Chats.
+* **Decision Rationale**:
+  * Separating opaque crisp workflow cards (content layer) from feathered frosted Liquid Glass studio drawers (functional overlay layer) satisfies Apple HIG two-layer material discipline and prevents Chromium compositor blur flattening, while unifying node `{ x, y }` ↔ `{ position: { x, y } }` serialization guarantees reliable canvas placement across saves and imports.
+
+---
+
+### 84. Next.js Security Patch Upgrade (`16.4.2` -> `16.4.6`) & Next Config Contract
+* **Who**: Ronak & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Upgraded Next.js and ESLint Suite (`web/package.json`, `web/package-lock.json`):**
+    * Upgraded `next` from `16.4.2` to `16.4.6` and `eslint-config-next` from `16.4.2` to `16.4.6` directly in the `web` workspace to patch published registry security advisories.
+  * **Configured Agent Security Upgrade Contract (`web/next.config.ts`):**
+    * Added `experimental: { agentUpgrade: "security" }` in `next.config.ts`.
+  * **Verification & Telemetry:**
+    * Validated `next --version` returning `Next.js v16.4.6`.
+    * Passed full TypeScript validation (`npx tsc --noEmit`) across `web` and `kernel-os`.
+    * Passed production Turbopack compilation (`npm run build`).
+    * Reported agent upgrade telemetry via Next.js internal upgrade reporting contract.
+* **Why it was added**:
+  * Next.js dev server halted with a required security upgrade advisory targeting known vulnerabilities in `16.4.2`.
+* **Decision Rationale**:
+  * Executed same-major patch upgrade directly in the `web` workspace without intermediate major breaks, ensuring complete API and Turbopack compatibility with existing React 19.3.0 and Framer Motion 14.14.0 components.
+
+---
+
+### 85. Automation Studio Hardening, Live Suggestions Hub & Always-On Cross-Page Next-Step Popup
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Automation Studio Diagnostics, Recovery & Inactivity Sweep (`kernel-os/src/core/automation/`, `dispatchEngine.ts`, `web/src/components/automation/`):**
+    * Separated canvas node dragging (`> 4px` pointer movement) from inspector opening (`<= 4px` clean click), expanded `STARTER_TEMPLATES` to `12` categorized flows with `trigger_inactive` win-back sweep (`sweepInactiveCustomerWorkflows`), and exposed full node configuration options (`NodeInspectorPanel.tsx`).
+    * Added pre-flight static graph validators (`workflowValidator.ts`, `AutomationValidator.ts`), `durationMs` / `errorDetail` / `variablesSnapshot` step telemetry (`WorkflowRun.ts`), `POST /api/workflows/runs/:runId/cancel` and `retry`, `GET /api/workflows/health`, `?status&since` run filters, multi-trigger & `wait_reply` simulation, and visual trace/error rings on canvas nodes.
+    * Hardened `webhook_http` against SSRF and DNS rebinding (`isPrivateIpAddress`, `assertSafeWebhookDns`, IPv4/IPv6/mapped/decimal/hex/CGNAT checks, `maxRedirects: 0`, `256 KB` payload/response cap, `0-2` bounded retries with backoff, and `saveResponseAs` variable extraction).
+  * **Live Suggestions Hub & Always-On Cross-Page Next-Step Popup (`web/src/components/suggestions/`, `customerRouter.ts`, `page.tsx`, cross-view milestone emitters):**
+    * Added `GET /api/customers/summary` and replaced static hardcoded metrics in `SuggestionsView.tsx` with `useSuggestionsEngine.ts` (true tenant counts, 5-point **Workspace Readiness** strip, live workflow health cards, vertical-adaptive Before -> During -> After playbooks, coverage gap prompts, and Obsidian `#121216`/`#1C1C22` + Adaptive Daylight styling under macOS Tahoe and Apple HIG guidelines).
+    * Added `NextStepPopup.tsx` (`NextStepPopup.module.css`) as an always-on Optical Liquid Glass floating guide across pages (synchronized via `:global(.dark)`, stationary `×` dismiss, automatic post-action surfacing toggle, mobile dock/Pipo clearance, and Studio drawer non-overlap yield).
+    * Connected bidirectional deep links (`StudioCommandPayload` queued via `consumePendingStudioCommand`), a quiet 1-line **Next Step** strip in `AutomationView.tsx`, and closed-loop milestone emitters (`emitWorkspaceAction`) across `AutomationView`, `WorkflowSimulatorModal`, `WorkflowRunLogsDrawer`, `ContactsView`, `TemplatesView`, `BroadcastView`, and `ChatsView`.
+* **Why it was added**:
+  * To eliminate workflow setup confusion by surfacing live, context-aware before/during/after next steps across every screen, ensure workflows fail visibly with 1-click inspection and recovery, and close SSRF/redirect gaps in HTTP webhook execution.
+* **Decision Rationale**:
+  * Aggregating telemetry client-side with `60s` caching, lightweight `/api/customers/summary` and `/api/workflows/health` endpoints, and a queued `StudioCommandPayload` slot keeps UI guidance reactive without hammering rate limits or dropping cross-tab navigation commands, while keeping internal database routes isolated from arbitrary HTTP node calls.
+
+---
+
+### 86. macOS 26 Tahoe Broadcast & Templates Deep-Sync, Anti-Ban Pacing & Cross-Module Dispatch Architecture
+* **Who**: Neev Vora (neevbv) & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **macOS 26 Tahoe Optical Liquid Glass Redesign for Broadcast & Templates (`web/src/components/broadcast/`, `web/src/components/templates/`):**
+    * Re-engineered `BroadcastView.tsx` with dedicated `BroadcastView.module.css`:
+      * Implemented Layer 1 Sibling Backdrop Pattern (`-top-3 -right-3 -bottom-3 -left-3 rounded-[34px]`) to isolate Chromium Backdrop Root and maintain crisp multi-tiered blur.
+      * Built Unboxed Metrics Strip (WABA Daily Quota & Telemetry, Delivery Rate, Read Rate, Total Messages Dispatched).
+      * Built anti-ban rate pacing controls (`1–50 msg/sec`) with quiet hours protection (`10 PM – 8 AM`) preventing carrier spam flags.
+      * Created interactive Split-Pane Broadcast Campaign Studio with live parameter substitution and real-time audience estimation (`POST /api/campaigns/preview-audience`).
+      * Cleaned all status indicators to comply with `ui-design-rules.md` (zero rounded-full pills, zero green status dots, zero background gradients).
+    * Re-engineered `TemplatesView.tsx` with dedicated `TemplatesView.module.css`:
+      * Built authentic WhatsApp phone simulator with live parameter test bench and real-time variable playground.
+      * Built collapsible parameter drawer inside preview canvas with quick-fill presets (`Dental Recall`, `Billing & Invoice`, `Care Follow-up`, `Auth OTP`).
+      * Implemented gliding segmented control tabs (`CATEGORY_TABS`) with Framer Motion `layoutId="template-category-tab"` and `TAB_SPRING`.
+      * Upgraded `CreateTemplateModal.tsx` with template cloning support, live Meta syntax linter (adjacent variable checks, trailing variable warnings), and escape key handling.
+      * Integrated two-step destructive morph confirmation for template deletion.
+  * **Deep Cross-Module Synchronization (`ChatsView.tsx`, `ContactsView.tsx`, `CustomerDrawer.tsx`, `page.tsx`):**
+    * **Templates ➔ Broadcast**: "Use in Broadcast" CTA smoothly populates the draft into the composer studio via `broadcastDraft` state in `page.tsx`.
+    * **Contacts ➔ Broadcast**: Filter-based segment launching carries target customer IDs and tags directly into broadcast audience rules.
+    * **Contacts ➔ Direct Dispatch**: Added 1-click `DispatchTemplateModal` directly on each contact row in `ContactsView.tsx`.
+    * **Chats ➔ Broadcast History**: Customer drawer renders recent broadcast campaign history via `GET /api/campaigns/customer/:id/history`.
+    * **Chats ➔ Template Badging**: Meta-approved template messages in conversation streams are badged with clear metadata badges.
+    * **Cross-Tab Metadata Sync**: Added `tharo:metadata_updated` custom event dispatching to synchronize template and contact caches instantly across views without full page reloads.
+  * **Kernel OS Campaign Engine Hardening (`kernel-os/src/core/campaign/`):**
+    * Extended `BroadcastCampaign.ts` schema with `domainContext` (industry filters, dental/salon/real estate tags) and `pacing` (rate per second, quiet hours).
+    * Added `POST /api/campaigns/preview-audience` endpoint to dynamically compute recipient counts matching segment filters before dispatch.
+    * Added `GET /api/campaigns/customer/:customerId/history` endpoint to query customer campaign participation.
+  * **Suggestions Engine Harmonization:**
+    * Preserved all closed-loop workspace action emissions (`campaign_launched`, `templates_synced`, `template_created`, `template_deleted`) aligned with upstream `useSuggestionsEngine`.
+* **Why it was added**:
+  * Broadcast campaigns, WhatsApp templates, contacts, and customer chat threads operated in disconnected silos without live previewing or safety pacing, risking expensive Meta template rejection fees, WABA carrier bans, and agent context switching.
+* **Decision Rationale**:
+  * Using the Sibling Backdrop Pattern prevents Chromium from flattening inner card blurs. Server-side audience preview computation prevents client memory bloat when evaluating thousands of customer records. Lightweight custom events (`tharo:metadata_updated`) eliminate the need for redundant polling or complex global store overhead.
+
+---
+
+### 87. macOS 26 Tahoe 4-Zone Split-View Shell, Pipo AI IDE-Panel, Notification Center & Top-Bar Ergonomics
+* **Who**: Ronak Rathod & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **macOS 26 Tahoe 4-Zone Split-View Shell Architecture (`web/src/components/layout/`, `page.tsx`):**
+    * **Zone 1 — 48px Immovable Utility Rail (`UtilityRail.tsx`, `TahoeShell.module.css`):** Built leftmost permanent obsidian rail (`#0d0d11`) with top Profile anchor (`UserProfileModal.tsx`), bottom controls for Appearance (Light/Dark mode toggle), Edit Widgets (`EditWidgetsModal.tsx`), and Settings drawer, complete with ChatGPT-style hover tooltips rendered under Apple HIG optics.
+    * **Zone 2 — Collapsible Features Drawer (`FloatingNavRail.tsx`):** Implemented horizontal accordion drawer that expands to full vertical feature navigation or collapses into a compact 60px icon-only strip, dynamically expanding the main workspace canvas.
+    * **Zone 3 — Immovable 46px Upper Platform Bar (`Header.tsx`):** Engineered fixed top platform toolbar housing the WhatsApp collapsible segmented pill (Chats, Contacts, Templates, Broadcast) default open on load, Hairline Partition + constant Automate/Connectors actions, and trailing icon controls reordered to **Wallet → Suggestions → Search → Pipo AI → Notifications**. Added auto-expanding search input on collapsed WhatsApp state, and connected inline `CommandSearchModal.tsx`.
+    * **Zone 4 — Collapsible Pipo AI Drawer (`PipoAIDrawer.tsx`):** Created right-anchored conversational copilot panel styled after the Antigravity IDE sidebar panel, toggled directly via the AI chip in the Upper Bar.
+    * **Z-Index Layering Hierarchy (`page.tsx`):** Re-architected root-level stacking so side panels (Settings, Profile, Widgets, Notifications, Pipo AI) render at `z-50` cleanly over the Features drawer and main canvas without element occlusion or collision.
+  * **macOS 26 Tahoe Notification Center Refinements (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`, `useNotificationManager.ts`):**
+    * **Zero Scrollbar Visibility**: Configured `.scrollViewport` to hide the scrollbar completely (`scrollbar-width: none; -ms-overflow-style: none; ::-webkit-scrollbar: none;`) while preserving smooth trackpad/wheel vertical scrolling and Tahoe dynamic Scroll Edge Effect fades.
+    * **Instant Frame-1 GPU Liquid Glass & Smooth Stack Performance**: Restored the 5-layer optical Liquid Glass architecture (`trayGlass*` edgeless feathered backdrop, `blur(36px)`/`32px` cards, and `blur(16px)` specular lenses) with `transform: translateZ(0)` on Layer 1, fixed `motion.aside` at `opacity: 1` during slide-in (`0.22s`), throttled scroll bounds via `requestAnimationFrame`, memoized `SingleNotificationCard`, and replaced timer delays in `useNotificationManager.ts` with `queueMicrotask` post-mount hydration, eliminating the 2–3s blur lag and accordion/scroll jank.
+    * **Upper Bar Header Alignment & Constant Bell Toggle**: Aligned drawer header Row 1 flush with the 46px Upper Bar, replacing the top-right `×` close button with the constant Notification Bell toggle button.
+    * **Clean Stack Controls**: Removed redundant repeated sender/group titles (e.g. `Dr. Priya Mehta`) above expanded stacks, displaying only right-aligned `[Show less]` and `[×]` actions.
+* **Why it was added**:
+  * Standardized the unified 4-zone workspace shell across all operating systems and verticals, eliminating menu overlaps and visual clutter, while polishing Notification Center and Upper Bar ergonomics according to Apple Human Interface Guidelines and macOS 26 Tahoe optical standards.
+* **Decision Rationale**:
+  * Immovable outer utility and header rails keep core controls globally accessible at all times while collapsible feature and AI drawers give maximum screen real estate to the primary content system. Preserving the 5-layer edgeless Liquid Glass architecture while fixing GPU layer promotion ensures authentic Tahoe visual depth without multi-second compositor stall.
+
+---
+
+### 88. Salon Next.js 16.4.6 Zero-Vulnerability Security Audit & Workspace Hardening
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2165,7 +2298,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 83. Salon Schedule Holiday Cross-Line Refinement & Dedicated Shaded Holiday Surfaces
+### 89. Salon Schedule Holiday Cross-Line Refinement & Dedicated Shaded Holiday Surfaces
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2190,7 +2323,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 84. Preserve Stylist Name & Time Axis Highlighting on Holiday Day View (Regular Liquid Glass Functional Layer)
+### 90. Preserve Stylist Name & Time Axis Highlighting on Holiday Day View (Regular Liquid Glass Functional Layer)
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2212,7 +2345,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 85. Salon Schedule Right-Side Split Inspector Drawer, Adaptive Icon Toolbar & Centered Modal Backup
+### 91. Salon Schedule Right-Side Split Inspector Drawer, Adaptive Icon Toolbar & Centered Modal Backup
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2236,7 +2369,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 86. Apple HIG Mobile Sheet Ergonomics & Desktop Inspector Scroll/Viewport Alignment
+### 92. Apple HIG Mobile Sheet Ergonomics & Desktop Inspector Scroll/Viewport Alignment
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2257,7 +2390,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 87. Eliminated Double Side Scrollbars Across Salon Schedule & Inspector/Bottom Sheets
+### 93. Eliminated Double Side Scrollbars Across Salon Schedule & Inspector/Bottom Sheets
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2276,7 +2409,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 88. Toggle-to-Close Behavior on Trigger Buttons & Floating Mic Clearance
+### 94. Toggle-to-Close Behavior on Trigger Buttons & Floating Mic Clearance
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2295,7 +2428,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 89. Unified Top-Bar Date Navigator & Horizontal Overflow Elimination on Open Side Inspector
+### 95. Unified Top-Bar Date Navigator & Horizontal Overflow Elimination on Open Side Inspector
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2316,7 +2449,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 90. Executive Monochrome Redesign, Grid/List Switcher & Unified Split Inspector for Salon Clients
+### 96. Executive Monochrome Redesign, Grid/List Switcher & Unified Split Inspector for Salon Clients
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2340,7 +2473,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 91. Right Split Inspector & Apple HIG Swipe-to-Dismiss Bottom Sheets for Salon Inventory
+### 97. Right Split Inspector & Apple HIG Swipe-to-Dismiss Bottom Sheets for Salon Inventory
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026

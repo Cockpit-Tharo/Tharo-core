@@ -117,8 +117,10 @@ export function useNotificationManager() {
 
     originalTitleRef.current = document.title;
 
-    // Hydrate client preferences & initial notifications after SSR mount
-    const initTimer = window.setTimeout(() => {
+    // Hydrate client preferences & initial notifications immediately post-mount
+    let isCancelled = false;
+    queueMicrotask(() => {
+      if (isCancelled) return;
       const storedSound = localStorage.getItem('tharo_notification_sound');
       if (storedSound !== null) {
         setIsSoundEnabled(storedSound === 'true');
@@ -134,7 +136,7 @@ export function useNotificationManager() {
       }
 
       setNotifications(DEFAULT_NOTIFICATIONS);
-    }, 0);
+    });
 
     // Register Service Worker for background Web Push
     if ('serviceWorker' in navigator) {
@@ -148,7 +150,9 @@ export function useNotificationManager() {
         });
     }
 
-    return () => window.clearTimeout(initTimer);
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   // Update browser document title with unread badge count

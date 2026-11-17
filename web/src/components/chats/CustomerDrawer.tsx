@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
@@ -23,7 +23,9 @@ import {
   DollarSign,
   Activity,
   Building,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Play,
+  Megaphone
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 
@@ -46,6 +48,62 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [quickPaymentNotice, setQuickPaymentNotice] = useState<string | null>(null);
   const [isQuickActionLoading, setIsQuickActionLoading] = useState(false);
+  const [availableWorkflows, setAvailableWorkflows] = useState<Array<{ _id: string; name: string; enabled: boolean }>>([]);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState('');
+  const [customerRuns, setCustomerRuns] = useState<Array<{ _id: string; workflowName: string; status: string; startedAt: string }>>([]);
+  const [campaignHistory, setCampaignHistory] = useState<Array<{ id: string; campaignName: string; templateName: string; status: string; executedAt: string }>>([]);
+  const [isEnrollingWorkflow, setIsEnrollingWorkflow] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiClient('/api/workflows')
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res.workflows) ? res.workflows : [];
+        setAvailableWorkflows(list);
+        if (list.length > 0) setSelectedWorkflowId(list[0]._id);
+      })
+      .catch(() => {});
+
+    apiClient(`/api/workflows/runs/customer/${customer._id}`)
+      .then((res) => {
+        if (!active) return;
+        setCustomerRuns(Array.isArray(res.runs) ? res.runs : []);
+      })
+      .catch(() => {});
+
+    apiClient(`/api/campaigns/customer/${customer._id}/history`)
+      .then((res) => {
+        if (!active) return;
+        setCampaignHistory(Array.isArray(res.history) ? res.history : []);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [customer._id]);
+
+  const handleRunWorkflowForCustomer = async () => {
+    if (!selectedWorkflowId) return;
+    setIsEnrollingWorkflow(true);
+    setQuickPaymentNotice(null);
+    try {
+      const res = await apiClient(`/api/workflows/${selectedWorkflowId}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify({ customerIds: [customer._id] })
+      });
+      setQuickPaymentNotice(res.message || 'Workflow launched for contact');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+      const runsRes = await apiClient(`/api/workflows/runs/customer/${customer._id}`);
+      setCustomerRuns(Array.isArray(runsRes.runs) ? runsRes.runs : []);
+    } catch (err: unknown) {
+      setQuickPaymentNotice(err instanceof Error ? err.message : 'Could not launch workflow');
+      setTimeout(() => setQuickPaymentNotice(null), 4000);
+    } finally {
+      setIsEnrollingWorkflow(false);
+    }
+  };
 
   const handleSendPaymentLink = async () => {
     setIsQuickActionLoading(true);
@@ -425,6 +483,98 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               Add
             </button>
           </form>
+        </div>
+
+        {/* Automations & Workflow Launcher */}
+        <div className="pt-2 border-t border-[#e9edef] dark:border-[#202c33] space-y-2">
+          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0]">
+            Automations
+          </label>
+          {availableWorkflows.length > 0 ? (
+            <div className="flex gap-1.5">
+              <select
+                value={selectedWorkflowId}
+                onChange={(e) => setSelectedWorkflowId(e.target.value)}
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg outline-none"
+                aria-label="Choose workflow to run"
+              >
+                {availableWorkflows.map((wf) => (
+                  <option key={wf._id} value={wf._id}>
+                    {wf.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={isEnrollingWorkflow || !selectedWorkflowId}
+                onClick={handleRunWorkflowForCustomer}
+                className="px-2.5 py-1.5 bg-[#008069] text-white text-xs rounded-lg hover:bg-[#00725c] transition font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Play className="w-3 h-3" />
+                <span>{isEnrollingWorkflow ? 'Running' : 'Run'}</span>
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-[#8696a0]">No saved workflows found</p>
+          )}
+
+          {customerRuns.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {customerRuns.slice(0, 4).map((run) => (
+                <div
+                  key={run._id}
+                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#f0f2f5] dark:border-[#202c33]"
+                >
+                  <span className="font-medium text-[#111b21] dark:text-[#e9edef] truncate">
+                    {run.workflowName}
+                  </span>
+                  <span className="text-[#54656f] dark:text-[#8696a0] shrink-0 capitalize">
+                    {run.status.replace('_', ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Recent Broadcast Campaigns History */}
+        <div className="bg-white dark:bg-[#111b21] p-3.5 rounded-xl border border-[#e9edef] dark:border-[#222d34] shadow-2xs space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">
+            <Megaphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+            <span>Recent Broadcast Campaigns</span>
+          </div>
+
+          {campaignHistory.length === 0 ? (
+            <p className="text-[11px] text-[#54656f] dark:text-[#8696a0]">
+              No broadcast campaigns dispatched to this contact yet.
+            </p>
+          ) : (
+            <div className="space-y-1.5 pt-1">
+              {campaignHistory.slice(0, 4).map((camp) => (
+                <div
+                  key={camp.id}
+                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#f0f2f5] dark:border-[#202c33]"
+                >
+                  <div className="truncate">
+                    <div className="font-medium text-[#111b21] dark:text-[#e9edef] truncate">
+                      {camp.campaignName}
+                    </div>
+                    <div className="text-[10px] text-[#54656f] dark:text-[#8696a0] truncate">
+                      Template: {camp.templateName}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="capitalize px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      {camp.status}
+                    </span>
+                    <div className="text-[9px] text-[#54656f] dark:text-[#8696a0] mt-0.5">
+                      {camp.executedAt ? new Date(camp.executedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : ''}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Opt-out Compliance */}

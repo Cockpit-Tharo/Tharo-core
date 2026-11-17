@@ -20,6 +20,8 @@ export interface IScheduledMessage extends Document {
     customText?: string;
     mediaUrl?: string;
     interactive?: any;
+    workflowRunId?: string;
+    nextNodeId?: string;
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -64,7 +66,9 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     components: { type: [Schema.Types.Mixed], default: [] },
     customText: { type: String },
     mediaUrl: { type: String },
-    interactive: { type: Schema.Types.Mixed }
+    interactive: { type: Schema.Types.Mixed },
+    workflowRunId: { type: String },
+    nextNodeId: { type: String }
   },
 
   lockedAt: { type: Date },

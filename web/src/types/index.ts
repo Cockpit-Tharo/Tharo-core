@@ -81,13 +81,14 @@ export interface Message {
 
 export interface TemplateComponent {
   type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
-  format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+  format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
   text?: string;
   buttons?: {
-    type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
+    type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
     text: string;
     url?: string;
     phone_number?: string;
+    example?: string[];
   }[];
 }
 
@@ -102,6 +103,8 @@ export interface MetaTemplate {
   headerType?: string;
   hasButtons: boolean;
   components: TemplateComponent[];
+  qualityScore?: 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+  rejectionReason?: string;
   syncedAt?: string;
 }
 

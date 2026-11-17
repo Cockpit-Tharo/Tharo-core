@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Customer, Tenant } from '@/types';
+import { Customer, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
   Users,
@@ -19,15 +19,19 @@ import {
   Ban,
   CheckSquare,
   Square,
-  Trash2
+  Trash2,
+  Play,
+  Send
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   AddContactModal,
   ImportCsvModal,
   ManageLabelsModal,
   TenantTagSummary
 } from './ContactsModals';
+import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 
 export interface BroadcastTargetPayload {
   customerIds?: string[];
@@ -72,11 +76,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagInput, setBulkTagInput] = useState<string>('');
   const [isBulkWorking, setIsBulkWorking] = useState<boolean>(false);
+  const [availableWorkflows, setAvailableWorkflows] = useState<Array<{ _id: string; name: string; enabled: boolean }>>([]);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
 
   // Modals
   const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
   const [isImportOpen, setIsImportOpen] = useState<boolean>(false);
   const [isLabelsModalOpen, setIsLabelsModalOpen] = useState<boolean>(false);
+  const [selectedTemplateCustomer, setSelectedTemplateCustomer] = useState<Customer | null>(null);
+  const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -157,6 +165,33 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     fetchContacts();
   }, [fetchContacts]);
 
+  useEffect(() => {
+    if (!tenant) return;
+    apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
+      .then((res) => setApprovedTemplates(res.templates || []))
+      .catch(() => setApprovedTemplates([]));
+
+    const handleMetadataSync = () => {
+      fetchTags();
+      fetchContacts();
+    };
+    window.addEventListener('tharo:metadata_updated', handleMetadataSync);
+    return () => window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+  }, [tenant, fetchTags, fetchContacts]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    apiClient('/api/workflows')
+      .then((res) => {
+        const list = Array.isArray(res.workflows) ? res.workflows : [];
+        setAvailableWorkflows(list);
+        if (list.length > 0) {
+          setSelectedWorkflowId((prev) => prev || list[0]._id);
+        }
+      })
+      .catch(() => setAvailableWorkflows([]));
+  }, [tenant]);
+
   const resetFilters = () => {
     setSelectedTags([]);
     setTagMatch('any');
@@ -215,6 +250,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       });
       if (!explicitTag) setBulkTagInput('');
       showNotice(res.message || 'Labels updated');
+      if (action === 'add') {
+        emitWorkspaceAction('contacts_labeled', { count: selectedIds.length, tags: rawTags });
+      }
       await Promise.all([fetchContacts(), fetchTags()]);
     } catch (err: any) {
       showNotice(err.message || 'Bulk label operation failed');
@@ -251,6 +289,26 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       await Promise.all([fetchContacts(), fetchTags()]);
     } catch (err: any) {
       showNotice(err.message || 'Bulk action failed');
+    } finally {
+      setIsBulkWorking(false);
+    }
+  };
+
+  const runBulkEnrollWorkflow = async () => {
+    if (!tenant || selectedIds.length === 0 || !selectedWorkflowId) return;
+    setIsBulkWorking(true);
+    try {
+      const res = await apiClient(`/api/workflows/${selectedWorkflowId}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify({ customerIds: selectedIds })
+      });
+      showNotice(res.message || `Enrolled ${res.enrolledCount || selectedIds.length} contact(s) into workflow.`);
+      emitWorkspaceAction('contacts_enrolled_workflow', {
+        workflowId: selectedWorkflowId,
+        count: res.enrolledCount || selectedIds.length,
+      });
+    } catch (err: unknown) {
+      showNotice(err instanceof Error ? err.message : 'Could not launch workflow on selection');
     } finally {
       setIsBulkWorking(false);
     }
@@ -462,6 +520,32 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               <span>{optOutMode === 'opted_out' ? 'Re-subscribe' : 'Mark Opt-Out'}</span>
             </button>
 
+            {availableWorkflows.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedWorkflowId}
+                  onChange={(e) => setSelectedWorkflowId(e.target.value)}
+                  className="max-w-[160px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 outline-none"
+                  aria-label="Select workflow"
+                >
+                  {availableWorkflows.map((wf) => (
+                    <option key={wf._id} value={wf._id}>
+                      {wf.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={isBulkWorking || !selectedWorkflowId}
+                  onClick={runBulkEnrollWorkflow}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] hover:bg-[#006a56] text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Play className="w-3 h-3" />
+                  <span>Run Workflow</span>
+                </button>
+              </div>
+            )}
+
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
@@ -514,11 +598,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       setPage(1);
                       setSessionWindow(opt.id as 'all' | 'active' | 'expired');
                     }}
-                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${
-                      sessionWindow === opt.id
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
+                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${sessionWindow === opt.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                      }`}
                   >
                     {opt.label}
                   </button>
@@ -585,11 +668,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       setPage(1);
                       setInactiveDays(p.val);
                     }}
-                    className={`px-2.5 py-1 text-xs rounded-lg border transition cursor-pointer ${
-                      inactiveDays === p.val
-                        ? 'bg-[#008069] border-[#008069] text-white'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition cursor-pointer ${inactiveDays === p.val
+                      ? 'bg-[#008069] border-[#008069] text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
                   >
                     {p.label}
                   </button>
@@ -648,11 +730,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     return (
                       <label
                         key={tag.name}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${
-                          active
-                            ? 'bg-[#008069] text-white font-medium'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
+                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${active
+                          ? 'bg-[#008069] text-white font-medium'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <input
@@ -739,11 +820,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     return (
                       <tr
                         key={cust._id}
-                        className={`transition ${
-                          checked
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
-                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
-                        }`}
+                        className={`transition ${checked
+                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                          }`}
                       >
                         <td className="py-3 pl-5 pr-2">
                           <button
@@ -807,20 +887,31 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         <td className="py-3 px-3 text-slate-500 dark:text-slate-400 tabular-nums">
                           {cust.lastInteraction
                             ? new Date(cust.lastInteraction).toLocaleDateString('en-IN', {
-                                dateStyle: 'medium'
-                              })
+                              dateStyle: 'medium'
+                            })
                             : 'Never'}
                         </td>
 
                         <td className="py-3 pl-3 pr-5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onOpenChat(cust)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#008069] hover:text-[#008069] transition cursor-pointer"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Chat</span>
-                          </button>
+                          <div className="inline-flex items-center gap-1.5 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => onOpenChat(cust)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#008069] hover:text-[#008069] transition cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTemplateCustomer(cust)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#008069]/10 hover:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 text-xs font-medium transition cursor-pointer"
+                              title="Dispatch approved Meta template directly"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Template</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -869,6 +960,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           showNotice(msg);
           fetchContacts();
           fetchTags();
+          emitWorkspaceAction('contacts_imported');
         }}
       />
 
@@ -880,6 +972,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           showNotice(msg);
           fetchContacts();
           fetchTags();
+          emitWorkspaceAction('contacts_imported');
         }}
       />
 
@@ -894,6 +987,21 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         }}
         onNotice={showNotice}
       />
+
+      {selectedTemplateCustomer && (
+        <DispatchTemplateModal
+          tenant={tenant}
+          templates={approvedTemplates}
+          defaultTemplate={approvedTemplates[0] || null}
+          activeCustomer={selectedTemplateCustomer}
+          onClose={() => setSelectedTemplateCustomer(null)}
+          onSuccess={() => {
+            showNotice(`Template dispatched to ${selectedTemplateCustomer.name || selectedTemplateCustomer.phone}`);
+            fetchContacts();
+            window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
+          }}
+        />
+      )}
     </div>
   );
 };

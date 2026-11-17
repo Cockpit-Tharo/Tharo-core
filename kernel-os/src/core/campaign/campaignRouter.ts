@@ -1,8 +1,17 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireTenantAccess, requireActiveBilling } from '../auth/authMiddleware';
-import { createCampaign, getCampaignProgress, cancelCampaign, resolveAudience } from './broadcastService';
+import {
+  createCampaign,
+  getCampaignProgress,
+  cancelCampaign,
+  pauseCampaign,
+  resumeCampaign,
+  getCampaignAudit,
+  resolveAudience
+} from './broadcastService';
 import BroadcastCampaign from './BroadcastCampaign';
+import ScheduledMessage from '../queue/ScheduledMessage';
 
 const router = Router();
 
@@ -18,6 +27,15 @@ const CreateCampaignSchema = z.object({
   templateLanguage: z.string().default('en'),
   templateParams: z.array(z.string()).default([]),
   channelPhoneNumberId: z.string().optional(),
+  mediaHeaderUrl: z.string().optional(),
+  domainContext: z.object({
+    industry: z.string().optional(),
+    filters: z.record(z.any()).optional()
+  }).optional(),
+  pacing: z.object({
+    ratePerSecond: z.number().min(1).max(200).optional(),
+    quietHoursEnabled: z.boolean().optional()
+  }).optional(),
   segmentFilters: z.object({
     customerIds: z.array(z.string()).optional(),
     tags: z.array(z.string()).optional(),
@@ -163,6 +181,71 @@ router.post('/:id/cancel', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (re
     return res.status(200).json({ message: 'Campaign cancelled successfully.' });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── POST /api/campaigns/:id/pause ────────────────────────────────────────
+router.post('/:id/pause', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
+    await pauseCampaign(req.params.id, tenantId as string);
+    return res.status(200).json({ message: 'Campaign paused successfully.' });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── POST /api/campaigns/:id/resume ───────────────────────────────────────
+router.post('/:id/resume', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
+    await resumeCampaign(req.params.id, tenantId as string);
+    return res.status(200).json({ message: 'Campaign resumed successfully.' });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── GET /api/campaigns/:id/audit ─────────────────────────────────────────
+router.get('/:id/audit', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
+    const audit = await getCampaignAudit(req.params.id, tenantId as string);
+    return res.status(200).json(audit);
+  } catch (err: any) {
+    return res.status(404).json({ error: err.message });
+  }
+});
+
+// ── GET /api/campaigns/customer/:customerId/history ─────────────────────
+router.get('/customer/:customerId/history', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
+    const query: any = { customerId: req.params.customerId, jobType: 'broadcast' };
+    if (tenantId) query.tenantId = tenantId;
+
+    const messages = await ScheduledMessage.find(query)
+      .populate('campaignId', 'name templateName category status')
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+
+    const history = messages.map(m => {
+      const camp: any = m.campaignId;
+      return {
+        id: m._id,
+        campaignId: camp?._id,
+        campaignName: camp?.name || 'WhatsApp Broadcast',
+        templateName: camp?.templateName || m.payload?.templateName || 'Template',
+        status: m.status,
+        scheduledAt: m.scheduledAt,
+        executedAt: m.executedAt || m.createdAt
+      };
+    });
+
+    return res.status(200).json({ history });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
   }
 });
 

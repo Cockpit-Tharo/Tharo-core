@@ -1,0 +1,217 @@
+/* macOS 26 (Tahoe) Two-Layer Optical Liquid Glass Studio Chrome
+ * Strictly avoids CSS linear/radial gradient background fills per ui-design-rules.md.
+ * Gradient syntax is used exclusively inside scroll-edge mask-image alpha feathering.
+ */
+
+.studioShell {
+  --studio-canvas-bg: #f5f6f8;
+  --studio-grid-dot: rgba(15, 23, 42, 0.14);
+  --studio-node-bg: rgba(255, 255, 255, 0.98);
+  --studio-node-border: rgba(15, 23, 42, 0.11);
+  --studio-node-shadow: 0 4px 14px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --studio-node-selected-ring: 0 0 0 2px #008069, 0 10px 26px rgba(0, 128, 105, 0.18);
+
+  --glass-tray-bg: rgba(255, 255, 255, 0.78);
+  --glass-tray-border: rgba(15, 23, 42, 0.1);
+  --glass-tray-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    0 12px 36px rgba(15, 23, 42, 0.08);
+
+  --glass-control-bg: rgba(255, 255, 255, 0.72);
+  --glass-control-hover: rgba(255, 255, 255, 0.94);
+  --glass-control-border: rgba(255, 255, 255, 0.9);
+  --glass-control-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
+
+  --segmented-track-bg: rgba(15, 23, 42, 0.055);
+  --segmented-track-border: rgba(255, 255, 255, 0.75);
+  --segmented-active-bg: rgba(255, 255, 255, 0.96);
+  --segmented-active-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+
+  --edge-stroke: #94a3b8;
+  --edge-stroke-selected: #008069;
+}
+
+:global(.dark) .studioShell,
+.studioShellDark {
+  --studio-canvas-bg: #121216;
+  --studio-grid-dot: rgba(255, 255, 255, 0.14);
+  --studio-node-bg: #1c1c22;
+  --studio-node-border: rgba(255, 255, 255, 0.12);
+  --studio-node-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.42);
+  --studio-node-selected-ring: 0 0 0 2px #10b981, 0 12px 28px rgba(16, 185, 129, 0.24);
+
+  --glass-tray-bg: rgba(24, 24, 30, 0.78);
+  --glass-tray-border: rgba(255, 255, 255, 0.14);
+  --glass-tray-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
+    0 16px 44px rgba(0, 0, 0, 0.48);
+
+  --glass-control-bg: rgba(255, 255, 255, 0.1);
+  --glass-control-hover: rgba(255, 255, 255, 0.18);
+  --glass-control-border: rgba(255, 255, 255, 0.18);
+  --glass-control-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+
+  --segmented-track-bg: rgba(255, 255, 255, 0.08);
+  --segmented-track-border: rgba(255, 255, 255, 0.12);
+  --segmented-active-bg: rgba(255, 255, 255, 0.18);
+  --segmented-active-shadow: 0 1px 6px rgba(0, 0, 0, 0.36);
+
+  --edge-stroke: #64748b;
+  --edge-stroke-selected: #10b981;
+}
+
+.studioShell {
+  background-color: var(--studio-canvas-bg);
+}
+
+/* Layer 1 Floating Optical Liquid Glass Tray */
+.glassPanel {
+  background-color: var(--glass-tray-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid var(--glass-tray-border);
+  box-shadow: var(--glass-tray-shadow);
+}
+
+/* Layer 4 Interactive Specular Pill / Lens Controls */
+.glassControl {
+  position: relative;
+  background-color: var(--glass-control-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--glass-control-border);
+  box-shadow: var(--glass-control-shadow);
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 120ms ease;
+}
+
+.glassControl:hover:not(:disabled) {
+  background-color: var(--glass-control-hover);
+}
+
+/* Expand invisible hit area for compact circular/toolbar controls (Apple HIG Mobility) */
+.glassControl::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .glassControl::after {
+    inset: -8px;
+  }
+}
+
+.segmentedTrack {
+  background-color: var(--segmented-track-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--segmented-track-border);
+}
+
+.segmentedActivePill {
+  background-color: var(--segmented-active-bg);
+  box-shadow: var(--segmented-active-shadow);
+}
+
+/* Content-Layer Workflow Node Card (Opaque / Crisp Contrast, zero nested backdrop-filter) */
+.workflowNode {
+  background-color: var(--studio-node-bg);
+  border: 1px solid var(--studio-node-border);
+  box-shadow: var(--studio-node-shadow);
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.workflowNodeSelected {
+  box-shadow: var(--studio-node-selected-ring);
+}
+
+.workflowNodeSimActive {
+  box-shadow: 0 0 0 2px #0284c7, 0 12px 28px rgba(2, 132, 199, 0.28);
+}
+
+/* Subtle Overlay Scrollbar */
+.customScroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.customScroll:hover,
+.customScroll:focus-within {
+  scrollbar-color: rgba(100, 116, 139, 0.34) transparent;
+}
+
+.customScroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.customScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.customScroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+
+.customScroll:hover::-webkit-scrollbar-thumb,
+.customScroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.36);
+}
+
+/* Scroll Edge Mask Feathering */
+.scrollFeatherTop {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+}
+
+/* Mandatory Accessibility & Compositor Fallbacks */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glassPanel {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+  :global(.dark) .glassPanel,
+  .studioShellDark .glassPanel {
+    background-color: rgba(26, 26, 32, 0.96);
+  }
+  .glassControl {
+    background-color: rgba(255, 255, 255, 0.95);
+  }
+  :global(.dark) .glassControl,
+  .studioShellDark .glassControl {
+    background-color: rgba(42, 42, 48, 0.95);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glassPanel,
+  .glassControl,
+  .segmentedTrack {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glassPanel {
+    background-color: rgba(255, 255, 255, 0.98) !important;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.16), 0 10px 28px rgba(15, 23, 42, 0.12) !important;
+  }
+  :global(.dark) .glassPanel,
+  .studioShellDark .glassPanel {
+    background-color: rgba(24, 24, 29, 0.98) !important;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 12px 32px rgba(0, 0, 0, 0.5) !important;
+  }
+  .scrollFeatherTop {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glassControl,
+  .workflowNode {
+    transition-duration: 0.01ms !important;
+  }
+}

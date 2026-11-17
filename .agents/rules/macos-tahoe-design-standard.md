@@ -1,4 +1,4 @@
----
+)---
 trigger: always_on
 description: Mandatory macOS 26 (Tahoe / Golden Gate) Optical Liquid Glass design specification, exact CSS/motion parameters, and Apple HIG baseline for all future Apple-inspired Tharo UI components.
 ---

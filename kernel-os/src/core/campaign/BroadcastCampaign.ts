@@ -14,6 +14,17 @@ export interface IBroadcastCampaign extends Document {
   templateLanguage: string;
   templateParams: string[]; // Body variable values e.g. ['Dr. Sharma', 'Tuesday 10 AM']
   channelPhoneNumberId?: string; // Which number to send from (default: tenant default)
+  mediaHeaderUrl?: string; // Attached campaign image / PDF brochure / video
+
+  // Domain & Safety Context
+  domainContext?: {
+    industry?: string;
+    filters?: Record<string, any>;
+  };
+  pacing?: {
+    ratePerSecond?: number;
+    quietHoursEnabled?: boolean;
+  };
 
   // Audience Segmentation Filters (MongoDB query conditions applied to Customer collection)
   segmentFilters: {
@@ -66,6 +77,16 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   templateLanguage: { type: String, default: 'en' },
   templateParams: [{ type: String }],
   channelPhoneNumberId: { type: String },
+  mediaHeaderUrl: { type: String },
+
+  domainContext: {
+    industry: { type: String },
+    filters: { type: Schema.Types.Mixed }
+  },
+  pacing: {
+    ratePerSecond: { type: Number, default: 80 },
+    quietHoursEnabled: { type: Boolean, default: true }
+  },
 
   segmentFilters: {
     customerIds: [{ type: String }],

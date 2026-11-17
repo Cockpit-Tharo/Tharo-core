@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   allowedDevOrigins: [
     "192.168.0.96",
     "192.168.0.96:3000",

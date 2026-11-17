@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Customer, Message, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   Search,
   Check,
@@ -313,7 +314,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   };
 
   const toggleSelectMessage = (msgId: string) => {
-    setSelectedMessageIds(prev => 
+    setSelectedMessageIds(prev =>
       prev.includes(msgId) ? prev.filter(id => id !== msgId) : [...prev, msgId]
     );
   };
@@ -392,7 +393,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     if (longPressTimeoutRef.current) clearTimeout(longPressTimeoutRef.current);
     longPressTimeoutRef.current = setTimeout(() => {
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        try { navigator.vibrate(20); } catch {}
+        try { navigator.vibrate(20); } catch { }
       }
       setReactionPickerMessageId(msgId);
       setBubbleMenuMessageId(null);
@@ -434,7 +435,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     // 35px threshold for reliable swipe-to-reply on mobile touchscreens
     if (swipeDistance > 35 && !isSelectionMode) {
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        try { navigator.vibrate(15); } catch {}
+        try { navigator.vibrate(15); } catch { }
       }
       handleSetReply(m);
     }
@@ -608,6 +609,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     fetchCustomers();
     fetchTemplates();
     fetchLabels();
+
+    const handleSync = () => {
+      fetchCustomers();
+      fetchTemplates();
+      fetchLabels();
+    };
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    return () => window.removeEventListener('tharo:metadata_updated', handleSync);
   }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
 
   useEffect(() => {
@@ -649,7 +658,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               );
             });
           }
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }, 5000);
 
@@ -796,6 +805,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           }),
         });
         onRefreshWallet();
+        emitWorkspaceAction('message_sent', {
+          targetName: activeCustomer.name || activeCustomer.phone,
+        });
       }
 
       const custId = activeCustomer._id;
@@ -838,9 +850,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     <div className="flex-1 flex overflow-hidden bg-white dark:bg-[#0b141a] select-none relative">
       {/* ── COLUMN 1 & 2: QUEUES & CONVERSATION LIST ── */}
       <div
-        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] dark:border-[#202c33] flex flex-col h-full bg-[#f0f2f5]/40 dark:bg-[#111b21] shrink-0 ${
-          activeCustomer ? 'hidden md:flex' : 'flex'
-        }`}
+        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] dark:border-[#202c33] flex flex-col h-full bg-[#f0f2f5]/40 dark:bg-[#111b21] shrink-0 ${activeCustomer ? 'hidden md:flex' : 'flex'
+          }`}
       >
         {/* Streamlined Search & Queue Control (Reclaimed vertical space) */}
         <div className="p-2.5 bg-white dark:bg-[#111b21] border-b border-[#e9edef] dark:border-[#202c33] space-y-2">
@@ -881,18 +892,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 key={q.id}
                 onClick={() => setSelectedQueue(q.id)}
-                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${
-                  selectedQueue === q.id
-                    ? 'bg-[#008069] text-white shadow-xs'
-                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942]'
-                }`}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${selectedQueue === q.id
+                  ? 'bg-[#008069] text-white shadow-xs'
+                  : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942]'
+                  }`}
               >
                 <span>{q.label}</span>
                 {q.id === 'all' && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
-                      selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] dark:bg-[#2a3942] text-[#54656f] dark:text-[#8696a0]'
-                    }`}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] dark:bg-[#2a3942] text-[#54656f] dark:text-[#8696a0]'
+                      }`}
                   >
                     {customers.length}
                   </span>
@@ -938,9 +947,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <div
                   key={c._id}
                   onClick={() => onSelectCustomer(c)}
-                  className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${
-                    isSelected ? 'bg-[#ebebeb] dark:bg-[#2a3942]' : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]/70 bg-white dark:bg-[#111b21]'
-                  }`}
+                  className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${isSelected ? 'bg-[#ebebeb] dark:bg-[#2a3942]' : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]/70 bg-white dark:bg-[#111b21]'
+                    }`}
                 >
                   <div className="relative shrink-0">
                     <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center font-semibold text-sm">
@@ -1004,9 +1012,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       {/* ── COLUMN 3: ACTIVE CONVERSATION THREAD ── */}
       {activeCustomer ? (
         <div
-          className={`flex-1 flex flex-col h-full bg-[#efeae2] dark:bg-[#0b141a] relative min-w-0 ${
-            activeCustomer ? 'flex w-full' : 'hidden md:flex'
-          }`}
+          className={`flex-1 flex flex-col h-full bg-[#efeae2] dark:bg-[#0b141a] relative min-w-0 ${activeCustomer ? 'flex w-full' : 'hidden md:flex'
+            }`}
         >
           {/* Thread Header */}
           <div className="h-[54px] px-3 md:px-4 border-b border-[#d1d7db] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between shrink-0 select-none shadow-xs">
@@ -1066,11 +1073,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                  className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${
-                    isActionMenuOpen
-                      ? 'bg-slate-100 dark:bg-[#2a3942] text-[#111b21] dark:text-white border-[#d1d7db] dark:border-[#374248]'
-                      : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
-                  }`}
+                  className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${isActionMenuOpen
+                    ? 'bg-slate-100 dark:bg-[#2a3942] text-[#111b21] dark:text-white border-[#d1d7db] dark:border-[#374248]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
+                    }`}
                   title="More options"
                 >
                   <MoreVertical className="w-4 h-4" />
@@ -1220,13 +1226,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     ) : (
                       <div
                         id={`msg-${m._id}`}
-                        className={`flex items-center gap-1.5 group relative transition-all duration-150 ${
-                          isOutbound ? 'justify-end' : 'justify-start'
-                        } ${
-                          selectedMessageIds.includes(m._id)
+                        className={`flex items-center gap-1.5 group relative transition-all duration-150 ${isOutbound ? 'justify-end' : 'justify-start'
+                          } ${selectedMessageIds.includes(m._id)
                             ? 'bg-[#008069]/10 dark:bg-emerald-500/15 -mx-4 px-4 py-1.5 rounded-xl'
                             : ''
-                        }`}
+                          }`}
                         onClick={() => {
                           if (isSelectionMode) {
                             toggleSelectMessage(m._id);
@@ -1243,11 +1247,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             }}
                           >
                             <div
-                              className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${
-                                selectedMessageIds.includes(m._id)
-                                  ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
-                                  : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#202c33]'
-                              }`}
+                              className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${selectedMessageIds.includes(m._id)
+                                ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#202c33]'
+                                }`}
                             >
                               {selectedMessageIds.includes(m._id) && (
                                 <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -1266,11 +1269,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setBubbleMenuMessageId(null);
                                 setReactionPickerMessageId(reactionPickerMessageId === m._id ? null : m._id);
                               }}
-                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${
-                                reactionPickerMessageId === m._id
-                                  ? 'opacity-100 ring-2 ring-[#008069]'
-                                  : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
-                              }`}
+                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${reactionPickerMessageId === m._id
+                                ? 'opacity-100 ring-2 ring-[#008069]'
+                                : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
+                                }`}
                               title="React to message"
                             >
                               <Smile className="w-4 h-4" />
@@ -1281,9 +1283,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         {/* Swipe Reply Gesture Visual Curve Icon (Mobile touch) */}
                         {swipingMessageId === m._id && swipeDistance > 0 && (
                           <div
-                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${
-                              isOutbound ? 'right-1' : 'left-1'
-                            }`}
+                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${isOutbound ? 'right-1' : 'left-1'
+                              }`}
                             style={{
                               opacity: Math.min(swipeDistance / 30, 1),
                               transform: `translateY(-50%) scale(${Math.min(0.6 + (swipeDistance / 60), 1)})`
@@ -1304,22 +1305,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               ? { transform: `translateX(${isOutbound ? -swipeDistance : swipeDistance}px)` }
                               : undefined
                           }
-                          className={`touch-pan-y max-w-[82%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${
-                            isOutbound
-                              ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
-                              : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
-                          } ${
-                            highlightedMessageId === m._id
+                          className={`touch-pan-y max-w-[82%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${isOutbound
+                            ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
+                            : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
+                            } ${highlightedMessageId === m._id
                               ? 'ring-2 ring-[#008069] ring-offset-2 animate-pulse'
                               : ''
-                          }`}
+                            }`}
                         >
                           {/* Floating Reaction Bar (Quick 6 WhatsApp Reactions) */}
                           {reactionPickerMessageId === m._id && (
                             <div
-                              className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200/90 dark:border-[#374248] flex items-center gap-1 -top-11 animate-in fade-in zoom-in-95 select-none ${
-                                isOutbound ? 'right-0' : 'left-0'
-                              }`}
+                              className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200/90 dark:border-[#374248] flex items-center gap-1 -top-11 animate-in fade-in zoom-in-95 select-none ${isOutbound ? 'right-0' : 'left-0'
+                                }`}
                               onClick={(e) => e.stopPropagation()}
                             >
                               {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
@@ -1327,9 +1325,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                   key={id}
                                   type="button"
                                   onClick={() => handleSendReaction(m._id, id)}
-                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] active:scale-95 transition-all cursor-pointer ${
-                                    m.agentReaction === id ? 'bg-slate-100 dark:bg-[#182229] ring-2 ring-[#008069]' : ''
-                                  }`}
+                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] active:scale-95 transition-all cursor-pointer ${m.agentReaction === id ? 'bg-slate-100 dark:bg-[#182229] ring-2 ring-[#008069]' : ''
+                                    }`}
                                   title={label}
                                 >
                                   <Icon className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${color}`} />
@@ -1352,11 +1349,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 e.stopPropagation();
                                 scrollToQuotedMessage(m.replyTo!.messageId);
                               }}
-                              className={`mb-2 p-1.5 rounded-lg border-l-4 text-[11px] leading-snug cursor-pointer select-none transition ${
-                                isOutbound
-                                  ? 'bg-black/5 dark:bg-black/25 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-black/10'
-                                  : 'bg-slate-100 dark:bg-[#182229] border-teal-600 dark:border-teal-400 text-slate-800 dark:text-slate-200 hover:bg-slate-200/70'
-                              }`}
+                              className={`mb-2 p-1.5 rounded-lg border-l-4 text-[11px] leading-snug cursor-pointer select-none transition ${isOutbound
+                                ? 'bg-black/5 dark:bg-black/25 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-black/10'
+                                : 'bg-slate-100 dark:bg-[#182229] border-teal-600 dark:border-teal-400 text-slate-800 dark:text-slate-200 hover:bg-slate-200/70'
+                                }`}
                             >
                               <div className="font-bold text-[10.5px] text-[#008069] dark:text-emerald-400 truncate mb-0.5">
                                 {m.replyTo.senderName || (m.replyTo.direction === 'outbound' ? 'You' : activeCustomer.name || activeCustomer.phone)}
@@ -1376,11 +1372,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setReactionPickerMessageId(null);
                                 setBubbleMenuMessageId(bubbleMenuMessageId === m._id ? null : m._id);
                               }}
-                              className={`message-menu-trigger absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 ${
-                                bubbleMenuMessageId === m._id
-                                  ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                  : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
-                              }`}
+                              className={`message-menu-trigger absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 ${bubbleMenuMessageId === m._id
+                                ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
+                                : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
+                                }`}
                               title="Message options"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
@@ -1473,6 +1468,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {m.senderType.toUpperCase()}
                             </div>
                           )}
+
+                          {m.messageType === 'template' && (
+                            <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#008069] dark:text-emerald-400 mb-1 pb-1 border-b border-black/5 dark:border-white/10">
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              <span>Meta Template Message</span>
+                            </div>
+                          )}
                           <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>
 
                           <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] dark:text-[#8696a0] font-mono select-none">
@@ -1526,9 +1528,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             )}
             {/* Expandable Quick Actions Bar (Desktops & Phones via + Button) */}
-            <div className={`overflow-hidden transition-all duration-200 ease-in-out ${
-              showQuickActions ? 'max-h-20 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0 pointer-events-none'
-            }`}>
+            <div className={`overflow-hidden transition-all duration-200 ease-in-out ${showQuickActions ? 'max-h-20 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0 pointer-events-none'
+              }`}>
               <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
                 <button
                   type="button"
@@ -1674,118 +1675,116 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 )}
 
                 {isInternalNote ? (
-              /* ── Case 2: Private Internal Team Note Composer ── */
-              <div className="space-y-2 animate-in fade-in duration-200">
-                <div className="flex items-center justify-between px-1 text-xs">
-                  <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold">
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>Private Staff Note (Visible to clinic staff only)</span>
+                  /* ── Case 2: Private Internal Team Note Composer ── */
+                  <div className="space-y-2 animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between px-1 text-xs">
+                      <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Private Staff Note (Visible to clinic staff only)</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsInternalNote(false)}
+                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+                      <div className="relative flex-1">
+                        <textarea
+                          rows={2}
+                          value={inputText}
+                          onChange={(e) => handleInputChange(e.target.value)}
+                          onKeyDown={handleKeyDown}
+                          onFocus={() => {
+                            scrollToBottom('auto');
+                            setTimeout(() => scrollToBottom('smooth'), 120);
+                            setTimeout(() => scrollToBottom('smooth'), 300);
+                            setTimeout(() => scrollToBottom('smooth'), 500);
+                          }}
+                          placeholder="Write a private note for team members..."
+                          maxLength={1024}
+                          className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={!inputText.trim() || isSending}
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-amber-600 hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                        title="Save internal note"
+                      >
+                        <Lock className="w-4 h-4" />
+                      </button>
+                    </form>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsInternalNote(false)}
-                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                <form onSubmit={handleSendMessage} className="flex items-end gap-2">
-                  <div className="relative flex-1">
-                    <textarea
-                      rows={2}
-                      value={inputText}
-                      onChange={(e) => handleInputChange(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      onFocus={() => {
-                        scrollToBottom('auto');
-                        setTimeout(() => scrollToBottom('smooth'), 120);
-                        setTimeout(() => scrollToBottom('smooth'), 300);
-                        setTimeout(() => scrollToBottom('smooth'), 500);
-                      }}
-                      placeholder="Write a private note for team members..."
-                      maxLength={1024}
-                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
-                    />
+                ) : (
+                  /* ── Case 3: Active WhatsApp Customer Conversation (Authentic WhatsApp Input Bar) ── */
+                  <div className="space-y-2">
+                    <form onSubmit={handleSendMessage} className="flex items-end gap-2">
+                      {/* Expandable Quick Action Toggle (+) */}
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickActions(!showQuickActions)}
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${showQuickActions
+                          ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
+                          : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
+                          }`}
+                        aria-label="Toggle Quick Actions"
+                        title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
+                      >
+                        <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
+                      </button>
+
+                      {/* Internal Note Trigger Icon */}
+                      <button
+                        type="button"
+                        onClick={() => setIsInternalNote(true)}
+                        className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-amber-600 dark:hover:text-amber-400 border border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
+                        title="Add private internal team note"
+                      >
+                        <Lock className="w-4 h-4" />
+                      </button>
+
+                      {/* WhatsApp Pill Input */}
+                      <div className="relative flex-1">
+                        <textarea
+                          rows={1}
+                          value={inputText}
+                          onChange={(e) => handleInputChange(e.target.value)}
+                          onKeyDown={handleKeyDown}
+                          onFocus={() => {
+                            scrollToBottom('auto');
+                            setTimeout(() => scrollToBottom('smooth'), 120);
+                            setTimeout(() => scrollToBottom('smooth'), 300);
+                            setTimeout(() => scrollToBottom('smooth'), 500);
+                          }}
+                          placeholder="Type a message..."
+                          maxLength={1024}
+                          className="w-full px-4 py-2.5 text-sm rounded-2xl border border-transparent bg-white dark:bg-[#2a3942] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none resize-none leading-snug shadow-2xs transition"
+                        />
+                        {inputText.length > 800 && (
+                          <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
+                            }`}>
+                            {inputText.length}/1024
+                          </span>
+                        )}
+                      </div>
+
+                      {/* WhatsApp Primary Send Button */}
+                      <button
+                        type="submit"
+                        disabled={!inputText.trim() || isSending}
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        title="Send WhatsApp message"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    </form>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={!inputText.trim() || isSending}
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-amber-600 hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
-                    title="Save internal note"
-                  >
-                    <Lock className="w-4 h-4" />
-                  </button>
-                </form>
-              </div>
-            ) : (
-              /* ── Case 3: Active WhatsApp Customer Conversation (Authentic WhatsApp Input Bar) ── */
-              <div className="space-y-2">
-                <form onSubmit={handleSendMessage} className="flex items-end gap-2">
-                  {/* Expandable Quick Action Toggle (+) */}
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickActions(!showQuickActions)}
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
-                      showQuickActions
-                        ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
-                        : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
-                    }`}
-                    aria-label="Toggle Quick Actions"
-                    title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
-                  >
-                    <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
-                  </button>
-
-                  {/* Internal Note Trigger Icon */}
-                  <button
-                    type="button"
-                    onClick={() => setIsInternalNote(true)}
-                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-amber-600 dark:hover:text-amber-400 border border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
-                    title="Add private internal team note"
-                  >
-                    <Lock className="w-4 h-4" />
-                  </button>
-
-                  {/* WhatsApp Pill Input */}
-                  <div className="relative flex-1">
-                    <textarea
-                      rows={1}
-                      value={inputText}
-                      onChange={(e) => handleInputChange(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      onFocus={() => {
-                        scrollToBottom('auto');
-                        setTimeout(() => scrollToBottom('smooth'), 120);
-                        setTimeout(() => scrollToBottom('smooth'), 300);
-                        setTimeout(() => scrollToBottom('smooth'), 500);
-                      }}
-                      placeholder="Type a message..."
-                      maxLength={1024}
-                      className="w-full px-4 py-2.5 text-sm rounded-2xl border border-transparent bg-white dark:bg-[#2a3942] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none resize-none leading-snug shadow-2xs transition"
-                    />
-                    {inputText.length > 800 && (
-                      <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${
-                        inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
-                      }`}>
-                        {inputText.length}/1024
-                      </span>
-                    )}
-                  </div>
-
-                  {/* WhatsApp Primary Send Button */}
-                  <button
-                    type="submit"
-                    disabled={!inputText.trim() || isSending}
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                    title="Send WhatsApp message"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              </div>
+                )}
+              </>
             )}
-          </>
-        )}
 
             {/* Native WhatsApp Mobile Bottom Bezel Chin */}
             <div className="h-5 sm:h-6 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />

@@ -152,6 +152,19 @@ Tharo/
 - **Design Governance Tracked in Git (`.gitignore`, `.agents/rules/`):** Updated `.gitignore` to whitelist `.agents/rules/*.md` and committed both `ui-design-rules.md` and `macos-tahoe-design-standard.md` (`trigger: always_on`, locking macOS 26 Tahoe / Golden Gate optical blur, feathering, hover bridge, spring physics, Accordion Card-Deck Peel, accessibility fallbacks, and Apple HIG baselines for all future components).
 - **Full Release Rebased & Verified on `develop`:** Cleanly rebased on `origin/develop` (preserving Clinic OS Dentobees compliance + Universal WhatsApp Contacts & Broadcast targeting) and verified `kernel-os` and `web` production builds across Developer OS (Entry 77), Obsidian Dark Mode + Option 1 Ambient Canvas across verticals/modals (Entry 74), and macOS 26 Tahoe Notification Center (Entries 75–80).
 
+### Entry 82: Notification Center — Collapsed Stack Clear-All Hover Morph & Corner Control Refinement
+- **Collapsed Stack `[×]` → `Clear All` Morph (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`):** Smooth hover expansion into optical Liquid Glass capsule without scale jumps.
+- **Stationary Positioning:** Preserved stationary corner position, diagonal 44×44px hover bridge, and accessible fine-pointer hit targets across Daylight and Obsidian themes.
+
+### Entry 83: Complete Automation Studio, Live Workflow Execution Engine & Cross-Page Launchers
+- **Workflow Engine & Schema (`kernel-os/src/core/automation/`):** Added `WorkflowRun` execution audit logging, edge source/target handles, and live event-driven engine supporting WhatsApp, delay queues, payments, and CoEx bot mutes.
+- **Modular Tahoe Studio (`web/src/components/automation/`):** Multi-tab canvas, starter templates, 20px drag-and-drop snap, BFS auto-layout, interactive simulation, and cross-page launchers in Contacts and Chats.
+
+### Entry 84: Next.js Security Patch Upgrade (`16.4.2` -> `16.4.6`) & Next Config Contract
+- **In-Place Workspace Upgrade (`web/package.json`, `web/package-lock.json`):** Upgraded `next` and `eslint-config-next` from `16.4.2` to `16.4.6` directly in the `web` workspace to patch published registry security advisories.
+- **Config Contract (`web/next.config.ts`):** Enabled `experimental: { agentUpgrade: "security" }`.
+- **Verification & Telemetry:** Verified `next --version` (`v16.4.6`), passed `npx tsc --noEmit` and `npm run build` (Turbopack) with 0 errors, and successfully dispatched agent telemetry via the Next.js internal upgrade reporting contract.
+
 ---
 
 ## 6. How to Run & Verify the Project

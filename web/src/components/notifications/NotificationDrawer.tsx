@@ -1,6 +1,7 @@
 'use client';
 
 import React, {
+  memo,
   useState,
   useEffect,
   useRef,
@@ -10,7 +11,6 @@ import React, {
 } from 'react';
 import {
   AnimatePresence,
-  LayoutGroup,
   MotionConfig,
   motion,
 } from 'framer-motion';
@@ -70,18 +70,9 @@ const FILTER_TABS: Array<{ id: NotificationFilterTab; label: string }> = [
   { id: 'system', label: 'System' },
 ];
 
-const DRAWER_SPRING = {
-  type: 'spring',
-  stiffness: 440,
-  damping: 38,
-  mass: 0.85,
-} as const;
-
-const STACK_SPRING = {
-  type: 'spring',
-  stiffness: 380,
-  damping: 32,
-  mass: 0.8,
+const DRAWER_TRANSITION = {
+  duration: 0.22,
+  ease: [0.22, 1, 0.36, 1],
 } as const;
 
 const TAB_SPRING = {
@@ -175,9 +166,9 @@ function getTier2CardClasses(isDark: boolean, isUnread: boolean, isUrgent: boole
 
 function getCornerDismissClasses(isDark: boolean): string {
   const glass = isDark
-    ? `${styles.pillGlassDark} text-white/95 hover:bg-rose-500/85 hover:text-white`
-    : `${styles.pillGlassLight} text-slate-700 hover:bg-rose-600 hover:text-white`;
-  return `${styles.cornerDismiss} absolute -top-1.5 -left-1.5 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${glass}`;
+    ? `${styles.pillGlassDark} text-white/90 hover:text-white`
+    : `${styles.pillGlassLight} text-slate-700 hover:text-slate-900`;
+  return `${styles.cornerDismiss} absolute -top-1.5 -left-1.5 z-30 min-w-[22px] w-auto h-[22px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${glass}`;
 }
 
 function formatCardLines(notif: AppNotification, displayName: string): {
@@ -209,6 +200,7 @@ export function NotificationDrawer({
   isOpen,
   onClose,
   notifications,
+  unreadCount,
   permission,
   isSoundEnabled,
   isPushPaused = false,
@@ -239,6 +231,7 @@ export function NotificationDrawer({
 
   const panelRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const clearConfirmRef = useRef<HTMLDivElement>(null);
 
   const isVisibleConfirm = isConfirmingClear && notifications.length > 0 && isOpen;
@@ -326,7 +319,7 @@ export function NotificationDrawer({
     [sections]
   );
 
-  // Compute dynamic Scroll Edge Effect masks cleanly via ResizeObserver
+  // Throttled Scroll Edge Effect bounds calculation via requestAnimationFrame + ResizeObserver
   const checkScrollBounds = useCallback(() => {
     const el = scrollRef.current;
     if (!el) {
@@ -335,9 +328,19 @@ export function NotificationDrawer({
       return;
     }
     const { scrollTop, scrollHeight, clientHeight } = el;
-    setCanScrollUp(scrollTop > 8);
-    setCanScrollDown(scrollHeight - scrollTop - clientHeight > 8);
+    const nextUp = scrollTop > 8;
+    const nextDown = scrollHeight - scrollTop - clientHeight > 8;
+    setCanScrollUp((prev) => (prev === nextUp ? prev : nextUp));
+    setCanScrollDown((prev) => (prev === nextDown ? prev : nextDown));
   }, []);
+
+  const handleViewportScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      checkScrollBounds();
+    });
+  }, [checkScrollBounds]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -354,6 +357,10 @@ export function NotificationDrawer({
 
     return () => {
       window.cancelAnimationFrame(raf);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       observer?.disconnect();
       window.removeEventListener('resize', checkScrollBounds);
     };
@@ -445,116 +452,123 @@ export function NotificationDrawer({
   const showDateLabels =
     sections.length > 1 || (sections.length === 1 && sections[0].key !== 'today');
 
-  let groupRenderIndex = 0;
-
   return (
     <MotionConfig reducedMotion="user">
-      <LayoutGroup id="tharo-notification-center">
-        <AnimatePresence initial={false}>
-          {isOpen && (
-            <motion.aside
-              key="notification-drawer"
-              ref={panelRef}
-              role="region"
-              aria-label="Notification Center"
-              data-state="open"
-              data-testid="notification-drawer"
-              initial={{ x: 'calc(100% + 24px)', opacity: 0.98 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: 'calc(100% + 24px)', opacity: 0.98 }}
-              transition={DRAWER_SPRING}
-              className="fixed z-50 top-3 right-3 left-3 sm:left-auto sm:w-[392px] sm:max-w-[calc(100vw-1.5rem)] h-fit max-h-[calc(100dvh-1.5rem)] flex flex-col font-sans"
-            >
-              {/* LAYER 1: Feathered, Ultra-Transparent Outer Glass Surface (Dissolves seamlessly at perimeter) */}
-              <div
-                aria-hidden="true"
-                data-testid="notification-tray-glass"
-                className={`pointer-events-none absolute -top-2.5 -right-2.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
-                  isDarkMode ? styles.trayGlassDark : styles.trayGlassLight
-                }`}
-              />
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.aside
+            key="notification-drawer"
+            ref={panelRef}
+            role="region"
+            aria-label="Notification Center"
+            data-state="open"
+            data-testid="notification-drawer"
+            initial={{ x: 'calc(100% + 24px)' }}
+            animate={{ x: 0 }}
+            exit={{ x: 'calc(100% + 24px)' }}
+            transition={DRAWER_TRANSITION}
+            className="fixed z-50 top-1 right-1 left-1 sm:left-auto sm:right-1.5 sm:w-[392px] sm:max-w-[calc(100vw-0.75rem)] h-fit max-h-[calc(100dvh-0.5rem)] flex flex-col font-sans"
+          >
+            {/* LAYER 1: Feathered, Ultra-Transparent Outer Glass Surface (Dissolves seamlessly at perimeter) */}
+            <div
+              aria-hidden="true"
+              data-testid="notification-tray-glass"
+              className={`pointer-events-none absolute -top-1 -right-1.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
+                isDarkMode ? styles.trayGlassDark : styles.trayGlassLight
+              }`}
+            />
 
-              {/* Foreground Stack */}
-              <div className="relative z-10 flex flex-col max-h-[calc(100dvh-1.5rem)]">
-                {/* LAYER 2: Unboxed Header & Top Controls (Floating Directly on Tier-1 Glass) */}
-                <header className="shrink-0 px-4 pt-3.5 pb-1 flex flex-col gap-2.5">
-                  {/* Row 1: Bare Heading (left) + Four 26px Circular Tier-4 Glass Icon Lenses (right) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <h2
-                      className={`text-[17px] font-semibold tracking-normal truncate pl-0.5 ${
-                        isDarkMode ? 'text-white' : 'text-slate-900'
+            {/* Foreground Stack */}
+            <div className="relative z-10 flex flex-col max-h-[calc(100dvh-0.5rem)]">
+              {/* LAYER 2: Header aligned horizontally with the 46px Upper Platform Bar */}
+              <header className="shrink-0 pl-4 pr-1.5 sm:pr-2 pt-[3px] pb-1.5 flex flex-col gap-2">
+                {/* Row 1: Bare Heading (left) + 3 Glass Controls + Constant Bell Toggle aligned over Upper Bar Bell */}
+                <div className="flex items-center justify-between gap-2 h-8">
+                  <h2
+                    className={`text-[17px] font-semibold tracking-normal truncate pl-0.5 ${
+                      isDarkMode ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    Notification Center
+                  </h2>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handlePushButtonClick}
+                      data-testid="push-toggle-btn"
+                      aria-pressed={isPushGrantedAndActive}
+                      aria-label={pushTitle}
+                      title={pushTitle}
+                      className={getTier4IconCircleClasses(isDarkMode, '26')}
+                    >
+                      <PushIcon
+                        className={`w-3.5 h-3.5 ${
+                          isPushGrantedAndActive
+                            ? isDarkMode
+                              ? 'text-[#25D366]'
+                              : 'text-[#008069]'
+                            : permission === 'denied'
+                              ? 'text-rose-500'
+                              : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onToggleSound}
+                      data-testid="sound-toggle-btn"
+                      aria-pressed={isSoundEnabled}
+                      aria-label={isSoundEnabled ? 'Mute notification chime' : 'Enable notification chime'}
+                      title={isSoundEnabled ? 'Chime ON — click to mute' : 'Muted — click to enable chime'}
+                      className={getTier4IconCircleClasses(isDarkMode, '26')}
+                    >
+                      {isSoundEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 opacity-65" />
+                      )}
+                    </button>
+
+                    {onTestNotification && (
+                      <button
+                        type="button"
+                        onClick={onTestNotification}
+                        data-testid="test-notification-btn"
+                        aria-label="Send sample notification"
+                        title="Send sample notification"
+                        className={getTier4IconCircleClasses(isDarkMode, '26')}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsConfirmingClear(false);
+                        onClose();
+                      }}
+                      data-testid="drawer-close-btn"
+                      aria-expanded={true}
+                      aria-label="Close Notification Center"
+                      title="Close Notification Center"
+                      className={`${styles.iconLens} w-8 h-8 rounded-full flex items-center justify-center shrink-0 relative transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] active:scale-95 ${
+                        isDarkMode
+                          ? `${styles.pillGlassDark} text-white`
+                          : `${styles.pillGlassLight} text-slate-900`
                       }`}
                     >
-                      Notification Center
-                    </h2>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handlePushButtonClick}
-                        data-testid="push-toggle-btn"
-                        aria-pressed={isPushGrantedAndActive}
-                        aria-label={pushTitle}
-                        title={pushTitle}
-                        className={getTier4IconCircleClasses(isDarkMode, '26')}
-                      >
-                        <PushIcon
-                          className={`w-3.5 h-3.5 ${
-                            isPushGrantedAndActive
-                              ? isDarkMode
-                                ? 'text-[#25D366]'
-                                : 'text-[#008069]'
-                              : permission === 'denied'
-                                ? 'text-rose-500'
-                                : ''
-                          }`}
-                        />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={onToggleSound}
-                        data-testid="sound-toggle-btn"
-                        aria-pressed={isSoundEnabled}
-                        aria-label={isSoundEnabled ? 'Mute notification chime' : 'Enable notification chime'}
-                        title={isSoundEnabled ? 'Chime ON — click to mute' : 'Muted — click to enable chime'}
-                        className={getTier4IconCircleClasses(isDarkMode, '26')}
-                      >
-                        {isSoundEnabled ? (
-                          <Volume2 className="w-3.5 h-3.5" />
-                        ) : (
-                          <VolumeX className="w-3.5 h-3.5 opacity-65" />
-                        )}
-                      </button>
-
-                      {onTestNotification && (
-                        <button
-                          type="button"
-                          onClick={onTestNotification}
-                          data-testid="test-notification-btn"
-                          aria-label="Send sample notification"
-                          title="Send sample notification"
-                          className={getTier4IconCircleClasses(isDarkMode, '26')}
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                        </button>
+                      <Bell className="w-4 h-4 shrink-0" />
+                      {unreadCount > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9.5px] font-semibold rounded-full flex items-center justify-center tabular-nums">
+                          {unreadCount > 9 ? '9+' : unreadCount}
+                        </span>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsConfirmingClear(false);
-                          onClose();
-                        }}
-                        data-testid="drawer-close-btn"
-                        aria-label="Close Notification Center"
-                        title="Close Notification Center"
-                        className={getTier4IconCircleClasses(isDarkMode, '26')}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    </button>
                   </div>
+                </div>
 
                   {/* Row 2: Floating Tier-4 Liquid Glass Segmented Capsule (All | Chats | SLA | System) */}
                   <div
@@ -599,11 +613,10 @@ export function NotificationDrawer({
                     })}
                   </div>
 
-                  {/* Row 3: Compact Top Action Row (Read All / Morphing Clear All) */}
+                  {/* Row 3: Compact Top Action Row (Read All / Clear All) */}
                   {hasVisibleNotifications && (
                     <div className="flex items-center justify-end pt-0.5">
-                      <motion.div
-                        layout="position"
+                      <div
                         ref={clearConfirmRef}
                         className="flex items-center gap-1.5"
                       >
@@ -625,8 +638,7 @@ export function NotificationDrawer({
                               <span>Read All</span>
                             </button>
 
-                            <motion.button
-                              layoutId="clear-all-morph"
+                            <button
                               type="button"
                               onClick={() => setIsConfirmingClear(true)}
                               data-testid="clear-all-btn"
@@ -634,7 +646,7 @@ export function NotificationDrawer({
                               className={getTier4CapsuleClasses(isDarkMode)}
                             >
                               <span>Clear All</span>
-                            </motion.button>
+                            </button>
                           </>
                         ) : (
                           <div
@@ -642,8 +654,7 @@ export function NotificationDrawer({
                             aria-label="Confirm clearing all notifications"
                             className="flex items-center gap-1.5"
                           >
-                            <motion.button
-                              layoutId="clear-all-morph"
+                            <button
                               type="button"
                               onClick={() => {
                                 setIsConfirmingClear(false);
@@ -654,7 +665,7 @@ export function NotificationDrawer({
                             >
                               <Trash2 className="w-3 h-3 shrink-0" />
                               <span>Confirm Clear</span>
-                            </motion.button>
+                            </button>
 
                             <button
                               type="button"
@@ -666,21 +677,19 @@ export function NotificationDrawer({
                             </button>
                           </div>
                         )}
-                      </motion.div>
+                      </div>
                     </div>
                   )}
                 </header>
 
-                {/* Scrollable Body: pt-3 px-4 guarantees -top-1.5 -left-1.5 cross & hover bridge never clip on Card #1 */}
+                {/* Scrollable Body: Tahoe Scroll Edge Effect alpha fades + completely hidden scrollbar */}
                 <div
                   ref={scrollRef}
-                  onScroll={checkScrollBounds}
+                  onScroll={handleViewportScroll}
                   data-testid="notification-scroll-viewport"
                   data-scroll-top={canScrollUp ? 'true' : 'false'}
                   data-scroll-bottom={canScrollDown ? 'true' : 'false'}
-                  className={`${styles.scrollViewport} ${
-                    isDarkMode ? styles.scrollViewportDark : ''
-                  } flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-4`}
+                  className={`${styles.scrollViewport} flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-4`}
                 >
                   {!hasVisibleNotifications ? (
                     <motion.div
@@ -738,10 +747,8 @@ export function NotificationDrawer({
                           )}
 
                           <div className="flex flex-col gap-2">
-                            <AnimatePresence mode="popLayout" initial={false}>
+                            <AnimatePresence initial={false}>
                               {section.groups.map((group) => {
-                                const currentIndex = groupRenderIndex++;
-                                const enterDelay = Math.min(currentIndex * 0.025, 0.14);
                                 const isStack = group.items.length > 1;
                                 const isExpanded = isStack && expandedGroupIds.has(group.id);
                                 const latest = group.latest;
@@ -751,7 +758,6 @@ export function NotificationDrawer({
                                 return (
                                   <motion.div
                                     key={group.id}
-                                    layout="position"
                                     data-testid={
                                       isStack
                                         ? isExpanded
@@ -759,116 +765,69 @@ export function NotificationDrawer({
                                           : `notification-stack-${group.id}`
                                         : `notification-item-${latest.id}`
                                     }
-                                    initial={{ opacity: 0, y: 8 }}
-                                    animate={{
-                                      opacity: 1,
-                                      y: 0,
-                                      transition: {
-                                        opacity: { duration: 0.18, delay: enterDelay },
-                                        y: { ...STACK_SPRING, delay: enterDelay },
-                                      },
-                                    }}
                                     exit={{
                                       opacity: 0,
-                                      x: 24,
-                                      transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                                      x: 20,
+                                      transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
                                     }}
-                                    transition={{ layout: STACK_SPRING }}
                                     className="relative flex flex-col"
                                   >
-                                    {/* Smooth Accordion Header (Expanded Stacks Only — zero Card #1 scaleY stretch) */}
-                                    <AnimatePresence initial={false}>
-                                      {isStack && isExpanded && (
-                                        <motion.div
-                                          key="expanded-header"
-                                          initial={{ height: 0, opacity: 0, marginBottom: 0 }}
-                                          animate={{ height: 'auto', opacity: 1, marginBottom: 8 }}
-                                          exit={{ height: 0, opacity: 0, marginBottom: 0 }}
-                                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                                          className="overflow-hidden"
+                                    {/* Clean Right-Aligned Stack Controls (No duplicate group name above cards) */}
+                                    {isStack && isExpanded && (
+                                      <div className="flex items-center justify-end gap-1.5 px-0.5 pb-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleGroupExpanded(group.id)}
+                                          data-testid={`show-less-btn-${group.id}`}
+                                          className={getTier4CapsuleClasses(isDarkMode)}
                                         >
-                                          <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
-                                            <button
-                                              type="button"
-                                              aria-expanded={true}
-                                              data-testid={`expanded-group-header-${group.id}`}
-                                              onClick={() => toggleGroupExpanded(group.id)}
-                                              className={`text-left text-[15px] font-semibold tracking-normal truncate cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${
-                                                isDarkMode ? 'text-white' : 'text-slate-900'
-                                              }`}
-                                            >
-                                              {displayTitle}
-                                            </button>
+                                          <span>Show less</span>
+                                        </button>
 
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                              <button
-                                                type="button"
-                                                onClick={() => toggleGroupExpanded(group.id)}
-                                                data-testid={`show-less-btn-${group.id}`}
-                                                className={getTier4CapsuleClasses(isDarkMode)}
-                                              >
-                                                <span>Show less</span>
-                                              </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDismissGroup(group)}
+                                          data-testid={`clear-group-btn-${group.id}`}
+                                          aria-label={`Dismiss all ${group.items.length} notifications in ${displayTitle}`}
+                                          title={`Dismiss all (${group.items.length})`}
+                                          className={getTier4IconCircleClasses(isDarkMode, '24')}
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    )}
 
-                                              <button
-                                                type="button"
-                                                onClick={() => handleDismissGroup(group)}
-                                                data-testid={`clear-group-btn-${group.id}`}
-                                                aria-label={`Dismiss all ${group.items.length} notifications in ${displayTitle}`}
-                                                title={`Dismiss all (${group.items.length})`}
-                                                className={getTier4IconCircleClasses(isDarkMode, '24')}
-                                              >
-                                                <X className="w-3 h-3" />
-                                              </button>
-                                            </div>
-                                          </div>
-                                        </motion.div>
-                                      )}
-                                    </AnimatePresence>
-
-                                    {/* Persistent Lead Card #1 (Always 1:1 height, zero vertical FLIP stretch!) */}
+                                    {/* Persistent Lead Card #1 */}
                                     <div
-                                      className={`relative transition-[padding] duration-200 ${
+                                      className={`relative ${
                                         isStack && !isExpanded ? 'pb-3.5' : 'pb-0'
                                       }`}
                                     >
-                                      <AnimatePresence initial={false}>
-                                        {isStack && !isExpanded && (
-                                          <>
-                                            {group.items.length >= 3 && (
-                                              <motion.div
-                                                key="deck-layer-3"
-                                                aria-hidden="true"
-                                                initial={{ opacity: 0, y: 0 }}
-                                                animate={{ opacity: 0.7, y: 11 }}
-                                                exit={{ opacity: 0, y: 0 }}
-                                                transition={{ duration: 0.18 }}
-                                                onClick={() => toggleGroupExpanded(group.id)}
-                                                className={`absolute inset-x-0 top-0 bottom-3.5 rounded-[20px] cursor-pointer z-[1] origin-bottom scale-[0.92] ${
-                                                  isDarkMode
-                                                    ? styles.cardGlassDarkRead
-                                                    : styles.cardGlassLightRead
-                                                }`}
-                                              />
-                                            )}
-
-                                            <motion.div
-                                              key="deck-layer-2"
+                                      {isStack && !isExpanded && (
+                                        <>
+                                          {group.items.length >= 3 && (
+                                            <div
                                               aria-hidden="true"
-                                              initial={{ opacity: 0, y: 0 }}
-                                              animate={{ opacity: 0.85, y: 6 }}
-                                              exit={{ opacity: 0, y: 0 }}
-                                              transition={{ duration: 0.18 }}
                                               onClick={() => toggleGroupExpanded(group.id)}
-                                              className={`absolute inset-x-0 top-0 bottom-3.5 rounded-[20px] cursor-pointer z-[2] origin-bottom scale-[0.96] ${
+                                              className={`absolute inset-x-0 top-0 bottom-3.5 translate-y-[11px] opacity-70 rounded-[20px] cursor-pointer z-[1] origin-bottom scale-[0.92] transition-transform duration-150 ${
                                                 isDarkMode
                                                   ? styles.cardGlassDarkRead
                                                   : styles.cardGlassLightRead
                                               }`}
                                             />
-                                          </>
-                                        )}
-                                      </AnimatePresence>
+                                          )}
+
+                                          <div
+                                            aria-hidden="true"
+                                            onClick={() => toggleGroupExpanded(group.id)}
+                                            className={`absolute inset-x-0 top-0 bottom-3.5 translate-y-[6px] opacity-85 rounded-[20px] cursor-pointer z-[2] origin-bottom scale-[0.96] transition-transform duration-150 ${
+                                              isDarkMode
+                                                ? styles.cardGlassDarkRead
+                                                : styles.cardGlassLightRead
+                                            }`}
+                                          />
+                                        </>
+                                      )}
 
                                       <div className="relative z-[3]">
                                         <SingleNotificationCard
@@ -901,57 +860,32 @@ export function NotificationDrawer({
                                       </div>
                                     </div>
 
-                                    {/* Accordion Card-Deck Peel for Cards #2..N (glides neatly tucked behind Card #1) */}
+                                    {/* Snappy Stacked Cards #2..N (GPU transform + opacity, zero layout-height thrash) */}
                                     <AnimatePresence initial={false}>
                                       {isStack && isExpanded && (
                                         <motion.div
                                           key="expanded-rest"
-                                          initial={{ height: 0, opacity: 0 }}
-                                          animate={{ height: 'auto', opacity: 1 }}
-                                          exit={{ height: 0, opacity: 0 }}
-                                          transition={{
-                                            height: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
-                                            opacity: { duration: 0.18 },
-                                          }}
-                                          className="-mx-4 px-4 overflow-hidden"
+                                          initial={{ opacity: 0, y: -6 }}
+                                          animate={{ opacity: 1, y: 0 }}
+                                          exit={{ opacity: 0, y: -6 }}
+                                          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                          className="flex flex-col gap-2 pt-2"
                                         >
-                                          <div className="flex flex-col gap-2 pt-2">
-                                            {group.items.slice(1).map((item, childIdx) => (
-                                              <motion.div
-                                                key={item.id}
-                                                initial={{ y: -12, opacity: 0 }}
-                                                animate={{
-                                                  y: 0,
-                                                  opacity: 1,
-                                                  transition: {
-                                                    ...STACK_SPRING,
-                                                    delay: childIdx * 0.025,
-                                                  },
-                                                }}
-                                                exit={{
-                                                  y: -10,
-                                                  opacity: 0,
-                                                  transition: {
-                                                    duration: 0.15,
-                                                    ease: [0.4, 0, 1, 1],
-                                                  },
-                                                }}
-                                              >
-                                                <SingleNotificationCard
-                                                  notif={item}
-                                                  now={now}
-                                                  sectionKey={section.key}
-                                                  isDarkMode={isDarkMode}
-                                                  onActivate={() => handleNotificationActivate(item)}
-                                                  onDismiss={() => onDismissNotification(item.id)}
-                                                  onOpenChat={(e) => handleOpenChat(e, item)}
-                                                  isStackSummary={false}
-                                                  stackCount={0}
-                                                  stackUnreadCount={0}
-                                                />
-                                              </motion.div>
-                                            ))}
-                                          </div>
+                                          {group.items.slice(1).map((item) => (
+                                            <SingleNotificationCard
+                                              key={item.id}
+                                              notif={item}
+                                              now={now}
+                                              sectionKey={section.key}
+                                              isDarkMode={isDarkMode}
+                                              onActivate={() => handleNotificationActivate(item)}
+                                              onDismiss={() => onDismissNotification(item.id)}
+                                              onOpenChat={(e) => handleOpenChat(e, item)}
+                                              isStackSummary={false}
+                                              stackCount={0}
+                                              stackUnreadCount={0}
+                                            />
+                                          ))}
                                         </motion.div>
                                       )}
                                     </AnimatePresence>
@@ -969,7 +903,6 @@ export function NotificationDrawer({
             </motion.aside>
           )}
         </AnimatePresence>
-      </LayoutGroup>
     </MotionConfig>
   );
 }
@@ -988,7 +921,7 @@ interface SingleNotificationCardProps {
   hasUrgentInStack?: boolean;
 }
 
-function SingleNotificationCard({
+const SingleNotificationCard = memo(function SingleNotificationCard({
   notif,
   now,
   sectionKey,
@@ -1016,23 +949,35 @@ function SingleNotificationCard({
       data-has-action={canOpenChat ? 'true' : 'false'}
       className={`${styles.cardWrapper} ${getTier2CardClasses(isDarkMode, isUnread, isUrgent)}`}
     >
-      {/* Top-Left Tier-4 Specular Glass Corner Dismiss X (sibling, never nested) */}
+      {/* Top-Left Tier-4 Specular Glass Corner Dismiss X / Stack Clear All (sibling, never nested) */}
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           onDismiss();
         }}
+        data-stack-summary={isStackSummary ? 'true' : undefined}
         data-testid={`dismiss-btn-${notif.id}`}
         aria-label={
           isStackSummary
-            ? `Dismiss all ${stackCount} notifications in this stack`
+            ? `Clear all ${stackCount} notifications in this stack`
             : `Dismiss notification: ${primaryTitle}`
         }
-        title={isStackSummary ? `Dismiss stack (${stackCount})` : 'Dismiss notification'}
+        title={isStackSummary ? undefined : 'Dismiss notification'}
         className={getCornerDismissClasses(isDarkMode)}
       >
-        <X className="w-3 h-3 stroke-[2.25]" />
+        {isStackSummary ? (
+          <>
+            <span className={styles.stackDismissIcon} aria-hidden="true">
+              <X className="w-3 h-3 stroke-[2.25]" />
+            </span>
+            <span className={`${styles.stackDismissLabel} text-[11px] font-medium leading-none`}>
+              Clear All
+            </span>
+          </>
+        ) : (
+          <X className="w-3 h-3 stroke-[2.25]" />
+        )}
       </button>
 
       {/* Primary Interactive Card Surface (z-10 cleanly above ::before corner bridge) */}
@@ -1127,4 +1072,4 @@ function SingleNotificationCard({
       )}
     </div>
   );
-}
+});
