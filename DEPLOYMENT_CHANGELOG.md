@@ -2535,6 +2535,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 100. Collapsible Vertical Left Operation Panel & Slim Table Toolbar for Salon Inventory
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Local Code Snapshot (`code-backups/salon/SalonInventoryView-horizontal-command-bar-backup.tsx`)**:
+    * Backed up the prior horizontal Command & Filter Bar version of `SalonInventoryView.tsx` into the locally excluded `code-backups/` folder and indexed it in `code-backups/README.md`.
+  * **Collapsible Left Operation & Filter Panel + 3-Pane Coordination (`web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
+    * Replaced the 3-row horizontal Command & Filter Bar on desktop (`lg+`) with a collapsible `252px` vertical Left Operation Panel (`<AnimatePresence>` + `<motion.aside>`) directly beside the product catalog and below the 4-Card KPI Summary Strip.
+    * Relocated Primary `+ Add Product` CTA, `/` Search input, Channel Scope (`All | Retail | Backbar`), vertical Stock Status filter list with live counts, vertical Categories list with counts + inline `+ Add`, Brand/Automation/Sort selects, and Quick Operations (`Adjust / Restock`, `Set Low Stock Limit`, `Run Auto-Restock Check`, `Export Inventory CSV`) into the sticky scrollable left panel (`.scrollbar-none`).
+    * Added a Slim 1-Line Integrated Desktop Table Header Bar with the `Filters` rail toggle (`PanelLeftClose` / `PanelLeftOpen`), conditional inline search & `+ Add Product` when the rail is collapsed, active SKU count, removable filter chips, `Alerts` watchlist popover, `Font` typography switcher, `Refresh`, `Tools` menu, and `Table | Grid` view switcher.
+    * Added automatic 3-pane coordination (`isEffectiveLeftRailOpen`, `tharo_salon_inv_rail_open`): defaults open on `>= 1280px` and auto-tucks the Left Panel whenever the Right Split Inspector opens on `< 1536px` screens (restoring it on close), keeping the 6-column table spacious without changing global sidebar navigation.
+    * Preserved `< lg` compact mobile/tablet controls and updated the Alerts & Tools portal bottom sheets from `sm:hidden` to `lg:hidden` for seamless tablet & mobile coverage.
+  * **Verification**:
+    * `tsc --noEmit --project web/tsconfig.json` passed with `0` errors; `npx next build --webpack` compiled cleanly across all 6 routes.
+* **Why it was added**:
+  * User requested removing the 3-row horizontal Command & Filter Bar in Salon Inventory and relocating controls into a Google Calendar-style collapsible vertical left rail while backing up the prior code in `code-backups/`.
+* **Decision Rationale**:
+  * Isolating the collapsible filter/operation rail strictly inside `SalonInventoryView.tsx` avoids cross-route horizontal shifts in `FloatingNavRail`, protects the 6-column table width when the right inspector opens on 1366px–1440px screens, and prevents merge conflicts with teammates' layout files.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

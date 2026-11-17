@@ -50,7 +50,9 @@ import {
   Edit3,
   ChevronDown,
   Upload,
-  Sparkles
+  Sparkles,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonProduct, SalonStockMovement, SalonInventorySettings } from '@/types/salon';
@@ -495,6 +497,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [sortBy, setSortBy] = useState<InventorySortMode>('name');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [isFilterBarOpen, setIsFilterBarOpen] = useState<boolean>(false);
+  const [isLeftRailOpen, setIsLeftRailOpen] = useState<boolean>(true);
+  const [isWide2xl, setIsWide2xl] = useState<boolean>(false);
   const [adjustSearchQuery, setAdjustSearchQuery] = useState<string>('');
 
   // Channel & Department Category Customization (Option C)
@@ -1089,15 +1093,29 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(min-width: 1024px)');
-    const syncBreakpoint = () => setIsDesktopLg(mq.matches);
+    const mq2xl = window.matchMedia('(min-width: 1536px)');
+    const syncBreakpoint = () => {
+      setIsDesktopLg(mq.matches);
+      setIsWide2xl(mq2xl.matches);
+    };
     const id = window.requestAnimationFrame(() => {
       setIsMounted(true);
       syncBreakpoint();
+      try {
+        const savedRail = localStorage.getItem('tharo_salon_inv_rail_open');
+        if (savedRail === 'true') setIsLeftRailOpen(true);
+        else if (savedRail === 'false') setIsLeftRailOpen(false);
+        else setIsLeftRailOpen(window.innerWidth >= 1280);
+      } catch {
+        setIsLeftRailOpen(window.innerWidth >= 1280);
+      }
     });
     mq.addEventListener('change', syncBreakpoint);
+    mq2xl.addEventListener('change', syncBreakpoint);
     return () => {
       window.cancelAnimationFrame(id);
       mq.removeEventListener('change', syncBreakpoint);
+      mq2xl.removeEventListener('change', syncBreakpoint);
     };
   }, []);
 
@@ -1141,6 +1159,25 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     setIsAddCategoryModalOpen(false);
     setIsBatchMoreOpen(false);
   }, []);
+
+  const isEffectiveLeftRailOpen = isDesktopLg && isLeftRailOpen && (!isAnyModalActive || isWide2xl);
+
+  const handleToggleLeftRail = () => {
+    if (isDesktopLg && isAnyModalActive && !isWide2xl && isLeftRailOpen) {
+      closeAllInventoryPanels();
+      playInventorySound('toggle', isSoundEnabled);
+      return;
+    }
+    const next = !isLeftRailOpen;
+    setIsLeftRailOpen(next);
+    try {
+      localStorage.setItem('tharo_salon_inv_rail_open', String(next));
+    } catch {}
+    if (next && isAnyModalActive && !isWide2xl) {
+      closeAllInventoryPanels();
+    }
+    playInventorySound('toggle', isSoundEnabled);
+  };
 
   useEffect(() => {
     if (!isMounted || typeof document === 'undefined') return;
@@ -2370,10 +2407,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               setSelectedStockFilter('all');
             } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
               setSelectedStockFilter('critical');
-              setIsFilterBarOpen(true);
+              if (!isDesktopLg) setIsFilterBarOpen(true);
             } else {
               setSelectedStockFilter('in_stock');
-              setIsFilterBarOpen(true);
+              if (!isDesktopLg) setIsFilterBarOpen(true);
             }
           }}
           className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-4 ${
@@ -2470,152 +2507,879 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </button>
       </div>
 
-      {/* ── CLEAN COMMAND BAR (Responsive Desktop + Thumb-Friendly Mobile) ── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-3 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
-        {/* Top Row: Search (paired with Filter & Tools on Mobile) + Desktop Right Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* Mobile Row 1 / Desktop Left: Search + Inline Filter & Tools on Mobile */}
-          <div className="flex items-center gap-1.5 flex-1 sm:max-w-sm min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search product, SKU, brand..."
-                className="w-full h-9 pl-8 pr-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              />
-              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {searchQuery ? (
+      {/* ── MOBILE & TABLET COMPACT COMMAND BAR (< lg) ── */}
+      <div className="lg:hidden bg-white dark:bg-[#0f172a] rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search product, SKU, brand..."
+              className="w-full h-9 pl-8 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  playInventorySound('close', isSoundEnabled);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsFilterBarOpen(!isFilterBarOpen)}
+            className={`relative h-9 w-9 shrink-0 rounded-xl border transition cursor-pointer flex items-center justify-center ${
+              isFilterBarOpen || activeFilterCount > 0
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
+                : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title="Filters & Sorting"
+            aria-label="Filters & Sorting"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {activeFilterCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full text-[9px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center border border-slate-300 dark:border-slate-600">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-tools-trigger="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsAlertsOpen(false);
+              setIsHeaderMenuOpen((prev) => {
+                playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
+                return !prev;
+              });
+            }}
+            className={`h-9 w-9 shrink-0 rounded-xl border transition cursor-pointer flex items-center justify-center ${
+              isHeaderMenuOpen
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title="Inventory Tools"
+            aria-label="Inventory Tools"
+          >
+            <MoreVertical className="w-4 h-4 pointer-events-none" />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <button
+            type="button"
+            data-alerts-trigger="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsHeaderMenuOpen(false);
+              setIsAlertsOpen((prev) => {
+                playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
+                return !prev;
+              });
+            }}
+            className={`h-9 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              isAlertsOpen
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
+                : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title="Reorder Watchlist"
+          >
+            <Bell className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 pointer-events-none" />
+            <span>Alerts</span>
+            {criticalItems.length > 0 && (
+              <span
+                className={`min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-mono font-bold flex items-center justify-center pointer-events-none transition ${
+                  isAlertsOpen
+                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600'
+                    : 'bg-rose-500 text-white shadow-2xs'
+                }`}
+              >
+                {criticalItems.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="h-9 px-3.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
+            title="Add New Product SKU"
+          >
+            <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 pointer-events-none" />
+            <span>Add Product</span>
+          </button>
+        </div>
+
+        {/* Channel Segment Tabs */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-1.5 flex-1 min-w-0">
+            <div className="flex-1 grid grid-cols-3 items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/70 dark:border-slate-700/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  playInventorySound('toggle', isSoundEnabled);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer ${
+                  selectedCategory === 'all'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                All ({computedStats.totalProducts})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('Retail');
+                  playInventorySound('toggle', isSoundEnabled);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer ${
+                  selectedCategory === 'Retail'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {channelSettings.retailLabel || 'Retail'} ({computedStats.retailCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('Professional_Supply');
+                  playInventorySound('toggle', isSoundEnabled);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer ${
+                  selectedCategory === 'Professional_Supply'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {channelSettings.backbarLabel || 'Backbar'} ({computedStats.supplyCount})
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenCategorySettings}
+              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+              title="Customize Channel Display Names & Product Categories"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <span className="text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
+            {filteredProducts.length} SKU{filteredProducts.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        {/* Category Navigation Bar (< lg) */}
+        <LayoutGroup id="salonInventoryMobileCategoryTabs">
+          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-2 pb-1 border-t border-slate-100 dark:border-slate-800/80 -mx-1 px-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSubCategory('all');
+                playInventorySound('toggle', isSoundEnabled);
+              }}
+              className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                selectedSubCategory === 'all'
+                  ? 'text-[#008069] dark:text-emerald-400 font-bold'
+                  : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
+              }`}
+            >
+              <span>All Categories</span>
+              <span className="text-[10px] opacity-75 font-mono">
+                ({selectedCategory === 'all'
+                  ? products.length
+                  : selectedCategory === 'Retail'
+                  ? computedStats.retailCount
+                  : computedStats.supplyCount})
+              </span>
+              {selectedSubCategory === 'all' && (
+                <motion.div
+                  layoutId="mobileCategoryActiveDash"
+                  className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
+                  transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                />
+              )}
+            </button>
+
+            {availableSubCategories.map((cat) => {
+              const count = subCategoryCounts[cat] || 0;
+              const isSelected = selectedSubCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubCategory(cat);
+                    playInventorySound('toggle', isSoundEnabled);
+                  }}
+                  className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'text-[#008069] dark:text-emerald-400 font-bold'
+                      : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
+                  }`}
+                >
+                  <span>{cat}</span>
+                  <span className="text-[10px] opacity-75 font-mono">({count})</span>
+                  {isSelected && (
+                    <motion.div
+                      layoutId="mobileCategoryActiveDash"
+                      className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
+                      transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => handleOpenAddCategoryModal()}
+              className="whitespace-nowrap px-2 py-1 text-xs font-bold text-[#008069] dark:text-emerald-400 hover:underline transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+        </LayoutGroup>
+
+        {/* Collapsible Secondary Filters (< lg) */}
+        {isFilterBarOpen && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-2 gap-2 animate-in fade-in duration-150">
+            <select
+              value={selectedStockFilter}
+              onChange={(e) => setSelectedStockFilter(e.target.value as 'all' | 'critical' | 'low_stock' | 'out_of_stock' | 'in_stock')}
+              className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
+            >
+              <option value="all">Stock: All</option>
+              <option value="critical">Low &amp; Out ({computedStats.lowStockCount + computedStats.outOfStockCount})</option>
+              <option value="low_stock">Low Only ({computedStats.lowStockCount})</option>
+              <option value="out_of_stock">Out / 0 ({computedStats.outOfStockCount})</option>
+              <option value="in_stock">Healthy Stock</option>
+            </select>
+
+            <select
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
+            >
+              <option value="all">Brand: All ({uniqueBrands.length})</option>
+              {uniqueBrands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedAutoFilter}
+              onChange={(e) => setSelectedAutoFilter(e.target.value as 'all' | 'auto' | 'without_auto')}
+              className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
+            >
+              <option value="all">Automation: All</option>
+              <option value="auto">Auto Set Only</option>
+              <option value="without_auto">Without Auto (Manual)</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as InventorySortMode)}
+              className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
+            >
+              <option value="name">Sort: Name (A–Z)</option>
+              <option value="stock_asc">Sort: Lowest Stock First</option>
+              <option value="value_desc">Sort: Highest Stock Value</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* ── DESKTOP 2-COLUMN WORKSPACE: Collapsible Left Rail + Main Catalog Column ── */}
+      <div className="flex items-start lg:gap-3.5 min-w-0">
+        {/* Column A: Collapsible Left Operation & Filter Panel (lg+) */}
+        <AnimatePresence initial={false}>
+          {isEffectiveLeftRailOpen && (
+            <motion.aside
+              key="salon-inventory-left-rail"
+              aria-label="Inventory Filters and Operations"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 252, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={INSPECTOR_SPRING}
+              className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-20"
+            >
+              <div className="w-[252px] max-h-[calc(100dvh-14.5rem)] flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+                {/* Top Pinned Rail Header, CTA & Search */}
+                <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white tracking-tight">
+                      Filters &amp; Operations
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setSelectedCategory('all');
+                            setSelectedSubCategory('all');
+                            setSelectedStockFilter('all');
+                            setSelectedAutoFilter('all');
+                            setSelectedBrand('all');
+                            setSortBy('name');
+                            playInventorySound('close', isSoundEnabled);
+                          }}
+                          className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleToggleLeftRail}
+                        title="Collapse Filters Panel"
+                        aria-label="Collapse Filters Panel"
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                      >
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Full-width Primary CTA */}
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateModal}
+                    className={`w-full h-9 px-3 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer active:scale-[0.99] ${
+                      isProductModalOpen && !editingProduct ? 'ring-2 ring-teal-500/35' : ''
+                    }`}
+                    title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
+                  >
+                    <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                    <span>Add Product</span>
+                  </button>
+
+                  {/* Full-width Search Input */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search product, SKU, brand..."
+                      className="w-full h-8 pl-8 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                      {searchQuery ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            playInventorySound('close', isSoundEnabled);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          title="Clear search"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <kbd className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 pointer-events-none">
+                          /
+                        </kbd>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="p-3 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1 text-xs">
+                  {/* 1. Channel Scope */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Channel
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleOpenCategorySettings}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        title="Customize Channel Display Names & Product Categories"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/70 dark:border-slate-700/80">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory('all');
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer truncate ${
+                          selectedCategory === 'all'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                        title={`All (${computedStats.totalProducts})`}
+                      >
+                        All ({computedStats.totalProducts})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory('Retail');
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer truncate ${
+                          selectedCategory === 'Retail'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                        title={`${channelSettings.retailLabel || 'Retail'} (${computedStats.retailCount})`}
+                      >
+                        {channelSettings.retailLabel || 'Retail'} ({computedStats.retailCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory('Professional_Supply');
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer truncate ${
+                          selectedCategory === 'Professional_Supply'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                        title={`${channelSettings.backbarLabel || 'Backbar'} (${computedStats.supplyCount})`}
+                      >
+                        {channelSettings.backbarLabel || 'Backbar'} ({computedStats.supplyCount})
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 2. Stock Status */}
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block px-1">
+                      Stock Status
+                    </span>
+                    <div className="space-y-0.5">
+                      {[
+                        { id: 'all' as const, label: 'All Stock', count: computedStats.totalProducts },
+                        { id: 'critical' as const, label: 'Low & Out', count: computedStats.lowStockCount + computedStats.outOfStockCount },
+                        { id: 'low_stock' as const, label: 'Low Only', count: computedStats.lowStockCount },
+                        { id: 'out_of_stock' as const, label: 'Out of Stock', count: computedStats.outOfStockCount },
+                        { id: 'in_stock' as const, label: 'Healthy Stock', count: Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount) },
+                      ].map((opt) => {
+                        const isActive = selectedStockFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedStockFilter(opt.id);
+                              playInventorySound('toggle', isSoundEnabled);
+                            }}
+                            className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left transition cursor-pointer ${
+                              isActive
+                                ? 'bg-teal-50/80 dark:bg-teal-950/50 text-[#008069] dark:text-emerald-400 font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <span className="truncate">{opt.label}</span>
+                            <span className="text-[11px] font-mono tabular-nums opacity-80 shrink-0">
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. Categories */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Categories
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddCategoryModal()}
+                        className="text-[11px] font-bold text-[#008069] dark:text-emerald-400 hover:underline transition-colors cursor-pointer flex items-center gap-0.5"
+                        title="Add New Category and assign salon products"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    <div className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubCategory('all');
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left transition cursor-pointer ${
+                          selectedSubCategory === 'all'
+                            ? 'bg-teal-50/80 dark:bg-teal-950/50 text-[#008069] dark:text-emerald-400 font-semibold'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <span className="truncate">All Categories</span>
+                        <span className="text-[11px] font-mono tabular-nums opacity-80 shrink-0">
+                          {selectedCategory === 'all'
+                            ? products.length
+                            : selectedCategory === 'Retail'
+                            ? computedStats.retailCount
+                            : computedStats.supplyCount}
+                        </span>
+                      </button>
+
+                      {availableSubCategories.map((cat) => {
+                        const count = subCategoryCounts[cat] || 0;
+                        const isSelected = selectedSubCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSubCategory(cat);
+                              playInventorySound('toggle', isSoundEnabled);
+                            }}
+                            className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-50/80 dark:bg-teal-950/50 text-[#008069] dark:text-emerald-400 font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                            title={`Filter by ${cat} (${count} items)`}
+                          >
+                            <span className="truncate">{cat}</span>
+                            <span className="text-[11px] font-mono tabular-nums opacity-80 shrink-0">
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Brand, Automation & Sort */}
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block px-1">
+                      Brand &amp; Sort
+                    </span>
+                    <select
+                      aria-label="Filter by brand"
+                      value={selectedBrand}
+                      onChange={(e) => setSelectedBrand(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    >
+                      <option value="all">Brand: All ({uniqueBrands.length})</option>
+                      {uniqueBrands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Filter by automation"
+                      value={selectedAutoFilter}
+                      onChange={(e) => setSelectedAutoFilter(e.target.value as 'all' | 'auto' | 'without_auto')}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    >
+                      <option value="all">Automation: All</option>
+                      <option value="auto">Auto Set Only</option>
+                      <option value="without_auto">Without Auto (Manual)</option>
+                    </select>
+
+                    <select
+                      aria-label="Sort products"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as InventorySortMode)}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    >
+                      <option value="name">Sort: Name (A–Z)</option>
+                      <option value="stock_asc">Sort: Lowest Stock First</option>
+                      <option value="value_desc">Sort: Highest Stock Value</option>
+                    </select>
+                  </div>
+
+                  {/* 5. Quick Operations Footer Section */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block px-1 mb-1">
+                      Quick Operations
+                    </span>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={() => handleOpenAdjustModal()}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-left font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="truncate">Adjust / Restock Stock</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={() => {
+                        closeAllInventoryPanels();
+                        setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                        setIsBulkThresholdModalOpen(true);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-left font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="truncate">Set Low Stock Limit</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0 || actionLoading}
+                      onClick={handleRunAutoRestockCheck}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-left font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span className="truncate">Run Auto-Restock Check</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={handleExportCSV}
+                      className="w-full px-2.5 py-1.5 rounded-xl text-left font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
+                    >
+                      <Download className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="truncate">Export Inventory CSV</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        {/* Column B: Main Catalog Column */}
+        <div className="flex-1 min-w-0 space-y-3">
+          {/* Slim 1-Line Desktop Table Header Bar */}
+          <div className="hidden lg:flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={handleToggleLeftRail}
+                className={`h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                  isEffectiveLeftRailOpen || activeFilterCount > 0
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-2xs'
+                    : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+                title={isEffectiveLeftRailOpen ? 'Collapse Filters Panel' : 'Open Filters & Operations Panel'}
+              >
+                {isEffectiveLeftRailOpen ? (
+                  <PanelLeftClose className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                ) : (
+                  <PanelLeftOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                )}
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="text-[10px] font-mono font-bold text-teal-700 dark:text-teal-300">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Inline Search & Add Product when Left Rail is collapsed or tucked */}
+              {!isEffectiveLeftRailOpen && (
+                <>
+                  <div className="relative w-44 xl:w-56 shrink-0">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search SKU, product..."
+                      className="w-full h-8 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                      {searchQuery ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            playInventorySound('close', isSoundEnabled);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          title="Clear search"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <kbd className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 pointer-events-none">
+                          /
+                        </kbd>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateModal}
+                    className={`h-8 px-2.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer shrink-0 ${
+                      isProductModalOpen && !editingProduct ? 'ring-2 ring-teal-500/35' : ''
+                    }`}
+                    title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
+                  >
+                    <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                    <span className={isAnyModalActive ? 'hidden xl:inline' : 'inline'}>Add Product</span>
+                  </button>
+                </>
+              )}
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredProducts.length} SKU{filteredProducts.length === 1 ? '' : 's'}
+              </span>
+
+              {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear search"
+                    >
+                      <span>&quot;{searchQuery}&quot;</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedCategory !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('all');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear channel filter"
+                    >
+                      <span>{selectedCategory === 'Retail' ? (channelSettings.retailLabel || 'Retail') : (channelSettings.backbarLabel || 'Backbar')}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedSubCategory !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubCategory('all');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear category filter"
+                    >
+                      <span>{selectedSubCategory}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedStockFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedStockFilter('all');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear stock filter"
+                    >
+                      <span>
+                        {selectedStockFilter === 'critical'
+                          ? 'Low & Out'
+                          : selectedStockFilter === 'low_stock'
+                          ? 'Low Stock'
+                          : selectedStockFilter === 'out_of_stock'
+                          ? 'Out of Stock'
+                          : 'Healthy'}
+                      </span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedAutoFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAutoFilter('all');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear automation filter"
+                    >
+                      <span>{selectedAutoFilter === 'auto' ? 'Auto Restock' : 'Manual Restock'}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedBrand !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBrand('all');
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear brand filter"
+                    >
+                      <span>{selectedBrand}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
+                      setSelectedCategory('all');
+                      setSelectedSubCategory('all');
+                      setSelectedStockFilter('all');
+                      setSelectedAutoFilter('all');
+                      setSelectedBrand('all');
+                      setSortBy('name');
                       playInventorySound('close', isSoundEnabled);
                     }}
-                    className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                    title="Clear search"
+                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    Clear all
                   </button>
-                ) : (
-                  <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 pointer-events-none">
-                    /
-                  </kbd>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
-            {/* Mobile Quick Filter Trigger */}
-            <button
-              type="button"
-              onClick={() => setIsFilterBarOpen(!isFilterBarOpen)}
-              className={`sm:hidden relative h-9 w-9 shrink-0 rounded-xl border transition cursor-pointer flex items-center justify-center ${
-                isFilterBarOpen || activeFilterCount > 0
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
-                  : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-              title="Filters & Sorting"
-              aria-label="Filters & Sorting"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              {activeFilterCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full text-[9px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center border border-slate-300 dark:border-slate-600">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-
-            {/* Mobile Quick Tools Menu Anchor */}
-            <div className="relative sm:hidden">
-              <button
-                type="button"
-                data-tools-trigger="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsAlertsOpen(false);
-                  setIsHeaderMenuOpen((prev) => {
-                    playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                    return !prev;
-                  });
-                }}
-                className={`h-9 w-9 shrink-0 rounded-xl border transition cursor-pointer flex items-center justify-center ${
-                  isHeaderMenuOpen
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-                title="Inventory Tools"
-                aria-label="Inventory Tools"
-              >
-                <MoreVertical className="w-4 h-4 pointer-events-none" />
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile Row 2: Prominent Alerts & Add Product Container Buttons (Thumb-Friendly) */}
-          <div className="sm:hidden flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <button
-              type="button"
-              data-alerts-trigger="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsHeaderMenuOpen(false);
-                setIsAlertsOpen((prev) => {
-                  playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                  return !prev;
-                });
-              }}
-              className={`h-9 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                isAlertsOpen
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
-                  : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-              title="Reorder Watchlist"
-            >
-              <Bell className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 pointer-events-none" />
-              <span>Alerts</span>
-              {criticalItems.length > 0 && (
-                <span
-                  className={`min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-mono font-bold flex items-center justify-center pointer-events-none transition ${
-                    isAlertsOpen
-                      ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600'
-                      : 'bg-rose-500 text-white shadow-2xs'
-                  }`}
-                >
-                  {criticalItems.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className="h-9 px-3.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-              title="Add New Product SKU"
-            >
-              <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 pointer-events-none" />
-              <span>Add Product</span>
-            </button>
-          </div>
-
-          {/* Desktop Right: Alerts + Filters (sm+) + Tools (sm+) + Add Product */}
-          <div className="hidden sm:flex items-center justify-end gap-2">
-            <div className="flex items-center gap-1.5">
-              {/* Alerts Watchlist Trigger (Bottom Sheet on Mobile, Popover on Desktop) */}
+            {/* Right Controls: Alerts, Font, Refresh, Tools, Table | Grid Switcher */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Alerts Watchlist Popover */}
               <div className="relative" ref={alertPopoverRef}>
                 <button
                   type="button"
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
+                    setIsFontMenuOpen(false);
                     setIsAlertsOpen((prev) => {
                       playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
                       return !prev;
                     });
                   }}
-                  className={`h-9 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
                     isAlertsOpen
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
+                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-2xs'
                       : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                   title="Reorder Watchlist"
@@ -2624,7 +3388,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   <span>Alerts</span>
                   {criticalItems.length > 0 && (
                     <span
-                      className={`min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-mono font-bold flex items-center justify-center transition ${
+                      className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-bold flex items-center justify-center transition ${
                         isAlertsOpen
                           ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600'
                           : 'bg-rose-500 text-white shadow-2xs'
@@ -2638,9 +3402,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 {isAlertsOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="hidden sm:block absolute right-0 top-full mt-2 z-50 w-[420px] rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                    className="hidden lg:block absolute right-0 top-full mt-2 z-50 w-[420px] rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                   >
-                    {/* Header */}
                     <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
@@ -2648,7 +3411,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         </div>
                         <div>
                           <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            Reorder Watchlist
+                            <span>Reorder Watchlist</span>
                             {criticalItems.length > 0 && (
                               <span className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-mono font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center justify-center">
                                 {criticalItems.length}
@@ -2689,8 +3452,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Product List */}
-                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 p-1.5 space-y-0.5">
+                    <div className="max-h-80 overflow-y-auto overscroll-contain scrollbar-none divide-y divide-slate-100 dark:divide-slate-800/70 p-1.5 space-y-0.5">
                       {criticalItems.length === 0 ? (
                         <div className="py-8 text-center px-4">
                           <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
@@ -2731,15 +3493,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
                                   <span className="font-mono text-slate-500">{item.sku}</span>
                                   <span>•</span>
-                                  {itemStock.tier === 'out' ? (
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                      Out of stock (0)
-                                    </span>
-                                  ) : (
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                      {item.stockLevel} left (Min {item.lowStockThreshold})
-                                    </span>
-                                  )}
+                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                    {itemStock.tier === 'out'
+                                      ? 'Out of stock (0)'
+                                      : `${item.stockLevel} left (Min ${item.lowStockThreshold})`}
+                                  </span>
                                   {item.autoRestockDate && (
                                     <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.2 rounded-full border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
                                       <Calendar className="w-2.5 h-2.5" />
@@ -2749,7 +3507,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 </div>
                               </div>
 
-                              {/* Clean Segmented Uncolored Button Container - Fixed Uniform Width for Perfect Vertical Alignment */}
                               <div
                                 className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0"
                                 onClick={(e) => e.stopPropagation()}
@@ -2783,14 +3540,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       )}
                     </div>
 
-                    {/* Footer */}
                     {criticalItems.length > 0 && (
                       <div className="p-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedStockFilter('critical');
-                            setIsFilterBarOpen(true);
+                            if (!isDesktopLg) setIsFilterBarOpen(true);
                             setIsAlertsOpen(false);
                           }}
                           className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
@@ -2825,29 +3581,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Desktop Filter Toggle Button */}
-              <button
-                type="button"
-                onClick={() => setIsFilterBarOpen(!isFilterBarOpen)}
-                className={`hidden sm:flex h-9 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer items-center gap-1.5 ${
-                  isFilterBarOpen || activeFilterCount > 0
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-xs'
-                    : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-                title="Filters & Sorting"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Filters</span>
-                {activeFilterCount > 0 && (
-                  <span className="px-1.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-
-              {/* Bespoke Typography & Dynamic Font Switcher (Hover & Click Dropdown) */}
+              {/* Typography & Dynamic Font Switcher */}
               <div
-                className="relative hidden sm:block"
+                className="relative"
                 ref={fontMenuRef}
                 onMouseEnter={handleFontMouseEnter}
                 onMouseLeave={handleFontMouseLeave}
@@ -2862,16 +3598,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       return !prev;
                     });
                   }}
-                  className={`h-9 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                     isFontMenuOpen
-                      ? 'bg-slate-100 dark:bg-slate-800 text-[#008069] dark:text-emerald-400 border-slate-300 dark:border-slate-600 shadow-xs'
+                      ? 'bg-slate-100 dark:bg-slate-800 text-[#008069] dark:text-emerald-400 border-slate-300 dark:border-slate-600 shadow-2xs'
                       : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-[#008069]'
                   }`}
                   title="Hover or click to change typography or upload custom fonts"
                 >
                   <Type className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span className="hidden lg:inline text-slate-400 font-normal">Font:</span>
-                  <span className="font-bold">{activeFontDisplayName}</span>
+                  <span className="hidden xl:inline font-semibold">{activeFontDisplayName}</span>
                   <ChevronDown
                     className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
                       isFontMenuOpen ? 'rotate-180 text-[#008069]' : ''
@@ -2884,9 +3619,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     onMouseEnter={handleFontMouseEnter}
                     onMouseLeave={handleFontMouseLeave}
-                    className="absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-2.5 text-xs space-y-2 animate-in fade-in zoom-in-95 duration-150"
+                    className="hidden lg:block absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-2.5 text-xs space-y-2 animate-in fade-in zoom-in-95 duration-150"
                   >
-                    {/* Header */}
                     <div className="px-1 pb-1.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div>
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -2901,7 +3635,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </span>
                     </div>
 
-                    {/* Upload Downloaded Font File (.ttf, .otf, .woff, .woff2) */}
                     <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border-2 border-dashed border-slate-300 dark:border-slate-700/80 hover:border-[#008069] dark:hover:border-emerald-500/80 transition text-center relative group">
                       <input
                         type="file"
@@ -2917,12 +3650,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-400 mt-0.5">
-                        Browse or drop your downloaded <strong className="text-slate-600 dark:text-slate-300">.ttf, .otf, .woff, .woff2</strong>
+                        Browse or drop <strong className="text-slate-600 dark:text-slate-300">.ttf, .otf, .woff, .woff2</strong>
                       </p>
                     </div>
 
-                    {/* Font List */}
-                    <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                    <div className="max-h-56 overflow-y-auto overscroll-contain scrollbar-none space-y-1 pr-0.5">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 pt-0.5">
                         Available Fonts
                       </div>
@@ -2989,7 +3721,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       })}
                     </div>
 
-                    {/* Footer Reset */}
                     <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between px-1">
                       <button
                         type="button"
@@ -3009,14 +3740,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Direct Refresh Data Button (Symbol-only icon button, no text) */}
+              {/* Refresh Button */}
               <button
                 type="button"
                 onClick={() => {
                   fetchInventory();
                   playInventorySound('toggle', isSoundEnabled);
                 }}
-                className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center cursor-pointer transition shadow-2xs shrink-0"
+                className="h-8 w-8 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center cursor-pointer transition shadow-2xs shrink-0"
                 title="Refresh inventory data"
                 aria-label="Refresh inventory data"
               >
@@ -3025,7 +3756,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 />
               </button>
 
-              {/* Consolidated Tools Menu (Desktop Button + Shared Dropdown Popover) */}
+              {/* Consolidated Tools Menu */}
               <div className="relative" ref={headerMenuRef}>
                 <button
                   type="button"
@@ -3037,488 +3768,131 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       return !prev;
                     });
                   }}
-                  className="hidden sm:flex h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold items-center gap-1 cursor-pointer transition"
+                  className="h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition"
                   title="Inventory Tools & Links"
                 >
                   <MoreVertical className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">Tools</span>
+                  <span className="hidden xl:inline">Tools</span>
                 </button>
 
                 {isHeaderMenuOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="hidden sm:block absolute right-0 top-full mt-2 z-50 w-56 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 text-xs space-y-0.5 animate-in fade-in zoom-in-95 duration-150"
+                    className="hidden lg:block absolute right-0 top-full mt-2 z-50 w-56 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 text-xs space-y-0.5 animate-in fade-in zoom-in-95 duration-150"
                   >
-                      <button
-                        type="button"
-                        disabled={products.length === 0}
-                        onClick={() => handleOpenAdjustModal()}
-                        className="w-full px-3 py-3 sm:py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
-                      >
-                        <RotateCcw className="w-4 sm:w-3.5 h-4 sm:h-3.5 text-slate-500" />
-                        <span>Adjust / Restock Stock</span>
-                      </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={() => handleOpenAdjustModal()}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Adjust / Restock Stock</span>
+                    </button>
 
-                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                    <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 
-                      <button
-                        type="button"
-                        disabled={products.length === 0}
-                        onClick={() => {
-                          setIsHeaderMenuOpen(false);
-                          closeAllInventoryPanels();
-                          setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                          setIsBulkThresholdModalOpen(true);
-                        }}
-                        className="w-full px-3 py-3 sm:py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
-                        title="Set low stock alert limits for all products, retail, or selected"
-                      >
-                        <SlidersHorizontal className="w-4 sm:w-3.5 h-4 sm:h-3.5 text-slate-500" />
-                        <span>Set Low Stock Limit</span>
-                      </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={() => {
+                        setIsHeaderMenuOpen(false);
+                        closeAllInventoryPanels();
+                        setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                        setIsBulkThresholdModalOpen(true);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                      title="Set low stock alert limits for all products, retail, or selected"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Set Low Stock Limit</span>
+                    </button>
 
-                      <button
-                        type="button"
-                        disabled={products.length === 0 || actionLoading}
-                        onClick={handleRunAutoRestockCheck}
-                        className="w-full px-3 py-3 sm:py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
-                        title="Evaluate all auto-restock rules and replenish low items"
-                      >
-                        <Zap className="w-4 sm:w-3.5 h-4 sm:h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Run Auto-Restock Check</span>
-                      </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0 || actionLoading}
+                      onClick={handleRunAutoRestockCheck}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                      title="Evaluate all auto-restock rules and replenish low items"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Run Auto-Restock Check</span>
+                    </button>
 
-                      <button
-                        type="button"
-                        disabled={products.length === 0}
-                        onClick={handleExportCSV}
-                        className="w-full px-3 py-3 sm:py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
-                      >
-                        <Download className="w-4 sm:w-3.5 h-4 sm:h-3.5 text-slate-500" />
-                        <span>Export Inventory CSV</span>
-                      </button>
+                    <button
+                      type="button"
+                      disabled={products.length === 0}
+                      onClick={handleExportCSV}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Export Inventory CSV</span>
+                    </button>
 
-                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                      <button
-                        type="button"
-                        onClick={handleToggleSound}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          {isSoundEnabled ? (
-                            <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                          ) : (
-                            <VolumeX className="w-3.5 h-3.5 text-slate-400" />
-                          )}
-                          <span>Sound Cues</span>
-                        </span>
-                        <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
-                          isSoundEnabled
-                            ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700'
-                        }`}>
-                          {isSoundEnabled ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenCategorySettings}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Channels &amp; Categories</span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        {isSoundEnabled ? (
+                          <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        ) : (
+                          <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                        )}
+                        <span>Sound Cues</span>
+                      </span>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
+                        isSoundEnabled
+                          ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700'
+                      }`}>
+                        {isSoundEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
 
-            {/* Primary CTA (Toggle-to-close + compacts when desktop inspector is open) */}
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className={`h-9 px-3.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 active:scale-95 ${
-                isProductModalOpen && !editingProduct ? 'ring-2 ring-teal-500/35' : ''
-              }`}
-              title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
-            >
-              <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 pointer-events-none" />
-              <span className={isAnyModalActive ? 'hidden xl:inline' : 'inline'}>Add Product</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Channel Segment Tabs & Table/Grid Switch */}
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
-          <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-            <div className="flex-1 sm:flex-initial grid grid-cols-3 sm:inline-flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/70 dark:border-slate-700/80">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('all');
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer ${
-                  selectedCategory === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                All ({computedStats.totalProducts})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('Retail');
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  selectedCategory === 'Retail'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                <span>{channelSettings.retailLabel || 'Retail'} ({computedStats.retailCount})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('Professional_Supply');
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap text-center transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  selectedCategory === 'Professional_Supply'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                <span>{channelSettings.backbarLabel || 'Backbar'} ({computedStats.supplyCount})</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleOpenCategorySettings}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-              title="Customize Channel Display Names & Product Categories"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="text-[11px] font-medium text-slate-400">
-              {filteredProducts.length} SKU{filteredProducts.length === 1 ? '' : 's'}
-            </span>
-            <div className="hidden md:flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/80 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Table View"
-              >
-                <TableIcon className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                  viewMode === 'grid'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Grid View"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Category Navigation Bar (Direct Horizontal Text Buttons with Smooth Moving Dash & Inline + Add Button) */}
-        <LayoutGroup id="salonInventoryCategoryTabs">
-          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-2 pb-1 border-t border-slate-100 dark:border-slate-800/80 -mx-1 px-1">
-            {/* All Categories Button */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedSubCategory('all');
-                playInventorySound('toggle', isSoundEnabled);
-              }}
-              className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-                selectedSubCategory === 'all'
-                  ? 'text-[#008069] dark:text-emerald-400 font-bold'
-                  : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
-              }`}
-            >
-              <span>All Categories</span>
-              <span className="text-[10px] opacity-75 font-mono">
-                ({selectedCategory === 'all'
-                  ? products.length
-                  : selectedCategory === 'Retail'
-                  ? computedStats.retailCount
-                  : computedStats.supplyCount})
-              </span>
-              {selectedSubCategory === 'all' && (
-                <motion.div
-                  layoutId="categoryActiveDash"
-                  className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
-                  transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                />
-              )}
-            </button>
-
-            {/* Each Department Category */}
-            {availableSubCategories.map((cat) => {
-              const count = subCategoryCounts[cat] || 0;
-              const isSelected = selectedSubCategory === cat;
-              return (
+              {/* Table / Grid Switcher */}
+              <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/80 dark:border-slate-700">
                 <button
-                  key={cat}
                   type="button"
-                  onClick={() => {
-                    setSelectedSubCategory(cat);
-                    playInventorySound('toggle', isSoundEnabled);
-                  }}
-                  className={`relative whitespace-nowrap px-1 pt-1 pb-1.5 text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'text-[#008069] dark:text-emerald-400 font-bold'
-                      : 'text-slate-600 dark:text-slate-400 font-medium hover:text-[#008069] dark:hover:text-emerald-400'
+                  onClick={() => setViewMode('table')}
+                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    viewMode === 'table'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
-                  title={`Filter by ${cat} (${count} items)`}
+                  title="Table View"
                 >
-                  <span>{cat}</span>
-                  <span className="text-[10px] opacity-75 font-mono">({count})</span>
-                  {isSelected && (
-                    <motion.div
-                      layoutId="categoryActiveDash"
-                      className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#008069] dark:bg-emerald-400 rounded-full"
-                      transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                    />
-                  )}
+                  <TableIcon className="w-3.5 h-3.5" />
                 </button>
-              );
-            })}
-
-            {/* + Add Button Placed Directly Inside the List of Categories */}
-            <button
-              type="button"
-              onClick={() => handleOpenAddCategoryModal()}
-              className="whitespace-nowrap px-2 py-1 text-xs font-bold text-[#008069] dark:text-emerald-400 hover:text-[#00705c] dark:hover:text-emerald-300 transition-colors cursor-pointer flex items-center gap-1 hover:underline shrink-0"
-              title="Add New Category and assign salon products"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
-            </button>
-
-            {/* Quick Clear Reset if a specific category is active */}
-            {selectedSubCategory !== 'all' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSubCategory('all');
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer ml-auto shrink-0"
-                title="Clear Category Filter (Show All)"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </LayoutGroup>
-
-        {/* Collapsible Secondary Filters Strip (2-col Compact on Mobile, 4-col on Desktop) */}
-        {isFilterBarOpen && (
-          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-2 animate-in fade-in duration-150">
-            <select
-              value={selectedStockFilter}
-              onChange={(e) => setSelectedStockFilter(e.target.value as any)}
-              className="px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
-            >
-              <option value="all">Stock: All</option>
-              <option value="critical">Low & Out ({computedStats.lowStockCount + computedStats.outOfStockCount})</option>
-              <option value="low_stock">Low Only ({computedStats.lowStockCount})</option>
-              <option value="out_of_stock">Out / 0 ({computedStats.outOfStockCount})</option>
-              <option value="in_stock">Healthy Stock</option>
-            </select>
-
-            <select
-              value={selectedBrand}
-              onChange={(e) => setSelectedBrand(e.target.value)}
-              className="px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
-            >
-              <option value="all">Brand: All ({uniqueBrands.length})</option>
-              {uniqueBrands.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedAutoFilter}
-              onChange={(e) => setSelectedAutoFilter(e.target.value as any)}
-              className="px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
-            >
-              <option value="all">Automation: All</option>
-              <option value="auto">⚡ Auto Set Only</option>
-              <option value="without_auto">Without Auto (Manual)</option>
-            </select>
-
-            <div className="flex items-center gap-2">
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as InventorySortMode)}
-                className="flex-1 px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
-              >
-                <option value="name">Sort: Name (A–Z)</option>
-                <option value="stock_asc">Sort: Lowest Stock First</option>
-                <option value="value_desc">Sort: Highest Stock Value</option>
-              </select>
-              {activeFilterCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedStockFilter('all');
-                    setSelectedBrand('all');
-                    setSelectedAutoFilter('all');
-                    setSortBy('name');
-                  }}
-                  className="px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                  onClick={() => setViewMode('grid')}
+                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    viewMode === 'grid'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Grid View"
                 >
-                  Clear
+                  <LayoutGrid className="w-3.5 h-3.5" />
                 </button>
-              )}
+              </div>
             </div>
           </div>
-        )}
-
-        {/* Active Filter Chips Bar (Quick 1-tap removal of any filter) */}
-        {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
-              Active:
-            </span>
-            {searchQuery.trim() && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                <span>&quot;{searchQuery}&quot;</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-slate-400"
-                  aria-label="Clear search"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedCategory !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                <span>Channel: {selectedCategory === 'Retail' ? (channelSettings.retailLabel || 'Retail') : (channelSettings.backbarLabel || 'Backbar')}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-slate-400"
-                  aria-label="Clear channel filter"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedSubCategory !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                <span>Category: {selectedSubCategory}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSubCategory('all');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-slate-400"
-                  aria-label="Clear category filter"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedStockFilter !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                <span>
-                  {selectedStockFilter === 'critical'
-                    ? '⚠️ Low & Out'
-                    : selectedStockFilter === 'low_stock'
-                    ? '⚠️ Low Stock'
-                    : selectedStockFilter === 'out_of_stock'
-                    ? '🛑 Out of Stock'
-                    : '🟢 Healthy'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStockFilter('all');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-slate-400"
-                  aria-label="Clear stock filter"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedAutoFilter !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800">
-                <span>{selectedAutoFilter === 'auto' ? '⚡ Auto Set Only' : '📦 Without Auto'}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAutoFilter('all');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-teal-600"
-                  aria-label="Clear automation filter"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedBrand !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                <span>Brand: {selectedBrand}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedBrand('all');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer ml-0.5 text-slate-400"
-                  aria-label="Clear brand filter"
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('all');
-                setSelectedSubCategory('all');
-                setSelectedStockFilter('all');
-                setSelectedAutoFilter('all');
-                setSelectedBrand('all');
-                setSortBy('name');
-                playInventorySound('close', isSoundEnabled);
-              }}
-              className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer ml-1"
-            >
-              Clear all
-            </button>
-          </div>
-        )}
-      </div>
 
       {/* ── INVENTORY CATALOG ── */}
       {isLoading ? (
@@ -4201,7 +4575,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
           ) : (
             /* ── DESKTOP GRID CARDS VIEW (md+) ── */
-            <div className={`hidden md:grid gap-3.5 ${isAnyModalActive ? 'md:grid-cols-2 xl:grid-cols-3' : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}>
+            <div className={`hidden md:grid gap-3.5 ${
+              isAnyModalActive && isEffectiveLeftRailOpen
+                ? 'md:grid-cols-2'
+                : isAnyModalActive || isEffectiveLeftRailOpen
+                ? 'md:grid-cols-2 xl:grid-cols-3'
+                : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+            }`}>
               {filteredProducts.map((p) => {
                 const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
                 const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
@@ -4354,7 +4734,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </>
       )}
 
-      {/* ── MOBILE BOTTOM SHEET: Reorder Watchlist (Alerts) ── */}
+      {/* Close Main Catalog Column (Column B) & 2-Column Workspace */}
+      </div>
+      </div>
+
+      {/* ── MOBILE / TABLET BOTTOM SHEET: Reorder Watchlist (Alerts) ── */}
       {isAlertsOpen && renderPortal(
         <div
           data-alerts-sheet="true"
@@ -4362,7 +4746,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             setIsAlertsOpen(false);
             playInventorySound('close', isSoundEnabled);
           }}
-          className="sm:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
+          className="lg:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -4551,7 +4935,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </div>
       )}
 
-      {/* ── MOBILE BOTTOM SHEET: Inventory Tools & Links (3-Dots Menu) ── */}
+      {/* ── MOBILE / TABLET BOTTOM SHEET: Inventory Tools & Links (3-Dots Menu) ── */}
       {isHeaderMenuOpen && renderPortal(
         <div
           data-tools-sheet="true"
@@ -4559,7 +4943,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             setIsHeaderMenuOpen(false);
             playInventorySound('close', isSoundEnabled);
           }}
-          className="sm:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
+          className="lg:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
