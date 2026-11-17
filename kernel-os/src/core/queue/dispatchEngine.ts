@@ -5,6 +5,7 @@ import Customer from '../messaging/Customer';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { redisLeakyBucketAcquire } from '../resilience/redisClient';
+import { resumeDelayedWorkflowStep } from '../automation/workflowEngine';
 
 const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
 
@@ -109,18 +110,25 @@ export async function handleCronDispatch(req: Request, res: Response) {
         }
 
           try {
-            // Send via Smart Interceptor
-            await sendWhatsAppSmartMessage({
-              tenantId: lockedJob.tenantId.toString(),
-              customerId: lockedJob.customerId.toString(),
-              channelId: lockedJob.channelPhoneNumberId,
-              templateName: lockedJob.payload.templateName,
-              templateLanguage: lockedJob.payload.templateLanguage || 'en',
-              templateParams: lockedJob.payload.components,
-              customText: lockedJob.payload.customText,
-              mediaUrl: lockedJob.payload.mediaUrl,
-              interactive: lockedJob.payload.interactive
-            });
+            if (lockedJob.payload?.workflowRunId && lockedJob.payload?.nextNodeId) {
+              await resumeDelayedWorkflowStep(
+                lockedJob.payload.workflowRunId,
+                lockedJob.payload.nextNodeId
+              );
+            } else {
+              // Send via Smart Interceptor
+              await sendWhatsAppSmartMessage({
+                tenantId: lockedJob.tenantId.toString(),
+                customerId: lockedJob.customerId.toString(),
+                channelId: lockedJob.channelPhoneNumberId,
+                templateName: lockedJob.payload.templateName,
+                templateLanguage: lockedJob.payload.templateLanguage || 'en',
+                templateParams: lockedJob.payload.components,
+                customText: lockedJob.payload.customText,
+                mediaUrl: lockedJob.payload.mediaUrl,
+                interactive: lockedJob.payload.interactive
+              });
+            }
 
             // Mark job as sent
             lockedJob.status = 'sent';

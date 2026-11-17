@@ -175,9 +175,9 @@ function getTier2CardClasses(isDark: boolean, isUnread: boolean, isUrgent: boole
 
 function getCornerDismissClasses(isDark: boolean): string {
   const glass = isDark
-    ? `${styles.pillGlassDark} text-white/95 hover:bg-rose-500/85 hover:text-white`
-    : `${styles.pillGlassLight} text-slate-700 hover:bg-rose-600 hover:text-white`;
-  return `${styles.cornerDismiss} absolute -top-1.5 -left-1.5 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${glass}`;
+    ? `${styles.pillGlassDark} text-white/90 hover:text-white`
+    : `${styles.pillGlassLight} text-slate-700 hover:text-slate-900`;
+  return `${styles.cornerDismiss} absolute -top-1.5 -left-1.5 z-30 min-w-[22px] w-auto h-[22px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884] ${glass}`;
 }
 
 function formatCardLines(notif: AppNotification, displayName: string): {
@@ -1016,23 +1016,35 @@ function SingleNotificationCard({
       data-has-action={canOpenChat ? 'true' : 'false'}
       className={`${styles.cardWrapper} ${getTier2CardClasses(isDarkMode, isUnread, isUrgent)}`}
     >
-      {/* Top-Left Tier-4 Specular Glass Corner Dismiss X (sibling, never nested) */}
+      {/* Top-Left Tier-4 Specular Glass Corner Dismiss X / Stack Clear All (sibling, never nested) */}
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           onDismiss();
         }}
+        data-stack-summary={isStackSummary ? 'true' : undefined}
         data-testid={`dismiss-btn-${notif.id}`}
         aria-label={
           isStackSummary
-            ? `Dismiss all ${stackCount} notifications in this stack`
+            ? `Clear all ${stackCount} notifications in this stack`
             : `Dismiss notification: ${primaryTitle}`
         }
-        title={isStackSummary ? `Dismiss stack (${stackCount})` : 'Dismiss notification'}
+        title={isStackSummary ? undefined : 'Dismiss notification'}
         className={getCornerDismissClasses(isDarkMode)}
       >
-        <X className="w-3 h-3 stroke-[2.25]" />
+        {isStackSummary ? (
+          <>
+            <span className={styles.stackDismissIcon} aria-hidden="true">
+              <X className="w-3 h-3 stroke-[2.25]" />
+            </span>
+            <span className={`${styles.stackDismissLabel} text-[11px] font-medium leading-none`}>
+              Clear All
+            </span>
+          </>
+        ) : (
+          <X className="w-3 h-3 stroke-[2.25]" />
+        )}
       </button>
 
       {/* Primary Interactive Card Surface (z-10 cleanly above ::before corner bridge) */}

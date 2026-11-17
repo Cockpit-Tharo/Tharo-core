@@ -372,12 +372,38 @@
 
 .cornerDismiss {
   opacity: 0.92;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
   transform: none;
   transition:
     opacity 120ms ease,
     background-color 140ms ease,
     color 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    padding 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stackDismissIcon,
+.stackDismissLabel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 130ms ease;
+}
+
+.stackDismissIcon {
+  max-width: 16px;
+  opacity: 1;
+}
+
+.stackDismissLabel {
+  max-width: 0;
+  opacity: 0;
 }
 
 .cornerDismiss::after {
@@ -421,6 +447,24 @@
     pointer-events: auto;
   }
 
+  .cornerDismiss[data-stack-summary='true']:hover,
+  .cornerDismiss[data-stack-summary='true']:focus-visible {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .cornerDismiss[data-stack-summary='true']:hover .stackDismissIcon,
+  .cornerDismiss[data-stack-summary='true']:focus-visible .stackDismissIcon {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  .cornerDismiss[data-stack-summary='true']:hover .stackDismissLabel,
+  .cornerDismiss[data-stack-summary='true']:focus-visible .stackDismissLabel {
+    max-width: 68px;
+    opacity: 1;
+  }
+
   .cardWrapper[data-has-action='true']:hover .timeLabel,
   .cardWrapper[data-has-action='true']:focus-within .timeLabel {
     opacity: 0;
@@ -438,6 +482,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cornerDismiss,
+  .stackDismissIcon,
+  .stackDismissLabel,
   .timeLabel,
   .hoverAction {
     transition-duration: 0.01ms !important;

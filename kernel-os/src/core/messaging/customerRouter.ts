@@ -15,6 +15,7 @@ import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConne
 import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import Snippet from './Snippet';
 import { checkWhatsAppNumberExists } from './numberVerifier';
+import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 
 const router = Router();
 
@@ -368,6 +369,18 @@ router.post('/bulk-tags', async (req: Request, res: Response) => {
 
     const result = await Customer.updateMany(query, update);
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+
+    if (parse.data.action === 'add') {
+      Customer.find(query)
+        .then((docs) => {
+          docs.forEach((doc) => {
+            triggerWorkflowsForEvent(tenantId, 'tag_added', doc, { addedTags: cleanTags }).catch((err) =>
+              console.warn('[Workflow bulk tag_added error]', err.message)
+            );
+          });
+        })
+        .catch(() => {});
+    }
 
     return res.status(200).json({
       message: `${parse.data.action === 'add' ? 'Applied' : 'Removed'} labels on ${result.modifiedCount} contact(s).`,
@@ -1272,12 +1285,19 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    let tagNewlyAdded = false;
     if (!customer.tags.includes(cleanTag)) {
       customer.tags.push(cleanTag);
       await customer.save();
+      tagNewlyAdded = true;
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    if (tagNewlyAdded) {
+      triggerWorkflowsForEvent(tenantId, 'tag_added', customer, { addedTags: [cleanTag] }).catch((err) =>
+        console.warn('[Workflow tag_added error]', err.message)
+      );
+    }
     return res.status(200).json({ message: `Tag added.`, tags: customer.tags });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

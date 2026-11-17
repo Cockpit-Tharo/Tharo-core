@@ -19,7 +19,8 @@ import {
   Ban,
   CheckSquare,
   Square,
-  Trash2
+  Trash2,
+  Play
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 import {
@@ -72,6 +73,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagInput, setBulkTagInput] = useState<string>('');
   const [isBulkWorking, setIsBulkWorking] = useState<boolean>(false);
+  const [availableWorkflows, setAvailableWorkflows] = useState<Array<{ _id: string; name: string; enabled: boolean }>>([]);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
 
   // Modals
   const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
@@ -156,6 +159,19 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   useEffect(() => {
     fetchContacts();
   }, [fetchContacts]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    apiClient('/api/workflows')
+      .then((res) => {
+        const list = Array.isArray(res.workflows) ? res.workflows : [];
+        setAvailableWorkflows(list);
+        if (list.length > 0) {
+          setSelectedWorkflowId((prev) => prev || list[0]._id);
+        }
+      })
+      .catch(() => setAvailableWorkflows([]));
+  }, [tenant]);
 
   const resetFilters = () => {
     setSelectedTags([]);
@@ -251,6 +267,22 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       await Promise.all([fetchContacts(), fetchTags()]);
     } catch (err: any) {
       showNotice(err.message || 'Bulk action failed');
+    } finally {
+      setIsBulkWorking(false);
+    }
+  };
+
+  const runBulkEnrollWorkflow = async () => {
+    if (!tenant || selectedIds.length === 0 || !selectedWorkflowId) return;
+    setIsBulkWorking(true);
+    try {
+      const res = await apiClient(`/api/workflows/${selectedWorkflowId}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify({ customerIds: selectedIds })
+      });
+      showNotice(res.message || `Enrolled ${res.enrolledCount || selectedIds.length} contact(s) into workflow.`);
+    } catch (err: unknown) {
+      showNotice(err instanceof Error ? err.message : 'Could not launch workflow on selection');
     } finally {
       setIsBulkWorking(false);
     }
@@ -461,6 +493,32 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               <Ban className="w-3 h-3" />
               <span>{optOutMode === 'opted_out' ? 'Re-subscribe' : 'Mark Opt-Out'}</span>
             </button>
+
+            {availableWorkflows.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedWorkflowId}
+                  onChange={(e) => setSelectedWorkflowId(e.target.value)}
+                  className="max-w-[160px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 outline-none"
+                  aria-label="Select workflow"
+                >
+                  {availableWorkflows.map((wf) => (
+                    <option key={wf._id} value={wf._id}>
+                      {wf.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={isBulkWorking || !selectedWorkflowId}
+                  onClick={runBulkEnrollWorkflow}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] hover:bg-[#006a56] text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Play className="w-3 h-3" />
+                  <span>Run Workflow</span>
+                </button>
+              </div>
+            )}
 
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button

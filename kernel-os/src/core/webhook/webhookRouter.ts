@@ -17,6 +17,7 @@ import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { creditTenantWallet } from '../wallet/walletService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
 
 const META_APP_SECRET = process.env.META_APP_SECRET || '';
 const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
@@ -240,8 +241,10 @@ export async function processWebhookPayload(payload: any) {
         const now = new Date();
 
         // 2. FIND OR UPSERT CUSTOMER IDENTITY
+        let isFirstInboundCustomer = false;
         let customer = await Customer.findOne({ tenantId: tenant._id, phone: fromPhone });
         if (!customer) {
+          isFirstInboundCustomer = true;
           customer = await Customer.create({
             tenantId: tenant._id,
             name: messageObj.profile?.name || fromPhone,
@@ -474,10 +477,53 @@ export async function processWebhookPayload(payload: any) {
 
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
 
-        // 7. MULTI-STEP SESSION & DOMAIN ADAPTER ORCHESTRATION
+        // 6B. CUSTOM WORKFLOW ENGINE ORCHESTRATION
         const isBotMuted = customer.botMutedUntil && new Date(customer.botMutedUntil) > now;
-        let adapterAutoReplied = false;
-        if (!isBotMuted && content) {
+        let workflowHandledReply = false;
+        if (!isBotMuted && (content || interactiveData?.actionId || messageObj.referral)) {
+          try {
+            const resumed = await resumeWaitingWorkflows(
+              tenant._id.toString(),
+              customer,
+              content,
+              interactiveData?.actionId
+            );
+            if (resumed) {
+              workflowHandledReply = true;
+            } else {
+              let triggeredCount = 0;
+              if (messageObj.referral) {
+                triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'ctwa_lead', customer, {
+                  incomingText: content,
+                  interactiveId: interactiveData?.actionId,
+                  interactiveTitle: interactiveData?.actionTitle,
+                  campaignName: messageObj.referral.headline || messageObj.referral.source_id || ''
+                });
+              }
+              if (isFirstInboundCustomer) {
+                triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'first_message', customer, {
+                  incomingText: content,
+                  interactiveId: interactiveData?.actionId,
+                  interactiveTitle: interactiveData?.actionTitle
+                });
+              }
+              triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'keyword_match', customer, {
+                incomingText: content,
+                interactiveId: interactiveData?.actionId,
+                interactiveTitle: interactiveData?.actionTitle
+              });
+              if (triggeredCount > 0) {
+                workflowHandledReply = true;
+              }
+            }
+          } catch (wfErr: any) {
+            console.error('[Workflow Engine Webhook Error]', wfErr.message);
+          }
+        }
+
+        // 7. MULTI-STEP SESSION & DOMAIN ADAPTER ORCHESTRATION
+        let adapterAutoReplied = workflowHandledReply;
+        if (!isBotMuted && !workflowHandledReply && content) {
           try {
             const adapter = getAdapterForVertical(tenant.vertical);
 

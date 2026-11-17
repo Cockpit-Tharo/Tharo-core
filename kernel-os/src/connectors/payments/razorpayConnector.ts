@@ -366,6 +366,17 @@ export async function processRazorpayWebhook(eventData: any) {
         console.error('[Razorpay -> Meta CAPI Error] Failed to fire Purchase event:', err.message);
       }
     }
+
+    // 5. Trigger 'payment_received' workflows for this customer
+    try {
+      const { triggerWorkflowsForEvent } = await import('../../core/automation/workflowEngine');
+      await triggerWorkflowsForEvent(tenantId, 'payment_received', customer, {
+        paymentAmount: amountInRupees,
+        paymentId
+      });
+    } catch (wfErr: any) {
+      console.error('[Razorpay -> Workflow Engine Error]', wfErr.message);
+    }
   }
 
   return { success: true, paymentId, amount: amountInRupees };

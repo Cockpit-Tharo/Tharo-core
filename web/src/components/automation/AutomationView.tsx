@@ -1,1261 +1,1331 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { MotionConfig, AnimatePresence } from 'framer-motion';
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
-  GitBranch,
-  Play,
-  Save,
+  WorkflowDocument,
+  WorkflowNodeData,
+  WorkflowEdgeData,
+  PALETTE_NODES,
+  CATEGORY_LABELS,
+  NodeCategory,
+  StarterWorkflowTemplate,
+  WORKFLOW_CLIPBOARD_STORAGE_KEY,
+  WORKFLOW_OPEN_TABS_KEY,
+  WorkflowClipboardPayload,
+  getPaletteDef,
+  getErrorMessage,
+  normalizeWorkflowNodes,
+  serializeNodesForApi
+} from './AutomationTypes';
+import { NodeIconBadge } from './NodeIconBadge';
+import { WorkflowCanvas } from './WorkflowCanvas';
+import { NodeInspectorPanel } from './NodeInspectorPanel';
+import { WorkflowsLibraryDrawer } from './WorkflowsLibraryDrawer';
+import { WorkflowRunLogsDrawer } from './WorkflowRunLogsDrawer';
+import { WorkflowSimulatorModal } from './WorkflowSimulatorModal';
+import {
+  FolderOpen,
   Plus,
-  Trash2,
-  Settings,
+  Save,
+  Undo2,
+  Redo2,
   Sparkles,
-  MessageSquare,
-  Image as ImageIcon,
-  FileText,
-  MousePointerClick,
-  Bot,
-  Split,
-  Clock,
-  Briefcase,
-  Timer,
-  UserCheck,
-  Tag,
-  CreditCard,
-  Target,
-  PhoneCall,
+  Play,
+  History,
+  Power,
   Search,
-  CheckCircle2,
-  RefreshCw,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-  Sliders,
-  ChevronDown,
-  ArrowRight,
-  Zap,
-  Globe,
-  MoreVertical,
-  Check,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
-  AlertCircle,
-  PanelLeft,
-  ArrowLeft
+  ClipboardCopy,
+  ClipboardPaste
 } from 'lucide-react';
+import styles from './AutomationStudio.module.css';
 
 interface AutomationViewProps {
   tenant: Tenant | null;
   isDarkMode?: boolean;
 }
 
-interface WorkflowNode {
-  id: string;
-  type: string;
+interface HistorySnapshot {
   label: string;
-  category: 'trigger' | 'messaging' | 'connectors' | 'logic' | 'crm';
-  x: number;
-  y: number;
-  config: Record<string, any>;
+  nodes: WorkflowNodeData[];
+  edges: WorkflowEdgeData[];
 }
 
-interface WorkflowEdge {
-  id: string;
-  source: string;
-  target: string;
-  label?: string;
+function createId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function inferTriggerType(nodes: WorkflowNodeData[]): string {
+  const firstTrigger = nodes.find((n) => n.category === 'trigger');
+  if (!firstTrigger) return 'keyword_match';
+  const map: Record<string, string> = {
+    trigger_ctwa: 'ctwa_lead',
+    trigger_keyword: 'keyword_match',
+    trigger_message: 'first_message',
+    trigger_tag_added: 'tag_added',
+    trigger_payment: 'payment_received',
+    trigger_manual: 'manual'
+  };
+  return map[firstTrigger.type] || 'keyword_match';
+}
+
+function computeAutoLayout(
+  nodes: WorkflowNodeData[],
+  edges: WorkflowEdgeData[]
+): Record<string, { x: number; y: number }> {
+  if (nodes.length === 0) return {};
+
+  const adj = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
+  for (const n of nodes) {
+    adj.set(n.id, []);
+    inDegree.set(n.id, 0);
+  }
+  for (const e of edges) {
+    if (adj.has(e.source) && inDegree.has(e.target)) {
+      adj.get(e.source)!.push(e.target);
+      inDegree.set(e.target, (inDegree.get(e.target) || 0) + 1);
+    }
+  }
+
+  // BFS depth calculation starting from trigger nodes or zero-indegree roots
+  const depth = new Map<string, number>();
+  const queue: string[] = [];
+  for (const n of nodes) {
+    if (n.category === 'trigger' || (inDegree.get(n.id) || 0) === 0) {
+      depth.set(n.id, 0);
+      queue.push(n.id);
+    }
+  }
+  if (queue.length === 0 && nodes[0]) {
+    depth.set(nodes[0].id, 0);
+    queue.push(nodes[0].id);
+  }
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    const currDepth = depth.get(curr) || 0;
+    for (const nextId of adj.get(curr) || []) {
+      if (!depth.has(nextId)) {
+        depth.set(nextId, currDepth + 1);
+        queue.push(nextId);
+      }
+    }
+  }
+
+  for (const n of nodes) {
+    if (!depth.has(n.id)) depth.set(n.id, 0);
+  }
+
+  // Group columns by depth
+  const columns = new Map<number, WorkflowNodeData[]>();
+  for (const n of nodes) {
+    const d = depth.get(n.id) || 0;
+    if (!columns.has(d)) columns.set(d, []);
+    columns.get(d)!.push(n);
+  }
+
+  const positions: Record<string, { x: number; y: number }> = {};
+  columns.forEach((colNodes, colIdx) => {
+    colNodes.sort((a, b) => a.position.y - b.position.y);
+    const totalH = colNodes.length * 160 - 40;
+    const startY = Math.max(80, Math.round((460 - totalH) / 2 / 20) * 20);
+    colNodes.forEach((n, rowIdx) => {
+      positions[n.id] = {
+        x: Math.round((80 + colIdx * 340) / 20) * 20,
+        y: Math.round((startY + rowIdx * 170) / 20) * 20
+      };
+    });
+  });
+
+  return positions;
 }
 
 export const AutomationView: React.FC<AutomationViewProps> = ({ tenant, isDarkMode }) => {
-  const [workflowId, setWorkflowId] = useState<string>('wf-ctwa-default');
-  const [workflowName, setWorkflowName] = useState('Bot Studio • CTWA Lead Bot');
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [isEnabled, setIsEnabled] = useState(true);
-  const [searchPalette, setSearchPalette] = useState('');
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [workflows, setWorkflows] = useState<WorkflowDocument[]>([]);
+  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
+  const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null);
+  const [draftCache, setDraftCache] = useState<
+    Record<
+      string,
+      {
+        name: string;
+        description: string;
+        enabled: boolean;
+        nodes: WorkflowNodeData[];
+        edges: WorkflowEdgeData[];
+        dirty: boolean;
+      }
+    >
+  >({});
 
-  // Touch pinch-to-zoom states
-  const [touchPinchDist, setTouchPinchDist] = useState<number | null>(null);
-  const [touchPinchBaseZoom, setTouchPinchBaseZoom] = useState<number>(1);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [highlightedNodeId, setHighlightedNodeId] = useState<string | null>(null);
+  const [fitViewNonce, setFitViewNonce] = useState<number>(0);
 
-  // Dragging node state
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
-  const [nodeOffset, setNodeOffset] = useState({ x: 0, y: 0 });
+  // Overlays & panels (collapsed by default on narrow viewports so canvas stays unobstructed)
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [paletteSearch, setPaletteSearch] = useState<string>('');
+  const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
+  const [rightOverlay, setRightOverlay] = useState<'none' | 'simulator' | 'runs'>('none');
 
-  // Connecting nodes state
-  const [connectingSourceId, setConnectingSourceId] = useState<string | null>(null);
+  // Undo / Redo per session
+  const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
 
-  // Selected node for settings
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  // Simulation state
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simulationStepIndex, setSimulationStepIndex] = useState<number>(-1);
-  const [simulationLogs, setSimulationLogs] = useState<string[]>([]);
-  const [showSimModal, setShowSimModal] = useState(false);
-
-  // Save states
-  const [isSaving, setIsSaving] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [, setMeasureTick] = useState(0);
-
-  useEffect(() => {
-    // Re-render once after mount so nodeRefs are measured
-    setMeasureTick(t => t + 1);
+  const showToast = useCallback((msg: string) => {
+    setStatusNotice(msg);
+    setTimeout(() => setStatusNotice((prev) => (prev === msg ? null : prev)), 3200);
   }, []);
 
-  const [nodes, setNodes] = useState<WorkflowNode[]>([
-    {
-      id: 'node-trigger-ctwa',
-      type: 'trigger_ctwa',
-      label: 'On Lead from CTWA',
-      category: 'trigger',
-      x: 60,
-      y: 110,
-      config: {
-        connectedAccount: 'Acme Inc',
-        adSet: 'All Ad Sets',
-        campaign: 'Summer Offers'
-      }
-    },
-    {
-      id: 'node-send-template',
-      type: 'send_template',
-      label: 'Send Template',
-      category: 'messaging',
-      x: 430,
-      y: 120,
-      config: {
-        templateTitle: 'Summer offer carousel',
-        templateName: 'summer_offer_carousel'
-      }
-    },
-    {
-      id: 'node-time-delay',
-      type: 'time_delay',
-      label: 'Time Delay',
-      category: 'logic',
-      x: 800,
-      y: 130,
-      config: {
-        duration: 15,
-        unit: 'minutes'
-      }
-    },
-    {
-      id: 'node-condition-logic',
-      type: 'condition',
-      label: 'True or false condition',
-      category: 'logic',
-      x: 1160,
-      y: 110,
-      config: {
-        conditionRule: 'advance_paid'
-      }
-    },
-    {
-      id: 'node-payment-razorpay',
-      type: 'payment_razorpay',
-      label: 'Send Razorpay Payment Link',
-      category: 'connectors',
-      x: 1540,
-      y: 230,
-      config: {
-        amount: '₹ 1,500.00',
-        description: 'Consultation Advance Token'
-      }
-    },
-    {
-      id: 'node-capi-milestone',
-      type: 'capi_milestone',
-      label: 'Dispatch Meta CAPI Purchase',
-      category: 'connectors',
-      x: 1540,
-      y: 80,
-      config: {
-        eventName: 'Purchase',
-        value: 1500
-      }
-    }
-  ]);
+  const activeDraft = activeWorkflowId ? draftCache[activeWorkflowId] : undefined;
+  const activeNodes = activeDraft?.nodes || [];
+  const activeEdges = activeDraft?.edges || [];
 
-  const [edges, setEdges] = useState<WorkflowEdge[]>([
-    { id: 'edge-1', source: 'node-trigger-ctwa', target: 'node-send-template' },
-    { id: 'edge-2', source: 'node-send-template', target: 'node-time-delay' },
-    { id: 'edge-3', source: 'node-time-delay', target: 'node-condition-logic' },
-    { id: 'edge-4', source: 'node-condition-logic', target: 'node-payment-razorpay', label: 'FALSE' },
-    { id: 'edge-5', source: 'node-payment-razorpay', target: 'node-capi-milestone' },
-    { id: 'edge-6', source: 'node-condition-logic', target: 'node-capi-milestone', label: 'TRUE' }
-  ]);
+  const hydrateDraftFromDoc = useCallback((doc: WorkflowDocument) => {
+    setDraftCache((prev) => ({
+      ...prev,
+      [doc._id]: {
+        name: doc.name,
+        description: doc.description || '',
+        enabled: Boolean(doc.enabled),
+        nodes: normalizeWorkflowNodes(doc.nodes || []),
+        edges: JSON.parse(JSON.stringify(doc.edges || [])),
+        dirty: false
+      }
+    }));
+  }, []);
 
-  const updateNodeConfig = (id: string, key: string, value: any) => {
-    setNodes(prev =>
-      prev.map(n =>
-        n.id === id ? { ...n, config: { ...n.config, [key]: value } } : n
-      )
-    );
-  };
+  const openWorkflowInTab = useCallback(
+    (doc: WorkflowDocument) => {
+      hydrateDraftFromDoc(doc);
+      setOpenTabIds((prev) => {
+        const next = prev.includes(doc._id) ? prev : [...prev, doc._id];
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(WORKFLOW_OPEN_TABS_KEY, JSON.stringify(next));
+        }
+        return next;
+      });
+      setActiveWorkflowId(doc._id);
+      setSelectedNodeIds([]);
+      setSelectedEdgeId(null);
+      setUndoStack([]);
+      setRedoStack([]);
+      setFitViewNonce((n) => n + 1);
+    },
+    [hydrateDraftFromDoc]
+  );
 
-  // Load workflow from backend
+  // Initial fetch
   useEffect(() => {
-    const loadWorkflow = async () => {
+    let mounted = true;
+    const init = async () => {
+      setIsLoading(true);
       try {
         const res = await apiClient('/api/workflows');
-        if (res?.workflows && res.workflows.length > 0) {
-          const wf = res.workflows[0];
-          setWorkflowId(wf._id || 'wf-ctwa-default');
-          setWorkflowName(wf.name || 'Bot Studio • CTWA Lead Bot');
-          setIsEnabled(wf.enabled !== false);
-          if (wf.nodes && wf.nodes.length > 0) setNodes(wf.nodes);
-          if (wf.edges && wf.edges.length > 0) setEdges(wf.edges);
+        const list: WorkflowDocument[] = Array.isArray(res.workflows) ? res.workflows : [];
+        if (!mounted) return;
+        setWorkflows(list);
+
+        if (list.length > 0) {
+          let initialTabs: string[] = [];
+          if (typeof window !== 'undefined') {
+            try {
+              const saved = JSON.parse(localStorage.getItem(WORKFLOW_OPEN_TABS_KEY) || '[]');
+              if (Array.isArray(saved)) {
+                initialTabs = saved.filter((id) => list.some((w) => w._id === id));
+              }
+            } catch {
+              initialTabs = [];
+            }
+          }
+          if (initialTabs.length === 0) {
+            initialTabs = [list[0]._id];
+          }
+          const cacheInit: typeof draftCache = {};
+          for (const id of initialTabs) {
+            const doc = list.find((w) => w._id === id);
+            if (doc) {
+              cacheInit[doc._id] = {
+                name: doc.name,
+                description: doc.description || '',
+                enabled: Boolean(doc.enabled),
+                nodes: normalizeWorkflowNodes(doc.nodes || []),
+                edges: JSON.parse(JSON.stringify(doc.edges || [])),
+                dirty: false
+              };
+            }
+          }
+          setDraftCache(cacheInit);
+          setOpenTabIds(initialTabs);
+          setActiveWorkflowId(initialTabs[0]);
+          setTimeout(() => setFitViewNonce((n) => n + 1), 60);
         }
-      } catch (err) {
-        // Keep default initialized nodes matching user image
+      } catch (err: unknown) {
+        if (mounted) showToast(getErrorMessage(err, 'Could not load workflows'));
+      } finally {
+        if (mounted) setIsLoading(false);
       }
     };
-
-    loadWorkflow();
-  }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  // Palette item catalog
-  const paletteCategories = [
-    {
-      title: 'TRIGGERS',
-      items: [
-        { type: 'trigger_ctwa', label: 'On Lead from CTWA', category: 'trigger', icon: <Target className="w-4 h-4 text-emerald-600" /> },
-        { type: 'trigger_message', label: 'On First Inbound Message', category: 'trigger', icon: <MessageSquare className="w-4 h-4 text-emerald-600" /> },
-        { type: 'trigger_payment', label: 'On Payment Received', category: 'trigger', icon: <CreditCard className="w-4 h-4 text-emerald-600" /> }
-      ]
-    },
-    {
-      title: 'MESSAGING',
-      items: [
-        { type: 'send_text', label: 'Send Text Message', category: 'messaging', icon: <MessageSquare className="w-4 h-4 text-blue-600" /> },
-        { type: 'send_media', label: 'Send Media Message', category: 'messaging', icon: <ImageIcon className="w-4 h-4 text-blue-600" /> },
-        { type: 'send_template', label: 'Send Template', category: 'messaging', icon: <FileText className="w-4 h-4 text-blue-600" /> },
-        { type: 'send_interactive', label: 'Send Interactive Message', category: 'messaging', icon: <MousePointerClick className="w-4 h-4 text-blue-600" /> },
-        { type: 'ai_response', label: 'Generated AI response', category: 'messaging', icon: <Bot className="w-4 h-4 text-blue-600" /> }
-      ]
-    },
-    {
-      title: 'CONNECTORS & PAYMENTS',
-      items: [
-        { type: 'payment_razorpay', label: 'Send Razorpay Payment Link', category: 'connectors', icon: <CreditCard className="w-4 h-4 text-indigo-600" /> },
-        { type: 'payment_stripe', label: 'Send Stripe Checkout Link', category: 'connectors', icon: <Globe className="w-4 h-4 text-purple-600" /> },
-        { type: 'capi_milestone', label: 'Dispatch Meta CAPI Event', category: 'connectors', icon: <Target className="w-4 h-4 text-blue-600" /> },
-        { type: 'telephony_call', label: 'Trigger Voice Calling', category: 'connectors', icon: <PhoneCall className="w-4 h-4 text-teal-600" /> }
-      ]
-    },
-    {
-      title: 'LOGIC',
-      items: [
-        { type: 'condition', label: 'True or false condition', category: 'logic', icon: <Split className="w-4 h-4 text-amber-600" /> },
-        { type: 'wait_till', label: 'Wait Till', category: 'logic', icon: <Clock className="w-4 h-4 text-amber-600" /> },
-        { type: 'working_hours', label: 'Working hours check', category: 'logic', icon: <Briefcase className="w-4 h-4 text-amber-600" /> },
-        { type: 'time_delay', label: 'Time Delay', category: 'logic', icon: <Timer className="w-4 h-4 text-amber-600" /> }
-      ]
-    },
-    {
-      title: 'CONTACT MANAGEMENT',
-      items: [
-        { type: 'update_stage', label: 'Update Lead Stage', category: 'crm', icon: <UserCheck className="w-4 h-4 text-cyan-600" /> },
-        { type: 'add_tag', label: 'Add / Remove Tag', category: 'crm', icon: <Tag className="w-4 h-4 text-cyan-600" /> }
-      ]
-    }
-  ];
-
-  // Add new node from palette
-  const handleAddNode = (item: any) => {
-    const id = `node-${item.type}-${Date.now().toString().slice(-4)}`;
-    const newNode: WorkflowNode = {
-      id,
-      type: item.type,
-      label: item.label,
-      category: item.category as any,
-      x: 350 + Math.random() * 80,
-      y: 180 + Math.random() * 80,
-      config: {
-        ...(item.type === 'trigger_ctwa' && { connectedAccount: 'Acme Inc', adSet: 'All Ad Sets', campaign: 'Summer Offers' }),
-        ...(item.type === 'send_template' && { templateTitle: 'Summer offer carousel', templateName: 'summer_offer_carousel' }),
-        ...(item.type === 'time_delay' && { duration: 15, unit: 'minutes' }),
-        ...(item.type === 'payment_razorpay' && { amount: 1500, description: 'Consultation Advance' }),
-        ...(item.type === 'payment_stripe' && { amount: 50, currency: 'usd' }),
-        ...(item.type === 'capi_milestone' && { eventName: 'Purchase', value: 1500 }),
-        ...(item.type === 'ai_response' && { model: 'llama-3.3-70b-versatile', systemPrompt: 'You are an intelligent booking assistant' })
-      }
-    };
-
-    setNodes(prev => [...prev, newNode]);
-    setSelectedNodeId(id);
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setIsSidebarOpen(false);
-    }
-    showToast(`Added ${item.label} to canvas`);
-  };
-
-  // Unified Mouse & Touch coordinate helper
-  const getEventCoords = (e: React.MouseEvent | React.TouchEvent) => {
-    if ('touches' in e && e.touches.length > 0) {
-      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }
-    return { x: (e as React.MouseEvent).clientX, y: (e as React.MouseEvent).clientY };
-  };
-
-  // Node Dragging handlers (Touch & Mouse)
-  const handleNodeStart = (e: React.MouseEvent | React.TouchEvent, id: string) => {
-    if ((e.target as HTMLElement).closest('select') || (e.target as HTMLElement).closest('input')) return;
-    e.stopPropagation();
-    const node = nodes.find(n => n.id === id);
-    if (!node) return;
-    const coords = getEventCoords(e);
-    setDraggingNodeId(id);
-    // Relative to canvas pan and zoom
-    setNodeOffset({
-      x: (coords.x - pan.x) / zoom - node.x,
-      y: (coords.y - pan.y) / zoom - node.y
-    });
-    setSelectedNodeId(id);
-  };
-
-  // Canvas Pan handlers (Touch & Mouse)
-  const handleCanvasStart = (e: React.MouseEvent | React.TouchEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button') || target.closest('select') || target.closest('input') || target.closest('.pointer-events-auto')) {
-      return;
-    }
-
-    if ('touches' in e) {
-      if (e.touches.length === 2) {
-        // Two-finger pinch to zoom
-        const dist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        setTouchPinchDist(dist);
-        setTouchPinchBaseZoom(zoom);
-        setIsDraggingCanvas(false);
-        return;
-      } else if (e.touches.length === 1) {
-        setTouchPinchDist(null);
-        setIsDraggingCanvas(true);
-        setDragStart({ x: e.touches[0].clientX, y: e.touches[0].clientY });
-        setSelectedNodeId(null);
-      }
-    } else {
-      setIsDraggingCanvas(true);
-      setDragStart({ x: (e as React.MouseEvent).clientX, y: (e as React.MouseEvent).clientY });
-      setSelectedNodeId(null);
-    }
-  };
-
-  const handleCanvasMove = (e: React.MouseEvent | React.TouchEvent) => {
-    // 2-finger touch pinch zoom
-    if ('touches' in e && e.touches.length === 2 && touchPinchDist) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      const ratio = dist / touchPinchDist;
-      setZoom(Math.min(2.0, Math.max(0.4, Number((touchPinchBaseZoom * ratio).toFixed(2)))));
-      return;
-    }
-
-    const coords = getEventCoords(e);
-    if (draggingNodeId) {
-      const newX = (coords.x - pan.x) / zoom - nodeOffset.x;
-      const newY = (coords.y - pan.y) / zoom - nodeOffset.y;
-      setNodes(prev =>
-        prev.map(n => (n.id === draggingNodeId ? { ...n, x: Math.max(20, newX), y: Math.max(20, newY) } : n))
-      );
-    } else if (isDraggingCanvas) {
-      setPan(prev => ({
-        x: prev.x + (coords.x - dragStart.x),
-        y: prev.y + (coords.y - dragStart.y)
-      }));
-      setDragStart({ x: coords.x, y: coords.y });
-    }
-  };
-
-  const handleCanvasEnd = () => {
-    setDraggingNodeId(null);
-    setIsDraggingCanvas(false);
-    setTouchPinchDist(null);
-  };
-
-  // Native non-passive Wheel & Gesture listeners to completely isolate canvas zooming from browser zoom
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-
-    const onWheel = (e: WheelEvent) => {
-      // Prevent browser default page zoom or page scrolling
-      if (e.cancelable) e.preventDefault();
-      e.stopPropagation();
-
-      if (e.ctrlKey || e.metaKey) {
-        // Trackpad pinch-to-zoom or Ctrl/Cmd + Wheel zoom
-        const zoomDelta = -e.deltaY * 0.005;
-        setZoom(z => Math.min(2.0, Math.max(0.4, Number((z + zoomDelta).toFixed(2)))));
-      } else {
-        // Trackpad 2-finger scroll or wheel panning
-        setPan(p => ({
-          x: p.x - e.deltaX,
-          y: p.y - e.deltaY
-        }));
-      }
-    };
-
-    // Prevent Safari whole-page pinch-zoom gestures
-    const preventGesture = (e: Event) => {
-      if (e.cancelable) e.preventDefault();
-    };
-
-    // Fallback: If wheel event with ctrl/meta fires anywhere inside canvas, prevent browser zoom
-    const onWindowWheel = (e: WheelEvent) => {
-      if ((e.ctrlKey || e.metaKey) && el.contains(e.target as Node)) {
-        if (e.cancelable) e.preventDefault();
-      }
-    };
-
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('gesturestart', preventGesture, { passive: false });
-    el.addEventListener('gesturechange', preventGesture, { passive: false });
-    el.addEventListener('gestureend', preventGesture, { passive: false });
-    window.addEventListener('wheel', onWindowWheel, { passive: false });
-
+    init();
     return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('gesturestart', preventGesture);
-      el.removeEventListener('gesturechange', preventGesture);
-      el.removeEventListener('gestureend', preventGesture);
-      window.removeEventListener('wheel', onWindowWheel);
+      mounted = false;
     };
-  }, []);
+  }, [showToast]);
 
-  // Connect Nodes
-  const handlePortClick = (e: React.MouseEvent, nodeId: string, isSource: boolean) => {
-    e.stopPropagation();
-    if (isSource) {
-      setConnectingSourceId(nodeId);
-      showToast('Select target node input port to link');
-    } else if (connectingSourceId) {
-      if (connectingSourceId === nodeId) {
-        setConnectingSourceId(null);
-        return;
+  const commitGraphEdit = useCallback(
+    (
+      nextNodes: WorkflowNodeData[],
+      nextEdges: WorkflowEdgeData[],
+      historyLabel: string,
+      recordHistory = true
+    ) => {
+      if (!activeWorkflowId) return;
+      if (recordHistory && activeDraft) {
+        setUndoStack((prev) => [
+          ...prev.slice(-29),
+          {
+            label: historyLabel,
+            nodes: JSON.parse(JSON.stringify(activeDraft.nodes)),
+            edges: JSON.parse(JSON.stringify(activeDraft.edges))
+          }
+        ]);
+        setRedoStack([]);
       }
-      const newEdge: WorkflowEdge = {
-        id: `edge-${Date.now().toString().slice(-4)}`,
-        source: connectingSourceId,
-        target: nodeId
-      };
-      setEdges(prev => [...prev.filter(ed => !(ed.source === connectingSourceId && ed.target === nodeId)), newEdge]);
-      setConnectingSourceId(null);
-      showToast('Nodes connected successfully');
-    }
-  };
+      setDraftCache((prev) => {
+        const cur = prev[activeWorkflowId];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [activeWorkflowId]: {
+            ...cur,
+            nodes: nextNodes,
+            edges: nextEdges,
+            dirty: true
+          }
+        };
+      });
+    },
+    [activeWorkflowId, activeDraft]
+  );
 
-  // Delete Node
-  const handleDeleteNode = (id: string) => {
-    setNodes(prev => prev.filter(n => n.id !== id));
-    setEdges(prev => prev.filter(ed => ed.source !== id && ed.target !== id));
-    if (selectedNodeId === id) setSelectedNodeId(null);
-    showToast('Node removed');
-  };
+  const handleUndo = useCallback(() => {
+    if (!activeWorkflowId || !activeDraft || undoStack.length === 0) return;
+    const prevSnapshot = undoStack[undoStack.length - 1];
+    setRedoStack((r) => [
+      ...r,
+      {
+        label: prevSnapshot.label,
+        nodes: JSON.parse(JSON.stringify(activeDraft.nodes)),
+        edges: JSON.parse(JSON.stringify(activeDraft.edges))
+      }
+    ]);
+    setUndoStack((u) => u.slice(0, -1));
+    setDraftCache((prev) => ({
+      ...prev,
+      [activeWorkflowId]: {
+        ...activeDraft,
+        nodes: prevSnapshot.nodes,
+        edges: prevSnapshot.edges,
+        dirty: true
+      }
+    }));
+    showToast(`Undid ${prevSnapshot.label}`);
+  }, [activeWorkflowId, activeDraft, undoStack, showToast]);
 
-  // Save Workflow
-  const handleSaveWorkflow = async () => {
+  const handleRedo = useCallback(() => {
+    if (!activeWorkflowId || !activeDraft || redoStack.length === 0) return;
+    const nextSnapshot = redoStack[redoStack.length - 1];
+    setUndoStack((u) => [
+      ...u,
+      {
+        label: nextSnapshot.label,
+        nodes: JSON.parse(JSON.stringify(activeDraft.nodes)),
+        edges: JSON.parse(JSON.stringify(activeDraft.edges))
+      }
+    ]);
+    setRedoStack((r) => r.slice(0, -1));
+    setDraftCache((prev) => ({
+      ...prev,
+      [activeWorkflowId]: {
+        ...activeDraft,
+        nodes: nextSnapshot.nodes,
+        edges: nextSnapshot.edges,
+        dirty: true
+      }
+    }));
+    showToast(`Redid ${nextSnapshot.label}`);
+  }, [activeWorkflowId, activeDraft, redoStack, showToast]);
+
+  const handleSave = useCallback(async () => {
+    if (!activeWorkflowId || !activeDraft) return;
     setIsSaving(true);
     try {
-      await apiClient('/api/workflows', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: workflowName,
-          enabled: isEnabled,
-          nodes,
-          edges
-        })
-      });
-      showToast('Workflow saved & published to WhatsApp Kernel!');
-    } catch (err: any) {
-      // Local fallback
-      showToast('Workflow saved locally.');
+      const payload = {
+        name: activeDraft.name.trim() || 'Untitled Workflow',
+        description: activeDraft.description,
+        triggerType: inferTriggerType(activeDraft.nodes),
+        enabled: activeDraft.enabled,
+        nodes: serializeNodesForApi(activeDraft.nodes),
+        edges: activeDraft.edges
+      };
+
+      const isTempDraft = activeWorkflowId.startsWith('draft_');
+      const res = isTempDraft
+        ? await apiClient('/api/workflows', { method: 'POST', body: JSON.stringify(payload) })
+        : await apiClient(`/api/workflows/${activeWorkflowId}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          });
+
+      const savedDoc: WorkflowDocument = res.workflow;
+      if (isTempDraft) {
+        setWorkflows((prev) => [savedDoc, ...prev]);
+        setDraftCache((prev) => {
+          const clone = { ...prev };
+          delete clone[activeWorkflowId];
+          clone[savedDoc._id] = {
+            ...activeDraft,
+            dirty: false
+          };
+          return clone;
+        });
+        setOpenTabIds((prev) => prev.map((id) => (id === activeWorkflowId ? savedDoc._id : id)));
+        setActiveWorkflowId(savedDoc._id);
+      } else {
+        setWorkflows((prev) => prev.map((w) => (w._id === savedDoc._id ? savedDoc : w)));
+        setDraftCache((prev) => ({
+          ...prev,
+          [savedDoc._id]: { ...activeDraft, dirty: false }
+        }));
+      }
+      showToast('Workflow saved');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Save failed'));
     } finally {
       setIsSaving(false);
     }
+  }, [activeWorkflowId, activeDraft, showToast]);
+
+  const handleCreateBlank = async () => {
+    const tempName = `Custom Workflow ${workflows.length + 1}`;
+    const starterNodes: WorkflowNodeData[] = [
+      {
+        id: createId('n'),
+        type: 'trigger_keyword',
+        category: 'trigger',
+        label: 'Keyword Intent Match',
+        position: { x: 100, y: 180 },
+        config: { keywords: 'hello, hi, pricing', matchMode: 'contains' }
+      },
+      {
+        id: createId('n'),
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send WhatsApp Text',
+        position: { x: 420, y: 180 },
+        config: { message: 'Hi {{first_name}}, thanks for reaching out. How can we assist you today?' }
+      }
+    ];
+    const starterEdges: WorkflowEdgeData[] = [
+      { id: createId('e'), source: starterNodes[0].id, target: starterNodes[1].id, sourceHandle: 'default' }
+    ];
+
+    try {
+      const res = await apiClient('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: tempName,
+          description: 'Custom automated WhatsApp workflow',
+          triggerType: 'keyword_match',
+          enabled: false,
+          nodes: serializeNodesForApi(starterNodes),
+          edges: starterEdges
+        })
+      });
+      const created: WorkflowDocument = res.workflow;
+      setWorkflows((prev) => [created, ...prev]);
+      openWorkflowInTab(created);
+      showToast(`Created ${created.name}`);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Could not create workflow'));
+    }
   };
 
-  // Simulate Execution Animation
-  const handleRunSimulation = () => {
-    setIsSimulating(true);
-    setShowSimModal(true);
-    setSimulationStepIndex(0);
-    setSimulationLogs(['[00:00] Inbound Lead detected from Click-to-WhatsApp Ad (Campaign: Summer Offers)...']);
+  const handleCreateFromTemplate = async (tpl: StarterWorkflowTemplate) => {
+    try {
+      const res = await apiClient('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: tpl.name,
+          description: tpl.description,
+          triggerType: tpl.triggerType,
+          enabled: false,
+          nodes: serializeNodesForApi(tpl.nodes),
+          edges: tpl.edges
+        })
+      });
+      const created: WorkflowDocument = res.workflow;
+      setWorkflows((prev) => [created, ...prev]);
+      openWorkflowInTab(created);
+      showToast(`Added template: ${created.name}`);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to clone starter flow'));
+    }
+  };
 
-    nodes.forEach((node, idx) => {
-      setTimeout(() => {
-        setSimulationStepIndex(idx);
-        setSimulationLogs(prev => [
-          ...prev,
-          `[+${(idx + 1) * 2}s] Executing [${node.label}] -> Config: ${JSON.stringify(node.config)}`
-        ]);
+  const handleDuplicateWorkflow = async (wfId: string) => {
+    try {
+      const res = await apiClient(`/api/workflows/${wfId}/duplicate`, { method: 'POST' });
+      const created: WorkflowDocument = res.workflow;
+      setWorkflows((prev) => [created, ...prev]);
+      openWorkflowInTab(created);
+      showToast(`Duplicated: ${created.name}`);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Could not duplicate workflow'));
+    }
+  };
 
-        if (idx === nodes.length - 1) {
-          setTimeout(() => {
-            setSimulationLogs(prev => [
-              ...prev,
-              '🎉 Flow finished! Lead automatically qualified, payment link sent, and Meta CAPI conversion synced.'
-            ]);
-            setIsSimulating(false);
-          }, 1500);
+  const handleDeleteWorkflow = async (wfId: string) => {
+    try {
+      await apiClient(`/api/workflows/${wfId}`, { method: 'DELETE' });
+      const remaining = workflows.filter((w) => w._id !== wfId);
+      setWorkflows(remaining);
+      setOpenTabIds((prev) => prev.filter((id) => id !== wfId));
+      setDraftCache((prev) => {
+        const clone = { ...prev };
+        delete clone[wfId];
+        return clone;
+      });
+      if (activeWorkflowId === wfId) {
+        const nextId = openTabIds.find((id) => id !== wfId) || remaining[0]?._id || null;
+        if (nextId) {
+          const nextDoc = remaining.find((w) => w._id === nextId);
+          if (nextDoc && !draftCache[nextId]) hydrateDraftFromDoc(nextDoc);
+          setActiveWorkflowId(nextId);
+        } else {
+          setActiveWorkflowId(null);
         }
-      }, (idx + 1) * 1500);
-    });
+      }
+      showToast('Workflow deleted');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Delete failed'));
+    }
   };
 
-  // Dynamically compute node dimensions & precise port anchor points
-  const getNodeDimensions = (node: WorkflowNode) => {
-    const el = nodeRefs.current[node.id];
-    if (el && el.offsetHeight > 0) {
-      return { width: el.offsetWidth || 280, height: el.offsetHeight };
+  const handleImportWorkflowJson = async (jsonText: string) => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      const rawNodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
+      const rawEdges = Array.isArray(parsed.edges) ? parsed.edges : [];
+      if (rawNodes.length === 0) {
+        showToast('Imported JSON has no workflow nodes');
+        return;
+      }
+      const normalized = normalizeWorkflowNodes(rawNodes);
+      const res = await apiClient('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: parsed.name || `Imported Workflow ${workflows.length + 1}`,
+          description: parsed.description || 'Imported workflow graph',
+          triggerType: parsed.triggerType || inferTriggerType(normalized),
+          enabled: false,
+          nodes: serializeNodesForApi(normalized),
+          edges: rawEdges
+        })
+      });
+      const created: WorkflowDocument = res.workflow;
+      setWorkflows((prev) => [created, ...prev]);
+      openWorkflowInTab(created);
+      setLibraryOpen(false);
+      showToast(`Imported ${created.name}`);
+    } catch {
+      showToast('Invalid workflow JSON format');
     }
-    // High-precision fallback if DOM element not yet mounted
-    const fallbackHeights: Record<string, number> = {
-      trigger_ctwa: 236,
-      payment_razorpay: 176,
-      time_delay: 112,
-      condition: 132,
-      send_template: 132,
-      capi_milestone: 132
+  };
+
+  const handleToggleEnabled = async (targetWf?: WorkflowDocument) => {
+    const id = targetWf ? targetWf._id : activeWorkflowId;
+    if (!id) return;
+    const currentEnabled = targetWf
+      ? targetWf.enabled
+      : Boolean(activeDraft?.enabled);
+    const nextEnabled = !currentEnabled;
+
+    try {
+      const res = await apiClient(`/api/workflows/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: nextEnabled })
+      });
+      const updated: WorkflowDocument = res.workflow;
+      setWorkflows((prev) => prev.map((w) => (w._id === id ? updated : w)));
+      setDraftCache((prev) =>
+        prev[id] ? { ...prev, [id]: { ...prev[id], enabled: updated.enabled } } : prev
+      );
+      showToast(nextEnabled ? 'Workflow activated' : 'Workflow paused');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Status update failed'));
+    }
+  };
+
+  const handleCloseTab = (e: React.MouseEvent, tabId: string) => {
+    e.stopPropagation();
+    const nextTabs = openTabIds.filter((id) => id !== tabId);
+    setOpenTabIds(nextTabs);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(WORKFLOW_OPEN_TABS_KEY, JSON.stringify(nextTabs));
+    }
+    if (activeWorkflowId === tabId) {
+      setActiveWorkflowId(nextTabs[0] || null);
+      setSelectedNodeIds([]);
+      setSelectedEdgeId(null);
+    }
+  };
+
+  // Subgraph Copy & Paste across Open Workflow Tabs
+  const handleCopySelection = useCallback(() => {
+    if (!activeDraft || selectedNodeIds.length === 0) return;
+    const selectedSet = new Set(selectedNodeIds);
+    const copiedNodes = activeDraft.nodes.filter((n) => selectedSet.has(n.id));
+    const copiedEdges = activeDraft.edges.filter(
+      (e) => selectedSet.has(e.source) && selectedSet.has(e.target)
+    );
+    const payload: WorkflowClipboardPayload = {
+      source: 'tharo-workflow-studio-v1',
+      copiedAt: new Date().toISOString(),
+      nodes: copiedNodes,
+      edges: copiedEdges
     };
-    return { width: 280, height: fallbackHeights[node.type] || 132 };
-  };
+    const serialized = JSON.stringify(payload);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(WORKFLOW_CLIPBOARD_STORAGE_KEY, serialized);
+    }
+    navigator.clipboard?.writeText(serialized).catch(() => {});
+    showToast(`Copied ${copiedNodes.length} ${copiedNodes.length === 1 ? 'node' : 'nodes'}`);
+  }, [activeDraft, selectedNodeIds, showToast]);
 
-  // Compute Bezier Curve for SVG line connecting 2 nodes with exact port coordinates
-  const getCurveData = (edge: WorkflowEdge, sourceNode: WorkflowNode, targetNode: WorkflowNode) => {
-    const sourceDim = getNodeDimensions(sourceNode);
-    const targetDim = getNodeDimensions(targetNode);
+  const handlePasteSelection = useCallback(() => {
+    if (!activeDraft || typeof window === 'undefined') return;
+    const raw = localStorage.getItem(WORKFLOW_CLIPBOARD_STORAGE_KEY);
+    if (!raw) {
+      showToast('Clipboard has no workflow nodes to paste');
+      return;
+    }
+    try {
+      const payload: WorkflowClipboardPayload = JSON.parse(raw);
+      if (payload.source !== 'tharo-workflow-studio-v1' || !Array.isArray(payload.nodes) || payload.nodes.length === 0) {
+        return;
+      }
+      const idMap = new Map<string, string>();
+      const pastedNodes: WorkflowNodeData[] = payload.nodes.map((n) => {
+        const freshId = createId('n');
+        idMap.set(n.id, freshId);
+        return {
+          ...JSON.parse(JSON.stringify(n)),
+          id: freshId,
+          position: {
+            x: Math.round((n.position.x + 60) / 20) * 20,
+            y: Math.round((n.position.y + 60) / 20) * 20
+          }
+        };
+      });
+      const pastedEdges: WorkflowEdgeData[] = (payload.edges || [])
+        .filter((e) => idMap.has(e.source) && idMap.has(e.target))
+        .map((e) => ({
+          ...e,
+          id: createId('e'),
+          source: idMap.get(e.source)!,
+          target: idMap.get(e.target)!
+        }));
 
-    // Calculate exact Y coordinate of source port
-    let sourcePortY = sourceDim.height / 2;
-    if (sourceNode.type === 'condition') {
-      // Condition nodes have dual branches: TRUE at top 35%, FALSE at top 75%
-      const isFalseBranch =
-        edge.label === 'FALSE' ||
-        edge.label?.toLowerCase().includes('unpaid') ||
-        edge.label?.toLowerCase().includes('false') ||
-        edge.label?.toLowerCase().includes('no');
-      sourcePortY = isFalseBranch ? sourceDim.height * 0.75 : sourceDim.height * 0.35;
+      commitGraphEdit(
+        [...activeDraft.nodes, ...pastedNodes],
+        [...activeDraft.edges, ...pastedEdges],
+        'Paste nodes'
+      );
+      setSelectedNodeIds(pastedNodes.map((n) => n.id));
+      showToast(`Pasted ${pastedNodes.length} ${pastedNodes.length === 1 ? 'node' : 'nodes'}`);
+    } catch {
+      showToast('Could not read node clipboard');
+    }
+  }, [activeDraft, commitGraphEdit, showToast]);
+
+  const handleDeleteNodes = useCallback(
+    (idsToDelete: string[]) => {
+      if (!activeDraft || idsToDelete.length === 0) return;
+      const rmSet = new Set(idsToDelete);
+      commitGraphEdit(
+        activeDraft.nodes.filter((n) => !rmSet.has(n.id)),
+        activeDraft.edges.filter((e) => !rmSet.has(e.source) && !rmSet.has(e.target)),
+        idsToDelete.length > 1 ? 'Delete nodes' : 'Delete node'
+      );
+      setSelectedNodeIds((prev) => prev.filter((id) => !rmSet.has(id)));
+    },
+    [activeDraft, commitGraphEdit]
+  );
+
+  const handleDuplicateSingleNode = useCallback(
+    (nodeId: string) => {
+      if (!activeDraft) return;
+      const orig = activeDraft.nodes.find((n) => n.id === nodeId);
+      if (!orig) return;
+      const clone: WorkflowNodeData = {
+        ...JSON.parse(JSON.stringify(orig)),
+        id: createId('n'),
+        position: { x: orig.position.x + 40, y: orig.position.y + 80 }
+      };
+      commitGraphEdit([...activeDraft.nodes, clone], activeDraft.edges, 'Duplicate node');
+      setSelectedNodeIds([clone.id]);
+    },
+    [activeDraft, commitGraphEdit]
+  );
+
+  // Global Keyboard Shortcuts
+  const saveRef = useRef(handleSave);
+  useEffect(() => {
+    saveRef.current = handleSave;
+  }, [handleSave]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingText =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      const isMod = e.metaKey || e.ctrlKey;
+      if (isMod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+        return;
+      }
+
+      if (isEditingText) return;
+
+      if (isMod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (isMod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (isMod && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        handleCopySelection();
+        return;
+      }
+      if (isMod && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        handlePasteSelection();
+        return;
+      }
+      if (isMod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (selectedNodeIds.length > 0) handleDuplicateSingleNode(selectedNodeIds[0]);
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedEdgeId && activeDraft) {
+          e.preventDefault();
+          commitGraphEdit(
+            activeDraft.nodes,
+            activeDraft.edges.filter((edge) => edge.id !== selectedEdgeId),
+            'Remove wire'
+          );
+          setSelectedEdgeId(null);
+        } else if (selectedNodeIds.length > 0) {
+          e.preventDefault();
+          handleDeleteNodes(selectedNodeIds);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (selectedNodeIds.length > 0 || selectedEdgeId) {
+          setSelectedNodeIds([]);
+          setSelectedEdgeId(null);
+        } else if (rightOverlay !== 'none') {
+          setRightOverlay('none');
+        } else if (libraryOpen) {
+          setLibraryOpen(false);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleCopySelection,
+    handlePasteSelection,
+    handleDuplicateSingleNode,
+    handleDeleteNodes,
+    commitGraphEdit,
+    selectedNodeIds,
+    selectedEdgeId,
+    activeDraft,
+    rightOverlay,
+    libraryOpen
+  ]);
+
+  const handleAddNodeAtPosition = (paletteType: string, pos?: { x: number; y: number }) => {
+    if (!activeDraft) return;
+    const def = getPaletteDef(paletteType);
+    const rightmostX =
+      activeDraft.nodes.reduce((max, n) => Math.max(max, n.position.x), 40) +
+      (activeDraft.nodes.length > 0 ? 320 : 60);
+    const newNode: WorkflowNodeData = {
+      id: createId('n'),
+      type: def.type,
+      category: def.category,
+      label: def.label,
+      position: pos || { x: Math.round(rightmostX / 20) * 20, y: 180 },
+      config: JSON.parse(JSON.stringify(def.defaultConfig))
+    };
+
+    // Smart auto-wire if single node was selected on click-to-add
+    let nextEdges = activeDraft.edges;
+    if (!pos && selectedNodeIds.length === 1 && newNode.category !== 'trigger') {
+      const src = activeDraft.nodes.find((n) => n.id === selectedNodeIds[0]);
+      if (src && src.type !== 'stop_flow') {
+        nextEdges = [
+          ...activeDraft.edges,
+          { id: createId('e'), source: src.id, target: newNode.id, sourceHandle: 'default' }
+        ];
+      }
     }
 
-    // Target input port is always vertically centered on the left border
-    const targetPortY = targetDim.height / 2;
-
-    const x1 = sourceNode.x + sourceDim.width;
-    const y1 = sourceNode.y + sourcePortY;
-    const x2 = targetNode.x;
-    const y2 = targetNode.y + targetPortY;
-
-    const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
-    const pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-
-    return { pathD, x1, y1, x2, y2 };
+    commitGraphEdit([...activeDraft.nodes, newNode], nextEdges, `Add ${def.label}`);
+    setSelectedNodeIds([newNode.id]);
+    setSelectedEdgeId(null);
+    setRightOverlay('none');
   };
+
+  const handleAutoLayout = () => {
+    if (!activeDraft || activeDraft.nodes.length === 0) return;
+    const positions = computeAutoLayout(activeDraft.nodes, activeDraft.edges);
+    const arranged = activeDraft.nodes.map((n) =>
+      positions[n.id] ? { ...n, position: positions[n.id] } : n
+    );
+    commitGraphEdit(arranged, activeDraft.edges, 'Auto-layout workflow');
+    setFitViewNonce((n) => n + 1);
+    showToast('Arranged workflow layout');
+  };
+
+  const filteredPalette = useMemo(() => {
+    const q = paletteSearch.trim().toLowerCase();
+    return PALETTE_NODES.filter(
+      (p) => !q || p.label.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q)
+    );
+  }, [paletteSearch]);
+
+  const singleSelectedNode =
+    selectedNodeIds.length === 1
+      ? activeNodes.find((n) => n.id === selectedNodeIds[0]) || null
+      : null;
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#090d16] font-sans overflow-hidden select-none">
-      {/* ── MOBILE PHONE TOPBAR (< md) ── */}
-      <div className="md:hidden bg-white/80 dark:bg-[#0b141a]/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 px-4 py-2.5 flex flex-col gap-2 shrink-0 z-30 shadow-2xs">
-        {/* Row 1: Sidebar Toggle + Bot Title + Status Badge + Active Switch */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 flex items-center gap-1 transition shrink-0 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
-              title="Toggle Actions Sidebar"
-            >
-              <PanelLeft className="w-4 h-4" />
-              <span className="text-[11px] font-semibold">Nodes</span>
-            </button>
-            <div className="font-bold text-xs text-slate-900 dark:text-white truncate max-w-[130px]">
-              {workflowName}
-            </div>
-            <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 shrink-0">
-              v2.4
-            </span>
-          </div>
-
-          {/* Active Switch Capsule */}
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-full shrink-0 shadow-2xs">
-            <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-            <span className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">{isEnabled ? 'Active' : 'Off'}</span>
-            <button
-              onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-7 h-4 rounded-full transition-colors relative cursor-pointer ${isEnabled ? 'bg-[#111b21] dark:bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
-            >
-              <div
-                className={`w-2.5 h-2.5 bg-white rounded-full absolute top-0.75 transition-transform ${
-                  isEnabled ? 'right-0.75' : 'left-0.75'
+    <MotionConfig reducedMotion="user">
+      <div
+        className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${
+          isDarkMode ? styles.studioShellDark : ''
+        }`}
+      >
+        {/* Top Floating Optical Liquid Glass Studio Bar */}
+        <header className="relative z-20 px-3 pt-3 pb-1 shrink-0">
+          <div
+            className={`rounded-2xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap ${styles.glassPanel}`}
+          >
+            {/* Left Cluster: Library, New, Open Tabs, Active Name */}
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setRightOverlay('none');
+                  setSelectedNodeIds([]);
+                  setLibraryOpen((v) => !v);
+                }}
+                className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${
+                  libraryOpen
+                    ? 'bg-[#008069] text-white'
+                    : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
                 }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Row 2: Primary Touch Action Buttons */}
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/60">
-          <button
-            onClick={handleRunSimulation}
-            disabled={isSimulating}
-            className="py-2 px-3 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 border border-slate-200/80 dark:border-slate-700/80 transition cursor-pointer"
-          >
-            <Play className={`w-3.5 h-3.5 text-slate-700 dark:text-slate-300 ${isSimulating ? 'animate-spin' : ''}`} />
-            <span>Simulate</span>
-          </button>
-
-          <button
-            onClick={handleSaveWorkflow}
-            disabled={isSaving}
-            className="py-2 px-3 bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
-          >
-            {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>Save Bot</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── DESKTOP TOP ACTION BAR (>= md) ── */}
-      <div className="hidden md:flex px-5 md:px-8 py-3.5 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/80 items-center justify-between shrink-0 shadow-2xs z-30 sticky top-0">
-        <div className="flex items-center gap-3">
-          {/* Desktop Sidebar Toggle */}
-          <button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
-            title={isSidebarOpen ? "Collapse Node Library" : "Expand Node Library"}
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-
-          <div className="w-10 h-10 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-150/60 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shadow-2xs">
-            <GitBranch className="w-5 h-5" />
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {isEditingName ? (
-              <input
-                type="text"
-                value={workflowName}
-                onChange={e => setWorkflowName(e.target.value)}
-                onBlur={() => setIsEditingName(false)}
-                onKeyDown={e => e.key === 'Enter' && setIsEditingName(false)}
-                autoFocus
-                className="text-sm font-bold text-slate-900 dark:text-white border border-slate-400 dark:border-slate-600 rounded-xl px-3 py-1 outline-none bg-white dark:bg-slate-800 shadow-xs"
-              />
-            ) : (
-              <div
-                onClick={() => setIsEditingName(true)}
-                className="text-sm font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer flex items-center gap-1.5 transition"
               >
-                <span>{workflowName}</span>
-                <span className="text-xs text-slate-400">✎</span>
-              </div>
-            )}
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-              v2.4 Auto-Trigger
-            </span>
-          </div>
-        </div>
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Library</span>
+              </button>
 
-        {/* Right Controls: Status Toggle, Simulate, Save */}
-        <div className="flex items-center gap-2.5">
-          {/* Active Status Capsule */}
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-full shadow-2xs">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-              <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-              <span>{isEnabled ? 'Live Engine' : 'Paused'}</span>
-            </span>
-            <button
-              onClick={() => setIsEnabled(!isEnabled)}
-              className={`w-8 h-4.5 rounded-full transition-colors relative cursor-pointer ${isEnabled ? 'bg-[#111b21] dark:bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
-            >
-              <div
-                className={`w-3 h-3 bg-white rounded-full absolute top-0.75 transition-transform ${
-                  isEnabled ? 'right-0.75' : 'left-0.75'
-                }`}
-              />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={handleCreateBlank}
+                title="Create new blank workflow"
+                className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-[12px] font-medium bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14] cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New</span>
+              </button>
 
-          <button
-            onClick={handleRunSimulation}
-            disabled={isSimulating}
-            className="px-4 py-2 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition border border-slate-200/80 dark:border-slate-700/80 cursor-pointer shadow-2xs active:scale-97"
-          >
-            <Play className={`w-3.5 h-3.5 text-slate-600 dark:text-slate-300 ${isSimulating ? 'animate-spin' : ''}`} />
-            <span>Simulate Flow</span>
-          </button>
-
-          <button
-            onClick={handleSaveWorkflow}
-            disabled={isSaving}
-            className="px-5 py-2 rounded-xl bg-[#111b21] hover:bg-black text-white dark:bg-white dark:text-[#111b21] dark:hover:bg-slate-100 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50 cursor-pointer active:scale-97"
-          >
-            {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>Save Workflow</span>
-          </button>
-        </div>
-      </div>
-
-
-      {/* ── MAIN STUDIO WORKSPACE: SIDEBAR + CANVAS ── */}
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* Mobile Backdrop Overlay for Sidebar */}
-        {isSidebarOpen && (
-          <div
-            onClick={() => setIsSidebarOpen(false)}
-            className="md:hidden fixed inset-0 bg-black/40 backdrop-blur-xs z-40 transition-opacity"
-          />
-        )}
-
-        {/* ── UNIFIED LEFT ACTIONS SIDEBAR (Desktop Collapsible & Mobile Slide-in Drawer) ── */}
-        <aside
-          className={`bg-white dark:bg-[#0b141a] border-r border-[#e2e8f0] dark:border-slate-800 flex-col shrink-0 shadow-xs z-40 transition-all duration-200 ${
-            isSidebarOpen
-              ? 'fixed md:static inset-y-0 left-0 w-72 max-w-[85vw] flex shadow-2xl md:shadow-none'
-              : 'hidden'
-          }`}
-        >
-          {/* Sidebar Top Header with Close Button */}
-          <div className="p-3 border-b border-[#e2e8f0] dark:border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
-              <span className="text-xs font-bold text-[#111b21] dark:text-white">Action Library</span>
-            </div>
-            <button
-              onClick={() => setIsSidebarOpen(false)}
-              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
-              title="Close Sidebar"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Search Box */}
-          <div className="p-3 border-b border-[#e2e8f0] dark:border-slate-800">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search for Actions"
-                value={searchPalette}
-                onChange={e => setSearchPalette(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-[#008069] text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-
-          {/* Categories & Actions List */}
-          <div className="flex-1 overflow-y-auto p-3 space-y-4">
-            {paletteCategories.map(cat => {
-              const filtered = cat.items.filter(item =>
-                item.label.toLowerCase().includes(searchPalette.toLowerCase())
-              );
-              if (filtered.length === 0) return null;
-
-              return (
-                <div key={cat.title} className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2 px-1">
-                    {cat.title}
-                  </div>
-                  <div className="space-y-1">
-                    {filtered.map(item => (
+              {/* Open Workflow Tabs (shown when switching multiple workflows) */}
+              {openTabIds.length > 1 && (
+                <div className={`hidden lg:flex items-center p-0.5 rounded-xl max-w-[380px] overflow-x-auto ${styles.segmentedTrack}`}>
+                  {openTabIds.map((tabId) => {
+                    const wf = workflows.find((w) => w._id === tabId);
+                    const draft = draftCache[tabId];
+                    const title = draft?.name || wf?.name || 'Workflow';
+                    const isActive = tabId === activeWorkflowId;
+                    return (
                       <div
-                        key={item.type}
+                        key={tabId}
                         onClick={() => {
-                          handleAddNode(item);
-                          if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                            setIsSidebarOpen(false);
-                          }
+                          setActiveWorkflowId(tabId);
+                          setSelectedNodeIds([]);
+                          setSelectedEdgeId(null);
+                          setFitViewNonce((n) => n + 1);
                         }}
-                        className="flex items-center justify-between p-2 rounded-lg border border-slate-100 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer transition text-xs text-[#111b21] dark:text-slate-100 group shadow-2xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="p-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 group-hover:scale-105 transition shrink-0">
-                            {item.icon}
-                          </div>
-                          <span className="font-medium text-[11.5px] truncate">{item.label}</span>
-                        </div>
-                        <Plus className="w-3 h-3 text-slate-400 group-hover:text-[#008069] dark:group-hover:text-emerald-400 transition shrink-0" />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="p-3 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-            <span>Click any node to append to canvas. Drag ports to link steps.</span>
-          </div>
-        </aside>
-
-        {/* ── 100% INTERACTIVE VISUAL WORKFLOW CANVAS (Zoomable & Draggable in all devices) ── */}
-        <div
-          ref={canvasRef}
-          onMouseDown={handleCanvasStart}
-          onTouchStart={handleCanvasStart}
-          onMouseMove={handleCanvasMove}
-          onTouchMove={handleCanvasMove}
-          onMouseUp={handleCanvasEnd}
-          onTouchEnd={handleCanvasEnd}
-          className="flex-1 w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing bg-[#f8fafc] dark:bg-[#090d16]"
-          style={{
-            backgroundImage: isDarkMode
-              ? 'radial-gradient(#334155 1.2px, transparent 1.2px)'
-              : 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
-            backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
-            backgroundPosition: `${pan.x}px ${pan.y}px`,
-            touchAction: 'none'
-          }}
-        >
-          {/* Zoom & Canvas Controls Overlay (Floating safely above mobile bottom dock) */}
-          <div className="absolute bottom-20 right-3 md:bottom-5 md:right-5 z-30 flex items-center gap-1 bg-white dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-md">
-            <button
-              onClick={() => setZoom(z => Math.max(0.5, z - 0.1))}
-              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
-              title="Zoom Out"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 px-1">{Math.round(zoom * 100)}%</span>
-            <button
-              onClick={() => setZoom(z => Math.min(1.5, z + 0.1))}
-              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
-              title="Zoom In"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-            <button
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
-              title="Reset View"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* SVG Connector Layer (Curves between ports) */}
-          <svg
-            className="absolute inset-0 w-full h-full pointer-events-none z-10"
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: '0 0'
-            }}
-          >
-            {edges.map((edge, idx) => {
-              const sourceNode = nodes.find(n => n.id === edge.source);
-              const targetNode = nodes.find(n => n.id === edge.target);
-              if (!sourceNode || !targetNode) return null;
-
-              const { pathD } = getCurveData(edge, sourceNode, targetNode);
-              const isStepActive = isSimulating && simulationStepIndex >= idx;
-
-              return (
-                <g key={edge.id}>
-                  {/* Outer shadow path */}
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke="#cbd5e1"
-                    strokeWidth="3"
-                  />
-                  {/* Dynamic Active Green Path */}
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={isStepActive ? '#008069' : '#94a3b8'}
-                    strokeWidth={isStepActive ? '3' : '2'}
-                    strokeDasharray={isStepActive ? '6 4' : 'none'}
-                    className={isStepActive ? 'animate-pulse' : ''}
-                  />
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* ── DRAGGABLE NODE CARDS ── */}
-          <div
-            className="absolute inset-0 w-full h-full pointer-events-none"
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: '0 0'
-            }}
-          >
-            {nodes.map((node, nodeIdx) => {
-              const isSelected = selectedNodeId === node.id;
-              const isExecutingNow = isSimulating && simulationStepIndex === nodeIdx;
-
-              return (
-                <div
-                  key={node.id}
-                  ref={el => { nodeRefs.current[node.id] = el; }}
-                  style={{ transform: `translate(${node.x}px, ${node.y}px)`, touchAction: 'none' }}
-                  onMouseDown={e => handleNodeStart(e, node.id)}
-                  onTouchStart={e => handleNodeStart(e, node.id)}
-                  className={`absolute pointer-events-auto w-[280px] bg-white dark:bg-[#0f172a] rounded-xl border transition-shadow shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing ${
-                    isExecutingNow
-                      ? 'border-[#008069] ring-4 ring-[#008069]/20 shadow-lg scale-102 transition-transform'
-                      : isSelected
-                      ? 'border-[#008069] ring-2 ring-[#008069]/20'
-                      : 'border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  {/* Node Header */}
-                  <div className="p-3 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                          node.category === 'trigger'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
-                            : node.category === 'connectors'
-                            ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60'
-                            : node.category === 'logic'
-                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
-                            : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
+                        className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-[9px] text-[11.5px] font-medium cursor-pointer transition shrink-0 ${
+                          isActive
+                            ? `${styles.segmentedActivePill} text-slate-900 dark:text-white font-semibold`
+                            : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        {node.category.toUpperCase()}
-                      </span>
-                      <h4 className="text-xs font-bold text-[#111b21] dark:text-white truncate">{node.label}</h4>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={e => {
-                          e.stopPropagation();
-                          handleDeleteNode(node.id);
-                        }}
-                        className="p-1 text-slate-400 hover:text-red-500 rounded transition"
-                        title="Delete node"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Node Body Fields */}
-                  <div className="p-3 text-xs space-y-2.5 bg-slate-50/50 dark:bg-slate-900/60 rounded-b-xl">
-                    {node.type === 'trigger_ctwa' && (
-                      <>
-                        <div>
-                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Connected Account</label>
-                          <select
-                            value={node.config.connectedAccount || 'Acme Inc'}
-                            onChange={e => updateNodeConfig(node.id, 'connectedAccount', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
+                        <span className="max-w-[120px] truncate">{title}</span>
+                        {draft?.dirty && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400">*</span>
+                        )}
+                        {openTabIds.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleCloseTab(e, tabId)}
+                            className="opacity-60 hover:opacity-100 cursor-pointer"
+                            title="Close tab"
                           >
-                            <option value="Acme Inc">🏢 Acme Health &amp; Realty</option>
-                            <option value="Apex Clinics">🏥 Apex Clinics Global</option>
-                            <option value="Luxe Salon">✂️ Luxe Salon &amp; MedSpa</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Ad Set</label>
-                          <select
-                            value={node.config.adSet || 'All Ad Sets'}
-                            onChange={e => updateNodeConfig(node.id, 'adSet', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
-                          >
-                            <option value="All Ad Sets">All Ad Sets (Broad Andromeda)</option>
-                            <option value="Retargeting 30d">Retargeting • 30d Visitors</option>
-                            <option value="Lookalike 1%">Lookalike 1% Buyers</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Select Campaigns</label>
-                          <select
-                            value={node.config.campaign || 'Summer Offers'}
-                            onChange={e => updateNodeConfig(node.id, 'campaign', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
-                          >
-                            <option value="Summer Offers">Summer Offers 2026 (Scale)</option>
-                            <option value="VIP Consultation">VIP Consultation CTWA</option>
-                            <option value="Festival Flash">Festival Flash Offer</option>
-                          </select>
-                        </div>
-                      </>
-                    )}
-
-                    {node.type === 'send_template' && (
-                      <div>
-                        <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Select Template</label>
-                        <select
-                          value={node.config.templateTitle || 'Summer offer carousel'}
-                          onChange={e => updateNodeConfig(node.id, 'templateTitle', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
-                        >
-                          <option value="Summer offer carousel">Summer offer carousel (Approved)</option>
-                          <option value="Consultation booking v2">Consultation booking v2 (Approved)</option>
-                          <option value="Instant welcome video">Instant welcome video (Approved)</option>
-                        </select>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Sends approved Meta interactive carousel</div>
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
-                    )}
+                    );
+                  })}
+                </div>
+              )}
 
-                    {node.type === 'time_delay' && (
-                      <div>
-                        <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Wait Duration</label>
-                        <select
-                          value={node.config.duration || 15}
-                          onChange={e => updateNodeConfig(node.id, 'duration', Number(e.target.value))}
-                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 text-[11px] font-medium outline-none focus:border-[#008069]"
-                        >
-                          <option value={5}>5 Minutes (Fast Triage)</option>
-                          <option value={15}>15 Minutes (Recommended)</option>
-                          <option value={60}>1 Hour</option>
-                          <option value={1440}>24 Hours (Next Day Follow-up)</option>
-                        </select>
-                      </div>
-                    )}
-
-                    {node.type === 'condition' && (
-                      <div>
-                        <label className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 block">Evaluation Rule</label>
-                        <select
-                          value={node.config.conditionRule || 'advance_paid'}
-                          onChange={e => updateNodeConfig(node.id, 'conditionRule', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-700/80 rounded text-amber-950 dark:text-amber-200 text-[11px] font-semibold outline-none focus:border-amber-500"
-                        >
-                          <option value="advance_paid">Advance Paid == True</option>
-                          <option value="lead_score">Lead Score &gt; 80</option>
-                          <option value="intent">Intent == High Priority</option>
-                        </select>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Dual branches: Green (TRUE), Red (FALSE)</div>
-                      </div>
-                    )}
-
-                    {node.type === 'payment_razorpay' && (
-                      <div className="space-y-2">
-                        <div>
-                          <label className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-400 block">Amount (INR ₹)</label>
-                          <input
-                            type="text"
-                            value={node.config.amount || '₹ 1,500.00'}
-                            onChange={e => updateNodeConfig(node.id, 'amount', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700/80 rounded text-indigo-950 dark:text-indigo-200 text-[11px] font-bold outline-none focus:border-indigo-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-400 block">Purpose</label>
-                          <input
-                            type="text"
-                            value={node.config.description || 'Consultation Advance Token'}
-                            onChange={e => updateNodeConfig(node.id, 'description', e.target.value)}
-                            className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700/80 rounded text-indigo-950 dark:text-indigo-200 text-[11px] font-medium outline-none focus:border-indigo-500"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {node.type === 'capi_milestone' && (
-                      <div>
-                        <label className="text-[10px] font-semibold text-blue-700 dark:text-blue-400 block">Meta CAPI Event</label>
-                        <select
-                          value={node.config.eventName || 'Purchase'}
-                          onChange={e => updateNodeConfig(node.id, 'eventName', e.target.value)}
-                          className="mt-0.5 w-full p-1.5 bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-700/80 rounded text-blue-950 dark:text-blue-200 text-[11px] font-bold outline-none focus:border-blue-500"
-                        >
-                          <option value="Purchase">Purchase (Value: ₹1,500)</option>
-                          <option value="Schedule">Schedule Appointment</option>
-                          <option value="Lead">Lead Qualified</option>
-                        </select>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Direct feedback loop to Meta Andromeda algorithm</div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Input Port (Left Side Handle) */}
-                  {node.category !== 'trigger' && (
-                    <div
-                      onClick={e => handlePortClick(e, node.id, false)}
-                      className={`absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
-                        connectingSourceId
-                          ? 'bg-emerald-500 border-white ring-2 ring-emerald-300 scale-125'
-                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 hover:border-[#008069]'
-                      }`}
-                      title="Connect input port"
-                    >
-                      <div className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-300" />
-                    </div>
-                  )}
-
-                  {/* Output Port(s) (Right Side Handle) */}
-                  {node.type === 'condition' ? (
-                    <>
-                      {/* TRUE Port (Green) */}
-                      <span className="absolute right-4 top-[32%] text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">TRUE</span>
-                      <div
-                        onClick={e => handlePortClick(e, node.id, true)}
-                        className="absolute -right-2.5 top-[35%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-emerald-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
-                        title="Branch: TRUE"
-                      >
-                        ✓
-                      </div>
-
-                      {/* FALSE Port (Red) */}
-                      <span className="absolute right-4 top-[72%] text-[9px] font-bold text-red-500 dark:text-red-400 uppercase">FALSE</span>
-                      <div
-                        onClick={e => handlePortClick(e, node.id, true)}
-                        className="absolute -right-2.5 top-[75%] -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white bg-red-500 hover:scale-125 cursor-pointer transition shadow-xs flex items-center justify-center text-[8px] font-bold text-white"
-                        title="Branch: FALSE"
-                      >
-                        ✕
-                      </div>
-                    </>
-                  ) : (
-                    <div
-                      onClick={e => handlePortClick(e, node.id, true)}
-                      className={`absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 cursor-pointer transition-all flex items-center justify-center ${
-                        connectingSourceId === node.id
-                          ? 'bg-[#008069] border-white ring-2 ring-emerald-300 scale-125'
-                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 hover:border-[#008069]'
-                      }`}
-                      title="Connect output port"
-                    >
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#008069] dark:bg-emerald-400" />
-                    </div>
+              {/* Active Editable Title */}
+              {activeDraft && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={activeDraft.name}
+                    onChange={(e) => {
+                      if (!activeWorkflowId) return;
+                      setDraftCache((prev) => ({
+                        ...prev,
+                        [activeWorkflowId]: { ...activeDraft, name: e.target.value, dirty: true }
+                      }));
+                    }}
+                    className="w-44 sm:w-52 px-2.5 py-1 text-[13px] font-semibold rounded-xl bg-transparent hover:bg-black/[0.04] focus:bg-white dark:hover:bg-white/[0.06] dark:focus:bg-[#141418] text-slate-900 dark:text-white outline-none border border-transparent focus:border-[#008069] transition"
+                    aria-label="Workflow name"
+                  />
+                  {activeDraft.dirty && (
+                    <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      Unsaved
+                    </span>
                   )}
                 </div>
-              );
-            })}
+              )}
+            </div>
+
+            {/* Right Cluster: Edit History, Copy/Paste, Layout, Test, Runs, Power, Save */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                title={
+                  undoStack.length > 0
+                    ? `Undo: ${undoStack[undoStack.length - 1].label} (Cmd+Z)`
+                    : 'Nothing to undo'
+                }
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-35 cursor-pointer transition"
+              >
+                <Undo2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                title={
+                  redoStack.length > 0
+                    ? `Redo: ${redoStack[redoStack.length - 1].label} (Cmd+Shift+Z)`
+                    : 'Nothing to redo'
+                }
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-35 cursor-pointer transition"
+              >
+                <Redo2 className="w-4 h-4" />
+              </button>
+
+              {selectedNodeIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopySelection}
+                  title="Copy selected subgraph (Cmd+C)"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
+                >
+                  <ClipboardCopy className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handlePasteSelection}
+                title="Paste copied nodes (Cmd+V)"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
+              >
+                <ClipboardPaste className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAutoLayout}
+                title="Tidy canvas spacing left-to-right"
+                className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-[12px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Tidy</span>
+              </button>
+
+              {activeWorkflowId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setSelectedNodeIds([]);
+                      setRightOverlay((v) => (v === 'simulator' ? 'none' : 'simulator'));
+                    }}
+                    className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${
+                      rightOverlay === 'simulator'
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                    }`}
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Test</span>
+                  </button>
+
+                  {!activeWorkflowId.startsWith('draft_') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLibraryOpen(false);
+                        setSelectedNodeIds([]);
+                        setRightOverlay((v) => (v === 'runs' ? 'none' : 'runs'));
+                      }}
+                      className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${
+                        rightOverlay === 'runs'
+                          ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900'
+                          : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                      }`}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Runs</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEnabled()}
+                    className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${
+                      activeDraft?.enabled
+                        ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>{activeDraft?.enabled ? 'Active' : 'Paused'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSave}
+                    className="flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold cursor-pointer transition disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Ephemeral Toast Status Feedback */}
+          {statusNotice && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-16 z-50 max-w-[calc(100vw-2rem)] truncate px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-medium shadow-lg pointer-events-none">
+              {statusNotice}
+            </div>
+          )}
+        </header>
+
+        {/* Main Canvas & Floating Drawers Workspace */}
+        <div className="relative flex-1 flex overflow-hidden">
+          {/* Palette Toggle Pill when collapsed */}
+          {!paletteOpen && (
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              title="Open building blocks palette"
+              className={`absolute top-3 left-3 z-20 flex items-center gap-1.5 h-9 px-3 rounded-2xl text-[12px] font-medium text-slate-800 dark:text-white cursor-pointer ${styles.glassPanel}`}
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+              <span>Blocks</span>
+            </button>
+          )}
+
+          {/* Left Floating Liquid Glass Node Palette */}
+          {paletteOpen && activeDraft && (
+            <aside
+              className={`fixed md:static top-24 md:top-auto left-3 bottom-3 md:m-3 md:mr-0 flex flex-col w-[264px] z-30 md:z-20 rounded-3xl overflow-hidden shrink-0 ${styles.glassPanel}`}
+            >
+              <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                    Building Blocks
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Drag or click to add step
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaletteOpen(false)}
+                  title="Collapse palette"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-3.5 pb-2.5">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={paletteSearch}
+                    onChange={(e) => setPaletteSearch(e.target.value)}
+                    placeholder="Filter blocks..."
+                    className="w-full pl-8 pr-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/85 border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className={`flex-1 overflow-y-auto px-3 pb-4 space-y-4 ${styles.customScroll}`}>
+                {(['trigger', 'messaging', 'logic', 'crm'] as NodeCategory[]).map((cat) => {
+                  const items = filteredPalette.filter((p) => p.category === cat);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={cat} className="space-y-1.5">
+                      <h3 className="px-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                        {CATEGORY_LABELS[cat]}
+                      </h3>
+                      <div className="space-y-1">
+                        {items.map((def) => (
+                          <div
+                            key={def.type}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('application/tharo-node-type', def.type);
+                              e.dataTransfer.effectAllowed = 'copy';
+                            }}
+                            onClick={() => handleAddNodeAtPosition(def.type)}
+                            className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/90 dark:hover:bg-white/[0.08] cursor-grab active:cursor-grabbing transition"
+                          >
+                            <NodeIconBadge type={def.type} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {def.label}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                {def.subtitle}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+
+          {/* Center Infinite Canvas */}
+          <div className="relative flex-1 h-full overflow-hidden">
+            {isLoading ? (
+              <div className="w-full h-full flex items-center justify-center text-[13px] text-slate-500 dark:text-zinc-400">
+                Loading Automation Studio...
+              </div>
+            ) : !activeDraft ? (
+              <div className="w-full h-full flex items-center justify-center px-6">
+                <div className={`max-w-md rounded-3xl p-6 text-center space-y-3 ${styles.glassPanel}`}>
+                  <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white">
+                    No active workflow selected
+                  </h3>
+                  <p className="text-[12.5px] text-slate-600 dark:text-zinc-400">
+                    Open an existing automation from the Library, clone a Starter Flow, or start a fresh blank canvas.
+                  </p>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setLibraryOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-black/5 dark:bg-white/10 text-[12.5px] font-semibold text-slate-800 dark:text-white cursor-pointer"
+                    >
+                      Open Library
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateBlank}
+                      className="px-4 py-2 rounded-xl bg-[#008069] text-white text-[12.5px] font-semibold cursor-pointer"
+                    >
+                      New Workflow
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <WorkflowCanvas
+                nodes={activeNodes}
+                edges={activeEdges}
+                selectedNodeIds={selectedNodeIds}
+                selectedEdgeId={selectedEdgeId}
+                highlightedNodeId={highlightedNodeId}
+                fitViewNonce={fitViewNonce}
+                onSelectNodes={(ids) => {
+                  setSelectedNodeIds(ids);
+                  if (ids.length > 0) setRightOverlay('none');
+                }}
+                onSelectEdge={(eid) => setSelectedEdgeId(eid)}
+                onMoveNodes={(positions, label) => {
+                  const next = activeNodes.map((n) =>
+                    positions[n.id] ? { ...n, position: positions[n.id] } : n
+                  );
+                  commitGraphEdit(next, activeEdges, label || 'Move node');
+                }}
+                onDropPaletteNode={(type, pos) => handleAddNodeAtPosition(type, pos)}
+                onConnectEdge={(sourceId, sourceHandle, targetId, label) => {
+                  if (sourceId === targetId) return;
+                  const alreadyExists = activeEdges.some(
+                    (e) =>
+                      e.source === sourceId &&
+                      e.target === targetId &&
+                      (e.sourceHandle || 'default') === (sourceHandle || 'default')
+                  );
+                  if (alreadyExists) return;
+                  const newEdge: WorkflowEdgeData = {
+                    id: createId('e'),
+                    source: sourceId,
+                    target: targetId,
+                    sourceHandle: sourceHandle || 'default',
+                    label: label || undefined
+                  };
+                  commitGraphEdit(activeNodes, [...activeEdges, newEdge], 'Connect step');
+                }}
+                onDeleteNode={(nodeId) => handleDeleteNodes([nodeId])}
+                onDeleteEdge={(edgeId) => {
+                  commitGraphEdit(
+                    activeNodes,
+                    activeEdges.filter((e) => e.id !== edgeId),
+                    'Remove wire'
+                  );
+                  setSelectedEdgeId(null);
+                }}
+                onUpdateEdgeLabel={(edgeId, label) => {
+                  commitGraphEdit(
+                    activeNodes,
+                    activeEdges.map((e) => (e.id === edgeId ? { ...e, label } : e)),
+                    'Rename branch',
+                    false
+                  );
+                }}
+              />
+            )}
+
+            {/* Overlays (strictly unobscured canvas behind floating glass drawers) */}
+            <AnimatePresence>
+              {libraryOpen && (
+                <WorkflowsLibraryDrawer
+                  workflows={workflows}
+                  activeWorkflowId={activeWorkflowId}
+                  onSelectWorkflow={(wf) => {
+                    openWorkflowInTab(wf);
+                    setLibraryOpen(false);
+                  }}
+                  onCreateBlank={handleCreateBlank}
+                  onCreateFromTemplate={handleCreateFromTemplate}
+                  onDuplicateWorkflow={handleDuplicateWorkflow}
+                  onToggleEnabled={(wf) => handleToggleEnabled(wf)}
+                  onDeleteWorkflow={handleDeleteWorkflow}
+                  onImportWorkflowJson={handleImportWorkflowJson}
+                  onClose={() => setLibraryOpen(false)}
+                />
+              )}
+
+              {singleSelectedNode && activeDraft && rightOverlay === 'none' && (
+                <NodeInspectorPanel
+                  key={singleSelectedNode.id}
+                  node={singleSelectedNode}
+                  tenant={tenant}
+                  onChangeNode={(updated) => {
+                    commitGraphEdit(
+                      activeNodes.map((n) => (n.id === updated.id ? updated : n)),
+                      activeEdges,
+                      `Configure ${updated.label}`,
+                      false
+                    );
+                  }}
+                  onDuplicateNode={handleDuplicateSingleNode}
+                  onDeleteNode={(id) => handleDeleteNodes([id])}
+                  onClose={() => setSelectedNodeIds([])}
+                />
+              )}
+
+              {rightOverlay === 'simulator' && activeWorkflowId && activeDraft && (
+                <WorkflowSimulatorModal
+                  workflowId={activeWorkflowId}
+                  workflowName={activeDraft.name}
+                  nodes={activeNodes}
+                  edges={activeEdges}
+                  onHighlightNode={setHighlightedNodeId}
+                  onClose={() => setRightOverlay('none')}
+                />
+              )}
+
+              {rightOverlay === 'runs' && activeWorkflowId && !activeWorkflowId.startsWith('draft_') && activeDraft && (
+                <WorkflowRunLogsDrawer
+                  workflowId={activeWorkflowId}
+                  workflowName={activeDraft.name}
+                  onClose={() => setRightOverlay('none')}
+                />
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>
-
-      {/* ── LIVE WHATSAPP PHONE SIMULATOR MODAL ── */}
-      {showSimModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-[380px] h-[660px] bg-white rounded-[36px] border-8 border-slate-900 shadow-2xl flex flex-col overflow-hidden relative animate-in fade-in zoom-in-95 duration-200">
-            {/* Phone Notch */}
-            <div className="w-28 h-4 bg-slate-900 rounded-b-xl mx-auto shrink-0 z-20" />
-
-            {/* WhatsApp Header */}
-            <div className="bg-[#008069] text-white px-4 py-2.5 flex items-center justify-between shadow-xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-white text-[#008069] font-bold flex items-center justify-center text-xs">
-                  🏢
-                </div>
-                <div>
-                  <div className="text-xs font-bold flex items-center gap-1">
-                    <span>Acme Health &amp; Realty</span>
-                    <span className="text-[10px] text-emerald-200">✓</span>
-                  </div>
-                  <div className="text-[10px] opacity-80">WhatsApp Verified Business</div>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowSimModal(false)}
-                className="w-6 h-6 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center text-xs"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* WhatsApp Chat Canvas */}
-            <div className="flex-1 bg-[#efeae2] p-3 overflow-y-auto space-y-2.5 text-xs font-sans">
-              {/* Ad Card Trigger */}
-              <div className="bg-white rounded-lg p-2.5 shadow-2xs max-w-[85%] self-start border border-slate-200">
-                <div className="text-[10px] uppercase font-bold text-emerald-700 tracking-wide">Sponsored Ad Click</div>
-                <p className="mt-1 text-slate-800">
-                  Hi! I saw your <strong>Summer Offers 2026</strong> ad on Instagram. I would like to book a priority consultation!
-                </p>
-                <div className="text-[9px] text-slate-400 text-right mt-1">10:42 AM</div>
-              </div>
-
-              {/* Bot Template Reply */}
-              <div className="bg-[#d9fdd3] rounded-lg p-2.5 shadow-2xs max-w-[85%] ml-auto text-slate-800">
-                <p className="font-semibold">Welcome to Acme Health &amp; Realty 🌟</p>
-                <p className="mt-1">
-                  Here is our Summer 2026 Package. Includes 1-on-1 expert consultation, full diagnostic preview, and priority slot.
-                </p>
-                <div className="mt-2 p-1.5 bg-white/90 border border-emerald-300 rounded text-center font-bold text-emerald-800 text-[11px]">
-                  Lock Priority Slot
-                </div>
-                <div className="text-[9px] text-slate-500 text-right mt-1">10:42 AM ✓✓</div>
-              </div>
-
-              {/* Customer Tap */}
-              <div className="bg-white rounded-lg p-2 shadow-2xs max-w-[80%] self-start text-slate-800">
-                <p>Yes, please reserve my priority consultation slot for tomorrow!</p>
-                <div className="text-[9px] text-slate-400 text-right mt-1">10:43 AM</div>
-              </div>
-
-              {/* System Wait & Evaluation */}
-              <div className="p-1.5 bg-slate-200/90 rounded text-[10px] text-slate-600 text-center font-mono">
-                ⏱️ 15m Lead Delay: Advance Paid == FALSE
-              </div>
-
-              {/* Razorpay Payment Link */}
-              <div className="bg-[#d9fdd3] rounded-lg p-2.5 shadow-2xs max-w-[85%] ml-auto text-slate-800">
-                <p>To confirm your slot, please complete the token advance deposit of <strong>₹1,500.00</strong>:</p>
-                <button
-                  onClick={() => {
-                    setSimulationLogs(prev => [...prev, '✓ Payment of ₹1,500 received via UPI! Meta CAPI dispatched.']);
-                    showToast('Payment verified via Razorpay HMAC! Meta CAPI Purchase logged.');
-                  }}
-                  className="mt-2 w-full py-2 bg-[#008069] hover:bg-[#00725c] text-white font-bold rounded-lg text-center text-xs shadow-xs"
-                >
-                  💳 Pay ₹1,500 via UPI / Card
-                </button>
-                <div className="text-[9px] text-slate-500 text-right mt-1">10:43 AM ✓✓</div>
-              </div>
-
-              {/* Confirmation Bubble */}
-              <div className="p-1.5 bg-emerald-100/90 border border-emerald-300 rounded text-[10px] text-emerald-900 text-center font-semibold">
-                🎯 Meta CAPI Purchase Event Synced (Score: 10/10)
-              </div>
-            </div>
-
-            {/* Phone Footer */}
-            <div className="bg-[#f0f2f5] px-4 py-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-              <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Simulation Active</span>
-              </div>
-              <button
-                onClick={() => setShowSimModal(false)}
-                className="px-3 py-1 bg-[#008069] text-white rounded font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#111b21] text-white px-4 py-2.5 rounded-lg shadow-xl text-xs flex items-center gap-2 border border-white/10 animate-fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-    </div>
+    </MotionConfig>
   );
 };

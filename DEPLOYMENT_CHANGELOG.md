@@ -1821,6 +1821,41 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 82. Notification Center — Collapsed Stack Clear-All Hover Morph & Corner Control Refinement
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Collapsed Stack `[×]` → `Clear All` Hover Pill Morph (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`):** Upgraded the corner circular `[×]` control on collapsed stacked notification groups so hovering expands it smoothly into an optical Liquid Glass `Clear All` capsule (`width` / opacity transition without `scale` jump), matching native macOS Notification Center stack dismissal while keeping individual card hover `[×]` styling crisp and non-red.
+  * **Visual Stability (`NotificationDrawer.tsx`, `NotificationDrawer.module.css`):** Kept stationary corner positioning (`transform: none`), diagonal `44×44px` `::before` corner hover bridge, and accessible fine-pointer hit areas across Adaptive Daylight and Obsidian Dark Mode.
+* **Why it was added**:
+  * To resolve corner `[×]` hover disappearance reported during Notification Center interaction testing and align collapsed message stack dismissal directly with native macOS stack behavior.
+* **Decision Rationale**:
+  * Using a dedicated stationary morph transition on the collapsed-stack corner control avoids layout shifts or hover-loss gaps beneath the pointer while staying faithful to the macOS 26 Tahoe two-tier glass architecture.
+
+---
+
+### 83. Complete Automation Studio, Live Workflow Execution Engine & Cross-Page Launchers
+* **Who**: Himank Lalani & Antigravity
+* **When**: 2026-11-17
+* **What**:
+  * **Persistent Multi-Workflow Storage & Schema Alignment (`kernel-os/src/core/automation/Workflow.ts`, `WorkflowRun.ts`, `workflowRouter.ts`, `ScheduledMessage.ts`):**
+    * Added persistent `WorkflowRun` execution audit model tracking step-by-step node traces, variables, status (`running`, `waiting_reply`, `scheduled_delay`, `completed`, `failed`, `cancelled`), and timestamps.
+    * Extended `WorkflowEdgeSchema` with `sourceHandle` and `targetHandle`, extended `ScheduledMessage` payloads with `workflowRunId` and `nextNodeId`, normalized incoming `{ x, y }` / `{ position: { x, y } }` node payloads, and added endpoints `GET /api/workflows/runs/customer/:customerId`, `POST /api/workflows/:id/duplicate`, `GET /api/workflows/:id/runs`, `POST /api/workflows/:id/enroll`, and graph-traversing `POST /api/workflows/:id/simulate`.
+  * **Live Event-Driven Runtime & Connector Hooks (`kernel-os/src/core/automation/workflowEngine.ts`, `dispatchEngine.ts`, `webhookRouter.ts`, `customerRouter.ts`, `razorpayConnector.ts`):**
+    * Implemented live server-side workflow graph engine supporting all trigger, messaging, AI, branching, delay/timeout, and CRM action nodes, SSRF-safe external webhooks, `{{name}}`/`{{first_name}}`/`{{phone}}`/`{{email}}` interpolation, opt-out compliance, and CoEx bot-mute guards.
+    * Wired inbound WhatsApp webhooks (`ctwa_lead`, `first_message`, `keyword_match`, interactive button/reply continuation via `resumeWaitingWorkflows`), scheduled background dispatch resume (`resumeDelayedWorkflowStep`), contact label additions (`tag_added`), and captured Razorpay payments (`payment_received`).
+  * **Modular Canvas Studio, 26 Working Blocks & Apple HIG / Tahoe Compliance (`web/src/components/automation/`):**
+    * Replaced static monolith with `AutomationTypes.ts`, `AutomationStudio.module.css`, `NodeIconBadge.tsx`, `WorkflowCanvas.tsx`, `NodeInspectorPanel.tsx`, `WorkflowsLibraryDrawer.tsx`, `WorkflowRunLogsDrawer.tsx`, `WorkflowSimulatorModal.tsx`, and `AutomationView.tsx`.
+    * Fixed Update-vs-Create duplication (`PUT /api/workflows/:id` on saved workflows), added multi-tab switching with per-tab draft state, Starter Templates Gallery, JSON Export/Import, cross-tab subgraph copy/paste (`Cmd/Ctrl+C/V/D`), drag-and-drop with `20px` snap, drag-to-connect Bezier wires onto dynamic ports (`True/False`, `Buttons`, `Multi-Switch`, `Replied/Timeout`), marquee multi-select, Undo/Redo (`Cmd/Ctrl+Z/Shift+Z`), BFS Auto-Layout `Tidy`, interactive Test Simulator, and Run History inspection under macOS 26 Tahoe Optical Liquid Glass and `ui-design-rules.md` (zero emojis, zero CSS gradient background fills, zero static pill badges or uppercase eyebrows).
+  * **Cross-Page Workflow Launchers (`web/src/components/contacts/ContactsView.tsx`, `web/src/components/chats/CustomerDrawer.tsx`):**
+    * Added workflow selection + `Run Workflow` enrollment to Contacts bulk selection toolbar and an `Automations` section inside the Chats `CustomerDrawer` showing manual launch controls and recent `WorkflowRun` statuses.
+* **Why it was added**:
+  * To transform Automate from a single static demo canvas into a full production automation platform where custom workflows persist accurately, respond to real WhatsApp/payment/CRM events, and can be reused and launched across Contacts and Chats.
+* **Decision Rationale**:
+  * Separating opaque crisp workflow cards (content layer) from feathered frosted Liquid Glass studio drawers (functional overlay layer) satisfies Apple HIG two-layer material discipline and prevents Chromium compositor blur flattening, while unifying node `{ x, y }` ↔ `{ position: { x, y } }` serialization guarantees reliable canvas placement across saves and imports.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

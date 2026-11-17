@@ -14,6 +14,8 @@ export interface IWorkflowEdge {
   id: string;
   source: string;
   target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
   label?: string;
 }
 
@@ -53,6 +55,8 @@ const WorkflowEdgeSchema = new Schema<IWorkflowEdge>({
   id: { type: String, required: true },
   source: { type: String, required: true },
   target: { type: String, required: true },
+  sourceHandle: { type: String },
+  targetHandle: { type: String },
   label: { type: String }
 }, { _id: false });
 
