@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Tenant } from '@/types';
-import { CountryCode } from '@/types/realEstate';
+import { BrokerInspectorProvider } from './BrokerInspectorContext';
+import { BrokerInspectorContainer } from './BrokerInspectorPanels';
 
 // Dedicated Broker OS Components (Indian Real Estate Benchmark: Sell.Do + WhatsApp-First CRM + Brokerage ERP)
 import { BrokerCockpitView } from './BrokerCockpitView';
@@ -42,26 +43,30 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
-      <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        {currentSubTab === 'dashboard' && (
-          <BrokerCockpitView onNavigateSubTab={navigateTab} />
-        )}
-        {currentSubTab === 'properties' && <BrokerInventoryView />}
-        {currentSubTab === 'leads' && (
-          <BrokerBuyersView
-            onSelectCustomer={onSelectCustomer}
-            onNavigateToChats={onNavigateToChats}
-          />
-        )}
-        {currentSubTab === 'deals' && <BrokerDealsView />}
-        {currentSubTab === 'site_visits' && <RealEstateSiteVisitsView />}
-        {currentSubTab === 'commissions' && <BrokerCommissionsView />}
-        {currentSubTab === 'rental_mgmt' && <BrokerRentalsView />}
-        {currentSubTab === 'marketing' && <BrokerMarketingView />}
-        {currentSubTab === 'deal_room' && <RealEstateDealRoomView />}
-        {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
-      </main>
-    </div>
+    <BrokerInspectorProvider>
+      <div className="flex-1 flex h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
+        <main className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+          {currentSubTab === 'dashboard' && (
+            <BrokerCockpitView onNavigateSubTab={navigateTab} />
+          )}
+          {currentSubTab === 'properties' && <BrokerInventoryView />}
+          {currentSubTab === 'leads' && (
+            <BrokerBuyersView
+              onSelectCustomer={onSelectCustomer}
+              onNavigateToChats={onNavigateToChats}
+            />
+          )}
+          {currentSubTab === 'deals' && <BrokerDealsView />}
+          {currentSubTab === 'site_visits' && <RealEstateSiteVisitsView />}
+          {currentSubTab === 'commissions' && <BrokerCommissionsView />}
+          {currentSubTab === 'rental_mgmt' && <BrokerRentalsView />}
+          {currentSubTab === 'marketing' && <BrokerMarketingView />}
+          {currentSubTab === 'deal_room' && <RealEstateDealRoomView />}
+          {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
+        </main>
+        {/* Tahoe macOS 26 Non-Blocking Right Split Inspector */}
+        <BrokerInspectorContainer />
+      </div>
+    </BrokerInspectorProvider>
   );
 };

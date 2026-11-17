@@ -2624,6 +2624,43 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 102. Broker OS: macOS 26 Tahoe Liquid Glass Architecture & Non-Blocking Split Inspector
+* **Author / Contributor**: Neev Vora (`neevbv`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **macOS 26 Tahoe 5-Layer Optical Architecture**:
+    * **Layer 0**: Unobscured Live Workspace with Zero Full-Screen Dimming Policy. Eliminated all full-screen dark scrim overlays and center-screen modal blocking dialogs across the entire Broker OS vertical.
+    * **Layer 1**: Seamless Sibling Outer Mist Tray (`BrokerOS.module.css`). Implemented edgeless sibling DOM blur (`blur(14px) saturate(135%)` in Obsidian Dark, `blur(14px) saturate(140%)` in Daylight Light) with 2-axis intersecting linear feather masks (`mask-composite: intersect;`), completely avoiding Chromium backdrop root flattening bugs.
+    * **Layer 2**: Unboxed Floating Section Headers with zero `<hr>` or `border-b` horizontal divider lines, relying strictly on clean typography and purposeful 12px/16px/24px whitespace hierarchy.
+    * **Layer 3**: Tier-2 High-Density Glass Cards with directional perimeter top-left specular bevels (inset box shadows, zero painted gradients), solid 36×36px squircle identity anchors (`rounded-[9px]`), and stationary 0px transform hover choreography (`transform: none !important; opacity` and color crossfades only).
+    * **Layer 4**: Specular Liquid Glass Segmented Controls and interactive control capsules (`blur(16px) saturate(150-160%)`) driven by Framer Motion spring physics (`TAB_SPRING` and `INSPECTOR_SPRING`).
+  * **Non-Blocking Right Split Inspector & Bottom Sheet (`BrokerInspectorContext.tsx`, `BrokerInspectorPanels.tsx`)**:
+    * Replaced all 5 modal dialogs in deleted `BrokerModals.tsx` with a non-blocking Right-Side Split Inspector (`w-[380px] xl:w-[420px]`, `max-h-[calc(100dvh-5.5rem)]`) on desktop (`lg+`), sliding smoothly with spring physics (`stiffness: 440, damping: 38, mass: 0.85`), and an Apple HIG drag-to-dismiss bottom sheet on mobile (`< lg`).
+    * The main workspace (inventory, pipeline, deals, ledgers) remains 100% sharp, un-dimmed, and interactively scrollable while parsing WhatsApp messages, configuring branded brochures, executing digital split locks, logging deal expenses, or generating Tally XML vouchers.
+    * Lightweight React Context `useBrokerInspector()` provides frictionless `openInspector(panel, contextData)` across all subviews.
+  * **View-Level Elevation**:
+    * **`BrokerCockpitView.tsx`**: Tier-2 directional bevel glass cards, solid squircle identity anchors (Emerald for Gross Brokerage, Amber for Due Tranches, Indigo for True Net Profit, Sky for 11-Mo Rental Renewals), and specular inspector action triggers.
+    * **`BrokerInventoryView.tsx`**: Tahoe Specular Glass Segmented Control with `TAB_SPRING` layout animations, solid squircle category anchors (Primary=Indigo, Resale=Amber, Rental=Sky, Co-Broking=Emerald), privacy-masked MLS vault, and stationary hover action buttons.
+    * **`BrokerBuyersView.tsx`**: Segmented intent filters (All, Buyers, Tenants), Tier-2 prospect cards with solid squircle identity anchors, and liquid glass matchmaking dossier.
+    * **`BrokerDealsView.tsx`**: Liquid glass kanban stage columns, directional bevel deal cards with solid status squircles, and 1-tap inspector triggers for split locks and deal expenses.
+    * **`BrokerCommissionsView.tsx`**: Tranche cards with clear semantic text status, Indian tax breakdown cards, and Tally export inspector launcher.
+    * **`BrokerRentalsView.tsx`**: Interactive escalation calculator with specular glass percentage lenses (`5%`, `7%`, `10%`), 45-day alert radar, and active contracts table.
+    * **`BrokerMarketingView.tsx`**: Syndication cards with solid channel squircles, and white-labeled flyer studio cards.
+    * **`brokerConfig.tsx`**: Removed decorative `badge: 'Active'` and `badge: 'AI'` to strictly comply with `ui-design-rules.md`.
+  * **Design Rules Harmonization**:
+    * 100% compliance with `ui-design-rules.md` and `macos-tahoe-design-standard.md`: zero decorative pills/tags, zero green status dots, zero live pills, zero painted gradient backgrounds, zero decorative emojis, zero ALL CAPS subtitles, zero periods in titles/headings, and zero negative letter tracking.
+  * **Verification**:
+    * `kernel-os`: `npx tsc --noEmit` passed with 0 errors.
+    * `web`: `npx tsc --noEmit` passed with 0 errors.
+    * `web`: `npm run build` (Next.js Turbopack) compiled cleanly across all 7 routes with 0 errors.
+* **Why it was added**:
+  * Provide native macOS 26 Tahoe craftsmanship and Apple HIG design parity to Broker OS, removing disruptive center-screen modals in favor of continuous, non-blocking side-by-side inspection while adhering to strict design rules.
+* **Decision Rationale**:
+  * Side split inspection on desktop enables brokers and agents to review background inventory and deal data simultaneously without losing their place or suffering modal fatigue. Implementing Layer 1 blur on a sibling DOM element prevents Chromium backdrop root compositing bugs, while solid 36×36px squircles establish crisp visual anchors across high-density glass surfaces.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
