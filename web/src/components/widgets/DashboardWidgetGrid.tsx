@@ -1,14 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
 import { WIDGET_REGISTRY } from './WidgetRegistry';
 import { WidgetWrapper } from './WidgetWrapper';
-import { WidgetCardContent } from './WidgetCardContent';
+import { WidgetCardContent, WidgetInteractionHandlers } from './WidgetCardContent';
 import { WidgetStackDeck } from './WidgetStackDeck';
 import { StackPickerModal } from './StackPickerModal';
-import { Sparkles } from 'lucide-react';
+import styles from './WidgetGlass.module.css';
 
 interface DashboardWidgetGridProps {
   vertical: IndustryVerticalId;
@@ -17,6 +17,9 @@ interface DashboardWidgetGridProps {
   isMultiBranch?: boolean;
   timeScope?: string;
   onOpenUpgradeModal?: () => void;
+  onOpenEditWidgets?: () => void;
+  liveData?: Record<string, unknown>;
+  handlers?: WidgetInteractionHandlers;
   isDarkMode?: boolean;
 }
 
@@ -26,21 +29,30 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   branchId,
   isMultiBranch = false,
   timeScope = 'week',
-  onOpenUpgradeModal,
+  onOpenEditWidgets,
+  liveData,
+  handlers,
   isDarkMode
 }) => {
+  const [observedDark, setObservedDark] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setObservedDark(document.documentElement.classList.contains('dark'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const effectiveIsDark = isDarkMode ?? observedDark;
   const {
     widgets,
     renderUnits,
     telemetry,
-    isLoading,
-    activeWidgetsCount,
-    addWidget,
     removeWidget,
     setWidgetSize,
     addToStack,
-    removeFromStack,
-    resetToDefaults
+    removeFromStack
   } = useDashboardWidgets({
     vertical,
     isSuperAdmin,
@@ -52,29 +64,22 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
 
   return (
-    <div className="w-full space-y-3 select-none">
-      {/* ── TOP UTILITY ROW: CLEAN SECTION TITLE ONLY (NO REDUNDANT CUSTOMIZE BUTTON) ── */}
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Modular Widgets
-          </span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
-            {activeWidgetsCount} Active
-          </span>
-        </div>
-      </div>
-
-      {/* ── RESPONSIVE CSS GRID SLOTS (macOS Grid Footprints) ── */}
+    <div className="w-full select-none">
       {widgets.length === 0 ? (
-        <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-white/5 flex flex-col items-center justify-center text-center">
-          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">No Widgets Mounted</p>
-          <p className="text-[11px] text-slate-400 mt-0.5 mb-3">
-            Click &ldquo;Edit Widgets&rdquo; in the bottom menu to add modular widgets to your cockpit.
+        <div
+          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center ${
+            effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
+          }`}
+        >
+          <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
+            No Widgets Added
+          </p>
+          <p className="text-[12px] text-slate-500 dark:text-zinc-400 mt-1 max-w-sm">
+            Open Edit Widgets in the bottom-left utility rail to add Small, Medium, Large, or Wide widgets to your dashboard.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-start">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 grid-flow-dense gap-3.5 sm:gap-4 items-stretch">
           {renderUnits.map((unit) => {
             if (unit.type === 'stack') {
               return (
@@ -83,20 +88,26 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                   stackId={unit.id}
                   items={unit.items}
                   telemetry={telemetry}
+                  liveData={liveData}
+                  handlers={handlers}
                   onSetSize={setWidgetSize}
                   onRemove={removeWidget}
                   onRemoveFromStack={removeFromStack}
-                  isDarkMode={isDarkMode}
+                  onOpenLibrary={onOpenEditWidgets}
+                  isDarkMode={effectiveIsDark}
                 />
               );
             }
 
-            // Single Independent Widget
             const item = unit.items[0];
             const definition = WIDGET_REGISTRY[item.id];
             if (!definition) return null;
 
             const currentSize = item.size || definition.defaultSize;
+            const mergedData = {
+              ...(telemetry[item.id] || {}),
+              ...(liveData?.[item.id] || {})
+            };
 
             return (
               <WidgetWrapper
@@ -106,13 +117,16 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                 onSetSize={(newSize) => setWidgetSize(item.id, newSize)}
                 onRemove={() => removeWidget(item.id)}
                 onAddToStack={() => setStackPickerSourceId(item.id)}
-                isDarkMode={isDarkMode}
+                onOpenLibrary={onOpenEditWidgets}
+                onNavigateSubTab={handlers?.onNavigateSubTab}
+                isDarkMode={effectiveIsDark}
               >
                 <WidgetCardContent
                   definition={definition}
                   size={currentSize}
-                  data={telemetry[item.id]}
-                  isDarkMode={isDarkMode}
+                  data={mergedData}
+                  handlers={handlers}
+                  isDarkMode={effectiveIsDark}
                 />
               </WidgetWrapper>
             );
@@ -120,7 +134,6 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
         </div>
       )}
 
-      {/* ── STACK PICKER POPUP (For Grouping 2+ Widgets into Apple Smart Stacks) ── */}
       {stackPickerSourceId && (
         <StackPickerModal
           isOpen={!!stackPickerSourceId}
@@ -131,6 +144,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
             setStackPickerSourceId(null);
           }}
           onClose={() => setStackPickerSourceId(null)}
+          isDarkMode={effectiveIsDark}
         />
       )}
     </div>

@@ -1148,8 +1148,10 @@ function HomeContent() {
         onClose={() => setIsEditWidgetsOpen(false)}
         vertical={activeVertical}
         activeWidgets={widgetEngine.widgets}
+        telemetry={widgetEngine.telemetry}
         onAddWidget={widgetEngine.addWidget}
         onRemoveWidget={widgetEngine.removeWidget}
+        onSetWidgetSize={widgetEngine.setWidgetSize}
         onResetDefaults={widgetEngine.resetToDefaults}
         isSuperAdmin={true}
         isMultiBranch={isMultiBranch}

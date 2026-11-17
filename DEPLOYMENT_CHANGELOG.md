@@ -2661,6 +2661,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 103. macOS 26 Tahoe Widget Gallery, Size-Progressive Optical Liquid Glass Widgets & Unified 4-OS Dashboards
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 17 November 2026
+* **What was added / modified**:
+  * **5-Section Modular Widget Registry & Telemetry Alignment (`web/src/components/widgets/WidgetRegistry.ts`, `web/src/app/api/widgets/telemetry/route.ts`)**:
+    * Partitioned all **65 dashboard widgets** across all 4 OS verticals (**Clinic OS**: 20, **Salon OS**: 18, **Developer OS**: 14, **Broker OS**: 13) into 5 domain sections (`pulse`, `operations`, `financials`, `analytics`, `compliance`).
+    * Added the `'xl'` (`4×2`) size footprint alongside `sm` (`1×1`), `md` (`2×1`), and `lg` (`2×2`), per-size `sizeSummaries`, and `targetSubTab` deep links.
+    * Added 8 OS-specific widgets (`clinic_inventory_expiry`, `clinic_consent_forms`, `salon_loyalty_expiries`, `salon_consultation_alerts`, `dev_demand_collections`, `dev_snag_handover`, `broker_rental_renewals`, `broker_kyc_title_room`) and aligned Salon telemetry keys (`salon_stylist_leaderboard`, `salon_retail_product_depletion`, `salon_rebook_retention_prompt`, `salon_cross_branch_footfall`) 1:1 with `/api/widgets/telemetry`.
+  * **macOS Split-View Widget Gallery & Optical Liquid Glass Styling (`EditWidgetsModal.tsx`, `WidgetGlass.module.css`, `WidgetCardContent.tsx`, `WidgetWrapper.tsx`, `WidgetStackDeck.tsx`, `StackPickerModal.tsx`, `DashboardWidgetGrid.tsx`, `useDashboardWidgets.ts`, `page.tsx`)**:
+    * Redesigned `EditWidgetsModal` as a macOS split-view Widget Gallery with left-sidebar Search and section filters, live telemetry-backed `<WidgetCardContent />` previews, interactive `Small | Medium | Large | Wide` spotlight parameter preview before adding, and two-step inline `Reset Defaults` confirmation.
+    * Applied macOS 26 Optical Liquid Glass card styles (`WidgetGlass.module.css`) with size-progressive layouts across `sm`, `md`, `lg`, and `xl`, removed status/telemetry pills, `font-mono` metrics, and `uppercase` micro-labels, and typed `WidgetPayload` and `WidgetInteractionHandlers` cleanly without `any`.
+  * **Unified Modular Dashboards Across OS Hubs (`DentalDashboardView.tsx`, `SalonHubView.tsx`, `RealEstateDashboardView.tsx`)**:
+    * Wired live telemetry memos and interactive actions (`onNavigateSubTab`, `onSelectDentalChartPatient`, `onOpenInAppChat`, `onUpdateSalonApptStatus`, `onSeatSalonWaitlist`, `onOpenGoogleConfig`, `onCopyReviewLink`) directly into `<DashboardWidgetGrid />` and removed legacy hardcoded duplicate sections below the grid.
+    * Preserved `origin/develop` dark-surface refinements and pluralization during rebase conflict resolution in `DentalDashboardView.tsx`.
+* **Verification**:
+  * `cd web && npx tsc --noEmit` → exited `0`.
+  * `cd web && npx eslint src/components/widgets/ src/hooks/useDashboardWidgets.ts src/components/real_estate/dashboard/RealEstateDashboardView.tsx src/app/api/widgets/telemetry/route.ts` → exited `0`.
+  * `cd web && npm run build` (Next.js `16.4.6` Turbopack) → exited `0` (all 7 routes built).
+  * `git diff --check` → exited `0`.
+* **Why it was added**:
+  * Replaced static summary cards and disconnected hardcoded dashboard blocks with a cohesive, Apple HIG-compliant Widget Gallery and size-progressive modular grid so operators can preview live metrics and configure each OS dashboard effortlessly.
+* **Decision Rationale**:
+  * Centralizing domain metrics into typed `WidgetPayload` contracts and per-size renderers inside `WidgetCardContent.tsx` ensures consistent Optical Liquid Glass framing, authentic information scaling (`sm` → `md` → `lg` → `xl`), and full telemetry synchronization across gallery previews and active grids.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

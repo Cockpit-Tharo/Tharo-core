@@ -1,8 +1,67 @@
-import React from 'react';
 import { IndustryVerticalId } from '@/config/verticals/types';
 
-export type WidgetSize = 'sm' | 'md' | 'lg';
-export type WidgetCategory = 'kpi' | 'operations' | 'analytics';
+export type WidgetSize = 'sm' | 'md' | 'lg' | 'xl';
+export type WidgetCategory = 'pulse' | 'operations' | 'financials' | 'analytics' | 'compliance';
+
+export interface WidgetSectionMeta {
+  id: 'all' | WidgetCategory;
+  label: string;
+  shortLabel: string;
+  description: string;
+  iconName: string;
+  squircleBg: string;
+}
+
+export const WIDGET_SECTIONS: WidgetSectionMeta[] = [
+  {
+    id: 'all',
+    label: 'All Widgets',
+    shortLabel: 'All',
+    description: 'Complete modular widget catalog for this operating system',
+    iconName: 'LayoutGrid',
+    squircleBg: 'bg-slate-700 text-white'
+  },
+  {
+    id: 'pulse',
+    label: 'Daily Pulse',
+    shortLabel: 'Pulse',
+    description: 'Essential daily KPIs, appointment flow, and intake velocity',
+    iconName: 'Activity',
+    squircleBg: 'bg-teal-600 text-white'
+  },
+  {
+    id: 'operations',
+    label: 'Floor & Queues',
+    shortLabel: 'Floor',
+    description: 'Live chairs, stations, queues, waitlists, rosters, and units',
+    iconName: 'Layers',
+    squircleBg: 'bg-sky-600 text-white'
+  },
+  {
+    id: 'financials',
+    label: 'Billing & Payouts',
+    shortLabel: 'Billing',
+    description: 'Production, collections, tender splits, commissions, and escrow',
+    iconName: 'Banknote',
+    squircleBg: 'bg-emerald-600 text-white'
+  },
+  {
+    id: 'analytics',
+    label: 'Charts & Analytics',
+    shortLabel: 'Analytics',
+    description: 'Multi-period velocity curves, specialty mix, density, and AI insights',
+    iconName: 'TrendingUp',
+    squircleBg: 'bg-indigo-600 text-white'
+  },
+  {
+    id: 'compliance',
+    label: 'Alerts & Compliance',
+    shortLabel: 'Alerts',
+    description: 'Recalls, lab orders, stock alerts, reputation, snags, and legal rooms',
+    iconName: 'ShieldCheck',
+    squircleBg: 'bg-amber-500 text-white'
+  }
+];
 
 export interface WidgetDefinition {
   id: string;
@@ -18,12 +77,14 @@ export interface WidgetDefinition {
   isMultiBranchOnly?: boolean;
   isCustomPlanOnly?: boolean;
   description: string;
+  targetSubTab?: string;
+  sizeSummaries: Partial<Record<WidgetSize, string>>;
 }
 
 export interface UserWidgetConfig {
   id: string;
   size: WidgetSize;
-  stackId?: string; // Group ID if combined in an Apple Smart Stack
+  stackId?: string;
   stackOrder?: number;
 }
 
@@ -34,124 +95,364 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   clinic_visits_appointments: {
     id: 'clinic_visits_appointments',
     title: 'Visits & Appointments',
-    sublabel: 'Daily scheduled patient flow',
-    category: 'kpi',
+    sublabel: 'Scheduled patient flow',
+    category: 'pulse',
     vertical: 'dental',
     iconName: 'Calendar',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Track today’s completed, in-chair, pending, and cancelled consultations in real time.'
+    targetSubTab: 'appointments',
+    description: 'Monitor completed, in-chair, pending, and cancelled consultations across the active period.',
+    sizeSummaries: {
+      sm: 'Total scheduled visits, period growth delta, and completed count',
+      md: 'Headline total plus Done, In-Chair, Pending, and Cancelled breakdown strip',
+      lg: 'Period velocity breakdown with 7-interval flow bars and direct Scheduler shortcut'
+    }
   },
   clinic_patient_checkins: {
     id: 'clinic_patient_checkins',
     title: 'Patient Check-Ins',
-    sublabel: 'Front-desk intake velocity',
-    category: 'kpi',
+    sublabel: 'Reception intake flow',
+    category: 'pulse',
     vertical: 'dental',
     iconName: 'Users',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Monitor waiting room arrivals, check-in conversion, and average lounge wait times.'
+    targetSubTab: 'appointments',
+    description: 'Track lobby arrivals, chair intake velocity, and average patient waiting durations.',
+    sizeSummaries: {
+      sm: 'Checked-in total, chair intake percentage, and average wait time',
+      md: 'Intake rate metrics alongside top active lobby-to-chair arrivals',
+      lg: 'Full front-desk arrival roster with procedure and doctor status rows'
+    }
   },
   clinic_clinical_production: {
     id: 'clinic_clinical_production',
     title: 'Clinical Production',
-    sublabel: 'Gross billable treatment value',
-    category: 'kpi',
+    sublabel: 'Gross billable value',
+    category: 'financials',
     vertical: 'dental',
     iconName: 'FileText',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Executive view of treatment plans delivered and gross production billed vs target.'
+    targetSubTab: 'invoices',
+    description: 'Review billed clinical treatment value and average invoice ticket against period pace.',
+    sizeSummaries: {
+      sm: 'Gross billed production amount and period growth percentage',
+      md: 'Gross production paired with average case value and billing scope',
+      lg: 'Executive production summary with interval progress gauge and ledger shortcut'
+    }
   },
   clinic_collections_received: {
     id: 'clinic_collections_received',
     title: 'Collections Received',
-    sublabel: 'Realized clinical cashflow',
-    category: 'kpi',
+    sublabel: 'Realized clinic cashflow',
+    category: 'financials',
     vertical: 'dental',
     iconName: 'Banknote',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Cleared collections across UPI, credit card, cash, and health insurance realization.'
+    targetSubTab: 'invoices',
+    description: 'Track cleared patient collections across UPI, cards, cash, and insurance settlements.',
+    sizeSummaries: {
+      sm: 'Cleared collections total, realization rate, and payment channel hint',
+      md: 'Collected rupee figure side-by-side with realization ratio and settlement mix',
+      lg: 'Cleared collections breakdown with realization bar and quick Invoices navigation'
+    }
   },
   clinic_operatory_telemetry: {
     id: 'clinic_operatory_telemetry',
-    title: 'Operatory Chair Telemetry',
-    sublabel: 'Chairs 1-4 real-time occupancy',
+    title: 'Operatory Chairs Matrix',
+    sublabel: 'Chairs 1–4 occupancy',
     category: 'operations',
     vertical: 'dental',
     iconName: 'Activity',
+    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'appointments',
+    description: 'Inspect real-time chair occupancy, assigned clinicians, active procedures, and utilization.',
+    sizeSummaries: {
+      sm: 'Active chair ratio and overall operatory occupancy percentage',
+      md: 'Headline occupancy with 4-chair status strip showing room and current state',
+      lg: '2×2 chair cards showing patient name, FDI procedure, doctor, and utilization bar',
+      xl: 'Full-width 4-column operatory matrix matching the clinical floor layout'
+    }
+  },
+  clinic_live_queue: {
+    id: 'clinic_live_queue',
+    title: 'Operatory Queue',
+    sublabel: 'Active patient chair queue',
+    category: 'operations',
+    vertical: 'dental',
+    iconName: 'ClipboardList',
+    supportedSizes: ['md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'appointments',
+    description: 'Follow active clinical queue entries with one-click Odontogram chart and WhatsApp actions.',
+    sizeSummaries: {
+      md: 'Queued count summary plus top 2 upcoming chair patients with time & doctor',
+      lg: 'Multi-row patient queue list with procedure, tooth index, Chart, and Chat triggers',
+      xl: 'Expanded clinical queue table with full phone, time, doctor, procedure, and queue state'
+    }
+  },
+  clinic_doctors_on_duty: {
+    id: 'clinic_doctors_on_duty',
+    title: 'Specialists On Duty',
+    sublabel: 'Doctor roster & workload',
+    category: 'operations',
+    vertical: 'dental',
+    iconName: 'Stethoscope',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'staff',
+    description: 'See attending dental specialists, availability status, current chair patient, and daily completions.',
+    sizeSummaries: {
+      sm: 'Specialists on duty count and currently in-chair doctor tally',
+      md: 'Roster summary with top specialists, availability state, and active procedures',
+      lg: 'Full specialist window listing specialization, current patient, and completed count'
+    }
+  },
+  clinic_production_trend: {
+    id: 'clinic_production_trend',
+    title: 'Production vs Collections',
+    sublabel: 'Billed vs collected velocity',
+    category: 'analytics',
+    vertical: 'dental',
+    iconName: 'TrendingUp',
+    supportedSizes: ['md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'invoices',
+    description: 'Visualize billed clinical production against collected payments with Revenue and Visits toggles.',
+    sizeSummaries: {
+      md: 'Collection realization rate beside a compact multi-interval dual-bar chart',
+      lg: 'Interactive multi-series bar visualizer with Revenue/Visits toggle and bar inspection',
+      xl: 'Wide comparative timeline chart with peak marker, interval drilldown, and legend'
+    }
+  },
+  clinic_specialty_donut: {
+    id: 'clinic_specialty_donut',
+    title: 'Clinical Specialty Mix',
+    sublabel: 'Revenue share by line',
+    category: 'analytics',
+    vertical: 'dental',
+    iconName: 'PieChart',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'lg',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'services',
+    description: 'Examine treatment revenue concentration across Implants, Endodontics, Aligners, and Hygiene.',
+    sizeSummaries: {
+      sm: 'Leading clinical specialty share and total case revenue',
+      md: 'Compact donut ring graphic next to top specialty percentage breakdown',
+      lg: 'Full interactive SVG donut chart with hoverable slices and case count breakdown'
+    }
+  },
+  clinic_hourly_density: {
+    id: 'clinic_hourly_density',
+    title: 'Hourly Operatory Density',
+    sublabel: 'Chair load by hour',
+    category: 'analytics',
+    vertical: 'dental',
+    iconName: 'Clock',
     supportedSizes: ['md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Real-time telemetry showing active procedures, doctor occupancy, and chair turnover.'
+    targetSubTab: 'appointments',
+    description: 'Spot peak clinic intake hours and open scheduling windows across the operating day.',
+    sizeSummaries: {
+      md: 'Peak hour load callout alongside top 3 highest-traffic time slots',
+      lg: 'Full daytime hourly occupancy curve (09:00 AM – 07:00 PM) with load color thresholds'
+    }
   },
-  clinic_hygiene_recalls: {
-    id: 'clinic_hygiene_recalls',
-    title: 'Hygiene & Recalls Radar',
-    sublabel: '6-month preventive visits due',
-    category: 'operations',
-    vertical: 'dental',
-    iconName: 'Smile',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
-    isStaffDefault: true,
-    isSuperAdminOnly: false,
-    description: 'Patients overdue for routine cleaning with one-tap automated WhatsApp recall dispatch.'
-  },
-  clinic_production_trend: {
-    id: 'clinic_production_trend',
-    title: 'Production vs Collections Trend',
-    sublabel: 'Weekly velocity curve',
+  clinic_patient_demographics: {
+    id: 'clinic_patient_demographics',
+    title: 'Patient Retention & Cohorts',
+    sublabel: 'New vs recall ratio',
     category: 'analytics',
     vertical: 'dental',
-    iconName: 'TrendingUp',
+    iconName: 'HeartPulse',
     supportedSizes: ['md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Multi-series curve charting billed treatments against incoming collections.'
+    targetSubTab: 'patients',
+    description: 'Compare new patient acquisition against returning recall retention and age groups.',
+    sizeSummaries: {
+      md: 'New vs Recall split meter paired with leading patient age bracket',
+      lg: 'Complete retention ratio bar plus all 4 pediatric-to-senior age cohort distributions'
+    }
+  },
+  clinic_high_value_patients: {
+    id: 'clinic_high_value_patients',
+    title: 'Clinical Treatment Plans',
+    sublabel: 'High-value patient cases',
+    category: 'operations',
+    vertical: 'dental',
+    iconName: 'Award',
+    supportedSizes: ['lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'patients',
+    description: 'Track high-value restorative and orthodontic cases with pending balances, Chart, and Chat actions.',
+    sizeSummaries: {
+      lg: 'High-value case cards showing treatment plan, doctor, total billed, and due balance',
+      xl: 'Full clinical table with age/sex, treatment stage, pending dues, Chart, and Chat triggers'
+    }
   },
   clinic_doctor_split_payouts: {
     id: 'clinic_doctor_split_payouts',
     title: 'Associate Doctor Splits',
-    sublabel: 'Consultant commission liabilities',
-    category: 'analytics',
+    sublabel: 'Commission liabilities',
+    category: 'financials',
     vertical: 'dental',
-    iconName: 'PieChart',
-    supportedSizes: ['md', 'lg'],
+    iconName: 'Briefcase',
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Real-time breakdown of associate dentist production and calculated payout commissions.'
+    targetSubTab: 'payroll',
+    description: 'Monitor calculated payout commissions owed to associate dental consultants.',
+    sizeSummaries: {
+      sm: 'Total accrued specialist payouts and top consultant split share',
+      md: 'Payout total beside consultant split list with gross production amounts',
+      lg: 'Detailed doctor commission ledger showing split %, gross production, and payout due'
+    }
+  },
+  clinic_hygiene_recalls: {
+    id: 'clinic_hygiene_recalls',
+    title: 'Hygiene & Recalls Radar',
+    sublabel: '6-month preventive due',
+    category: 'compliance',
+    vertical: 'dental',
+    iconName: 'Smile',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'patients',
+    description: 'Identify patients due for 6-month scaling and preventive hygiene check-ups.',
+    sizeSummaries: {
+      sm: 'Overdue recall patient count and contacted-today tally',
+      md: 'Due count paired with contacted vs confirmed recall conversion progress',
+      lg: 'Preventive recall breakdown with confirmation rate and EMR roster shortcut'
+    }
   },
   clinic_lab_cases_tracker: {
     id: 'clinic_lab_cases_tracker',
     title: 'Dental Lab Orders',
-    sublabel: 'Crowns, aligners & prosthetics',
-    category: 'operations',
+    sublabel: 'Crowns & aligners transit',
+    category: 'compliance',
     vertical: 'dental',
-    iconName: 'ShieldAlert',
+    iconName: 'PackageCheck',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'lab_tracker',
+    description: 'Track prosthetics in transit from DentCare and aligner labs with expected trial dates.',
+    sizeSummaries: {
+      sm: 'Open lab order count and expected arrivals today',
+      md: 'Pending lab count alongside expected-today vs delayed summary',
+      lg: 'Active prosthetic fabrication summary with vendor status and Lab Tracker link'
+    }
+  },
+  clinic_post_op_care: {
+    id: 'clinic_post_op_care',
+    title: '24-Hour Post-Op Care',
+    sublabel: 'Surgical healing checks',
+    category: 'compliance',
+    vertical: 'dental',
+    iconName: 'ShieldCheck',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Track external dental lab delivery dates, impressions in transit, and trial fittings.'
+    targetSubTab: 'appointments',
+    description: 'Review automated 24-hour pain score and post-extraction healing check-ins.',
+    sizeSummaries: {
+      sm: 'Surgical follow-ups count and responded check-in status',
+      md: 'Recent post-op patients with elapsed hours and symptom recovery status'
+    }
+  },
+  clinic_tpa_claims: {
+    id: 'clinic_tpa_claims',
+    title: 'Insurance & TPA Claims',
+    sublabel: 'Pre-auth claims ledger',
+    category: 'compliance',
+    vertical: 'dental',
+    iconName: 'Shield',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'insurance',
+    description: 'Track Star Health and TPA pre-authorization amounts under review and settled payouts.',
+    sizeSummaries: {
+      sm: 'Total claims amount under review and active count',
+      md: 'Pending claims rupee total alongside latest insurer pre-auth statuses',
+      lg: 'Full active TPA claim queue detailing insurer, claim value, and adjudication state'
+    }
+  },
+  clinic_inventory_expiry: {
+    id: 'clinic_inventory_expiry',
+    title: 'Inventory & Expiry Watch',
+    sublabel: 'Dental stock & expiries',
+    category: 'compliance',
+    vertical: 'dental',
+    iconName: 'Package',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'inventory',
+    description: 'Flag composites, local anesthetics, and sterile consumables approaching reorder or expiry dates.',
+    sizeSummaries: {
+      sm: 'Total stock & near-expiry alert count with low-SKU summary',
+      md: 'Alert summary alongside critical consumables needing immediate attention',
+      lg: 'Watchlist of low-stock composites and expiring anesthetic batches with Inventory shortcut'
+    }
+  },
+  clinic_consent_forms: {
+    id: 'clinic_consent_forms',
+    title: 'Digital Consent Queue',
+    sublabel: 'Unsigned e-consent forms',
+    category: 'compliance',
+    vertical: 'dental',
+    iconName: 'FileText',
+    supportedSizes: ['sm', 'md'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'forms',
+    description: 'Spot upcoming surgical and prosthetic patients who still need to sign digital consent forms.',
+    sizeSummaries: {
+      sm: 'Pending unsigned consent count and signed-today tally',
+      md: 'Upcoming chair patients awaiting digital signature with appointment time'
+    }
   },
   clinic_cross_branch_leaderboard: {
     id: 'clinic_cross_branch_leaderboard',
-    title: 'Multi-Branch Clinical Comparison',
-    sublabel: 'Pro & Enterprise Multi-Branch',
+    title: 'Multi-Branch Comparison',
+    sublabel: 'Cross-clinic performance',
     category: 'analytics',
     vertical: 'dental',
     iconName: 'Building',
@@ -160,133 +461,340 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     isMultiBranchOnly: true,
-    description: 'Consolidated executive radar comparing patient throughput and revenue across all clinic branches.'
+    targetSubTab: 'dashboard',
+    description: 'Compare daily patient throughput and clinical production across all connected clinic branches.',
+    sizeSummaries: {
+      md: 'Active clinic branches count and leading branch comparison rows',
+      lg: 'All branches ranked by patient visits, billed production, and capacity utilization'
+    }
   },
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. SALON OS (SALON, SPA & WELLNESS)
   // ─────────────────────────────────────────────────────────────────────────────
-  salon_gross_earnings: {
-    id: 'salon_gross_earnings',
-    title: 'Gross Earnings',
-    sublabel: 'Services + retail sales',
-    category: 'kpi',
-    vertical: 'salon',
-    iconName: 'Banknote',
-    supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
-    isSuperAdminOnly: true,
-    description: 'Today’s total salon revenue broken down by styling services and retail merchandise.'
-  },
-  salon_operating_expenses: {
-    id: 'salon_operating_expenses',
-    title: 'Operating Expenses',
-    sublabel: 'Supplies, station cost & utilities',
-    category: 'kpi',
-    vertical: 'salon',
-    iconName: 'Receipt',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
-    isSuperAdminOnly: true,
-    description: 'Track daily professional product depletion, stylist commission reserves, and overheads.'
-  },
-  salon_net_profit: {
-    id: 'salon_net_profit',
-    title: 'Net Profit & Margins',
-    sublabel: 'Real-time margin percentage',
-    category: 'kpi',
-    vertical: 'salon',
-    iconName: 'TrendingUp',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
-    isSuperAdminOnly: true,
-    description: 'Real-time profit realization after deducting station expenses and commissions.'
-  },
   salon_total_bookings: {
     id: 'salon_total_bookings',
     title: 'Total Bookings & Flow',
-    sublabel: 'Completed, in-chair & upcoming',
-    category: 'kpi',
+    sublabel: 'Scheduled & walk-in volume',
+    category: 'pulse',
     vertical: 'salon',
     iconName: 'Calendar',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Overview of all salon appointments today with on-time start velocity.'
+    targetSubTab: 'schedule',
+    description: 'Track completed, seated, and upcoming salon appointments with on-time start rate.',
+    sizeSummaries: {
+      sm: 'Total bookings count, on-time rate, and fulfilled volume',
+      md: 'Headline bookings count with Completed, In-Chair, and Upcoming breakdown',
+      lg: 'Detailed booking cadence summary with on-time fulfillment bar and Schedule link'
+    }
   },
   salon_avg_waiting_time: {
     id: 'salon_avg_waiting_time',
     title: 'Lounge Waiting Time',
-    sublabel: 'Check-in to station seating',
-    category: 'kpi',
+    sublabel: 'Check-in to chair time',
+    category: 'pulse',
     vertical: 'salon',
     iconName: 'Clock',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Monitor walk-in and booked client wait times in the reception lounge.'
+    targetSubTab: 'waitlist',
+    description: 'Measure reception lounge wait times against your target seating SLA.',
+    sizeSummaries: {
+      sm: 'Average wait minutes and currently waiting guest count',
+      md: 'Wait duration compared against target SLA buffer and reception queue count'
+    }
   },
-  salon_chair_utilization: {
-    id: 'salon_chair_utilization',
-    title: 'Styling Station Utilization',
-    sublabel: 'Stations 1-6 & wash basins',
-    category: 'operations',
+  salon_gross_earnings: {
+    id: 'salon_gross_earnings',
+    title: 'Gross Earnings',
+    sublabel: 'Services & retail revenue',
+    category: 'financials',
     vertical: 'salon',
-    iconName: 'Scissors',
-    supportedSizes: ['md', 'lg'],
-    defaultSize: 'md',
-    isStaffDefault: true,
-    isSuperAdminOnly: false,
-    description: 'Live occupancy map of haircut chairs, wash stations, and aesthetic treatment rooms.'
+    iconName: 'Banknote',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'invoices',
+    description: 'Follow combined salon service billing and take-home retail merchandise earnings.',
+    sizeSummaries: {
+      sm: 'Gross earnings total and period growth comparison',
+      md: 'Total earnings split into styling services vs retail merchandise amounts',
+      lg: 'Comprehensive revenue breakdown with service/retail ratio bar and Invoices shortcut'
+    }
   },
-  salon_rebook_retention_prompt: {
-    id: 'salon_rebook_retention_prompt',
-    title: 'Re-Booking Retention Prompt',
-    sublabel: 'Departing clients without booking',
-    category: 'operations',
+  salon_operating_expenses: {
+    id: 'salon_operating_expenses',
+    title: 'Operating Expenses',
+    sublabel: 'Backbar, utilities & rent',
+    category: 'financials',
     vertical: 'salon',
-    iconName: 'Users',
+    iconName: 'Receipt',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
-    isStaffDefault: true,
-    isSuperAdminOnly: false,
-    description: 'Alerts front-desk staff to offer future appointments to clients checking out now.'
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'expenses',
+    description: 'Track product consumption, utilities, and station operating costs vs gross earnings.',
+    sizeSummaries: {
+      sm: 'Operating expense total and percentage of gross earnings',
+      md: 'Expense total split across chemical supplies and facility utilities'
+    }
   },
-  salon_stylist_leaderboard: {
-    id: 'salon_stylist_leaderboard',
-    title: 'Stylist Performance Tally',
-    sublabel: 'Revenue & client satisfaction',
-    category: 'analytics',
+  salon_net_profit: {
+    id: 'salon_net_profit',
+    title: 'Net Profit & Margin',
+    sublabel: 'Earnings after expenses',
+    category: 'financials',
     vertical: 'salon',
-    iconName: 'Sparkles',
-    supportedSizes: ['md', 'lg'],
+    iconName: 'TrendingUp',
+    supportedSizes: ['sm', 'md'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'invoices',
+    description: 'Evaluate net salon profitability and operating margin across the selected horizon.',
+    sizeSummaries: {
+      sm: 'Net profit amount and operating margin percentage',
+      md: 'Net margin readout paired with profitability benchmark and margin bar'
+    }
+  },
+  salon_payment_tender: {
+    id: 'salon_payment_tender',
+    title: 'Sales & Payment Tender',
+    sublabel: 'UPI, card & cash split',
+    category: 'financials',
+    vertical: 'salon',
+    iconName: 'CreditCard',
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Ranking of master stylists and juniors by services completed and commission tiers.'
+    targetSubTab: 'invoices',
+    description: 'Inspect how checkout revenue settles across UPI/QR, Card POS, and Cash registers.',
+    sizeSummaries: {
+      sm: 'Total settled sales and leading tender share (UPI)',
+      md: 'Total sales with proportional progress bars for UPI, Cards, and Cash',
+      lg: 'Detailed tender distribution cards with Service vs Retail split and Invoices link'
+    }
+  },
+  salon_chair_utilization: {
+    id: 'salon_chair_utilization',
+    title: 'Station Utilization',
+    sublabel: 'Chairs 1–6 & wash basins',
+    category: 'operations',
+    vertical: 'salon',
+    iconName: 'Scissors',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'schedule',
+    description: 'See occupied styling stations, wash basins, and remaining service minutes.',
+    sizeSummaries: {
+      sm: 'Station occupancy percentage and active chairs count',
+      md: 'Utilization summary with 6-station compact status strip',
+      lg: 'Detailed station cards showing assigned stylist, active treatment, and time remaining'
+    }
+  },
+  salon_live_floor_queue: {
+    id: 'salon_live_floor_queue',
+    title: 'Station & Chair Queue',
+    sublabel: 'Floor appointments & POS',
+    category: 'operations',
+    vertical: 'salon',
+    iconName: 'ClipboardList',
+    supportedSizes: ['md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'schedule',
+    description: 'Manage seated, checked-in, and confirmed salon clients with instant Bill in POS and Seat actions.',
+    sizeSummaries: {
+      md: 'Active floor occupancy summary with top 2 queued client bookings',
+      lg: 'Filterable queue (All / In Chair / Checked In / Confirmed) with instant action buttons',
+      xl: 'Wide station floor board showing VIP status, stylist, price, time, and workflow CTA'
+    }
+  },
+  salon_walkin_waitlist: {
+    id: 'salon_walkin_waitlist',
+    title: 'Walk-In Lobby Waitlist',
+    sublabel: 'Fast chair assignment',
+    category: 'operations',
+    vertical: 'salon',
+    iconName: 'Users',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'waitlist',
+    description: 'Track walk-in guests waiting in the reception lounge and seat them with one click.',
+    sizeSummaries: {
+      sm: 'Lobby waiting count and average wait time',
+      md: 'Waitlist header plus top 2 waiting guests with requested service & wait duration',
+      lg: 'Interactive lobby queue allowing instant Seat in Chair assignment'
+    }
+  },
+  salon_stylist_leaderboard: {
+    id: 'salon_stylist_leaderboard',
+    title: 'Stylist Station Roster',
+    sublabel: 'Floor workload & earnings',
+    category: 'operations',
+    vertical: 'salon',
+    iconName: 'Sparkles',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'staff',
+    description: 'Track active stylists by station assignment, client rating, completed services, and billing.',
+    sizeSummaries: {
+      sm: 'Active floor stylists count and leading performer',
+      md: 'Active stylist summary beside top 2 floor performers and status',
+      lg: 'Complete 5-stylist roster with station, star rating, daily count, and revenue'
+    }
+  },
+  salon_top_treatments: {
+    id: 'salon_top_treatments',
+    title: 'Top Treatments Today',
+    sublabel: 'Highest volume services',
+    category: 'analytics',
+    vertical: 'salon',
+    iconName: 'Award',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'services',
+    description: 'Rank best-performing hair, facial, and grooming services by revenue share and count.',
+    sizeSummaries: {
+      sm: 'Top performing service name and revenue share percentage',
+      md: 'Leading services list showing top 3 treatments with share bars',
+      lg: 'Full treatment mix with booking count, rupee yield, and Service Menu shortcut'
+    }
+  },
+  salon_rebook_retention_prompt: {
+    id: 'salon_rebook_retention_prompt',
+    title: 'Retention & Loyalty Pulse',
+    sublabel: 'Rebooking & repeat rate',
+    category: 'analytics',
+    vertical: 'salon',
+    iconName: 'Repeat',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'loyalty',
+    description: 'Monitor same-day rebooking rates, returning client share, and loyalty points redeemed.',
+    sizeSummaries: {
+      sm: 'Same-day rebooking rate and target variance delta',
+      md: 'Rebooking % alongside Repeat Regulars vs First-Timers ratio',
+      lg: 'Retention metrics, loyalty credits redeemed today, and active package tally'
+    }
+  },
+  salon_revenue_expense_trend: {
+    id: 'salon_revenue_expense_trend',
+    title: 'Revenue vs Expense Trends',
+    sublabel: 'Comparative period chart',
+    category: 'analytics',
+    vertical: 'salon',
+    iconName: 'BarChart3',
+    supportedSizes: ['md', 'lg', 'xl'],
+    defaultSize: 'xl',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'invoices',
+    description: 'Analyze gross earnings against operating expenses or booking wait-time across intervals.',
+    sizeSummaries: {
+      md: 'Margin variance readout with compact multi-interval bar preview',
+      lg: 'Interactive interval bar visualizer with clickable columns and metric toggle',
+      xl: 'Full-width comparative trend visualizer with interval drilldown and manager insights'
+    }
   },
   salon_retail_product_depletion: {
     id: 'salon_retail_product_depletion',
-    title: 'Retail & Backbar Inventory',
-    sublabel: 'Low stock warnings',
-    category: 'operations',
+    title: 'Retail & Backbar Stock',
+    sublabel: 'Critical reorder alerts',
+    category: 'compliance',
     vertical: 'salon',
     iconName: 'Package',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Warns when essential shampoos, developer bottles, and keratin treatments drop below threshold.'
+    targetSubTab: 'inventory',
+    description: 'Monitor backbar dyes, keratin supplies, and retail shampoos below threshold.',
+    sizeSummaries: {
+      sm: 'Low stock SKU count and healthy catalog count',
+      md: 'Stock summary with top 2 depleted SKUs and remaining units',
+      lg: 'Detailed critical stock watchlist showing retail/backbar category and Inventory link'
+    }
+  },
+  salon_google_reputation: {
+    id: 'salon_google_reputation',
+    title: 'Google Review Interceptor',
+    sublabel: 'Rating & review gating',
+    category: 'compliance',
+    vertical: 'salon',
+    iconName: 'Star',
+    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'reviews',
+    description: 'Track average Google Maps rating, 5-star redirects, private recovery intercepts, and invites.',
+    sizeSummaries: {
+      sm: 'Average Google rating, total reviews, and 5-star attribution',
+      md: 'Rating score with Direct Google reviews vs Private Interceptions summary',
+      lg: '4-metric reputation panel with Copy Link and Google configuration triggers',
+      xl: 'Wide reputation control panel displaying rating, intercepts, invites, and share actions'
+    }
+  },
+  salon_loyalty_expiries: {
+    id: 'salon_loyalty_expiries',
+    title: 'Expiring Prepaid Packages',
+    sublabel: 'Membership renewal queue',
+    category: 'compliance',
+    vertical: 'salon',
+    iconName: 'Ticket',
+    supportedSizes: ['sm', 'md'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'loyalty',
+    description: 'Surface prepaid bridal passes and wallet memberships nearing expiry for timely renewal.',
+    sizeSummaries: {
+      sm: 'Packages expiring soon count and total prepaid balance at risk',
+      md: 'Top expiring client memberships with remaining credits and days left'
+    }
+  },
+  salon_consultation_alerts: {
+    id: 'salon_consultation_alerts',
+    title: 'Patch Test & Consent Alerts',
+    sublabel: 'Pre-chemical safety checks',
+    category: 'compliance',
+    vertical: 'salon',
+    iconName: 'ClipboardCheck',
+    supportedSizes: ['sm', 'md'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'forms',
+    description: 'Ensure chemical color, keratin, and peel clients complete pre-service allergy waivers.',
+    sizeSummaries: {
+      sm: 'Pending pre-service waiver checks and cleared forms today',
+      md: 'Clients booked for chemical treatments with patch-test or waiver status'
+    }
   },
   salon_cross_branch_footfall: {
     id: 'salon_cross_branch_footfall',
     title: 'Cross-Branch Salon Footfall',
-    sublabel: 'Pro & Enterprise Multi-Branch',
+    sublabel: 'Outlet bookings & revenue',
     category: 'analytics',
     vertical: 'salon',
     iconName: 'Building',
@@ -295,7 +803,12 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     isMultiBranchOnly: true,
-    description: 'Executive comparison of chair turnover and service billing across all branch locations.'
+    targetSubTab: 'dashboard',
+    description: 'Compare bookings, chair occupancy, and daily earnings across all salon branches.',
+    sizeSummaries: {
+      md: 'Outlet count summary with top 2 branch revenue figures',
+      lg: 'Branch-by-branch breakdown of bookings, occupancy %, and revenue totals'
+    }
   },
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -304,72 +817,82 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   dev_developer_units: {
     id: 'dev_developer_units',
     title: 'Developer Units Inventory',
-    sublabel: 'Available vs booked/sold',
-    category: 'kpi',
+    sublabel: 'Available vs booked inventory',
+    category: 'pulse',
     vertical: 'developer_os',
     iconName: 'Building2',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Track real-time unit releases, blocked inventory, and booked apartments across phases.'
+    targetSubTab: 'inventory',
+    description: 'Track released, available, blocked, and booked residences across active towers.',
+    sizeSummaries: {
+      sm: 'Available units count and monthly absorption pace',
+      md: 'Available vs Booked unit ratio alongside total released tower inventory',
+      lg: 'Inventory summary across available, reserved, and sold tiers with Stacking Grid shortcut'
+    }
   },
   dev_absorption_velocity: {
     id: 'dev_absorption_velocity',
     title: 'Monthly Absorption Rate',
-    sublabel: 'Units sold per month',
-    category: 'kpi',
+    sublabel: 'Sell-through speed',
+    category: 'pulse',
     vertical: 'developer_os',
     iconName: 'Activity',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Sales velocity benchmark measuring unit take-up rate against construction milestones.'
-  },
-  dev_active_crm_inquiries: {
-    id: 'dev_active_crm_inquiries',
-    title: 'Active Buyer Inquiries',
-    sublabel: 'High-intent CRM leads',
-    category: 'kpi',
-    vertical: 'developer_os',
-    iconName: 'Users',
-    supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
-    isStaffDefault: true,
-    isSuperAdminOnly: false,
-    description: 'Incoming investor and homeowner inquiries with SLA response time tracking.'
+    targetSubTab: 'projects',
+    description: 'Measure monthly unit absorption velocity against tower launch targets.',
+    sizeSummaries: {
+      sm: 'Monthly units sold rate and Tower A sell-through status',
+      md: 'Absorption pace paired with phase sell-through gauge and construction status'
+    }
   },
   dev_site_visits_tour: {
     id: 'dev_site_visits_tour',
     title: 'Site Visits & Model Tours',
-    sublabel: 'Walkthroughs scheduled today',
-    category: 'kpi',
+    sublabel: 'Scheduled buyer tours',
+    category: 'pulse',
     vertical: 'developer_os',
     iconName: 'Calendar',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Scheduled site walkthroughs and show-apartment visits for verified buyers.'
+    targetSubTab: 'site_visits',
+    description: 'Monitor scheduled site walkthroughs and visit-to-booking conversion velocity.',
+    sizeSummaries: {
+      sm: 'Monthly tour count and confirmed visits scheduled today',
+      md: 'Site visits tally beside confirmed today and tour conversion percentage',
+      lg: 'Tour pipeline breakdown comparing confirmed walkthroughs and conversion benchmark'
+    }
   },
-  dev_total_pipeline_value: {
-    id: 'dev_total_pipeline_value',
-    title: 'Gross Booking Pipeline',
-    sublabel: 'Total inventory in negotiation',
-    category: 'kpi',
+  dev_active_crm_inquiries: {
+    id: 'dev_active_crm_inquiries',
+    title: 'Active Buyer Inquiries',
+    sublabel: 'High-intent buyer CRM',
+    category: 'operations',
     vertical: 'developer_os',
-    iconName: 'TrendingUp',
+    iconName: 'Users',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
-    isSuperAdminOnly: true,
-    description: 'Aggregated rupee valuation of active booking forms and token payments in flight.'
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'leads',
+    description: 'Review qualified homeowner and NRI buyer inquiries with AI score, budget, and stage.',
+    sizeSummaries: {
+      sm: 'Active inquiry count and average response SLA',
+      md: 'Lead volume summary alongside top 2 high-intent buyer requirements',
+      lg: 'Live buyer CRM list showing score, preferred type, budget range, and stage'
+    }
   },
   dev_recent_units_inventory_grid: {
     id: 'dev_recent_units_inventory_grid',
-    title: 'Floor Plate Inventory Matrix',
-    sublabel: 'Interactive unit stacking plan',
+    title: 'Floor Plate Inventory Grid',
+    sublabel: 'Unit availability & holds',
     category: 'operations',
     vertical: 'developer_os',
     iconName: 'Layers',
@@ -377,51 +900,168 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Visual grid displaying unit status (Available, Tokened, Sold) floor by floor.'
+    targetSubTab: 'inventory',
+    description: 'Inspect floor-by-floor apartment availability, square footage, holds, and pricing.',
+    sizeSummaries: {
+      md: 'Count summary with compact unit tiles showing status and price',
+      lg: 'Interactive 4-unit stacking cards with floor, BHK configuration, sqft, and hold state'
+    }
   },
-  dev_construction_milestone_meter: {
-    id: 'dev_construction_milestone_meter',
-    title: 'Construction Slabs Progress',
-    sublabel: 'Slab completion vs target',
-    category: 'analytics',
+  dev_booking_deals_bba: {
+    id: 'dev_booking_deals_bba',
+    title: 'Bookings & BBA Pipeline',
+    sublabel: 'Allotments & agreements',
+    category: 'operations',
     vertical: 'developer_os',
-    iconName: 'HardHat',
-    supportedSizes: ['md', 'lg'],
-    defaultSize: 'md',
+    iconName: 'FileText',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'deals',
+    description: 'Monitor active booking forms, token clearances, and Builder-Buyer Agreement stages.',
+    sizeSummaries: {
+      sm: 'Active booking deals count and combined tokened deal value',
+      md: 'Top 2 active allotments showing unit, buyer, value, and stage',
+      lg: 'Multi-row BBA deal feed displaying deal number, residence, buyer, and agreement stage'
+    }
+  },
+  dev_channel_partner_pipeline: {
+    id: 'dev_channel_partner_pipeline',
+    title: 'Channel Partner Network',
+    sublabel: 'Empaneled brokerages',
+    category: 'operations',
+    vertical: 'developer_os',
+    iconName: 'Briefcase',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'channel_partners',
+    description: 'Track bookings sourced through verified Channel Partner brokerage agencies.',
+    sizeSummaries: {
+      sm: 'Active empaneled broker count and leading mandate agency bookings',
+      md: 'Brokerage sourcing summary alongside top performing CP agencies',
+      lg: 'Detailed Channel Partner leaderboard with bookings and tokened rupee volume'
+    }
+  },
+  dev_total_pipeline_value: {
+    id: 'dev_total_pipeline_value',
+    title: 'Gross Booking Pipeline',
+    sublabel: 'Valuation in negotiation',
+    category: 'financials',
+    vertical: 'developer_os',
+    iconName: 'TrendingUp',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Civil engineering milestone progress bar tracked against RERA delivery dates.'
+    targetSubTab: 'deals',
+    description: 'Track aggregated rupee value of units under active token negotiation.',
+    sizeSummaries: {
+      sm: 'Gross tokened pipeline valuation and active tokens count',
+      md: 'Pipeline valuation beside average token deposit size and booking velocity',
+      lg: 'Executive valuation overview with token counts and Deals module shortcut'
+    }
   },
   dev_rera_escrow_balances: {
     id: 'dev_rera_escrow_balances',
     title: 'RERA Escrow & Compliance',
-    sublabel: 'Bank regulatory reserve balance',
-    category: 'analytics',
+    sublabel: '70/30 regulatory reserve',
+    category: 'financials',
     vertical: 'developer_os',
     iconName: 'ShieldCheck',
-    supportedSizes: ['md', 'lg'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Monitors designated escrow accounts, milestone disbursements, and statutory balances.'
+    targetSubTab: 'deal_room',
+    description: 'Monitor statutory RERA 70% retention balance and bank disbursement compliance.',
+    sizeSummaries: {
+      sm: 'Designated escrow reserve balance and compliance verification rate',
+      md: 'Escrow balance alongside 70% retention rule status and DLD/RERA readiness',
+      lg: 'Statutory reserve breakdown with compliance score and RERA Deal Room access'
+    }
   },
-  dev_channel_partner_pipeline: {
-    id: 'dev_channel_partner_pipeline',
-    title: 'Channel Partner Bookings',
-    sublabel: 'Top brokerage agencies',
-    category: 'operations',
+  dev_demand_collections: {
+    id: 'dev_demand_collections',
+    title: 'Slab Demand Collections',
+    sublabel: 'Milestone buyer dues',
+    category: 'financials',
     vertical: 'developer_os',
-    iconName: 'Briefcase',
-    supportedSizes: ['sm', 'md'],
+    iconName: 'Banknote',
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'deals',
+    description: 'Track slab-linked buyer demand notes raised, realized receipts, and overdue accounts.',
+    sizeSummaries: {
+      sm: 'Outstanding slab demand dues and monthly collected amount',
+      md: 'Total due vs collected this month with top milestone realization rate',
+      lg: 'Slab-by-slab buyer demand collection breakdown with overdue alert indicators'
+    }
+  },
+  dev_construction_milestone_meter: {
+    id: 'dev_construction_milestone_meter',
+    title: 'Construction Slabs Progress',
+    sublabel: 'Civil work vs RERA date',
+    category: 'analytics',
+    vertical: 'developer_os',
+    iconName: 'HardHat',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'construction',
+    description: 'Measure RCC slab completions against statutory RERA possession deadlines.',
+    sizeSummaries: {
+      sm: 'Overall completion percentage and slabs completed count',
+      md: 'Completion progress bar paired with slab fraction (24/32) and RERA target date',
+      lg: 'Full milestone gauge showing completed slabs, possession timeline, and Civil link'
+    }
+  },
+  dev_pipo_ai_insights: {
+    id: 'dev_pipo_ai_insights',
+    title: 'Pipo AI Absorption Copilot',
+    sublabel: 'Pricing, SLA & snag radar',
+    category: 'analytics',
+    vertical: 'developer_os',
+    iconName: 'Sparkles',
+    supportedSizes: ['md', 'lg'],
+    defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Tracks bookings generated by external real estate brokers with verification status.'
+    targetSubTab: 'intelligence',
+    description: 'Synthesize inventory absorption, buyer SLA latency, and RERA snag health in one view.',
+    sizeSummaries: {
+      md: 'Key Pipo AI headline takeaway plus top 2 operational signals',
+      lg: 'Three structured intelligence briefs (Inventory Velocity, Inquiry SLA, RERA Handover) with Pipo Studio button'
+    }
+  },
+  dev_snag_handover: {
+    id: 'dev_snag_handover',
+    title: 'Quality Snags & Handover',
+    sublabel: 'Inspection defects queue',
+    category: 'compliance',
+    vertical: 'developer_os',
+    iconName: 'Wrench',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'construction',
+    description: 'Monitor open pre-possession unit defects and apartments cleared for key handover.',
+    sizeSummaries: {
+      sm: 'Open snag ticket count and apartments cleared for key delivery',
+      md: 'Open snags vs ready-for-keys summary with top unresolved defects',
+      lg: 'Detailed snag checklist showing tower unit, inspection defect, and resolution state'
+    }
   },
   dev_multi_project_portfolio: {
     id: 'dev_multi_project_portfolio',
-    title: 'Multi-Project Master Portfolio',
-    sublabel: 'Custom Enterprise Plan',
+    title: 'Multi-Project Portfolio',
+    sublabel: 'Enterprise SPV overview',
     category: 'analytics',
     vertical: 'developer_os',
     iconName: 'Building',
@@ -430,7 +1070,12 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     isCustomPlanOnly: true,
-    description: 'Consolidated developer cockpit governing multiple land parcels, projects, and special purpose entities.'
+    targetSubTab: 'projects',
+    description: 'Consolidated cockpit tracking remaining inventory and GDV across multiple developments.',
+    sizeSummaries: {
+      md: 'Active development sites count and remaining unit totals',
+      lg: 'Project-by-project valuation, micro-market, and remaining unsold units list'
+    }
   },
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -438,99 +1083,139 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   // ─────────────────────────────────────────────────────────────────────────────
   broker_active_leads: {
     id: 'broker_active_leads',
-    title: 'Active CRM Inquiries',
-    sublabel: 'Buyer inquiries in negotiation',
-    category: 'kpi',
+    title: 'Active Buyer Inquiries',
+    sublabel: 'Qualified buyer & tenant CRM',
+    category: 'pulse',
     vertical: 'broker_os',
     iconName: 'Users',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
+    defaultSize: 'lg',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Active buyers and tenants looking for residential or commercial properties.'
+    targetSubTab: 'leads',
+    description: 'Track active buyer and tenant requirements with AI match scores, budget, and SLA.',
+    sizeSummaries: {
+      sm: 'Active inquiry count and average response time',
+      md: 'Inquiry summary beside top 2 qualified buyers with budget and area preference',
+      lg: 'Live CRM pipeline list displaying match score, property type, budget, and deal stage'
+    }
   },
   broker_today_showings: {
     id: 'broker_today_showings',
     title: 'Site Visits & Showings',
-    sublabel: 'Property walkthroughs today',
-    category: 'kpi',
+    sublabel: 'Walkthroughs scheduled today',
+    category: 'pulse',
     vertical: 'broker_os',
     iconName: 'Calendar',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Scheduled property walkthroughs with buyer contact details and lockbox codes.'
+    targetSubTab: 'site_visits',
+    description: 'Monitor confirmed property walkthroughs and the next scheduled buyer viewing.',
+    sizeSummaries: {
+      sm: 'Showings scheduled today and confirmed walkthrough count',
+      md: 'Confirmed count alongside next scheduled property time & project',
+      lg: 'Full tour confirmation overview with direct Site Visits schedule shortcut'
+    }
   },
   broker_gross_brokerage_revenue: {
     id: 'broker_gross_brokerage_revenue',
     title: 'Gross Brokerage Revenue',
-    sublabel: 'Commission bookings this month',
-    category: 'kpi',
+    sublabel: 'Monthly invoiced commission',
+    category: 'financials',
     vertical: 'broker_os',
     iconName: 'Banknote',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Total brokerage commission invoiced across primary developer sales and resales.'
+    targetSubTab: 'commissions',
+    description: 'Measure gross agency commission billed across primary sales and resale mandates.',
+    sizeSummaries: {
+      sm: 'Total invoiced brokerage commission and clearance percentage',
+      md: 'Brokerage earnings beside developer payout clearance progress bar',
+      lg: 'Commission billing overview with clearance velocity and Commissions shortcut'
+    }
   },
   broker_payout_clearances: {
     id: 'broker_payout_clearances',
     title: 'Developer Payout Clearance',
-    sublabel: 'Cleared vs pending commissions',
-    category: 'kpi',
+    sublabel: 'Cleared vs pending splits',
+    category: 'financials',
     vertical: 'broker_os',
     iconName: 'CheckCircle2',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Percentage of earned builder commissions cleared into the agency operating account.'
+    targetSubTab: 'commissions',
+    description: 'Track percentage of earned developer commissions deposited into agency accounts.',
+    sizeSummaries: {
+      sm: 'Payout clearance rate and cleared rupee amount',
+      md: 'Cleared vs pending developer commission split with realization progress bar'
+    }
   },
   broker_total_pipeline_value: {
     id: 'broker_total_pipeline_value',
     title: 'Total Deal Pipeline',
-    sublabel: 'Gross property deal value',
-    category: 'kpi',
+    sublabel: 'Gross property negotiation value',
+    category: 'financials',
     vertical: 'broker_os',
     iconName: 'TrendingUp',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Total capital value of properties currently under negotiation or letter of intent.'
+    targetSubTab: 'deals',
+    description: 'Follow aggregate capital value of active buy/lease mandates under negotiation.',
+    sizeSummaries: {
+      sm: 'Total active property value and month-over-month velocity',
+      md: 'Capital deal value alongside deals-in-flight count and MoM growth',
+      lg: 'Executive deal value card with active pipeline count and Kanban navigation'
+    }
   },
   broker_live_deal_negotiations: {
     id: 'broker_live_deal_negotiations',
     title: 'Live Deal Negotiations',
-    sublabel: 'Token & closing stage deals',
+    sublabel: 'Token & agreement closings',
     category: 'operations',
     vertical: 'broker_os',
     iconName: 'FileSpreadsheet',
     supportedSizes: ['md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'lg',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Deals approaching closing with buyer bid, seller counter-offer, and token advance.'
+    targetSubTab: 'deals',
+    description: 'Inspect closing-stage deals showing buyer bid, seller ask, broker split, and stage.',
+    sizeSummaries: {
+      md: 'Active closing deals summary with bid/ask spread highlights',
+      lg: 'Full active deal rows displaying code, property, client, commission, and stage'
+    }
   },
   broker_inventory_hot_picks: {
     id: 'broker_inventory_hot_picks',
-    title: 'Hot Inventory & Exclusive Mandates',
-    sublabel: 'Highest commission mandates',
+    title: 'Exclusive Mandates',
+    sublabel: 'High-commission inventory',
     category: 'operations',
     vertical: 'broker_os',
     iconName: 'Sparkles',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    description: 'Exclusive properties with premium developer commissions and fast closing velocity.'
+    targetSubTab: 'properties',
+    description: 'Surface exclusive developer mandates offering elevated commission slabs and fast payouts.',
+    sizeSummaries: {
+      sm: 'Exclusive mandate count and top commission slab percentage',
+      md: 'Mandates list highlighting project, unit class, commission %, and payout cycle',
+      lg: 'Full exclusive inventory showcase with direct Market Listings access'
+    }
   },
   broker_agent_closing_leaderboard: {
     id: 'broker_agent_closing_leaderboard',
     title: 'Agent Closing Leaderboard',
-    sublabel: 'Team volume & conversion rank',
+    sublabel: 'Deals & commission rank',
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Award',
@@ -538,12 +1223,17 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Rankings of real estate agents by deal volume closed, commission generated, and lead SLA.'
+    targetSubTab: 'commissions',
+    description: 'Rank real estate advisors by closed transactions, generated commission, and conversion.',
+    sizeSummaries: {
+      md: 'Team count beside top 2 closing advisors and commission totals',
+      lg: 'Full advisor ranking showing deals closed, commission earned, and close rate'
+    }
   },
   broker_marketing_lead_roi: {
     id: 'broker_marketing_lead_roi',
     title: 'Lead Acquisition ROI',
-    sublabel: 'Cost per lead & conversion rate',
+    sublabel: 'Cost per lead & portal rank',
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Target',
@@ -551,12 +1241,73 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
-    description: 'Tracks ad spend efficiency across property portals, Meta campaigns, and referrals.'
+    targetSubTab: 'marketing',
+    description: 'Compare buyer conversion rate and acquisition cost across portals and Meta ads.',
+    sizeSummaries: {
+      sm: 'Lead-to-visit conversion rate and blended cost per lead',
+      md: 'Conversion metric alongside top performing ad channel and cost per lead'
+    }
+  },
+  broker_pipo_ai_insights: {
+    id: 'broker_pipo_ai_insights',
+    title: 'Pipo AI Closer Insights',
+    sublabel: 'Buyer matching & deal radar',
+    category: 'analytics',
+    vertical: 'broker_os',
+    iconName: 'Sparkles',
+    supportedSizes: ['md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'intelligence',
+    description: 'Daily Pipo AI summary of high-probability buyer matches, token closings, and portal ROI.',
+    sizeSummaries: {
+      md: 'Match headline summary plus top 2 brokerage AI recommendations',
+      lg: 'Three actionable closer insights covering Buyer Match, Velocity, and Portal ROI'
+    }
+  },
+  broker_rental_renewals: {
+    id: 'broker_rental_renewals',
+    title: 'Lease Renewals & Arrears',
+    sublabel: 'Ejari expiries & rent dues',
+    category: 'compliance',
+    vertical: 'broker_os',
+    iconName: 'KeyRound',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'rental_mgmt',
+    description: 'Monitor tenancy agreements expiring within 30 days and overdue monthly rent ledgers.',
+    sizeSummaries: {
+      sm: 'Upcoming lease renewal count and overdue rent arrears alert',
+      md: 'Summary beside top expiring tenancies and rent dues status',
+      lg: 'Managed tenancy list with tenant, annual/monthly rent, and renewal/arrears status'
+    }
+  },
+  broker_kyc_title_room: {
+    id: 'broker_kyc_title_room',
+    title: 'KYC & Title Clearance',
+    sublabel: 'Legal room verification',
+    category: 'compliance',
+    vertical: 'broker_os',
+    iconName: 'ShieldCheck',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'deal_room',
+    description: 'Track buyer KYC attestations, society NOCs, and RERA/DLD Form F clearances in review.',
+    sizeSummaries: {
+      sm: 'Documents pending verification vs cleared deal count',
+      md: 'Pending KYC tally alongside latest property agreement checks',
+      lg: 'Legal room checklist detailing project, document requirement, and sign-off status'
+    }
   },
   broker_multi_office_network: {
     id: 'broker_multi_office_network',
     title: 'Multi-City Brokerage Network',
-    sublabel: 'Custom Enterprise Plan',
+    sublabel: 'Enterprise regional hubs',
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Building',
@@ -565,52 +1316,50 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     isCustomPlanOnly: true,
-    description: 'Enterprise multi-city cockpit governing broker agents across regional hubs.'
+    targetSubTab: 'dashboard',
+    description: 'Compare active transactions and brokerage fee realization across Mumbai and Dubai desks.',
+    sizeSummaries: {
+      md: 'Regional desk count beside active deals and fee totals',
+      lg: 'Desk-by-desk breakdown comparing active mandates and monthly commission totals'
+    }
   }
 };
 
-/**
- * Returns the default active widget configuration for a specific OS vertical and role.
- */
 export function getDefaultWidgetsForVertical(
   vertical: IndustryVerticalId,
   isSuperAdmin: boolean = false
 ): UserWidgetConfig[] {
-  const configs: UserWidgetConfig[] = [];
-
   const allWidgets = Object.values(WIDGET_REGISTRY).filter((w) => w.vertical === vertical);
 
-  // 1. Staff Defaults (Visible to both Staff and Super Admin)
-  const staffDefaults = allWidgets.filter((w) => w.isStaffDefault);
-  staffDefaults.forEach((w) => {
-    configs.push({
-      id: w.id,
-      size: w.defaultSize
-    });
+  const visibleDefaults = allWidgets.filter((w) => {
+    if (w.isMultiBranchOnly || w.isCustomPlanOnly) return false;
+    // Keep newly added optional compliance/enhancement widgets available in Gallery without overcrowding first load,
+    // while keeping every migrated dashboard section mounted by default for zero functional regression.
+    if (
+      w.id === 'clinic_inventory_expiry' ||
+      w.id === 'clinic_consent_forms' ||
+      w.id === 'salon_loyalty_expiries' ||
+      w.id === 'salon_consultation_alerts' ||
+      w.id === 'dev_demand_collections' ||
+      w.id === 'dev_snag_handover' ||
+      w.id === 'broker_rental_renewals' ||
+      w.id === 'broker_kyc_title_room'
+    ) {
+      return false;
+    }
+    if (!isSuperAdmin && w.isSuperAdminOnly) return false;
+    return w.isStaffDefault || (isSuperAdmin && w.isSuperAdminOnly);
   });
 
-  // 2. Super Admin Additional Defaults
-  if (isSuperAdmin) {
-    const adminDefaults = allWidgets.filter((w) => w.isSuperAdminOnly && !w.isMultiBranchOnly && !w.isCustomPlanOnly);
-    adminDefaults.forEach((w) => {
-      configs.push({
-        id: w.id,
-        size: w.defaultSize
-      });
-    });
-  }
-
-  return configs;
+  return visibleDefaults.map((w) => ({
+    id: w.id,
+    size: w.defaultSize
+  }));
 }
 
-/**
- * Returns all available widgets for an OS vertical, filtered by user capabilities.
- */
 export function getAvailableWidgetsForVertical(
   vertical: IndustryVerticalId,
-  isSuperAdmin: boolean = false,
-  isMultiBranch: boolean = false,
-  isCustomPlan: boolean = false
+  isSuperAdmin: boolean = false
 ): WidgetDefinition[] {
   return Object.values(WIDGET_REGISTRY).filter((w) => {
     if (w.vertical !== vertical) return false;

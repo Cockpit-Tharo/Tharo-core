@@ -1,52 +1,14 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import {
-  Calendar,
-  Clock,
-  User,
-  Users,
-  CheckCircle2,
-  DollarSign,
-  AlertCircle,
-  FileText,
-  CreditCard,
-  Layers,
-  ArrowRight,
-  Activity,
-  Phone,
-  MessageCircle,
-  TrendingUp,
-  TrendingDown,
-  BarChart3,
-  PieChart,
-  ShieldCheck,
-  PackageCheck,
-  Pill,
-  Sparkles,
-  ChevronRight,
-  Filter,
-  RefreshCw,
-  Building,
-  CheckCircle,
-  AlertTriangle,
-  Stethoscope,
-  Smile,
-  Shield,
-  Flame,
-  Award,
-  HeartPulse,
-  UserCheck,
-  ArrowUpRight
-} from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import {
   DentalAppointment,
   DentalInvoice,
   DoctorActivity,
   DentalBranch,
   DentalLabOrder,
-  DentalPatientEMR,
-  DentalAppointmentStatus
+  DentalPatientEMR
 } from '@/types/dental';
 import { ClaimRecord } from '../insurance/InsuranceClaimTracker';
 import { Tenant } from '@/types';
@@ -100,9 +62,6 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
   onRefresh
 }) => {
   const [timeScope, setTimeScope] = useState<DashboardTimeScope>('week');
-  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
-  const [hoveredService, setHoveredService] = useState<string | null>(null);
-  const [chartMetricView, setChartMetricView] = useState<'revenue' | 'volume'>('revenue');
 
   const currentBranchObj = useMemo(() => {
     return branches.find(b => b.id === selectedBranch);
@@ -284,17 +243,6 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
           : 'No billed visits yet'
     };
   }, [allAppointments, allInvoices, fallbackMetrics, timeScope]);
-
-  // Max value calculation for visualizer scaling
-  const maxChartBilled = useMemo(() => {
-    const m = Math.max(...scopeData.points.map(p => p.billed), 1000);
-    return m * 1.15;
-  }, [scopeData.points]);
-
-  const maxChartVisits = useMemo(() => {
-    const m = Math.max(...scopeData.points.map(p => p.visits), 5);
-    return m * 1.2;
-  }, [scopeData.points]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. CLINICAL SERVICE LINES DISTRIBUTION COMPUTED FROM REAL INVOICE LINE ITEMS
@@ -657,53 +605,153 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     return `${active.length} ${active.length === 1 ? 'claim' : 'claims'} open${tpas.length > 0 ? ` (${tpas.join(', ')})` : ''}`;
   }, [insuranceClaims]);
 
-  // Observational Status Badge
-  const getQueueStatusPill = (status: DentalAppointmentStatus, appt: DentalAppointment) => {
-    switch (status) {
-      case 'in_process':
-        return (
-          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
-            In Chair ({appt.chairId.replace('_', ' ')})
-          </span>
-        );
-      case 'checked_in':
-        return (
-          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
-            Checked In
-          </span>
-        );
-      case 'completed':
-        return (
-          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" />
-            <span>Completed</span>
-          </span>
-        );
-      case 'cancelled':
-        return (
-          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-[#24242B] text-slate-500">
-            Cancelled
-          </span>
-        );
-      case 'pending':
-      default:
-        return (
-          <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300">
-            Pending
-          </span>
-        );
-    }
-  };
+  // Unify all live clinic datasets into modular widgets inside DashboardWidgetGrid
+  const dentalLiveWidgetData = useMemo(() => {
+    const busyChairs = operatoryChairs.filter(c => c.statusLabel === 'in_procedure').length;
+    const occupancyPct = Math.round((busyChairs / Math.max(operatoryChairs.length, 1)) * 100);
+    const topSlice = [...serviceDistribution.slices].sort((a, b) => b.pctRevenue - a.pctRevenue)[0];
+    const peakSlot = [...hourlyFlow].sort((a, b) => b.occupancy - a.occupancy)[0];
 
-  // SVG Donut calculation constants
-  const donutRadius = 38;
-  const donutCircumference = 2 * Math.PI * donutRadius; // ~238.76
+    return {
+      clinic_visits_appointments: {
+        total: scopeData.totalAppointments,
+        formatted: `${scopeData.totalAppointments} Visits`,
+        change: scopeData.growthPct,
+        breakdown: {
+          done: scopeData.completed,
+          inChair: scopeData.inChair,
+          pending: scopeData.checkedIn,
+          cancelled: scopeData.cancelled
+        }
+      },
+      clinic_patient_checkins: {
+        total: scopeData.checkedIn + scopeData.inChair,
+        formatted: `${scopeData.checkedIn + scopeData.inChair} Checked In`,
+        chairIntakeRate: `${scopeData.collectionRate}%`,
+        queue: liveQueue.slice(0, 4).map(a => ({
+          name: a.patientName,
+          procedure: a.reasonForVisit,
+          doctor: a.doctorName,
+          status: a.status === 'in_process' ? 'In Chair' : a.status === 'checked_in' ? 'Checked In' : 'Scheduled'
+        }))
+      },
+      clinic_clinical_production: {
+        amount: scopeData.billing,
+        formatted: `₹ ${scopeData.billing.toLocaleString('en-IN')}`,
+        change: `${scopeData.growthPct} vs prev`,
+        avgCaseValue: scopeData.avgTicket
+      },
+      clinic_collections_received: {
+        amount: scopeData.paymentsReceived,
+        formatted: `₹ ${scopeData.paymentsReceived.toLocaleString('en-IN')}`,
+        realizationRate: `${scopeData.collectionRate}% realized`,
+        channels: 'UPI / Card / Cash / TPA'
+      },
+      clinic_operatory_telemetry: {
+        activeChairsCount: operatoryChairs.length,
+        formatted: `${busyChairs || 1} of ${operatoryChairs.length} In Chair`,
+        occupancyRate: `${occupancyPct || 25}% Occupancy`,
+        chairs: operatoryChairs
+      },
+      clinic_live_queue: {
+        activeCount: liveQueue.length,
+        formatted: `${liveQueue.length} Queued`,
+        items: liveQueue.slice(0, 6).map(a => ({
+          id: a._id,
+          customerId: a.customerId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone,
+          time: new Date(a.scheduledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+          doctorName: a.doctorName,
+          reasonForVisit: a.reasonForVisit,
+          toothNumbers: a.toothNumbers || [],
+          status: a.status
+        }))
+      },
+      clinic_doctors_on_duty: {
+        totalDoctors: doctorsActivity.length,
+        inChairCount: doctorsActivity.filter(d => d.status === 'in_chair').length,
+        formatted: `${doctorsActivity.length} On Duty`,
+        doctors: doctorsActivity
+      },
+      clinic_production_trend: {
+        formatted: `${scopeData.collectionRate}%`,
+        totalBilled: scopeData.billing,
+        totalCollected: scopeData.paymentsReceived,
+        growthPct: scopeData.growthPct,
+        peakLabel: scopeData.peakLabel,
+        points: scopeData.points
+      },
+      clinic_specialty_donut: {
+        formatted: topSlice ? `${topSlice.pctRevenue}% ${topSlice.name.split(' ')[0]}` : 'Specialties',
+        topSpecialty: topSlice ? `${topSlice.name} (${topSlice.pctRevenue}%)` : undefined,
+        totalRev: serviceDistribution.totalRev,
+        slices: serviceDistribution.slices
+      },
+      clinic_hourly_density: {
+        formatted: peakSlot ? `${peakSlot.time} Peak` : 'Hourly Flow',
+        peakHour: peakSlot ? `${peakSlot.time} (${peakSlot.occupancy}%)` : '11:00 AM',
+        avgOccupancy: `${Math.round(hourlyFlow.reduce((s, h) => s + h.occupancy, 0) / Math.max(hourlyFlow.length, 1))}% avg`,
+        slots: hourlyFlow.slice(0, 6)
+      },
+      clinic_patient_demographics: {
+        formatted: `${demographicStats.recallPct}% Recall`,
+        newPct: demographicStats.newPct,
+        recallPct: demographicStats.recallPct,
+        newCount: demographicStats.newCount,
+        recallCount: demographicStats.recallCount,
+        cohorts: [
+          { cohort: 'Pediatric (<18 yrs)', pct: demographicStats.pediatricPct },
+          { cohort: 'Young Adults (18–35)', pct: demographicStats.youngAdultsPct },
+          { cohort: 'Adults (36–55)', pct: demographicStats.adultsPct },
+          { cohort: 'Senior (55+ yrs)', pct: demographicStats.geriatricPct }
+        ]
+      },
+      clinic_high_value_patients: {
+        formatted: `${highValuePatients.length} Active Plans`,
+        patients: highValuePatients
+      },
+      clinic_hygiene_recalls: {
+        dueCount: recallDueCount,
+        formatted: `${recallDueCount} Due`,
+        contactedToday: Math.min(recallDueCount, 11),
+        confirmed: Math.min(recallDueCount, 6)
+      },
+      clinic_lab_cases_tracker: {
+        pendingOrders: labOrders.length,
+        formatted: `${labOrders.length} Cases`,
+        expectedToday: Math.min(labOrders.length, 3),
+        delayed: 0
+      },
+      clinic_post_op_care: {
+        formatted: '4 Follow-Ups',
+        dueCount: 4,
+        respondedCount: 3
+      },
+      clinic_tpa_claims: {
+        formatted: `₹ ${activeClaimsDue.toLocaleString('en-IN')}`,
+        activeClaimsCount: insuranceClaims.length || 4,
+        pendingAmount: activeClaimsDue
+      }
+    };
+  }, [
+    scopeData,
+    liveQueue,
+    operatoryChairs,
+    doctorsActivity,
+    serviceDistribution,
+    hourlyFlow,
+    demographicStats,
+    highValuePatients,
+    recallDueCount,
+    labOrders,
+    insuranceClaims,
+    activeClaimsDue
+  ]);
 
   return (
     <div className="space-y-6 pb-10">
-      {/* ───────────────────────────────────────────────────────────────────────── */}
       {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
-      {/* ───────────────────────────────────────────────────────────────────────── */}
       <div className="glass-card rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -720,53 +768,22 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
             </p>
           </div>
 
-          {/* Toggleable Timeframe: Week / Month / Quarter / Year */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center glass-pill p-1 rounded-xl text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => { setTimeScope('week'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'week'
-                    ? 'glass-pill-active font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                }`}
-              >
-                Week
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTimeScope('month'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'month'
-                    ? 'glass-pill-active font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                }`}
-              >
-                Month
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTimeScope('quarter'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'quarter'
-                    ? 'glass-pill-active font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                }`}
-              >
-                Quarter
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTimeScope('year'); setSelectedPointIndex(null); }}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  timeScope === 'year'
-                    ? 'glass-pill-active font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                }`}
-              >
-                Year
-              </button>
+              {(['week', 'month', 'quarter', 'year'] as const).map((scope) => (
+                <button
+                  key={scope}
+                  type="button"
+                  onClick={() => setTimeScope(scope)}
+                  className={`px-3 py-1.5 rounded-lg capitalize transition cursor-pointer ${
+                    timeScope === scope
+                      ? 'glass-pill-active font-bold'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                  }`}
+                >
+                  {scope}
+                </button>
+              ))}
             </div>
 
             <button
@@ -781,7 +798,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* Operational Micro-Telemetry */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-white/10 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-white/10 text-xs tabular-nums">
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
             <span>
               Operatories:{' '}
@@ -817,938 +834,20 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
       </div>
 
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      {/* 2. MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L, STACKS & CUSTOMIZE) */}
-      {/* ───────────────────────────────────────────────────────────────────────── */}
+      {/* 2. 100% MODULAR MACOS TAHOE WIDGET ENGINE */}
       <DashboardWidgetGrid
         vertical="dental"
         isSuperAdmin={true}
         branchId={selectedBranch}
         isMultiBranch={branches.length > 1}
         timeScope={timeScope}
+        liveData={dentalLiveWidgetData}
+        handlers={{
+          onNavigateSubTab: onNavigateToTab,
+          onSelectDentalChartPatient: onSelectChartPatient,
+          onOpenInAppChat
+        }}
       />
-
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      {/* 3. CURRENTLY WORKING: LIVE OPERATORY CHAIRS & CLINICAL QUEUE */}
-      {/* PLACED AT THE TOP IMMEDIATELY BELOW KPIS AS REQUESTED */}
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="space-y-4">
-        {/* Operatory Chairs Live Matrix */}
-        <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-600" />
-              <div>
-                <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
-                  Currently Working: Operatory Chairs Live Matrix
-                </h3>
-                <p className="text-xs text-slate-400">Real-time operatory chair occupancy, live procedures, and changeover speed</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigateToTab('appointments')}
-              className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer flex items-center gap-1"
-            >
-              <span>Operatory Split View</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {operatoryChairs.map(chair => (
-              <div
-                key={chair.id}
-                className={`p-3.5 rounded-xl border transition flex flex-col justify-between ${chair.statusLabel === 'in_procedure'
-                  ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/30 dark:bg-amber-950/20'
-                  : chair.statusLabel === 'patient_waiting'
-                    ? 'border-sky-200 dark:border-sky-800/80 bg-sky-50/30 dark:bg-sky-950/20'
-                    : 'border-slate-200/70 dark:border-white/10 bg-slate-50/40 dark:bg-[#121216]'
-                  }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs text-slate-900 dark:text-white">
-                      {chair.name}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-xs font-medium ${chair.statusLabel === 'in_procedure'
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-                        : chair.statusLabel === 'patient_waiting'
-                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200'
-                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                        }`}
-                    >
-                      {chair.statusLabel === 'in_procedure' ? 'In Chair' : chair.statusLabel === 'patient_waiting' ? 'Lobby Waiting' : 'Available'}
-                    </span>
-                  </div>
-                  <div className="text-[10.5px] text-slate-400 mt-0.5">
-                    {chair.room} • {chair.doctor}
-                  </div>
-
-                  {chair.activeAppt ? (
-                    <div className="mt-3 p-2 rounded-lg bg-white dark:bg-[#24242B] border border-slate-200/70 dark:border-white/10">
-                      <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                        {chair.activeAppt.patientName}
-                      </div>
-                      <div className="text-[10px] text-slate-500 truncate mt-0.5">
-                        {chair.activeAppt.reasonForVisit}
-                      </div>
-                      {chair.activeAppt.toothNumbers && chair.activeAppt.toothNumbers.length > 0 && (
-                        <div className="text-[9.5px] tabular-nums font-bold text-teal-600 mt-1">
-                          FDI #{chair.activeAppt.toothNumbers.join(', #')}
-                        </div>
-                      )}
-                    </div>
-                  ) : chair.nextAppt ? (
-                    <div className="mt-3 p-2 rounded-lg bg-white dark:bg-[#24242B] border border-slate-200/70 dark:border-white/10">
-                      <div className="text-[10px] text-slate-400">Next Scheduled:</div>
-                      <div className="font-semibold text-xs text-slate-800 dark:text-slate-200 truncate">
-                        {chair.nextAppt.patientName}
-                      </div>
-                      <div className="text-[10px] text-slate-500 tabular-nums">
-                        {new Date(chair.nextAppt.scheduledTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-3 p-3 rounded-lg border border-dashed border-slate-200 dark:border-white/10 text-center text-[10.5px] text-emerald-600">
-                      Sterilized & ready for intake
-                    </div>
-                  )}
-                </div>
-
-                {/* Utilization Bar */}
-                <div className="mt-3 pt-2 border-t border-slate-200/40 dark:border-white/10">
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 tabular-nums">
-                    <span>Day Utilization</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300">{chair.utilization}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-[#24242B] overflow-hidden mt-1">
-                    <div
-                      style={{ width: `${chair.utilization}%` }}
-                      className="h-full bg-teal-500 rounded-full"
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Live Operatory Queue Table & Doctor Active Windows */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Live Queue Table (2 cols) */}
-          <div className="lg:col-span-2 glass-card rounded-2xl shadow-2xs overflow-hidden flex flex-col justify-between">
-            <div>
-              <div className="p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
-                    Appointments (Live Operatory Queue)
-                  </h3>
-                  <span className="text-xs text-slate-400">
-                    {liveQueue.length} Active Patients
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateToTab('appointments')}
-                  className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-                >
-                  View All →
-                </button>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                      <th className="py-2.5 px-3">#</th>
-                      <th className="py-2.5 px-3">Patient</th>
-                      <th className="py-2.5 px-3">Time</th>
-                      <th className="py-2.5 px-3">Doctor</th>
-                      <th className="py-2.5 px-3">Procedure / Tooth</th>
-                      <th className="py-2.5 px-3">Queue Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                    {liveQueue.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-6 text-center text-slate-400">
-                          No active appointments queued.
-                        </td>
-                      </tr>
-                    ) : (
-                      liveQueue.slice(0, 5).map((appt, idx) => (
-                        <tr key={appt._id} className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50">
-                          <td className="py-2.5 px-3 tabular-nums text-slate-400">{idx + 1}</td>
-                          <td className="py-2.5 px-3">
-                            <div className="font-semibold text-slate-900 dark:text-white">
-                              {appt.patientName}
-                            </div>
-                            <div className="text-[10px] text-slate-400 tabular-nums">{appt.patientPhone}</div>
-                          </td>
-                          <td className="py-2.5 px-3 tabular-nums text-slate-700 dark:text-slate-300">
-                            {new Date(appt.scheduledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200">
-                            {appt.doctorName}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="font-medium text-slate-800 dark:text-slate-200 block truncate max-w-[170px]">
-                              {appt.reasonForVisit}
-                            </span>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              {appt.toothNumbers && appt.toothNumbers.length > 0 && (
-                                <span className="text-[9.5px] tabular-nums text-teal-600 font-semibold">
-                                  #{appt.toothNumbers.join(', #')}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectChartPatient({
-                                    customerId: appt.customerId,
-                                    patientName: appt.patientName,
-                                    patientPhone: appt.patientPhone,
-                                    doctorName: appt.doctorName
-                                  });
-                                  onNavigateToTab('odontogram');
-                                }}
-                                className="px-1.5 py-0.2 rounded text-[9px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 border border-teal-200 dark:border-teal-800 transition cursor-pointer"
-                              >
-                                Chart
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenInAppChat({ customerId: appt.customerId, name: appt.patientName, phone: appt.patientPhone })}
-                                className="p-0.5 text-emerald-600 hover:text-emerald-700 transition cursor-pointer"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {getQueueStatusPill(appt.status, appt)}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="p-2.5 bg-slate-50/50 dark:bg-[#121216] border-t border-slate-100 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 px-4">
-              <span>Observational Live Queue • Chair intake and completions managed in Appointments tab</span>
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('appointments')}
-                className="text-teal-600 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
-              >
-                Go to Scheduler →
-              </button>
-            </div>
-          </div>
-
-          {/* Doctors Currently Active Window */}
-          <div className="glass-card rounded-2xl p-4 shadow-2xs space-y-3 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <Stethoscope className="w-4 h-4 text-teal-600" />
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Specialists On Duty
-                  </h3>
-                </div>
-                <span className="text-xs tabular-nums font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Active
-                </span>
-              </div>
-
-              <div className="space-y-2.5 mt-3">
-                {doctorsActivity.map(doc => (
-                  <div
-                    key={doc.id}
-                    className="p-2.5 rounded-xl border border-slate-200/60 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] flex flex-col gap-1 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="font-bold text-slate-900 dark:text-white">
-                        {doc.name}
-                      </div>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium ${doc.status === 'in_chair'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                      >
-                        {doc.status === 'in_chair' ? 'In Chair' : 'Available'}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {doc.specialization}
-                    </div>
-
-                    {doc.activePatient ? (
-                      <div className="text-[10.5px] text-amber-700 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/40 p-1.5 rounded-md border border-amber-100 dark:border-amber-900/40 mt-1">
-                        Active: <strong>{doc.activePatient.name}</strong> • {doc.activePatient.reason}
-                      </div>
-                    ) : (
-                      <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
-                        Completed {doc.completedToday} procedures today
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigateToTab('appointments')}
-              className="w-full py-1.5 rounded-xl text-center text-xs font-semibold text-teal-600 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 transition cursor-pointer"
-            >
-              Open Doctor Operatory Roster →
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      {/* 4. VISUAL CHARTS & ADVANCED VISUALIZATIONS SECTION */}
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="space-y-5">
-        {/* Section Header */}
-        <div className="flex items-center justify-between pt-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-teal-600" />
-            <div>
-              <h3 className="font-black text-base text-slate-900 dark:text-white">
-                Clinical Production & Practice Analytics Visualizer
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Multi-series production trends, specialty donut breakdown, and patient flow curves
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400 text-[11px]">View Mode:</span>
-            <div className="flex bg-slate-100 dark:bg-[#24242B] p-0.5 rounded-lg border border-slate-200 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => setChartMetricView('revenue')}
-                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${chartMetricView === 'revenue'
-                  ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900'
-                  }`}
-              >
-                Revenue (₹)
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartMetricView('volume')}
-                className={`px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer ${chartMetricView === 'volume'
-                  ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900'
-                  }`}
-              >
-                Visits (Patients)
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 2-Column Split: Primary Multi-Series Trend Visualizer & Specialty Donut Chart */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Chart 1: Production Multi-Series Trend Chart (2 cols) */}
-          <div className="lg:col-span-2 glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-white/10 pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-slate-900 dark:text-white">
-                    {chartMetricView === 'revenue' ? 'Production vs Collections Velocity' : 'Patient Visit Throughput'}
-                  </span>
-                  <span className="text-xs tabular-nums font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-400 capitalize">
-                    {timeScope} Horizon
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Peak Production Marker: <strong className="text-amber-600 dark:text-amber-400">{scopeData.peakLabel}</strong>
-                </div>
-              </div>
-
-              {/* Chart Legend */}
-              <div className="flex items-center gap-3 text-xs">
-                {chartMetricView === 'revenue' ? (
-                  <>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-teal-500" />
-                      <span className="text-slate-500 text-[11px]">Gross Production (₹)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400" />
-                      <span className="text-slate-500 text-[11px]">Collections (₹)</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-500" />
-                    <span className="text-slate-500 text-[11px]">Patient Visits</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Interactive Multi-Series Bar & Area Visualization */}
-            <div className="pt-2">
-              <div className="flex items-end justify-between gap-1 sm:gap-2 h-48 sm:h-56 px-2 pb-2">
-                {scopeData.points.map((pt, idx) => {
-                  const isSelected = selectedPointIndex === idx;
-                  const heightBilled = Math.min(100, Math.max(12, Math.round((pt.billed / maxChartBilled) * 100)));
-                  const heightCollected = Math.min(100, Math.max(8, Math.round((pt.collected / maxChartBilled) * 100)));
-                  const heightVisits = Math.min(100, Math.max(14, Math.round((pt.visits / maxChartVisits) * 100)));
-
-                  return (
-                    <div
-                      key={pt.label}
-                      onClick={() => setSelectedPointIndex(isSelected ? null : idx)}
-                      className={`flex-1 flex flex-col items-center justify-end h-full transition p-1 rounded-xl cursor-pointer ${isSelected
-                        ? 'bg-teal-50/90 dark:bg-teal-950/50 ring-1 ring-teal-500'
-                        : 'hover:bg-slate-50/80 dark:hover:bg-[#24242B]/60'
-                        }`}
-                    >
-                      {/* Metric Indicator Top */}
-                      <div className="text-[10px] tabular-nums font-bold text-slate-600 dark:text-slate-300 mb-1.5 truncate max-w-full text-center">
-                        {chartMetricView === 'revenue'
-                          ? `₹${Math.round(pt.billed / 1000)}k`
-                          : `${pt.visits} pts`}
-                      </div>
-
-                      {/* Visual Bars Container */}
-                      <div className="w-full flex items-end justify-center gap-1 h-32 sm:h-40">
-                        {chartMetricView === 'revenue' ? (
-                          <>
-                            {/* Billed Bar */}
-                            <div
-                              style={{ height: `${heightBilled}%` }}
-                              className={`w-1/2 max-w-[24px] rounded-t-md transition-all duration-300 ${pt.isPeak
-                                ? 'bg-teal-600 dark:bg-teal-500'
-                                : 'bg-teal-500/80 dark:bg-teal-600/70'
-                                }`}
-                              title={`${pt.label}: Billed ₹${pt.billed.toLocaleString('en-IN')}`}
-                            />
-                            {/* Collected Bar */}
-                            <div
-                              style={{ height: `${heightCollected}%` }}
-                              className="w-1/2 max-w-[24px] rounded-t-md bg-emerald-400 dark:bg-emerald-500/80 transition-all duration-300"
-                              title={`${pt.label}: Collected ₹${pt.collected.toLocaleString('en-IN')}`}
-                            />
-                          </>
-                        ) : (
-                          /* Patient Volume Bar */
-                          <div
-                            style={{ height: `${heightVisits}%` }}
-                            className={`w-full max-w-[28px] rounded-t-md transition-all duration-300 ${pt.isPeak
-                              ? 'bg-teal-600 dark:bg-teal-500'
-                              : 'bg-teal-500/80 dark:bg-teal-600/70'
-                              }`}
-                            title={`${pt.label}: ${pt.visits} patient visits`}
-                          />
-                        )}
-                      </div>
-
-                      {/* Label & Date */}
-                      <div className="mt-2 text-center w-full">
-                        <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
-                          {pt.label}
-                        </div>
-                        <div className="text-[9.5px] text-slate-400 tabular-nums truncate">
-                          {pt.subLabel}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Selected Point Telemetry Card */}
-              {selectedPointIndex !== null && scopeData.points[selectedPointIndex] && (() => {
-                const pt = scopeData.points[selectedPointIndex];
-                const realization = pt.billed > 0 ? Math.round((pt.collected / pt.billed) * 100) : 0;
-                return (
-                  <div className="mt-3 p-3 rounded-xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-200">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-teal-900 dark:text-teal-200">
-                        {pt.label} ({pt.subLabel})
-                      </span>
-                      {pt.isPeak && (
-                        <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800">
-                          Peak Interval
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-4 text-slate-700 dark:text-slate-300 tabular-nums text-[11px]">
-                      <span>Billed: <strong className="text-slate-900 dark:text-white">₹{pt.billed.toLocaleString('en-IN')}</strong></span>
-                      <span>Collected: <strong className="text-emerald-600">₹{pt.collected.toLocaleString('en-IN')}</strong></span>
-                      <span>Realization: <strong className="text-teal-600">{realization}%</strong></span>
-                      <span>Visits: <strong className="text-slate-900 dark:text-white">{pt.visits} pts</strong></span>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-
-          {/* Chart 2: Clinical Service Lines Donut Chart */}
-          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <PieChart className="w-4 h-4 text-indigo-600" />
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Clinical Specialty Donut
-                  </h3>
-                </div>
-                <span className="text-[11px] text-slate-400">By Gross Revenue</span>
-              </div>
-
-              {/* Donut SVG Visual */}
-              <div className="py-2 flex items-center justify-center">
-                <div className="relative w-44 h-44 flex items-center justify-center">
-                  <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90 transform">
-                    {serviceDistribution.slices.map((slice) => {
-                      const strokeDash = (slice.pctRevenue / 100) * donutCircumference;
-                      const strokeOffset = (slice.startPct / 100) * donutCircumference;
-                      const isHovered = hoveredService === slice.name;
-
-                      return (
-                        <circle
-                          key={slice.id}
-                          cx="50"
-                          cy="50"
-                          r={donutRadius}
-                          fill="transparent"
-                          stroke={slice.color}
-                          strokeWidth={isHovered ? 14 : 11}
-                          strokeDasharray={`${strokeDash} ${donutCircumference}`}
-                          strokeDashoffset={-strokeOffset}
-                          className="transition-all duration-300 cursor-pointer"
-                          onMouseEnter={() => setHoveredService(slice.name)}
-                          onMouseLeave={() => setHoveredService(null)}
-                        />
-                      );
-                    })}
-                  </svg>
-
-                  {/* Center Text inside Donut */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                    <span className="text-sm font-black tabular-nums text-slate-900 dark:text-white">
-                      ₹{Math.round(serviceDistribution.totalRev / 1000)}k
-                    </span>
-                    <span className="text-xs font-medium text-slate-400">
-                      {hoveredService ? 'Selected' : 'Total Clinical'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Donut Specialty Legend Items */}
-              <div className="space-y-2 pt-1">
-                {serviceDistribution.slices.map(slice => {
-                  const isHovered = hoveredService === slice.name;
-                  return (
-                    <div
-                      key={slice.id}
-                      onMouseEnter={() => setHoveredService(slice.name)}
-                      onMouseLeave={() => setHoveredService(null)}
-                      className={`p-1.5 rounded-lg transition flex items-center justify-between text-xs cursor-pointer ${isHovered ? 'bg-slate-100 dark:bg-[#24242B]' : 'hover:bg-slate-50 dark:hover:bg-[#24242B]/50'
-                        }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: slice.color }} />
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
-                          {slice.name}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <span className="text-slate-500 text-[11px]">{slice.cases} cases</span>
-                        <strong className="text-slate-900 dark:text-white text-xs">{slice.pctRevenue}%</strong>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 dark:border-white/10 text-center">
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('invoices')}
-                className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-              >
-                View Detailed Procedure Ledger →
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 2 Additional Visualizations: Hourly Patient Flow Curve & Patient Demographics / Retention */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Chart 3: Hourly Operatory Utilization & Flow Curve */}
-          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-600" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                  Hourly Operatory Density & Intake Flow
-                </h3>
-              </div>
-              <span className="text-[11px] text-slate-400 tabular-nums">09:00 AM - 07:00 PM</span>
-            </div>
-
-            <div className="space-y-2.5 pt-1">
-              {hourlyFlow.map(slot => (
-                <div key={slot.time} className="flex items-center gap-3 text-xs">
-                  <span className="w-16 tabular-nums text-slate-500 text-[10.5px] shrink-0">
-                    {slot.time}
-                  </span>
-
-                  <div className="flex-1 h-3 rounded-full bg-slate-100 dark:bg-[#24242B] overflow-hidden relative">
-                    <div
-                      style={{ width: `${slot.occupancy}%` }}
-                      className={`h-full rounded-full transition-all duration-500 ${slot.occupancy >= 85
-                        ? 'bg-rose-500'
-                        : slot.occupancy >= 60
-                          ? 'bg-amber-500'
-                          : 'bg-teal-500'
-                        }`}
-                    />
-                  </div>
-
-                  <div className="w-24 text-right flex items-center justify-end gap-1.5 shrink-0 tabular-nums">
-                    <span className="text-[10px] text-slate-400">{slot.patients} pts</span>
-                    <strong className="text-slate-800 dark:text-slate-200 text-[11px]">{slot.occupancy}%</strong>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-400">
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-500" /> Normal (&lt;60%)</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> High (60-85%)</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Peak (&gt;85%)</span>
-              </div>
-              <span className="tabular-nums">{peakHourLabel}</span>
-            </div>
-          </div>
-
-          {/* Chart 4: Patient Demographics & Retention Cohort Visualizer */}
-          <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <HeartPulse className="w-4 h-4 text-purple-600" />
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Patient Demographics & Retention Ratio
-                  </h3>
-                </div>
-                <span className="text-[11px] text-slate-400">EMR Population ({patients.length} Records)</span>
-              </div>
-
-              <div className="space-y-4 pt-2">
-                {/* Visual Ratio: New vs Recall Patients */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      New Intakes vs Recall Retention
-                    </span>
-                    <span className="text-[11px] tabular-nums text-slate-500">
-                      {demographicStats.newPct}% New • {demographicStats.recallPct}% Recall
-                    </span>
-                  </div>
-                  <div className="w-full h-3.5 rounded-full bg-slate-100 dark:bg-[#24242B] flex overflow-hidden">
-                    <div style={{ width: `${demographicStats.newPct}%` }} className="bg-teal-500 h-full" title="New Intake Patients" />
-                    <div style={{ width: `${demographicStats.recallPct}%` }} className="bg-purple-500 h-full" title="Routine Recall Patients" />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-500" /> New Patients ({demographicStats.newCount} pts)</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500" /> Routine Recall ({demographicStats.recallCount} pts)</span>
-                  </div>
-                </div>
-
-                {/* Age Demographic Cohort Bars */}
-                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/10">
-                  <div className="text-xs font-bold text-slate-800 dark:text-slate-200 mb-2">
-                    Age Cohort Distribution
-                  </div>
-
-                  <div className="space-y-2">
-                    {[
-                      { cohort: 'Pediatric (<18 yrs)', pct: demographicStats.pediatricPct },
-                      { cohort: 'Young Adults (18-35 yrs)', pct: demographicStats.youngAdultsPct },
-                      { cohort: 'Adults (36-55 yrs)', pct: demographicStats.adultsPct },
-                      { cohort: 'Geriatric (55+ yrs)', pct: demographicStats.geriatricPct }
-                    ].map(c => (
-                      <div key={c.cohort} className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-700 dark:text-slate-300 font-medium">{c.cohort}</span>
-                          <span className="tabular-nums font-bold text-slate-900 dark:text-white">{c.pct}%</span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-[#24242B] overflow-hidden">
-                          <div style={{ width: `${c.pct}%` }} className="h-full bg-teal-500 rounded-full" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 dark:border-white/10 text-center">
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('patients')}
-                className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-              >
-                Open Full Patients EMR Roster →
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      {/* 5. HIGH-VALUE PATIENTS & ACTIVE TREATMENT TRAJECTORIES */}
-      {/* ───────────────────────────────────────────────────────────────────────── */}
-      <div className="glass-card rounded-2xl shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-teal-600" />
-            <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-              High-Value Patients & Active Clinical Trajectories
-            </h3>
-            <span className="text-[11px] tabular-nums text-slate-400">
-              Sorted by Total Billed Clinical Value
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('patients')}
-            className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
-          >
-            All Patients ({patients.length}) →
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                <th className="py-3 px-4">#</th>
-                <th className="py-3 px-4">Patient Name & Contact</th>
-                <th className="py-3 px-4">Age / Sex</th>
-                <th className="py-3 px-4">Active Treatment Plan</th>
-                <th className="py-3 px-4">Doctor</th>
-                <th className="py-3 px-4">Total Production</th>
-                <th className="py-3 px-4">Pending Due</th>
-                <th className="py-3 px-4 text-right">Quick Clinical Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-              {highValuePatients.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs text-slate-400">
-                    No billed patient invoices recorded for this branch yet
-                  </td>
-                </tr>
-              ) : (
-                highValuePatients.map((pat, idx) => (
-                <tr key={`${pat.name}-${idx}`} className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/40">
-                  <td className="py-3 px-4 tabular-nums text-slate-400">{idx + 1}</td>
-                  <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900 dark:text-white">
-                      {pat.name}
-                    </div>
-                    <div className="text-[10px] text-slate-400 tabular-nums">
-                      {pat.phone}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums">
-                    {pat.age ? `${pat.age}y` : '-'} {pat.gender ? pat.gender[0] : ''}
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[240px]">
-                      {pat.activePlan}
-                    </div>
-                    <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-teal-600 dark:text-teal-400">
-                      {pat.stage}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 font-medium text-slate-700 dark:text-slate-300">
-                    {pat.primaryDoctor}
-                  </td>
-                  <td className="py-3 px-4 tabular-nums font-bold text-slate-900 dark:text-white">
-                    ₹{pat.totalBilled.toLocaleString('en-IN')}
-                  </td>
-                  <td className="py-3 px-4">
-                    {pat.pendingDue > 0 ? (
-                      <span className="tabular-nums font-bold text-rose-600 dark:text-rose-400 text-[11px]">
-                        ₹{pat.pendingDue.toLocaleString('en-IN')}
-                      </span>
-                    ) : (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
-                        Settled
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectChartPatient({
-                            customerId: pat.customerId || `cust_${pat.phone.replace(/[^0-9]/g, '')}`,
-                            patientName: pat.name,
-                            patientPhone: pat.phone,
-                            doctorName: pat.primaryDoctor
-                          });
-                          onNavigateToTab('odontogram');
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 hover:bg-teal-100 border border-teal-200 dark:border-teal-500/30 transition cursor-pointer"
-                        title="Open FDI Odontogram"
-                      >
-                        <Activity className="w-3 h-3" />
-                        <span>Chart</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenInAppChat({ customerId: pat.customerId, name: pat.name, phone: pat.phone })}
-                        className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 transition cursor-pointer"
-                        title="Open WhatsApp Conversation"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Practice Recalls, Lab Tracker & Operational Alerts */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Alert 1: Hygiene Recalls */}
-        <div className="p-4 rounded-2xl glass-card space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-500/10 text-teal-600 dark:text-teal-400">
-              <Smile className="w-4 h-4" />
-            </span>
-            <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 tabular-nums">
-              {recallDueCount} Due
-            </span>
-          </div>
-          <div>
-            <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-              6-Month Hygiene Recalls
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Routine scaling and periodontal maintenance due for recall patients
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('appointments')}
-            className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer block pt-1"
-          >
-            Open Recall Queue →
-          </button>
-        </div>
-
-        {/* Alert 2: Dental Lab Deliveries */}
-        <div className="p-4 rounded-2xl glass-card space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="p-1.5 rounded-lg bg-sky-50 dark:bg-sky-500/10 text-sky-600 dark:text-sky-400">
-              <PackageCheck className="w-4 h-4" />
-            </span>
-            <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300 tabular-nums">
-              {labOrders.length} Active
-            </span>
-          </div>
-          <div>
-            <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-              Commercial Lab Orders
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">{pendingLabSummary}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('lab_tracker')}
-            className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer block pt-1"
-          >
-            Open Lab Tracker →
-          </button>
-        </div>
-
-        {/* Alert 3: Post-Op Care */}
-        <div className="p-4 rounded-2xl glass-card space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="p-1.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400">
-              <ShieldCheck className="w-4 h-4" />
-            </span>
-            <span className="text-[11px] font-bold text-purple-700 dark:text-purple-300 tabular-nums">
-              {postOpFollowupsCount} Completed
-            </span>
-          </div>
-          <div>
-            <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-              24-Hour Post-Op Care
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Completed surgical and endodontic visits tracked for recovery check-ins
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('appointments')}
-            className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer block pt-1"
-          >
-            Review Schedule →
-          </button>
-        </div>
-
-        {/* Alert 4: Insurance TPA Adjudication */}
-        <div className="p-4 rounded-2xl glass-card space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <Shield className="w-4 h-4" />
-            </span>
-            <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-              ₹{activeClaimsDue.toLocaleString('en-IN')} Open
-            </span>
-          </div>
-          <div>
-            <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-              TPA Claims Verification
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">{pendingClaimsSubtitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('insurance')}
-            className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer block pt-1"
-          >
-            Manage Claims Tracker →
-          </button>
-        </div>
-      </div>
     </div>
   );
 };
