@@ -2190,6 +2190,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 84. Preserve Stylist Name & Time Axis Highlighting on Holiday Day View (Regular Liquid Glass Functional Layer)
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Preserved Stylist Name Highlight on Holidays (Desktop & Mobile Day Views)**:
+    * Removed `line-through`, `text-slate-400`, and `opacity-75` dimming from stylist headers in `web/src/components/salon/schedule/SalonScheduleView.tsx` when `selectedDayHoliday` marks stylists as `Absent`.
+    * Stylist names remain crisp (`text-[13px] font-semibold text-slate-900 dark:text-white`) and specialties legible (`text-[11px] text-slate-600 dark:text-slate-400`), while the segmented control continues indicating `Absent`.
+    * Removed `line-through` dimming from mobile Day View stylist selector buttons.
+  * **Preserved Time Column Highlight & Two-Layer Separation (`liquid-glass.md` + `ui-design-rules.md`)**:
+    * Framed the sticky stylist header (`sticky top-0 z-20`) and sticky left time rail (`sticky left-0 z-10`) using Regular Liquid Glass (`bg-white/85` / `bg-white/90 dark:bg-slate-900/90 backdrop-blur-md`) cleanly separated from the cross-hatched content cells.
+    * Upgraded time labels (`IST`, `10:00`–`21:00`) from washed-out `text-slate-400 font-mono` to highlighted `text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100` (and `text-teal-700 dark:text-teal-300 font-bold` on current hour), removing the uppercase `NOW` pill tag in favor of clean `Now` text.
+    * Removed the extra semi-opaque `bg-slate-50/80` wash from holiday grid cells so diagonal cross lines render uniformly across the schedule canvas.
+  * **Verification**:
+    * `tsc --noEmit` passed with 0 errors; targeted ESLint confirmed 0 issues in the modified sections; Next.js webpack production build succeeded.
+* **Why it was added**:
+  * User requested keeping the diagonal cross lines across holiday slots while preserving clear, un-dimmed highlighting on both time labels and stylist names per `ui-design-rules.md` and Apple HIG `liquid-glass.md`.
+* **Decision Rationale**:
+  * Applying Apple HIG's two-layer discipline keeps the functional framing layer (sticky stylist names and time axis) crisp monochrome over Regular glass while isolating cross-hatch styling cleanly to the content layer grid.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

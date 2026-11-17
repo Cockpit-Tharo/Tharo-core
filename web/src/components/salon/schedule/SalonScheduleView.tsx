@@ -1801,14 +1801,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </div>
                 )}
 
-                {/* Stylists Header Row (Sticky Top) */}
+                {/* Stylists Header Row (Sticky Top Functional Layer — Regular Liquid Glass) */}
                 <div
-                  className="sticky top-0 z-20 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs shrink-0 select-none shadow-2xs grid"
+                  className="sticky top-0 z-20 border-b border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md shrink-0 select-none shadow-2xs grid"
                   style={{
                     gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(185px, 1fr))`
                   }}
                 >
-                  <div className="sticky left-0 z-30 bg-slate-50/95 dark:bg-slate-900/95 p-3 text-[10px] font-mono font-bold text-slate-400 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center uppercase">
+                  <div className="sticky left-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-3 text-[11px] font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
                     IST
                   </div>
 
@@ -1820,26 +1820,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           return aIso === selectedDayIso && a.stylistName === stylist.name;
                         }).length;
                     const effectiveStatus = selectedDayHoliday ? 'off_duty' : (stylist.status || 'available');
-                    const isAbsent = effectiveStatus === 'off_duty';
 
                     return (
                       <div
                         key={stylist.id}
-                        className={`p-2 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center gap-1 ${
-                          isAbsent ? 'bg-slate-100/70 dark:bg-slate-900/60 opacity-75' : ''
-                        }`}
+                        className="p-2 text-center border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex flex-col items-center justify-center gap-1"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span className={`text-xs font-bold ${isAbsent ? 'text-slate-400 line-through' : 'text-slate-900 dark:text-white'}`}>
+                          <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
                             {stylist.name}
                           </span>
                           {!selectedDayHoliday && stylistApptsCount > 0 && (
-                            <span className="text-[10.5px] font-semibold text-slate-400">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                               ({stylistApptsCount})
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] text-slate-400 truncate max-w-full">
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate max-w-full">
                           {stylist.specialty}
                         </span>
                         {/* Stylist Availability Control directly inside Schedule Header (auto-absent on holidays) */}
@@ -1900,23 +1897,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(185px, 1fr))`
                         }}
                       >
-                        {/* Column 1: Time Label (Sticky Left) */}
+                        {/* Column 1: Time Label (Sticky Left Functional Rail — Regular Liquid Glass) */}
                         <div
-                          className={`sticky left-0 z-10 p-2.5 border-r border-slate-200/80 dark:border-slate-800 text-right select-none flex flex-col items-end justify-start gap-1 ${
+                          className={`sticky left-0 z-10 p-2.5 border-r border-slate-200/80 dark:border-slate-800 backdrop-blur-md text-right select-none flex flex-col items-end justify-start gap-0.5 ${
                             isCurrentHour
-                              ? 'bg-teal-50/80 dark:bg-slate-900'
-                              : 'bg-slate-50/90 dark:bg-slate-900/80'
+                              ? 'bg-teal-50/90 dark:bg-teal-950/60'
+                              : 'bg-white/90 dark:bg-slate-900/90'
                           }`}
                         >
                           <span
-                            className={`text-[11px] font-mono font-bold ${
-                              isCurrentHour ? 'text-teal-700 dark:text-teal-400' : 'text-slate-400'
+                            className={`text-xs tabular-nums ${
+                              isCurrentHour ? 'font-bold text-teal-700 dark:text-teal-300' : 'font-semibold text-slate-900 dark:text-slate-100'
                             }`}
                           >
                             {String(hour).padStart(2, '0')}:00
                           </span>
                           {isCurrentHour && (
-                            <span className="px-1 py-0.2 rounded text-[8.5px] font-mono font-bold uppercase bg-teal-600 text-white">
+                            <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">
                               Now
                             </span>
                           )}
@@ -1942,12 +1939,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             <div
                               key={stylist.id}
                               className={`p-1.5 border-r border-slate-200/70 dark:border-slate-800/80 last:border-r-0 flex flex-col justify-center gap-1.5 group/cell ${
-                                isStylistAbsent ? 'bg-slate-50/80 dark:bg-slate-900/40' : ''
+                                !selectedDayHoliday && isStylistAbsent ? 'bg-slate-50/80 dark:bg-slate-900/40' : ''
                               }`}
                             >
                               {cellAppts.length === 0 ? (
                                 isStylistAbsent ? (
-                                  <div className="w-full h-full min-h-[70px] rounded-xl flex items-center justify-center text-[10.5px] font-medium text-slate-400/80 select-none">
+                                  <div className="w-full h-full min-h-[70px] rounded-xl flex items-center justify-center text-[11px] font-medium text-slate-500 dark:text-slate-400 select-none">
                                     Absent
                                   </div>
                                 ) : selectedDayHoliday ? (
@@ -2078,7 +2075,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </button>
                   {stylists.map(s => {
                     const sCount = selectedDayHoliday ? 0 : selectedDayAllStylistAppts.filter(a => a.stylistName === s.name).length;
-                    const sAbsent = Boolean(selectedDayHoliday) || s.status === 'off_duty';
 
                     return (
                       <button
@@ -2091,9 +2087,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         className={`h-8 px-3 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
                           mobileSelectedStylist === s.name
                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
-                            : sAbsent
-                            ? 'bg-slate-100/70 dark:bg-slate-900 text-slate-400 line-through'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
                         }`}
                       >
                         <span>{s.name}</span>
@@ -2207,14 +2201,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           {/* Hour Header */}
                           <div className="flex items-center gap-2">
                             <span
-                              className={`text-[11px] font-mono font-bold ${
-                                isCurrentHour ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400'
+                              className={`text-xs tabular-nums ${
+                                selectedDayHoliday ? 'px-1.5 py-0.5 rounded-md bg-white/85 dark:bg-slate-900/85 backdrop-blur-xs ' : ''
+                              }${
+                                isCurrentHour ? 'font-bold text-teal-700 dark:text-teal-300' : 'font-semibold text-slate-900 dark:text-slate-100'
                               }`}
                             >
                               {hourStr}
                             </span>
                             {isCurrentHour && (
-                              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold uppercase bg-teal-600 text-white">
+                              <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">
                                 Now
                               </span>
                             )}
@@ -2227,10 +2223,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
                           {/* Appointments or Empty Slot */}
                           {apptsAtHour.length === 0 ? (
-                            mobileSelectedStylist !== 'all' &&
-                            stylists.find(s => s.name === mobileSelectedStylist)?.status === 'off_duty' ? (
-                              <div className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-200/70 dark:border-slate-800 text-slate-400 text-[11px] font-medium flex items-center justify-between">
-                                <span>{mobileSelectedStylist} · Absent at {hourStr}</span>
+                            selectedDayHoliday ||
+                            (mobileSelectedStylist !== 'all' &&
+                              stylists.find(s => s.name === mobileSelectedStylist)?.status === 'off_duty') ? (
+                              <div className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-[11px] font-medium flex items-center justify-between">
+                                <span>{mobileSelectedStylist !== 'all' ? `${mobileSelectedStylist} · ` : ''}Absent at {hourStr}</span>
                               </div>
                             ) : (
                               <button
