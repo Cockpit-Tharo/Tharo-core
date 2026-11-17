@@ -2316,6 +2316,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 90. Executive Monochrome Redesign, Grid/List Switcher & Unified Split Inspector for Salon Clients
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Monochrome Executive Craft & Rule Compliance (`SalonClientsView.tsx`)**:
+    * Eliminated rainbow KPI card icons/colors, gold tier crown pills, `#hashtag` chips, pulsing `At-Risk` status pills, repeated per-card bright teal CTAs, `ALL CAPS` headings, `font-mono` strings, italic fallbacks, and hardcoded `'2 Passes'` KPI values.
+    * Reserved `teal-600` strictly for the single primary action (`Add Client`, `Create Client` / `Save Changes`, `Book Appointment`, `Save Visit Record`) and active client selection highlight, paired with neutral monochrome slate surfaces and clinical left-border callouts for scalp/allergy alerts.
+  * **Grid View & Sortable List/Table View (`SalonClientsView.tsx`)**:
+    * Added a **Grid | List** view switcher alongside a clearable multi-field search input and dynamic sort selector (`Recent Visit`, `Lifetime Spend`, `Total Visits`, `Loyalty Points`, `Name (A–Z)`, `Allergy Alerts First`).
+    * Desktop List View renders a sortable multicolumn table (`lists-and-tables.md`); `< md` mobile renders clean, stacked touch rows with zero horizontal overflow.
+  * **Unified Single Right Split Inspector (`lg+`) & Apple HIG Mobile Bottom Sheet (`SalonClientsView.tsx` & `SalonHubView.tsx`)**:
+    * Replaced stacked `fixed inset-0 bg-black/50` drawer + modal dialogs and native `window.confirm()` alerts with a unified right-side split inspector (`w-[336px] xl:w-[384px]`, `max-h-[calc(100dvh-14.25rem)]`, Regular Liquid Glass) on desktop and a swipe-to-dismiss mobile bottom sheet on `< lg`, supporting `Escape` dismissal and toggle-to-close triggers.
+    * Exposed all `SalonClient` fields (`email`, `gender`, `preferredStylist` preset select, `tags`, `generalNotes`, `colorFormulaNotes`, `patchTestAlert`), service/stylist presets (`ALL_SALON_SERVICES`, `SALON_STYLISTS`) plus `notes` inside the Visit/Treatment Logger, two-step inline delete confirmation (`Cancel` / `Confirm Delete`), clickable `tel:` / `mailto:` links, toast confirmations, and direct `Book Appointment` schedule navigation (`onNavigateToSchedule`) + `scrollbar-none` integration in `SalonHubView.tsx`.
+  * **Verification**:
+    * Created rollback git tag `backup-salon-clients-20261117` prior to refactoring.
+    * `tsc --noEmit` passed with `0` errors, targeted ESLint on `SalonClientsView.tsx` passed with `0` errors and `0` warnings, and `npx next build --webpack` compiled cleanly in 6.2s across all 6 routes.
+* **Why it was added**:
+  * User requested a complete click-path, UI/UX, and start-to-end workflow audit and redesign of Salon Clients with restrained professional colors, Grid/List view switching, and full Apple HIG / `ui-design-rules.md` compliance.
+* **Decision Rationale**:
+  * Harmonizing Salon Clients with Salon Schedule's split inspector + mobile grabber sheet eliminates modal stacking, preserves workspace context, and scales cleanly across desktop and mobile without rainbow visual noise.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
