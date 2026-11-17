@@ -36,6 +36,7 @@ import { FillFormModal } from './FillFormModal';
 import { ViewSubmissionModal } from './ViewSubmissionModal';
 import { DispatchWhatsAppModal } from './DispatchWhatsAppModal';
 import { FormQrModal } from './FormQrModal';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 
 interface SalonFormsViewProps {
   tenant: Tenant | null;
@@ -66,12 +67,67 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'signed' | 'pending' | 'flagged'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
-  // Modals
+  // Modals / Split Inspector
   const [activeFillTemplate, setActiveFillTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeDispatchTemplate, setActiveDispatchTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeQrTemplate, setActiveQrTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeViewSubmission, setActiveViewSubmission] = useState<SalonFormSubmission | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const closeAllFormInspectors = () => {
+    setActiveFillTemplate(null);
+    setActiveDispatchTemplate(null);
+    setActiveQrTemplate(null);
+    setActiveViewSubmission(null);
+  };
+
+  const handleToggleFillTemplate = (tpl: SalonFormTemplate) => {
+    if (activeFillTemplate?._id === tpl._id) {
+      closeAllFormInspectors();
+      return;
+    }
+    closeAllFormInspectors();
+    setActiveFillTemplate(tpl);
+  };
+
+  const handleToggleViewSubmission = (sub: SalonFormSubmission) => {
+    if (activeViewSubmission?._id === sub._id) {
+      closeAllFormInspectors();
+      return;
+    }
+    closeAllFormInspectors();
+    setActiveViewSubmission(sub);
+  };
+
+  const handleToggleDispatchTemplate = (tpl: SalonFormTemplate) => {
+    if (activeDispatchTemplate?._id === tpl._id) {
+      closeAllFormInspectors();
+      return;
+    }
+    closeAllFormInspectors();
+    setActiveDispatchTemplate(tpl);
+  };
+
+  const handleToggleQrTemplate = (tpl: SalonFormTemplate) => {
+    if (activeQrTemplate?._id === tpl._id) {
+      closeAllFormInspectors();
+      return;
+    }
+    closeAllFormInspectors();
+    setActiveQrTemplate(tpl);
+  };
+
+  const formsPanelKey = activeFillTemplate
+    ? `form-fill-${activeFillTemplate._id}`
+    : activeViewSubmission
+    ? `form-sub-${activeViewSubmission._id}`
+    : activeDispatchTemplate
+    ? `form-dispatch-${activeDispatchTemplate._id}`
+    : activeQrTemplate
+    ? `form-qr-${activeQrTemplate._id}`
+    : null;
+
+  const isFormsInspectorOpen = Boolean(formsPanelKey);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -155,7 +211,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   ];
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="flex items-start min-w-0 animate-in fade-in duration-200">
+      <div className="flex-1 min-w-0 space-y-5">
       {/* ── TOP HEADER & ACTIONS ── */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -181,7 +238,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (templates.length > 0) setActiveFillTemplate(templates[0]);
+              if (templates.length > 0) handleToggleFillTemplate(templates[0]);
             }}
             className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
           >
@@ -354,7 +411,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               submissions.map((sub) => (
                 <div
                   key={sub._id}
-                  onClick={() => setActiveViewSubmission(sub)}
+                  onClick={() => handleToggleViewSubmission(sub)}
                   className={`p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer hover:shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 ${
                     sub.hasAllergies
                       ? 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/60 hover:border-rose-300'
@@ -443,7 +500,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setActiveViewSubmission(sub);
+                        handleToggleViewSubmission(sub);
                       }}
                       className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition flex items-center gap-1 cursor-pointer shadow-2xs"
                     >
@@ -530,7 +587,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setActiveQrTemplate(tpl)}
+                      onClick={() => handleToggleQrTemplate(tpl)}
                       className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition cursor-pointer shadow-2xs"
                       title="Show In-Salon Scan QR Code"
                     >
@@ -539,7 +596,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setActiveDispatchTemplate(tpl)}
+                      onClick={() => handleToggleDispatchTemplate(tpl)}
                       className="px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                       title="Send WhatsApp Link"
                     >
@@ -549,7 +606,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setActiveFillTemplate(tpl)}
+                      onClick={() => handleToggleFillTemplate(tpl)}
                       className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                     >
                       <span>Fill in Salon</span>
@@ -590,7 +647,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   .map(s => (
                     <div
                       key={s._id}
-                      onClick={() => setActiveViewSubmission(s)}
+                      onClick={() => handleToggleViewSubmission(s)}
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition text-xs"
                     >
                       <div className="space-y-1">
@@ -619,7 +676,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setActiveViewSubmission(s);
+                          handleToggleViewSubmission(s);
                         }}
                         className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-white text-xs font-semibold text-slate-700 dark:text-slate-300 self-end sm:self-center"
                       >
@@ -633,47 +690,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         )}
       </div>
 
-      {/* ── MODALS INTEGRATION ── */}
-
-      {/* 1. Fill Form Modal (Tablet) */}
-      {activeFillTemplate && (
-        <FillFormModal
-          template={activeFillTemplate}
-          onClose={() => setActiveFillTemplate(null)}
-          onSuccess={handleFormSubmitted}
-          tenantId={tenant?.id}
-        />
-      )}
-
-      {/* 2. View Submission Document Modal */}
-      {activeViewSubmission && (
-        <ViewSubmissionModal
-          submission={activeViewSubmission}
-          onClose={() => setActiveViewSubmission(null)}
-          onSendWhatsApp={() => {
-            showToast(`Copy sent to ${activeViewSubmission.clientPhone} via WhatsApp.`);
-          }}
-        />
-      )}
-
-      {/* 3. Dispatch Form via WhatsApp Modal */}
-      {activeDispatchTemplate && (
-        <DispatchWhatsAppModal
-          template={activeDispatchTemplate}
-          onClose={() => setActiveDispatchTemplate(null)}
-          onSuccess={handleFormDispatched}
-          tenantId={tenant?.id}
-        />
-      )}
-
-      {/* 4. In-Salon QR Scan Modal */}
-      {activeQrTemplate && (
-        <FormQrModal
-          template={activeQrTemplate}
-          onClose={() => setActiveQrTemplate(null)}
-        />
-      )}
-
       {/* ── Toast Floating Notice ── */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xl text-xs font-semibold animate-in fade-in slide-in-from-bottom-3 duration-200">
@@ -681,6 +697,53 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           <span>{toastMsg}</span>
         </div>
       )}
+      </div>
+
+      <SalonSplitInspector
+        isOpen={isFormsInspectorOpen}
+        panelKey={formsPanelKey}
+        onClose={closeAllFormInspectors}
+        ariaLabel="Consultation Form Inspector"
+      >
+        {/* 1. Fill Form Modal (Tablet) */}
+        {activeFillTemplate && (
+          <FillFormModal
+            template={activeFillTemplate}
+            onClose={closeAllFormInspectors}
+            onSuccess={handleFormSubmitted}
+            tenantId={tenant?.id}
+          />
+        )}
+
+        {/* 2. View Submission Document Modal */}
+        {activeViewSubmission && (
+          <ViewSubmissionModal
+            submission={activeViewSubmission}
+            onClose={closeAllFormInspectors}
+            onSendWhatsApp={() => {
+              showToast(`Copy sent to ${activeViewSubmission.clientPhone} via WhatsApp.`);
+            }}
+          />
+        )}
+
+        {/* 3. Dispatch Form via WhatsApp Modal */}
+        {activeDispatchTemplate && (
+          <DispatchWhatsAppModal
+            template={activeDispatchTemplate}
+            onClose={closeAllFormInspectors}
+            onSuccess={handleFormDispatched}
+            tenantId={tenant?.id}
+          />
+        )}
+
+        {/* 4. In-Salon QR Scan Modal */}
+        {activeQrTemplate && (
+          <FormQrModal
+            template={activeQrTemplate}
+            onClose={closeAllFormInspectors}
+          />
+        )}
+      </SalonSplitInspector>
     </div>
   );
 };

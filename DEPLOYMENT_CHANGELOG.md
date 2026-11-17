@@ -2492,6 +2492,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 98. Unified Right Split Inspector & Apple HIG Mobile Sheets Across All Remaining Salon Operations
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Shared Reusable Inspector Shell (`web/src/components/salon/shared/SalonSplitInspector.tsx`)**:
+    * Created `SalonSplitInspector` exporting `SALON_INSPECTOR_SPRING`, rendering a sticky un-blurred Regular Liquid Glass right-hand Split Inspector (`w-[356px] xl:w-[404px]`, `max-h-[calc(100dvh-14.25rem)]`, `.scrollbar-none`) on desktop (`lg+`) and a portal-based Apple HIG swipe-to-dismiss mobile bottom sheet (`rounded-t-[24px]`, `bg-black/25 backdrop-blur-[2px]`, drag grabber via `useDragControls`, `pb-[env(safe-area-inset-bottom)]`) on `< lg`, with `Escape` dismissal and `< lg`-only scroll lock.
+  * **Migrated Every Remaining Salon Operation Module (`0` Centered Blocking Modals Remaining)**:
+    * `SalonHubView.tsx`: Enabled `.scrollbar-none` across the Salon workspace scroll area and migrated the Google Business Profile Configuration dialog into `<SalonSplitInspector>` with toggle-to-close.
+    * `SalonServicesView.tsx`: Migrated Direct Booking and Add/Edit Service modals into `<SalonSplitInspector>` with adaptive grid columns and toggle-to-close.
+    * `SalonStaffView.tsx`: Migrated the Add/Edit Stylist modal into `<SalonSplitInspector>` with single-column inspector form stack and toggle-to-close.
+    * `SalonExpensesView.tsx`: Migrated the Log/Edit Expense modal into `<SalonSplitInspector>` with toggle-to-close.
+    * `SalonPOSView.tsx`: Migrated Post-Checkout Receipt and Dynamic UPI QR modals into `<SalonSplitInspector>` with mutually exclusive state handling.
+    * `SalonInvoicesView.tsx`: Migrated the Full Tax Invoice & GST Thermal Receipt modal into `<SalonSplitInspector>` with toggle-to-close across desktop/mobile triggers.
+    * `SalonWaitlistView.tsx`: Migrated Standby Waitlist Entry and WhatsApp Slot Alert modals into `<SalonSplitInspector>` with toggle-to-close.
+    * `SalonLoyaltyView.tsx`: Migrated Adjust Loyalty Points, Assign Membership Tier, Create Reusable Package Pass, and Sell Package modals into `<SalonSplitInspector>` with mutual exclusion and toggle-to-close.
+    * `SalonFormsView.tsx`, `FillFormModal.tsx`, `ViewSubmissionModal.tsx`, `DispatchWhatsAppModal.tsx`, `FormQrModal.tsx`: Migrated all 4 consultation form modals (In-Salon Tablet Intake, Signed Form Viewer, WhatsApp Form Dispatch, In-Salon QR Scan) into `<SalonSplitInspector>` with toggle-to-close.
+  * **Verification**:
+    * Verified zero centered `fixed inset-0 bg-slate-900/60` blocking modals remain anywhere under `web/src/components/salon/**`.
+    * `tsc --noEmit --project web/tsconfig.json` exited with `0` errors; ESLint on `SalonSplitInspector.tsx` passed with `0` errors/warnings; `npx next build --webpack` compiled cleanly in 7.1s across all 6 routes.
+* **Why it was added**:
+  * User requested applying the unified non-blocking right-side Split Inspector + Apple HIG mobile bottom sheet popup model implemented in Salon Schedule, Clients, and Inventory across every Salon operation.
+* **Decision Rationale**:
+  * Centralizing viewport detection, Liquid Glass desktop inspector chrome, `Escape` handling, and `< lg` drag-to-dismiss portals in `SalonSplitInspector.tsx` ensures consistent UX, keyboard/touch behavior, and maintainability across all 12 Salon views without duplicating boilerplate or altering teammates' non-Salon modules.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

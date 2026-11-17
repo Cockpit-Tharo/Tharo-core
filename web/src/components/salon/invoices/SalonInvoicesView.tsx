@@ -33,6 +33,7 @@ import {
 import { Tenant } from '@/types';
 import { SalonInvoice } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 
 interface SalonInvoicesViewProps {
   tenant: Tenant | null;
@@ -247,8 +248,18 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     showToast('Exported CSV tax report successfully!');
   };
 
+  const handleToggleInvoiceDetail = (inv: SalonInvoice) => {
+    if (isDetailModalOpen && activeInvoice?._id === inv._id) {
+      setIsDetailModalOpen(false);
+      return;
+    }
+    setActiveInvoice(inv);
+    setIsDetailModalOpen(true);
+  };
+
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="flex items-start min-w-0 animate-in fade-in duration-200">
+      <div className="flex-1 min-w-0 space-y-5">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 bg-teal-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -631,10 +642,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setActiveInvoice(inv);
-                              setIsDetailModalOpen(true);
-                            }}
+                            onClick={() => handleToggleInvoiceDetail(inv)}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                             title="View Full Bill"
                           >
@@ -762,10 +770,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveInvoice(inv);
-                        setIsDetailModalOpen(true);
-                      }}
+                      onClick={() => handleToggleInvoiceDetail(inv)}
                       className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -779,40 +784,46 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         </>
       )}
       </div>
+      </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
-          FULL TAX INVOICE & GST THERMAL RECEIPT MODAL
+          FULL TAX INVOICE & GST THERMAL RECEIPT INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
+      <SalonSplitInspector
+        isOpen={isDetailModalOpen && Boolean(activeInvoice)}
+        panelKey={activeInvoice ? `invoice-${activeInvoice._id}` : null}
+        onClose={() => setIsDetailModalOpen(false)}
+        ariaLabel="Tax Invoice Inspector"
+      >
       {isDetailModalOpen && activeInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-lg p-5 space-y-4 animate-in fade-in zoom-in-95 max-h-[90vh] flex flex-col">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    GST Tax Invoice • {activeInvoice.invoiceId}
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono">
-                    Official Settlement Receipt & Audit Voucher
-                  </p>
-                </div>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          {/* Modal Header */}
+          <div className="px-4 py-3.5 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
               </div>
-
-              <button
-                type="button"
-                onClick={() => setIsDetailModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                  GST Tax Invoice • {activeInvoice.invoiceId}
+                </h3>
+                <p className="text-[10px] text-slate-400 font-mono truncate">
+                  Official Settlement Receipt & Audit Voucher
+                </p>
+              </div>
             </div>
 
-            {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
-            <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setIsDetailModalOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
+          <div className="p-4 flex-1 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs">
               {/* Salon Clinic Header */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-center space-y-1">
                 <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
@@ -963,9 +974,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
         </div>
       )}
+      </SalonSplitInspector>
     </div>
   );
 };

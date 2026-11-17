@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Tenant } from '@/types';
 import { SalonService, SalonAppointment } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
   SALON_STYLISTS,
   ALL_SALON_SERVICES,
@@ -326,6 +327,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   };
 
   const handleOpenAdd = () => {
+    if (isModalOpen && !editingService) {
+      setIsModalOpen(false);
+      return;
+    }
+    setIsDirectBookOpen(false);
     setEditingService(null);
     setFormData({
       name: '',
@@ -340,6 +346,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   };
 
   const handleOpenEdit = (srv: SalonService) => {
+    setIsDirectBookOpen(false);
     setEditingService(srv);
     setFormData({
       name: srv.name,
@@ -353,8 +360,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     setIsModalOpen(true);
   };
 
-  // Direct Book Handler: 1-Click Booking from Service Catalog
+  // Direct Book Handler: 1-Click Booking from Service Catalog (toggle-to-close)
   const handleOpenDirectBook = (srv: SalonService) => {
+    if (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) {
+      setIsDirectBookOpen(false);
+      return;
+    }
+    setIsModalOpen(false);
     setSelectedServiceForBooking(srv);
 
     // Auto-select specialized stylist based on treatment category
@@ -553,6 +565,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     return matchesCat && matchesSearch;
   });
 
+  const isAnyServicePanelOpen = Boolean((isDirectBookOpen && selectedServiceForBooking) || isModalOpen);
+  const servicePanelKey = isModalOpen
+    ? `service-form-${editingService?._id || 'new'}`
+    : isDirectBookOpen && selectedServiceForBooking
+      ? `service-book-${selectedServiceForBooking._id}`
+      : null;
+
   return (
     <div className="space-y-4 animate-in fade-in duration-200 relative">
       {/* ── RICH TOAST NOTIFICATION WITH SCHEDULE & CHATS CTA ── */}
@@ -600,6 +619,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
+      {/* Split Layout: Catalog Workspace (Left) + Split Inspector / Mobile Sheet (Right) */}
+      <div className="flex items-start min-w-0">
+      <div className="flex-1 min-w-0 space-y-4">
       {/* ── TOOLBAR: SEARCH, CATEGORY PILLS & ACTION BUTTON ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         {/* Category Pills Bar */}
@@ -671,7 +693,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       </div>
 
       {/* ── UNIFORM SERVICES CARD GRID WITH DIRECT BOOKING CTA ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className={`grid gap-4 ${isAnyServicePanelOpen ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}`}>
         {filteredServices.map(srv => {
           const stylistCommissionAmt = (srv.price * (srv.commissionRate / 100)).toFixed(0);
           return (
@@ -795,12 +817,25 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
-      {/* ── DIRECT BOOKING MODAL (Monochrome, All Services Visible, Live Availability Grid) ── */}
-      {isDirectBookOpen && selectedServiceForBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0f172a] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-            {/* Modal Header (Clean, professional, zero emojis) */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+      {/* Close Left Catalog Workspace */}
+      </div>
+
+      {/* ── RIGHT SPLIT INSPECTOR (lg+) / APPLE HIG MOBILE SHEET (< lg) ── */}
+      <SalonSplitInspector
+        isOpen={isAnyServicePanelOpen}
+        panelKey={servicePanelKey}
+        onClose={() => {
+          setIsDirectBookOpen(false);
+          setIsModalOpen(false);
+        }}
+        ariaLabel="Service Inspector"
+      >
+      {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}
+      {servicePanelKey?.startsWith('service-book-') && selectedServiceForBooking && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+            {/* Inspector Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Book Appointment
@@ -1074,11 +1109,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
-      {/* ── ADD / EDIT SERVICE MODAL ── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0f172a] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+      {/* ── ADD / EDIT SERVICE INSPECTOR / SHEET ── */}
+      {servicePanelKey?.startsWith('service-form-') && isModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center">
                   <Scissors className="w-4 h-4" />
@@ -1208,6 +1243,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           </div>
         </div>
       )}
+      </SalonSplitInspector>
+      </div>
     </div>
   );
 };

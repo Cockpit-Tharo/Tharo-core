@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
   Receipt,
   Search,
@@ -219,8 +220,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     });
   }, [expenses, searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod]);
 
-  // Modal Open Handlers
+  // Modal Open Handlers (toggle-to-close)
   const handleOpenAddModal = () => {
+    if (isModalOpen && !editingExpense) {
+      setIsModalOpen(false);
+      return;
+    }
     setEditingExpense(null);
     setFormData({
       title: '',
@@ -422,6 +427,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* Split Layout: Expenses Ledger (Left) + Right Split Inspector / Mobile Sheet */}
+      <div className="flex items-start min-w-0">
+      <div className="flex-1 min-w-0 space-y-5">
 
       {/* ── TOP ACTION BAR & CONTROLS ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
@@ -948,12 +957,19 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       )}
       </div>
 
-      {/* ── LOG / EDIT EXPENSE MODAL ── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-150">
+      {/* Close Left Expenses Ledger */}
+      </div>
+
+      {/* ── LOG / EDIT EXPENSE INSPECTOR / MOBILE SHEET ── */}
+      <SalonSplitInspector
+        isOpen={isModalOpen}
+        panelKey={`expense-form-${editingExpense?._id || 'new'}`}
+        onClose={() => setIsModalOpen(false)}
+        ariaLabel="Expense Form Inspector"
+      >
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
                   <Receipt className="w-4 h-4" />
@@ -975,7 +991,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </div>
 
             {/* Modal Body Form */}
-            <form onSubmit={handleSaveExpense} className="p-5 space-y-4">
+            <form onSubmit={handleSaveExpense} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
               {/* Title */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
@@ -1116,9 +1133,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 resize-none"
                 />
               </div>
+              </div>
 
               {/* Modal Actions */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
@@ -1146,8 +1164,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+      </SalonSplitInspector>
+      </div>
     </div>
   );
 };

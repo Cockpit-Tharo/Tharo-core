@@ -35,26 +35,27 @@ export const FormQrModal: React.FC<FormQrModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-sm overflow-hidden flex flex-col p-5 space-y-4 text-center">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <QrCode className="w-4 h-4" />
-            </div>
-            <div className="text-left">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white">In-Salon QR Intake</h3>
-              <p className="text-[10px] text-slate-400">Reception desk & chair mirror scan</p>
-            </div>
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+            <QrCode className="w-4 h-4" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="text-left min-w-0">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">In-Salon QR Intake</h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Reception desk & chair mirror scan</p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="p-4 space-y-4 text-center overflow-y-auto overscroll-contain scrollbar-none flex-1">
 
         {/* QR Code Container */}
         <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center space-y-3">

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonStaff, SalonAttendance, SalonCommissionReport } from '@/types/salon';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 
 interface SalonStaffViewProps {
   tenant: Tenant | null;
@@ -154,8 +155,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     setTimeout(() => setActionSuccessMsg(null), 3500);
   };
 
-  // Open Modal for Add
+  // Open Modal for Add (toggle-to-close)
   const handleOpenAdd = () => {
+    if (isStaffModalOpen && !editingStaff) {
+      setIsStaffModalOpen(false);
+      return;
+    }
     setEditingStaff(null);
     setFormData({
       name: '',
@@ -342,6 +347,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           <span>{actionSuccessMsg}</span>
         </div>
       )}
+
+      {/* Split Layout: Staff Workspace (Left) + Right Split Inspector / Mobile Bottom Sheet */}
+      <div className="flex items-start min-w-0">
+      <div className="flex-1 min-w-0 space-y-4">
 
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -965,14 +974,21 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         </div>
       )}
 
+      {/* Close Left Staff Workspace */}
+      </div>
+
       {/* ─────────────────────────────────────────────────────────────────────────────
-          ADD / EDIT STAFF MODAL
+          ADD / EDIT STAFF INSPECTOR / MOBILE BOTTOM SHEET
           ───────────────────────────────────────────────────────────────────────────── */}
-      {isStaffModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <SalonSplitInspector
+        isOpen={isStaffModalOpen}
+        panelKey={`staff-form-${editingStaff?._id || 'new'}`}
+        onClose={() => setIsStaffModalOpen(false)}
+        ariaLabel="Stylist Profile Form"
+      >
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
                   <Scissors className="w-4 h-4" />
@@ -996,8 +1012,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             </div>
 
             {/* Modal Body */}
-            <form onSubmit={handleSaveStaff} className="p-4 space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={handleSaveStaff} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+              <div className="grid grid-cols-1 gap-3">
                 {/* Full Name */}
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -1129,7 +1146,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 </div>
 
                 {/* Specialties */}
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Specialties (Comma Separated)
                   </label>
@@ -1142,9 +1159,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   />
                 </div>
               </div>
+              </div>
 
               {/* Modal Footer */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsStaffModalOpen(false)}
@@ -1162,8 +1180,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+      </SalonSplitInspector>
+      </div>
     </div>
   );
 };

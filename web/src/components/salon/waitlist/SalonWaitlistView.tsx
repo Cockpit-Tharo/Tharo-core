@@ -22,6 +22,7 @@ import {
 import { Tenant } from '@/types';
 import { SalonWaitlistEntry, SalonWaitlistStats } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 
 interface SalonWaitlistViewProps {
   tenant: Tenant | null;
@@ -135,6 +136,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   };
 
   const handleOpenNotifyModal = (entry: SalonWaitlistEntry) => {
+    if (isNotifyModalOpen && selectedEntry?._id === entry._id) {
+      setIsNotifyModalOpen(false);
+      return;
+    }
+    setIsAddModalOpen(false);
     setSelectedEntry(entry);
     setCustomNotifyMsg(
       `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at Aura Luxury Salon & Spa! Reply YES to confirm booking.`
@@ -171,7 +177,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
+    <div className="flex items-start min-w-0 animate-in fade-in duration-200">
+      <div className="flex-1 min-w-0 space-y-4 sm:space-y-5">
       {/* ── Top Header & Headline ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -198,7 +205,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => { setIsNotifyModalOpen(false); setIsAddModalOpen(prev => !prev); }}
             className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -544,28 +551,43 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           )}
         </div>
       </div>
+      </div>
 
+      <SalonSplitInspector
+        isOpen={isAddModalOpen || (isNotifyModalOpen && Boolean(selectedEntry))}
+        panelKey={
+          isAddModalOpen
+            ? 'waitlist-add'
+            : isNotifyModalOpen && selectedEntry
+            ? `waitlist-notify-${selectedEntry._id}`
+            : null
+        }
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setIsNotifyModalOpen(false);
+        }}
+        ariaLabel="Waitlist Inspector"
+      >
       {/* ── Modal: Add Client to Waitlist ── */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-                  <UserPlus className="w-4 h-4" />
-                </div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Add Client to Standby Waitlist</h3>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                <UserPlus className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Add Client to Standby Waitlist</h3>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(false)}
+              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleCreateEntry} className="space-y-3.5 text-xs">
+          <form onSubmit={handleCreateEntry} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Client Full Name *
@@ -675,37 +697,35 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-2xs transition"
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-2xs transition cursor-pointer"
                 >
                   {submitting ? 'Adding...' : 'Add to Standby Queue'}
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
       {/* ── Modal: Notify via WhatsApp ── */}
-      {isNotifyModalOpen && selectedEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800 text-sky-600 dark:text-sky-400 flex items-center justify-center">
-                  <Send className="w-4 h-4" />
-                </div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Dispatch Slot Opening Alert</h3>
+      {isNotifyModalOpen && selectedEntry && !isAddModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Send className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsNotifyModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Dispatch Slot Opening Alert</h3>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsNotifyModalOpen(false)}
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <div className="space-y-3 text-xs">
+          <div className="p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-1">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Recipient:</span>
@@ -737,7 +757,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsNotifyModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -745,16 +765,16 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   type="button"
                   onClick={handleSendWhatsAppNotification}
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-2xs flex items-center gap-1.5 transition"
+                  className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{submitting ? 'Dispatching...' : 'Dispatch WhatsApp Alert'}</span>
                 </button>
               </div>
             </div>
-          </div>
         </div>
       )}
+      </SalonSplitInspector>
     </div>
   );
 };

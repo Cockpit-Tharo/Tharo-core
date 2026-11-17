@@ -28,6 +28,7 @@ import {
   AlertCircle,
   ArrowRight
 } from 'lucide-react';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
@@ -361,6 +362,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       if (data.success && data.invoice) {
         setCompletedInvoice(data.invoice);
+        setIsUPIModalOpen(false);
         setIsReceiptModalOpen(true);
         // Clear cart
         setCartItems([]);
@@ -398,8 +400,22 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     }
   };
 
+  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
+  const posPanelKey =
+    isReceiptModalOpen && completedInvoice
+      ? `pos-receipt-${completedInvoice._id}`
+      : isUPIModalOpen
+      ? 'pos-upi'
+      : null;
+
+  const handleClosePosInspector = () => {
+    setIsReceiptModalOpen(false);
+    setIsUPIModalOpen(false);
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="flex items-start min-w-0">
+      <div className="flex-1 min-w-0 space-y-4">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -958,39 +974,45 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </button>
         </div>
       )}
+      </div>
 
+      <SalonSplitInspector
+        isOpen={isPosInspectorOpen}
+        panelKey={posPanelKey}
+        onClose={handleClosePosInspector}
+        ariaLabel="POS Billing Inspector"
+      >
       {/* ─────────────────────────────────────────────────────────────────────────────
-          POST-CHECKOUT RECEIPT MODAL
+          POST-CHECKOUT RECEIPT INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
       {isReceiptModalOpen && completedInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            {/* Header */}
-            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Sale Completed Successfully
-                  </h3>
-                  <p className="text-[10px] font-mono text-slate-500">
-                    {completedInvoice.invoiceId} • {completedInvoice.paymentMethod.toUpperCase()}
-                  </p>
-                </div>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          {/* Header */}
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsReceiptModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  Sale Completed Successfully
+                </h3>
+                <p className="text-[10px] font-mono text-slate-500 truncate">
+                  {completedInvoice.invoiceId} • {completedInvoice.paymentMethod.toUpperCase()}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleClosePosInspector}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            {/* Receipt Body */}
-            <div className="p-4 space-y-3 font-mono text-xs">
+          {/* Receipt Body */}
+          <div className="p-4 space-y-3 font-mono text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="text-center pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
                 <h4 className="font-bold text-sm text-slate-900 dark:text-white">THARO SALON & SPA</h4>
                 <p className="text-[10px] text-slate-500 font-sans">
@@ -1067,26 +1089,36 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setIsReceiptModalOpen(false)}
+                  onClick={handleClosePosInspector}
                   className="py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
                 >
                   Done
                 </button>
               </div>
             </div>
-          </div>
         </div>
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
-          DYNAMIC UPI QR MODAL
+          DYNAMIC UPI QR INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
-      {isUPIModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xl w-full max-w-xs p-5 text-center space-y-3 animate-in fade-in zoom-in-95">
-            <h3 className="text-xs font-bold text-slate-900 dark:text-white">Scan & Pay via Any UPI App</h3>
-            <p className="text-[11px] text-slate-500">Google Pay • PhonePe • Paytm • BHIM</p>
+      {isUPIModalOpen && !isReceiptModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">Scan & Pay via Any UPI App</h3>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">Google Pay • PhonePe • Paytm • BHIM</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleClosePosInspector}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
+          <div className="p-5 flex-1 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
             <div className="w-48 h-48 mx-auto bg-white p-3 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
               <QrCode className="w-36 h-36 text-slate-900" />
               <span className="text-[10px] font-mono font-bold text-teal-700 mt-1">
@@ -1096,14 +1128,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setIsUPIModalOpen(false)}
-              className="w-full py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
+              onClick={handleClosePosInspector}
+              className="w-full max-w-xs py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
             >
               Close
             </button>
           </div>
         </div>
       )}
+      </SalonSplitInspector>
     </div>
   );
 };

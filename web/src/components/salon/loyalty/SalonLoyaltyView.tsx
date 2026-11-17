@@ -29,6 +29,7 @@ import {
   SalonLoyaltySummary
 } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 
 interface SalonLoyaltyViewProps {
   tenant: Tenant | null;
@@ -251,8 +252,63 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     }
   };
 
+  const closeAllLoyaltyInspectors = () => {
+    setIsAdjustPointsModalOpen(false);
+    setIsTierModalOpen(false);
+    setIsCreateTemplateModalOpen(false);
+    setIsSellPackageModalOpen(false);
+  };
+
+  const handleToggleAdjustPoints = (client: SalonClient) => {
+    if (isAdjustPointsModalOpen && selectedClient?._id === client._id) {
+      closeAllLoyaltyInspectors();
+      return;
+    }
+    closeAllLoyaltyInspectors();
+    setSelectedClient(client);
+    setPointsAmount(100);
+    setPointsAction('credit');
+    setIsAdjustPointsModalOpen(true);
+  };
+
+  const handleToggleTier = (client: SalonClient) => {
+    if (isTierModalOpen && selectedClient?._id === client._id) {
+      closeAllLoyaltyInspectors();
+      return;
+    }
+    closeAllLoyaltyInspectors();
+    setSelectedClient(client);
+    setNewTier(client.membershipTier || 'Gold');
+    setIsTierModalOpen(true);
+  };
+
+  const handleToggleSellPackage = () => {
+    const next = !isSellPackageModalOpen;
+    closeAllLoyaltyInspectors();
+    setIsSellPackageModalOpen(next);
+  };
+
+  const handleToggleCreateTemplate = () => {
+    const next = !isCreateTemplateModalOpen;
+    closeAllLoyaltyInspectors();
+    setIsCreateTemplateModalOpen(next);
+  };
+
+  const loyaltyPanelKey = isAdjustPointsModalOpen && selectedClient
+    ? `loyalty-points-${selectedClient._id}`
+    : isTierModalOpen && selectedClient
+    ? `loyalty-tier-${selectedClient._id}`
+    : isCreateTemplateModalOpen
+    ? 'loyalty-create-template'
+    : isSellPackageModalOpen
+    ? 'loyalty-sell-package'
+    : null;
+
+  const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
+
   return (
-    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
+    <div className="flex items-start min-w-0 animate-in fade-in duration-200">
+      <div className="flex-1 min-w-0 space-y-4 sm:space-y-5">
       {/* ── Top Header & Action Controls ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -279,8 +335,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsSellPackageModalOpen(true)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+            onClick={handleToggleSellPackage}
+            className={`px-3 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer ${
+              isSellPackageModalOpen
+                ? 'border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
+                : 'border-slate-200/80 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 text-slate-700 dark:text-slate-200'
+            }`}
           >
             <Gift className="w-3.5 h-3.5 text-amber-500" />
             <span>Sell Package</span>
@@ -288,7 +348,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsCreateTemplateModalOpen(true)}
+            onClick={handleToggleCreateTemplate}
             className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -512,12 +572,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setSelectedClient(client);
-                                setPointsAmount(100);
-                                setPointsAction('credit');
-                                setIsAdjustPointsModalOpen(true);
-                              }}
+                              onClick={() => handleToggleAdjustPoints(client)}
                               className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900 border border-teal-200/80 text-teal-700 dark:text-teal-300 font-semibold text-[11px] transition cursor-pointer"
                             >
                               Adjust Points
@@ -525,11 +580,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
                             <button
                               type="button"
-                              onClick={() => {
-                                setSelectedClient(client);
-                                setNewTier(client.membershipTier || 'Gold');
-                                setIsTierModalOpen(true);
-                              }}
+                              onClick={() => handleToggleTier(client)}
                               className="px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900 border border-purple-200/80 text-purple-700 dark:text-purple-300 font-semibold text-[11px] transition cursor-pointer"
                             >
                               Tier
@@ -571,21 +622,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedClient(client);
-                        setIsAdjustPointsModalOpen(true);
-                      }}
-                      className="flex-1 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200 text-teal-700 dark:text-teal-300 text-xs font-bold"
+                      onClick={() => handleToggleAdjustPoints(client)}
+                      className="flex-1 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200 text-teal-700 dark:text-teal-300 text-xs font-bold cursor-pointer"
                     >
                       Adjust Points
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedClient(client);
-                        setIsTierModalOpen(true);
-                      }}
-                      className="flex-1 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200 text-purple-700 dark:text-purple-300 text-xs font-bold"
+                      onClick={() => handleToggleTier(client)}
+                      className="flex-1 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200 text-purple-700 dark:text-purple-300 text-xs font-bold cursor-pointer"
                     >
                       Change Tier
                     </button>
@@ -788,26 +833,32 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           </div>
         </div>
       )}
+      </div>
 
+      <SalonSplitInspector
+        isOpen={isLoyaltyInspectorOpen}
+        panelKey={loyaltyPanelKey}
+        onClose={closeAllLoyaltyInspectors}
+        ariaLabel="Loyalty Inspector"
+      >
       {/* ── Modal: Adjust Points ── */}
       {isAdjustPointsModalOpen && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Adjust Loyalty Points</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAdjustPointsModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Adjust Loyalty Points</h3>
             </div>
+            <button
+              type="button"
+              onClick={closeAllLoyaltyInspectors}
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleAdjustPoints} className="space-y-3.5 text-xs">
+          <form onSubmit={handleAdjustPoints} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
                 <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
                 <div className="text-slate-400 font-mono text-[11px]">{selectedClient.phone}</div>
@@ -871,43 +922,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsAdjustPointsModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
+                  onClick={closeAllLoyaltyInspectors}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold"
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
                 >
                   {submitting ? 'Updating...' : 'Update Balance'}
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
       {/* ── Modal: Upgrade / Change Membership Tier ── */}
       {isTierModalOpen && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Crown className="w-4 h-4 text-purple-500" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Assign Membership Tier</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsTierModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Crown className="w-4 h-4 text-purple-500" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Assign Membership Tier</h3>
             </div>
+            <button
+              type="button"
+              onClick={closeAllLoyaltyInspectors}
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleUpdateTier} className="space-y-3.5 text-xs">
+          <form onSubmit={handleUpdateTier} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
                 <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
                 <div className="text-slate-400 font-mono text-[11px]">{selectedClient.phone}</div>
@@ -932,43 +981,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsTierModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
+                  onClick={closeAllLoyaltyInspectors}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold"
+                  className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold cursor-pointer"
                 >
                   {submitting ? 'Saving...' : 'Save Tier'}
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
       {/* ── Modal: Create Package Template ── */}
       {isCreateTemplateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Gift className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Create Reusable Package Pass</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCreateTemplateModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Create Reusable Package Pass</h3>
             </div>
+            <button
+              type="button"
+              onClick={closeAllLoyaltyInspectors}
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleCreateTemplate} className="space-y-3 text-xs">
+          <form onSubmit={handleCreateTemplate} className="p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Package Name *
@@ -1096,43 +1143,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsCreateTemplateModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
+                  onClick={closeAllLoyaltyInspectors}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold"
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
                 >
                   {submitting ? 'Creating...' : 'Create Package'}
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
       {/* ── Modal: Sell Package to Client ── */}
       {isSellPackageModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Gift className="w-4 h-4 text-amber-500" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Enroll Client in Package Pass</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSellPackageModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-amber-500" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Enroll Client in Package Pass</h3>
             </div>
+            <button
+              type="button"
+              onClick={closeAllLoyaltyInspectors}
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleSellPackage} className="space-y-3.5 text-xs">
+          <form onSubmit={handleSellPackage} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Select Client *
@@ -1174,23 +1219,23 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsSellPackageModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
+                  onClick={closeAllLoyaltyInspectors}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold"
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
                 >
                   {submitting ? 'Enrolling...' : 'Confirm Enrollment'}
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
+      </SalonSplitInspector>
     </div>
   );
 };

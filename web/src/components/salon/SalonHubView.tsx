@@ -53,6 +53,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
+import { SalonSplitInspector } from './shared/SalonSplitInspector';
 import { SalonClientsView } from './clients/SalonClientsView';
 import { SalonScheduleView } from './schedule/SalonScheduleView';
 import { SalonStaffView } from './staff/SalonStaffView';
@@ -802,10 +803,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       </header>
 
       {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
-      <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 ${currentSubTab === 'schedule' || currentSubTab === 'clients' || currentSubTab === 'inventory' ? 'scrollbar-none' : ''}`}>
+      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none">
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
-          <div className="space-y-5 animate-in fade-in duration-200">
+          <div className="flex items-start min-w-0">
+          <div className="flex-1 min-w-0 space-y-5 animate-in fade-in duration-200">
             {/* ── TIME HORIZON SWITCHER & REAL-TIME REVENUE COCKPIT ── */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl glass-card">
               <div className="flex items-center gap-3">
@@ -1458,7 +1460,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <div className="flex items-center gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setIsGoogleConfigOpen(true)}
+                    onClick={() => setIsGoogleConfigOpen((prev) => !prev)}
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                     title="Connect Google Maps link to see live review counting"
                   >
@@ -1867,13 +1869,18 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </div>
             </div>
             </div>
+            </div>
 
-            {/* ── GOOGLE MAPS LINK & LIVE STATS CONFIGURATION MODAL ── */}
-            {isGoogleConfigOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-                <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-                  {/* Modal Header */}
-                  <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            {/* ── GOOGLE MAPS LINK & LIVE STATS INSPECTOR / MOBILE SHEET ── */}
+            <SalonSplitInspector
+              isOpen={isGoogleConfigOpen}
+              panelKey="google-business-config"
+              onClose={() => setIsGoogleConfigOpen(false)}
+              ariaLabel="Connect Google Business Profile"
+            >
+              <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                {/* Modal Header */}
+                <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                         <Globe className="w-4 h-4" />
@@ -1897,7 +1904,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
 
                   {/* Modal Body */}
-                  <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+                  <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
                     {syncSuccessMsg && (
                       <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
                         <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -2031,8 +2038,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     </button>
                   </div>
                 </div>
-              </div>
-            )}
+            </SalonSplitInspector>
           </div>
         )}
 
