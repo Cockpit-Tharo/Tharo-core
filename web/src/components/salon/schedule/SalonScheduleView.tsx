@@ -2087,9 +2087,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
         {/* ── SPLIT WORKSPACE: LEFT CALENDAR/TABLE + RIGHT INSPECTOR DRAWER (UN-BLURRED) ── */}
         <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 w-full min-w-0">
-          <div className="flex-1 min-w-0 w-full space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3.5">
+          <div className="flex-1 min-w-0 w-full space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3">
             {/* ── PRIMARY HEADER BAR (Pinned above calendar/table on desktop) ── */}
-      <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3 shrink-0">
+      <div className="p-3 sm:px-4 sm:py-2.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2 shrink-0">
         {/* Top Row: Title + Compact Floor Count + Primary Actions */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
@@ -2290,60 +2290,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {/* ── SECONDARY TOOLBAR BAR (Calendar Mode Only — Date Stepper now unified in Top Header) ── */}
         {viewMode === 'calendar' && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 min-w-0">
-            {/* Left: Day Holiday Status or Quick Holidays & Off-Days Access */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              {calendarScale === 'day' ? (
-                selectedDayHoliday ? (
-                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 shadow-2xs shrink-0">
-                    <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                    {!isAnyPanelOpen && <span className="truncate max-w-[130px]">{selectedDayHoliday.name}</span>}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDateHoliday(selectedDayIso)}
-                      className="ml-0.5 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                      title={`Unmark Holiday: ${selectedDayHoliday.name} (Open Today)`}
-                      aria-label={`Unmark Holiday: ${selectedDayHoliday.name}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleDateHoliday(selectedDayIso)}
-                    className={`hidden sm:flex items-center justify-center gap-1 h-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-400 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0 ${
-                      isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
-                    }`}
-                    title={`Mark ${selectedDayIso} as Holiday`}
-                    aria-label={`Mark ${selectedDayIso} as Holiday`}
-                  >
-                    <CalendarOff className="w-3.5 h-3.5" />
-                    {!isAnyPanelOpen && <span>+ Holiday</span>}
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openHolidayPanel(selectedDayIso)}
-                  className={`hidden sm:flex items-center justify-center gap-1.5 h-8 rounded-xl border text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0 ${
-                    isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
-                  } ${
-                    activeSidePanel === 'holidays'
-                      ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300'
-                  }`}
-                  title={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
-                  aria-label={activeSidePanel === 'holidays' ? 'Close Holidays & Off-Days' : 'Configure Salon Holidays & Off-Days'}
-                >
-                  <CalendarOff className={`w-3.5 h-3.5 ${activeSidePanel === 'holidays' ? 'text-white' : 'text-teal-700 dark:text-teal-300'}`} />
-                  {!isAnyPanelOpen && <span>Holidays & Off-Days</span>}
-                </button>
-              )}
-            </div>
-
-            {/* Right: [Day|Week|Month] + Team Select + Separate Send Link / Search / Filter / Holidays / Refresh */}
-            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap w-full sm:w-auto">
-              {/* Scale Switcher: Full-width equal 3 cols on Mobile, inline on Desktop */}
+            {/* Left: [Day|Week|Month] Scale Switcher + Optional Day Holiday Quick Action */}
+            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
               <div className="grid grid-cols-3 sm:flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs w-full sm:w-auto h-8">
                 <button
                   type="button"
@@ -2379,6 +2327,41 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   Month
                 </button>
               </div>
+
+              {calendarScale === 'day' && (
+                selectedDayHoliday ? (
+                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 shadow-2xs shrink-0">
+                    <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                    {!isAnyPanelOpen && <span className="truncate max-w-[130px]">{selectedDayHoliday.name}</span>}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDateHoliday(selectedDayIso)}
+                      className="ml-0.5 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                      title={`Unmark Holiday: ${selectedDayHoliday.name} (Open Today)`}
+                      aria-label={`Unmark Holiday: ${selectedDayHoliday.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleDateHoliday(selectedDayIso)}
+                    className={`hidden sm:flex items-center justify-center gap-1 h-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-400 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 text-xs font-semibold cursor-pointer transition shadow-2xs shrink-0 ${
+                      isAnyPanelOpen ? 'w-8 px-0' : 'px-2.5'
+                    }`}
+                    title={`Mark ${selectedDayIso} as Holiday`}
+                    aria-label={`Mark ${selectedDayIso} as Holiday`}
+                  >
+                    <CalendarOff className="w-3.5 h-3.5" />
+                    {!isAnyPanelOpen && <span>+ Holiday</span>}
+                  </button>
+                )
+              )}
+            </div>
+
+            {/* Right: Team Select + Send Link / Search / Filter / Holidays / Refresh */}
+            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap w-full sm:w-auto">
 
               {/* Compact Team Filter Dropdown */}
               {calendarScale === 'day' ? (
@@ -3065,9 +3048,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* SCALE 2: WEEK VIEW */}
           {calendarScale === 'week' && (
             <>
-              {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns) */}
-              <div className="hidden md:block p-4 overflow-y-auto overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
-                <div className={`grid grid-cols-7 gap-2.5 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
+              {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns fitting single view) */}
+              <div className="hidden md:flex md:flex-col p-3 overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
+                <div className={`grid grid-cols-7 gap-2.5 flex-1 min-h-0 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
                   {weekDays.map((dayDate, idx) => {
                     const dayIso = toLocalIsoDate(dayDate);
                     const isToday = dayIso === todayIso;
@@ -3086,7 +3069,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       <div
                         key={idx}
                         style={showHatch ? getHolidayHatchStyle(isDarkMode) : undefined}
-                        className={`rounded-2xl p-2.5 border transition flex flex-col min-h-[360px] relative ${
+                        className={`rounded-2xl p-2.5 border transition flex flex-col h-full min-h-[280px] relative ${
                           showHatch
                             ? 'border-slate-300 dark:border-slate-700 shadow-2xs'
                             : isToday
@@ -3333,14 +3316,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </>
           )}
 
-          {/* SCALE 3: FULL MONTH CALENDAR VIEW (Desktop 7-Column Grid + Mobile Compact Grid) */}
+          {/* SCALE 3: FULL MONTH CALENDAR VIEW (Desktop 7-Column One-View Grid + Mobile Compact Grid) */}
           {calendarScale === 'month' && (
             <>
-              {/* 3A. DESKTOP FULL MONTH CALENDAR (Real Interactive 7-Column Grid with internal scroll) */}
-              <div className="hidden md:block p-4 overflow-y-auto overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
-                <div className={`space-y-2 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
-                  {/* Month Grid Headers (Mon to Sun — sticky inside scrolling grid) */}
-                <div className="sticky top-0 z-10 grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border border-slate-200 dark:border-slate-800 text-center py-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+              {/* 3A. DESKTOP FULL MONTH CALENDAR (All 6 weeks fit in a single viewport) */}
+              <div className="hidden md:flex md:flex-col p-2.5 sm:p-3 overflow-x-auto lg:flex-1 lg:min-h-0 overflow-y-hidden scrollbar-none">
+                <div className={`flex-1 min-h-0 flex flex-col gap-1.5 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
+                  {/* Month Grid Headers (Mon to Sun) */}
+                <div className="shrink-0 grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 text-center py-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
                   <div>Mon</div>
                   <div>Tue</div>
                   <div>Wed</div>
@@ -3350,8 +3333,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <div>Sun</div>
                 </div>
 
-                {/* 42-Cell Month Day Grid */}
-                <div className="grid grid-cols-7 gap-px rounded-2xl overflow-hidden bg-slate-200/80 dark:border-slate-800 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
+                {/* 42-Cell Month Day Grid (6 equal height rows filling 100% of remaining viewport) */}
+                <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-6 gap-px rounded-2xl overflow-hidden bg-slate-200/80 dark:border-slate-800 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
                   {monthGridDays.map((cell, idx) => {
                     const cellHoliday = isDateHoliday(cell.iso);
                     const isPast = cell.iso < todayIso;
@@ -3366,7 +3349,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           setCalendarScale('day');
                         }}
                         style={showHatch ? getHolidayHatchStyle(isDarkMode) : undefined}
-                        className={`min-h-[115px] p-2 flex flex-col justify-between transition cursor-pointer group relative ${
+                        className={`p-1.5 flex flex-col justify-between min-h-0 overflow-hidden transition cursor-pointer group relative ${
                           showHatch ? 'border border-slate-200/90 dark:border-slate-800' : ''
                         } ${
                           cell.isSelected ? 'ring-1 ring-inset ring-teal-500/70' : ''
@@ -3382,12 +3365,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         title="Click to view day grid"
                       >
                         {/* Day Cell Header: Number + Badges */}
-                        <div className="flex items-center justify-between pb-1 gap-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center justify-between pb-0.5 gap-1 shrink-0">
+                          <div className="flex items-center gap-1 min-w-0">
                             <span
-                              className={`font-mono text-xs font-bold shrink-0 ${
+                              className={`font-mono text-[11px] font-bold shrink-0 ${
                                 cell.isToday
-                                  ? 'w-6 h-6 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center font-black shadow-2xs'
+                                  ? 'w-5 h-5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center font-black shadow-2xs'
                                   : cell.isCurrentMonth && !isPast
                                   ? 'text-slate-900 dark:text-white'
                                   : 'text-slate-400 dark:text-slate-500'
@@ -3397,7 +3380,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
                             {cellHoliday ? (
                               <button
                                 type="button"
@@ -3405,10 +3388,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleToggleDateHoliday(cell.iso);
                                 }}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                                 title={`Unmark holiday for ${cell.iso}`}
                               >
-                                <X className="w-3 h-3" />
+                                <X className="w-2.5 h-2.5" />
                               </button>
                             ) : (
                               <button
@@ -3417,10 +3400,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleToggleDateHoliday(cell.iso);
                                 }}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                                 title={`Mark ${cell.iso} as Holiday`}
                               >
-                                <CalendarOff className="w-3 h-3" />
+                                <CalendarOff className="w-2.5 h-2.5" />
                               </button>
                             )}
                             {!cellHoliday && cell.appointments.length > 0 && (
@@ -3435,10 +3418,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleOpenBooking(undefined, undefined, cell.iso);
                                 }}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                                 title={`Book appointment on ${cell.iso}`}
                               >
-                                <Plus className="w-3 h-3" />
+                                <Plus className="w-2.5 h-2.5" />
                               </button>
                             )}
                           </div>
@@ -3446,15 +3429,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
                         {/* Middle: Appointment Preview or Closed Indicator */}
                         {!cellHoliday ? (
-                          <div className="space-y-1 flex-1 overflow-hidden my-1">
-                            {cell.appointments.slice(0, 3).map(a => (
+                          <div className="space-y-0.5 flex-1 min-h-0 overflow-hidden mt-0.5">
+                            {cell.appointments.slice(0, 2).map(a => (
                               <div
                                 key={a._id}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openDetailsPanel(a);
                                 }}
-                                className={`px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 ${
+                                className={`px-1.5 py-0.5 rounded text-[10px] leading-tight hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 ${
                                   a.status === 'confirmed'
                                     ? 'border-l-teal-600 bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
                                     : a.status === 'in_chair'
@@ -3469,17 +3452,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 <span className="font-mono text-[9px] text-slate-400 shrink-0">{formatTimeDisplay(a.scheduledTime)}</span>
                               </div>
                             ))}
-                            {cell.appointments.length > 3 && (
-                              <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 pl-1 block">
-                                +{cell.appointments.length - 3} more
+                            {cell.appointments.length > 2 && (
+                              <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 pl-1 block leading-tight">
+                                +{cell.appointments.length - 2} more
                               </span>
                             )}
                           </div>
                         ) : !cellHoliday.isWeeklyOff ? (
-                          <div className="flex-1 flex flex-col justify-center my-1 select-none">
-                            <div className="p-2 rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 shadow-2xs text-left">
+                          <div className="flex-1 min-h-0 flex flex-col justify-center my-0.5 select-none">
+                            <div className="p-1.5 rounded-lg bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 shadow-2xs text-left">
                               <span
-                                className="block text-[11px] font-semibold leading-tight break-words line-clamp-2"
+                                className="block text-[10.5px] font-semibold leading-tight break-words line-clamp-2"
                                 title={cellHoliday.name}
                               >
                                 {cellHoliday.name}
@@ -3492,9 +3475,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         ) : (
                           <div className="flex-1 select-none" />
                         )}
-
-                        {/* Cell Footer Accent */}
-                        <div className="h-0.5 w-full bg-transparent group-hover:bg-slate-300 dark:group-hover:bg-slate-700 transition" />
                       </div>
                     );
                   })}
