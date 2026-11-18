@@ -974,6 +974,32 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return days;
   }, [currentCalendarDate, selectedDayIso, todayIso, filteredAppointments, holidays, weeklyOffDays, holidayExceptions]);
 
+  const monthSummary = useMemo(() => {
+    let booked = 0;
+    let holidaysCount = 0;
+    for (const cell of monthGridDays) {
+      if (!cell.isCurrentMonth) continue;
+      if (cell.iso >= todayIso && isDateHoliday(cell.iso)) {
+        holidaysCount += 1;
+      } else {
+        booked += cell.appointments.filter(a => a.status !== 'cancelled').length;
+      }
+    }
+    return { booked, holidaysCount };
+  }, [monthGridDays, todayIso, holidays, weeklyOffDays, holidayExceptions]);
+
+  const weekSummary = useMemo(() => {
+    let booked = 0;
+    for (const dayDate of weekDays) {
+      const iso = toLocalIsoDate(dayDate);
+      if (isDateHoliday(iso)) continue;
+      booked += filteredAppointments.filter(
+        a => a.status !== 'cancelled' && toLocalIsoDate(a.scheduledTime) === iso
+      ).length;
+    }
+    return { booked };
+  }, [weekDays, filteredAppointments, holidays, weeklyOffDays, holidayExceptions]);
+
   // Selected Day's appointments for Mobile Agenda & Week List (zero appointments on holidays)
   const dayAppointments = useMemo(() => {
     if (selectedDayHoliday) return [];
@@ -2097,7 +2123,26 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               Salon Schedule
             </h1>
             <div className="flex items-center gap-1.5 text-[11px]">
-              {selectedDayHoliday ? (
+              {viewMode === 'table' ? (
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  {filteredAppointments.length} Appointments
+                </span>
+              ) : calendarScale === 'month' ? (
+                <>
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    {monthSummary.booked} Booked in {currentCalendarDate.toLocaleDateString('en-US', { month: 'short' })}
+                  </span>
+                  {monthSummary.holidaysCount > 0 && (
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">
+                      · {monthSummary.holidaysCount} Off
+                    </span>
+                  )}
+                </>
+              ) : calendarScale === 'week' ? (
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  {weekSummary.booked} Booked this week
+                </span>
+              ) : selectedDayHoliday ? (
                 <span className="text-slate-600 dark:text-slate-400 font-semibold">
                   Holiday — {selectedDayHoliday.name}
                 </span>
@@ -2553,6 +2598,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
       {viewMode === 'calendar' && (
         <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden w-full min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={calendarScale}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="lg:flex-1 lg:min-h-0 flex flex-col w-full min-w-0"
+            >
           {/* SCALE 1: DAY VIEW */}
           {calendarScale === 'day' && (
             <>
@@ -3161,14 +3215,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           </div>
                         )}
 
-                        <div className="space-y-1.5 flex-1 overflow-y-auto max-h-[380px] scrollbar-none">
+                        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto scrollbar-none">
                           {dayAppts.length === 0 ? (
                             showHatch ? (
-                              <div className="my-auto py-10 flex flex-col items-center justify-center text-center p-2 select-none">
+                              <div className="my-auto py-8 flex flex-col items-center justify-center text-center gap-1.5 p-2 select-none">
+                                {dayHoliday?.isWeeklyOff && (
+                                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                    Weekly Off
+                                  </span>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleToggleDateHoliday(dayIso)}
-                                  className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
+                                  className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                                 >
                                   Open Day
                                 </button>
@@ -3346,41 +3405,60 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         key={idx}
                         onClick={() => {
                           updateCalendarDate(cell.date);
-                          setCalendarScale('day');
+                          if (showHatch && cellHoliday) {
+                            openHolidayPanel(cell.iso);
+                          } else {
+                            setCalendarScale('day');
+                          }
                         }}
                         style={showHatch ? getHolidayHatchStyle(isDarkMode) : undefined}
-                        className={`p-1.5 flex flex-col justify-between min-h-0 overflow-hidden transition cursor-pointer group relative ${
-                          showHatch ? 'border border-slate-200/90 dark:border-slate-800' : ''
+                        className={`p-1.5 flex flex-col justify-between min-h-0 overflow-hidden transition-colors duration-150 cursor-pointer group relative ${
+                          showHatch ? 'border border-slate-200/80 dark:border-slate-800' : ''
                         } ${
-                          cell.isSelected ? 'ring-1 ring-inset ring-teal-500/70' : ''
+                          cell.isSelected && !cell.isToday
+                            ? 'ring-1 ring-inset ring-teal-700/35 dark:ring-teal-400/35 bg-teal-500/[0.03]'
+                            : ''
                         } ${
                           !cell.isCurrentMonth
-                            ? 'bg-slate-50/40 dark:bg-[#0a0f1d]/40 text-slate-300 dark:text-slate-600'
-                            : isPast
-                            ? 'bg-slate-50/50 dark:bg-[#0a0f1d]/50 text-slate-400 dark:text-slate-500'
+                            ? 'bg-slate-50/75 dark:bg-[#090d16]/75 text-slate-300 dark:text-slate-600'
+                            : isPast && !showHatch
+                            ? 'bg-slate-50/35 dark:bg-[#0c1222]/55 text-slate-400 dark:text-slate-500 hover:bg-slate-50/80'
+                            : cell.isToday && !showHatch
+                            ? 'bg-teal-50/30 dark:bg-teal-950/20 hover:bg-teal-50/50 dark:hover:bg-teal-950/30'
                             : showHatch
-                            ? ''
-                            : 'bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                            ? 'hover:brightness-[0.98]'
+                            : 'bg-white dark:bg-[#0f172a] hover:bg-slate-50/80 dark:hover:bg-slate-900/60'
                         }`}
-                        title="Click to view day grid"
+                        title={
+                          showHatch && cellHoliday
+                            ? `${cellHoliday.name} — Click to manage holiday`
+                            : 'Click to open day schedule'
+                        }
                       >
-                        {/* Day Cell Header: Number + Badges */}
+                        {/* Day Cell Header: Number + Today label + Hover Actions */}
                         <div className="flex items-center justify-between pb-0.5 gap-1 shrink-0">
-                          <div className="flex items-center gap-1 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
                             <span
                               className={`font-mono text-[11px] font-bold shrink-0 ${
                                 cell.isToday
                                   ? 'w-5 h-5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center font-black shadow-2xs'
                                   : cell.isCurrentMonth && !isPast
                                   ? 'text-slate-900 dark:text-white'
-                                  : 'text-slate-400 dark:text-slate-500'
+                                  : cell.isCurrentMonth
+                                  ? 'text-slate-500 dark:text-slate-400'
+                                  : 'text-slate-300 dark:text-slate-600'
                               }`}
                             >
                               {cell.dayNumber}
                             </span>
+                            {cell.isToday && (
+                              <span className="text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 truncate">
+                                Today
+                              </span>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-0.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             {cellHoliday ? (
                               <button
                                 type="button"
@@ -3388,10 +3466,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleToggleDateHoliday(cell.iso);
                                 }}
-                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                                title={`Unmark holiday for ${cell.iso}`}
+                                className="w-5 h-5 rounded-md bg-white/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer shadow-2xs"
+                                title={`Open ${cell.iso} (remove holiday)`}
                               >
-                                <X className="w-2.5 h-2.5" />
+                                <X className="w-3 h-3" />
                               </button>
                             ) : (
                               <button
@@ -3400,10 +3478,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleToggleDateHoliday(cell.iso);
                                 }}
-                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                                className="w-5 h-5 rounded-md bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                                 title={`Mark ${cell.iso} as Holiday`}
                               >
-                                <CalendarOff className="w-2.5 h-2.5" />
+                                <CalendarOff className="w-3 h-3" />
                               </button>
                             )}
                             {!cellHoliday && cell.appointments.length > 0 && (
@@ -3418,10 +3496,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   e.stopPropagation();
                                   handleOpenBooking(undefined, undefined, cell.iso);
                                 }}
-                                className="w-4 h-4 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                                className="w-5 h-5 rounded-md bg-teal-50/90 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
                                 title={`Book appointment on ${cell.iso}`}
                               >
-                                <Plus className="w-2.5 h-2.5" />
+                                <Plus className="w-3 h-3" />
                               </button>
                             )}
                           </div>
@@ -3453,7 +3531,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               </div>
                             ))}
                             {cell.appointments.length > 2 && (
-                              <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 pl-1 block leading-tight">
+                              <span className="text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline pl-1 block leading-tight">
                                 +{cell.appointments.length - 2} more
                               </span>
                             )}
@@ -3473,7 +3551,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             </div>
                           </div>
                         ) : (
-                          <div className="flex-1 select-none" />
+                          <div className="flex-1 min-h-0 flex items-end select-none">
+                            {showHatch && (
+                              <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
+                                Weekly Off
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
@@ -3589,6 +3673,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
             </>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       )}
 

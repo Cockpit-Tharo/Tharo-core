@@ -763,27 +763,38 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex items-center gap-1.5 px-1">
-                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block" />
-                {currentSubTab === 'schedule' && scheduleScale === 'month' && (
-                  <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline">
-                    {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', {
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </span>
+              <div className="relative flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70 transition cursor-pointer">
+                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block pointer-events-none" />
+                {currentSubTab === 'schedule' && scheduleScale === 'month' ? (
+                  <>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                      {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', {
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                    <input
+                      type="date"
+                      value={selectedDate}
+                      onChange={e => setSelectedDate(e.target.value)}
+                      onClick={e => {
+                        try {
+                          (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                        } catch {}
+                      }}
+                      aria-label="Selected month date"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                  </>
+                ) : (
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={e => setSelectedDate(e.target.value)}
+                    aria-label="Selected date"
+                    className="bg-transparent focus:outline-none text-xs tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer w-24 sm:w-auto"
+                  />
                 )}
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={e => setSelectedDate(e.target.value)}
-                  aria-label="Selected date"
-                  className={`bg-transparent focus:outline-none text-xs tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer ${
-                    currentSubTab === 'schedule' && scheduleScale === 'month'
-                      ? 'w-5 overflow-hidden opacity-75 hover:opacity-100'
-                      : 'w-24 sm:w-auto'
-                  }`}
-                />
               </div>
 
               <button
