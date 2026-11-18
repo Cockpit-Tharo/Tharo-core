@@ -608,7 +608,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         </div>
 
         <div className="my-auto py-1 min-w-0">
-          <div className="text-[22px] font-bold tracking-normal tabular-nums text-slate-900 dark:text-white leading-tight truncate">
+          <div className="text-[22px] font-semibold tracking-normal tabular-nums text-slate-900 dark:text-white leading-tight truncate">
             {primaryValue}
           </div>
           <div className="text-[11.5px] font-medium text-[#008069] dark:text-emerald-400 mt-1 truncate">
@@ -696,7 +696,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : d.breakdown ? (
           <div className="flex items-center justify-between gap-4 my-auto pt-1">
             <div className="min-w-0">
-              <div className="text-[22px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
+              <div className="text-[22px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight">
                 {primaryValue}
               </div>
               <div className="text-[11px] font-medium text-[#008069] dark:text-emerald-400 mt-0.5">
@@ -711,7 +711,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 { label: 'Canc', val: d.breakdown.cancelled, cls: 'text-rose-600 dark:text-rose-400' }
               ].map((cell) => (
                 <div key={cell.label} className={`px-2.5 py-1.5 rounded-xl text-center ${subTileClass}`}>
-                  <div className={`text-[13px] font-bold tabular-nums ${cell.cls}`}>{cell.val}</div>
+                  <div className={`text-[13px] font-semibold tabular-nums ${cell.cls}`}>{cell.val}</div>
                   <div className="text-[10px] text-slate-500 dark:text-zinc-400">{cell.label}</div>
                 </div>
               ))}
@@ -720,7 +720,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : Array.isArray(d.tenders) ? (
           <div className="space-y-1.5 my-auto pt-1">
             <div className="flex items-baseline justify-between">
-              <span className="text-[18px] font-bold tabular-nums text-slate-900 dark:text-white">
+              <span className="text-[18px] font-semibold tabular-nums text-slate-900 dark:text-white">
                 {primaryValue}
               </span>
               <span className="text-[11px] text-slate-500 dark:text-zinc-400">
@@ -787,7 +787,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : Array.isArray(d.points) ? (
           <div className="flex items-end justify-between gap-4 my-auto pt-2 h-24">
             <div className="min-w-0 pb-1">
-              <div className="text-[20px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
+              <div className="text-[20px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight">
                 {primaryValue}
               </div>
               <div className="text-[11px] text-[#008069] dark:text-emerald-400 font-medium mt-0.5 truncate">
@@ -864,20 +864,20 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : definition.id === 'salon_google_reputation' ? (
           <div className="grid grid-cols-3 gap-2 my-auto pt-1">
             <div className={`p-2 rounded-xl ${subTileClass}`}>
-              <div className="flex items-center gap-1 text-[16px] font-bold tabular-nums text-slate-900 dark:text-white">
+              <div className="flex items-center gap-1 text-[16px] font-semibold tabular-nums text-slate-900 dark:text-white">
                 <Star className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0" />
                 <span>{d.rating || '4.9'}</span>
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">{d.reviewCount} reviews</div>
             </div>
             <div className={`p-2 rounded-xl ${subTileClass}`}>
-              <div className="text-[15px] font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+              <div className="text-[15px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {d.directFiveStar || '142'}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Direct Google</div>
             </div>
             <div className={`p-2 rounded-xl ${subTileClass}`}>
-              <div className="text-[15px] font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              <div className="text-[15px] font-semibold tabular-nums text-amber-600 dark:text-amber-400">
                 {d.interceptedCount || '8'}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Private Recovery</div>
@@ -910,7 +910,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : (
           <div className="grid grid-cols-2 gap-3 my-auto pt-1">
             <div className={`p-2.5 rounded-xl ${subTileClass}`}>
-              <div className="text-[20px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
+              <div className="text-[20px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight">
                 {primaryValue}
               </div>
               <div className="text-[11px] font-medium text-[#008069] dark:text-emerald-400 mt-0.5 truncate">
@@ -961,7 +961,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           <div className="h-full flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <div className="text-[18px] font-bold tabular-nums text-slate-900 dark:text-white leading-none">
+                <div className="text-[18px] font-semibold tabular-nums text-slate-900 dark:text-white leading-none">
                   {primaryValue}
                 </div>
                 {d.peakLabel && (
@@ -1100,7 +1100,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                   })()}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                  <span className="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white">
+                  <span className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white">
                     ₹{Math.round((d.totalRev || 0) / 1000)}k
                   </span>
                   <span className="text-[10px] text-slate-500 dark:text-zinc-400">
@@ -1124,7 +1124,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                       <span className="font-medium text-slate-800 dark:text-zinc-100 truncate">{sl.name}</span>
                     </span>
                     <span className="font-semibold tabular-nums text-slate-900 dark:text-white ml-2 shrink-0">
-                      {sl.pctRevenue}% <span className="text-slate-400 font-normal">({sl.cases})</span>
+                      {sl.pctRevenue}% <span className="text-slate-500 dark:text-zinc-400 font-normal">({sl.cases})</span>
                     </span>
                   </div>
                 ))}
@@ -1247,7 +1247,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900 dark:text-white truncate">{appt.patientName}</span>
-                    <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{appt.time}</span>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">{appt.time}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                     {appt.doctorName} · {appt.reasonForVisit}
@@ -1307,7 +1307,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900 dark:text-white truncate">{pat.name}</span>
-                    <span className="text-[11px] text-slate-400 shrink-0">{pat.primaryDoctor}</span>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">{pat.primaryDoctor}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                     {pat.activePlan}
@@ -1411,7 +1411,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                     </div>
                     <div className="text-right shrink-0 tabular-nums">
                       <div className="font-semibold text-slate-900 dark:text-white">₹{q.price}</div>
-                      <div className="text-[10.5px] text-slate-400">{q.time}</div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">{q.time}</div>
                     </div>
                     {!isPreview && (
                       <div className="shrink-0">
@@ -1485,7 +1485,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             <div className={`grid gap-2.5 ${size === 'xl' ? 'grid-cols-4' : 'grid-cols-2'}`}>
               <div className={`p-3 rounded-xl ${subTileClass}`}>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Average Rating</div>
-                <div className="flex items-center gap-1.5 text-[20px] font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                <div className="flex items-center gap-1.5 text-[20px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5">
                   <Star className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0" />
                   <span>{d.rating || '4.9'} / 5.0</span>
                 </div>
@@ -1493,21 +1493,21 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               </div>
               <div className={`p-3 rounded-xl ${subTileClass}`}>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Direct Google 5-Star</div>
-                <div className="text-[20px] font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+                <div className="text-[20px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {d.directFiveStar || '142'}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Attributed via chat</div>
               </div>
               <div className={`p-3 rounded-xl ${subTileClass}`}>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Private Interceptions</div>
-                <div className="text-[20px] font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
+                <div className="text-[20px] font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
                   {d.interceptedCount || '8'}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Recovered privately</div>
               </div>
               <div className={`p-3 rounded-xl ${subTileClass}`}>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">WhatsApp Invites</div>
-                <div className="text-[20px] font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                <div className="text-[20px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {d.invitesSent || '248'}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">{d.conversionLabel || '68% conversion'}</div>
@@ -1549,7 +1549,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                         <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-400">{st.remaining}</span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-1">{st.stylist}</div>
-                      <div className="text-[10.5px] text-slate-400 truncate">{st.service}</div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">{st.service}</div>
                     </div>
                   ))}
                 </div>
@@ -1559,7 +1559,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               return (
                 <div className="space-y-3 my-auto">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-[22px] font-bold tabular-nums text-slate-900 dark:text-white">{primaryValue}</span>
+                    <span className="text-[22px] font-semibold tabular-nums text-slate-900 dark:text-white">{primaryValue}</span>
                     <span className="text-[11.5px] text-slate-500 dark:text-zinc-400">{d.serviceSplit} · {d.retailSplit}</span>
                   </div>
                   <div className="space-y-2.5">
@@ -1612,7 +1612,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 <div className={`p-4 rounded-2xl grid grid-cols-2 gap-4 ${subTileClass}`}>
                   <div>
                     <div className="text-[11.5px] text-slate-500 dark:text-zinc-400">{definition.sublabel}</div>
-                    <div className="text-[26px] font-bold tabular-nums text-slate-900 dark:text-white mt-1 leading-none">
+                    <div className="text-[26px] font-semibold tabular-nums text-slate-900 dark:text-white mt-1 leading-none">
                       {primaryValue}
                     </div>
                   </div>

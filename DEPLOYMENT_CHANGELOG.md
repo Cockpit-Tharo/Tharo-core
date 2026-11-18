@@ -2794,6 +2794,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 109. Cross-OS Windows / macOS Visual Density, Typography Smoothing, Surface Softness & Scrollbar Normalization
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 18 November 2026
+* **What was changed**:
+  * **Viewport Density & OS Display Scaling (`web/src/app/globals.css`)**:
+    * Set `html { font-size: 16px; }` by default and added `@media screen and (-webkit-min-device-pixel-ratio: 1.2) and (-webkit-max-device-pixel-ratio: 1.75) { html { font-size: 14px; } }` so Windows 125%–150% displays fit all 16 left-sidebar operations and top dashboard rows cleanly above the fold while leaving `next/font/google` in `web/src/app/layout.tsx` untouched.
+  * **Cross-OS Typography & Contrast (`web/src/app/globals.css`, `FloatingNavRail.tsx`, `WidgetCardContent.tsx`, `DentalDashboardView.tsx`)**:
+    * Enabled `-webkit-font-smoothing: antialiased;`, `-moz-osx-font-smoothing: grayscale;`, `text-rendering: optimizeLegibility;`, and `font-feature-settings: "cv02", "cv03", "cv04", "cv11";` on `body`.
+    * Upgraded muted secondary subtitles/sub-labels (`FloatingNavRail.tsx` section titles/sublabels/badges and `WidgetCardContent.tsx` secondary timestamps/counts) to at least `text-slate-500`, used proportional `rem` sizing on sidebar labels, and standardized `font-semibold` (`600`) across widget/dashboard KPI figures and headers.
+  * **Soft Translucent Borders, Shadows & Active Navigation Pills (`FloatingNavRail.tsx`, `WidgetGlass.module.css`, `WidgetWrapper.tsx`, `DashboardWidgetGrid.tsx`, `DentalDashboardView.tsx`, `globals.css`)**:
+    * Styled active sidebar items with `bg-emerald-500/10 border border-emerald-600/20 text-emerald-900` (and dark-mode equivalent) without a harsh solid left border.
+    * Softened `.glass-card`, `.widgetCardLight`, `.subTileLight`, `WidgetWrapper`, `DashboardWidgetGrid` empty state, and `DentalDashboardView` cockpit header card to `border-slate-900/[0.06] shadow-[0_1px_3px_rgba(15,23,42,0.03)]`.
+  * **Sleek Custom Scrollbars (`web/src/app/globals.css`)**:
+    * Applied `scrollbar-width: thin;` and `scrollbar-color: rgba(100, 116, 139, 0.25) transparent;` alongside `6px` `::-webkit-scrollbar` with a `transparent` track and `rgba(100, 116, 139, 0.25)` pill thumb (preserving `.scrollbar-none`).
+  * **Verification**:
+    * Confirmed `web/src/app/layout.tsx` (`next/font/google`) remained untouched; `npx tsc --noEmit --project tsconfig.json` exited `0`; `npx eslint` on modified TSX components reported `0` issues on all modified lines (`WidgetWrapper.tsx`, `WidgetCardContent.tsx`, and `DashboardWidgetGrid.tsx` exited clean with `0` warnings/errors, while `FloatingNavRail.tsx` and `DentalDashboardView.tsx` only had pre-existing untouched warnings/errors); `npx next build --webpack` exited `0` (all 7 routes compiled and generated cleanly).
+* **Why it was added**:
+  * Windows displays running 125%–150% DPI scaling, DirectWrite font rendering, and sRGB color profiles rendered the interface oversized, washed out secondary labels, exaggerated card shadows/borders, and displayed wide native scrollbars compared to macOS Retina displays.
+* **Decision Rationale**:
+  * Targeting the non-Retina 1.2–1.75 DPR range at the root `rem` scale normalizes spacing and sidebar height across Windows scaling settings without modifying `layout.tsx`, while Apple HIG (`typography.md`, `color.md`) and `.agents/rules/ui-design-rules.md` guidelines keep typography weight (`600`), secondary contrast (`text-slate-500`), and subtle translucent borders consistent.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -99,7 +99,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       onDoubleClick={() => setIsMenuOpen(true)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`${styles.widgetHost} relative rounded-[22px] p-4 select-none flex flex-col justify-between ${sizeClasses} ${cardSurfaceClass}`}
+      className={`${styles.widgetHost} relative rounded-[22px] p-4 select-none flex flex-col justify-between border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${sizeClasses} ${cardSurfaceClass}`}
     >
       {/* Stationary Corner Options Trigger */}
       <button

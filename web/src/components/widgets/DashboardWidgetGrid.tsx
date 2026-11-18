@@ -67,7 +67,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     <div className="w-full select-none">
       {widgets.length === 0 ? (
         <div
-          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center ${
+          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${
             effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
           }`}
         >

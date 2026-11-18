@@ -752,11 +752,11 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
   return (
     <div className="space-y-6 pb-10">
       {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
-      <div className="glass-card rounded-2xl p-4 sm:p-5">
+      <div className="glass-card rounded-2xl p-4 sm:p-5 border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Welcome, {tenant?.name || currentBranchName}
               </h2>
               <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
@@ -777,7 +777,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                   onClick={() => setTimeScope(scope)}
                   className={`px-3 py-1.5 rounded-lg capitalize transition cursor-pointer ${
                     timeScope === scope
-                      ? 'glass-pill-active font-bold'
+                      ? 'glass-pill-active font-semibold'
                       : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
                   }`}
                 >
@@ -790,7 +790,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
               type="button"
               onClick={onRefresh}
               title="Refresh Live Metrics"
-              className="p-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:bg-slate-100 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+              className="p-2 rounded-xl border border-slate-900/[0.06] dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:bg-slate-100 text-slate-600 dark:text-slate-300 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
