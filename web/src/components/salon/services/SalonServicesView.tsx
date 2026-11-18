@@ -1133,8 +1133,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           </div>
 
           <form onSubmit={handleSaveService} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
-            {/* Full-Height Flex Body using only existing fields */}
-            <div className="p-4 flex flex-col gap-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
+            {/* Single-Column Full-Height Stack matching Service Name field */}
+            <div className="p-4 flex flex-col justify-between gap-3 overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Service Name *
@@ -1149,80 +1149,77 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
-                    Category *
-                  </label>
-                  <select
-                    value={formData.category}
-                    onChange={e => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
-                  >
-                    {DEFAULT_CATEGORIES.filter(c => c !== 'All').map(cat => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
-                    Duration (Minutes) *
-                  </label>
-                  <input
-                    type="number"
-                    min={5}
-                    step={5}
-                    required
-                    value={formData.durationMinutes}
-                    onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
-                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                  />
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Category *
+                </label>
+                <select
+                  value={formData.category}
+                  onChange={e => setFormData({ ...formData, category: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
+                >
+                  {DEFAULT_CATEGORIES.filter(c => c !== 'All').map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
-                    Price (₹ INR) *
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={50}
-                    required
-                    value={formData.price}
-                    onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
-                    Stylist Commission (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={formData.commissionRate}
-                    onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                  />
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Duration (Minutes) *
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  step={5}
+                  required
+                  value={formData.durationMinutes}
+                  onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                />
               </div>
 
-              <div className="flex-1 min-h-[120px] flex flex-col">
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 shrink-0">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Price (₹ INR) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  required
+                  value={formData.price}
+                  onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Stylist Commission (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={formData.commissionRate}
+                  onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Description / Treatment Notes
                 </label>
-                <textarea
+                <input
+                  type="text"
                   placeholder="Includes consultation, deep wash, organic serum application..."
                   value={formData.description}
                   onChange={e => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full flex-1 min-h-[120px] p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white resize-none focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white"
                 />
               </div>
             </div>
