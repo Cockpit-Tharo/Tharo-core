@@ -3342,39 +3342,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Borderless View Icons: Table View & Grid View with Hover Full-Name Labels */}
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                aria-label="Table View"
-                title="Table View"
-                className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group hover:bg-slate-900/6 dark:hover:bg-white/10 ${
-                  viewMode === 'table'
-                    ? 'text-teal-700 dark:text-teal-300 font-semibold'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                <TableIcon className="w-4 h-4 shrink-0" />
-                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[84px] group-hover:opacity-100 group-hover:ml-1.5">
-                  Table View
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                aria-label="Grid View"
-                title="Grid View"
-                className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group hover:bg-slate-900/6 dark:hover:bg-white/10 ${
-                  viewMode === 'grid'
-                    ? 'text-teal-700 dark:text-teal-300 font-semibold'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                <LayoutGrid className="w-4 h-4 shrink-0" />
-                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[80px] group-hover:opacity-100 group-hover:ml-1.5">
-                  Grid View
-                </span>
-              </button>
+              {/* Table / Grid Switcher */}
+              <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/80 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    viewMode === 'table'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Table View"
+                >
+                  <TableIcon className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    viewMode === 'grid'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Grid View"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 

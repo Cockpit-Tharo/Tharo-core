@@ -2780,7 +2780,7 @@ All team members contributing to Tharo Core must append their entries adhering t
     * Removed the font switcher UI and unused font state/imports (`Type`, `Upload`, `ChevronDown`) from `web/src/components/salon/inventory/SalonInventoryView.tsx` while keeping standard Plus Jakarta Sans typography (`font-salon-jakarta`).
   * **Inventory Slim Table Header Refinements (`web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
     * Removed the inline `+ Add Product` button next to the compact Search input when the Left Operation Rail is collapsed (`!isEffectiveLeftRailOpen`), keeping `+ Add Product` inside the Left Filter & Operations panel and mobile bar.
-    * Converted the right-side toolbar actions (`Alerts`, `Refresh`, `Tools`, `Table View`, `Grid View`) to borderless icon controls without outer button box containers that smoothly reveal their full names on hover (modeled on `web/src/components/layout/Header.tsx` without modifying `Header.tsx`).
+    * Converted the right-side toolbar actions (`Alerts`, `Refresh`, `Tools`) to borderless icon controls without outer button box containers that smoothly reveal their full names on hover (modeled on `web/src/components/layout/Header.tsx` without modifying `Header.tsx`), while keeping the original compact `[ [▦] ⊞ ]` Table/Grid segmented toggle intact.
   * **Staff & Shifts Action Repositioning (`web/src/components/salon/staff/SalonStaffView.tsx`)**:
     * Placed the 4-card KPI strip (`Total Team`, `On Duty Today`, `Commission Pool`, `Team Utilization`) at the top and moved `Refresh` and `+ Add Stylist` below the 4-card KPI strip into the right side of the Segmented View Tabs bar.
   * **Standardized Primary Add Button Color Across Specified Salon Operations**:
