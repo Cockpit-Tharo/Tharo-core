@@ -237,14 +237,14 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
             animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
             exit={{ width: 0, opacity: 0, marginLeft: 0 }}
             transition={INSPECTOR_SPRING}
-            className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-30"
+            className="hidden lg:flex lg:flex-col h-full min-h-0 shrink-0 overflow-hidden z-30"
           >
             <motion.div
               initial={{ x: 28, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 28, opacity: 0 }}
               transition={INSPECTOR_SPRING}
-              className="w-[356px] xl:w-[404px] max-h-[calc(100dvh-14.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+              className="w-[376px] xl:w-[424px] h-full min-h-0 flex flex-col rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
@@ -253,7 +253,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.14 }}
-                  className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-14.25rem)] overflow-hidden"
+                  className="flex flex-col flex-1 min-h-0 h-full overflow-hidden"
                 >
                   {children}
                 </motion.div>
@@ -1981,7 +1981,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className={`space-y-3.5 sm:space-y-4 pb-24 md:pb-4 animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
+      className={`space-y-3.5 sm:space-y-4 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
       style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
     >
       {/* Toast Notification */}
@@ -2012,11 +2012,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       )}
 
       {/* Split Layout Shell (Left Workspace + Right Desktop Inspector) */}
-      <div className="flex items-start min-w-0">
-      <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4">
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 min-w-0">
+      <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3.5">
 
-      {/* ── KPI SUMMARY CARDS (Operational Row First on Mobile) ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5">
+      {/* ── KPI SUMMARY CARDS (Pinned above list on desktop) ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5 shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -2452,7 +2452,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       </div>
 
       {/* ── DESKTOP 2-COLUMN WORKSPACE: Collapsible Left Rail + Main Catalog Column ── */}
-      <div className="flex items-start lg:gap-3.5 min-w-0">
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:gap-3.5 min-w-0">
         {/* Column A: Collapsible Left Operation & Filter Panel (lg+) */}
         <AnimatePresence initial={false}>
           {isEffectiveLeftRailOpen && (
@@ -2463,9 +2463,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               animate={{ width: 252, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={INSPECTOR_SPRING}
-              className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-20"
+              className="hidden lg:flex lg:flex-col h-full min-h-0 shrink-0 overflow-hidden z-20"
             >
-              <div className="w-[252px] max-h-[calc(100dvh-14.5rem)] flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="w-[252px] flex-1 min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
                 {/* Top Pinned Rail Header, CTA & Search */}
                 <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
                   <div className="flex items-center justify-between gap-2">
@@ -2815,9 +2815,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </AnimatePresence>
 
         {/* Column B: Main Catalog Column */}
-        <div className="flex-1 min-w-0 space-y-3">
-          {/* Slim 1-Line Desktop Table Header Bar */}
-          <div className="hidden lg:flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3">
+          {/* Slim 1-Line Desktop Table Header Bar (Pinned above scrolling catalog) */}
+          <div className="hidden lg:flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs shrink-0">
             <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
               <button
                 type="button"
@@ -3661,16 +3661,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             })}
           </div>
 
-          {/* ── DESKTOP TABLE VIEW (md+): Calm layout with Red (0), Orange (Low), Olive Green (Healthy) ── */}
+          {/* ── DESKTOP TABLE VIEW (md+): Internal scroll container so KPI cards & filters stay pinned ── */}
           {viewMode === 'table' ? (
-            <div className="hidden md:block rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-visible">
-              <div className="overflow-x-auto">
+            <div className="hidden md:flex md:flex-col lg:flex-1 lg:min-h-0 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
                 <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      <th className="w-12 sm:w-14 p-0 text-center select-none">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                    <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      <th className={`${isAnyModalActive ? 'w-10' : 'w-12 sm:w-14'} p-0 text-center select-none`}>
                         <label
-                          className="flex items-center justify-center w-full h-full min-h-[44px] py-2.5 px-3 cursor-pointer group/thchk"
+                          className={`flex items-center justify-center w-full h-full min-h-[44px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-3'} cursor-pointer group/thchk`}
                           title={
                             filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length
                               ? 'Deselect all products'
@@ -3693,13 +3693,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </div>
                         </label>
                       </th>
-                      <th className="py-3 px-4">Product & Brand</th>
-                      <th className="py-3 px-3">SKU / Unit</th>
-                      <th className="py-3 px-3">Channel</th>
-                      <th className="py-3 px-3">Stock Level</th>
-                      <th className="py-3 px-3">Price / Cost</th>
-                      <th className="py-3 px-3 text-center">Adjust</th>
-                      <th className="py-3 px-4 text-right w-16" />
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2.5' : 'px-4'}`}>Product & Brand</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'}`}>SKU / Unit</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'}`}>Channel</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'}`}>Stock Level</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'}`}>Price / Cost</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'} text-center`}>Adjust</th>
+                      <th className={`py-3 ${isAnyModalActive ? 'px-2 w-10' : 'px-4 w-14'} text-right`} />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
@@ -3721,11 +3721,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           }`}
                         >
                           <td
-                            className="w-12 sm:w-14 p-0 text-center select-none"
+                            className={`${isAnyModalActive ? 'w-10' : 'w-12 sm:w-14'} p-0 text-center select-none`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <label
-                              className="flex items-center justify-center w-full h-full min-h-[52px] py-3 px-3 cursor-pointer group/chk"
+                              className={`flex items-center justify-center w-full h-full min-h-[52px] py-3 ${isAnyModalActive ? 'px-1.5' : 'px-3'} cursor-pointer group/chk`}
                               title={selectedProductIds.includes(p._id) ? `Deselect "${p.name}"` : `Select "${p.name}"`}
                             >
                               <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors group-hover/chk:bg-slate-200/70 dark:group-hover/chk:bg-slate-700/60">
@@ -3742,16 +3742,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </div>
                             </label>
                           </td>
-                          <td className="py-3 px-4 max-w-[270px]">
+                          <td className={`py-3 ${isAnyModalActive ? 'px-2.5 max-w-[170px] xl:max-w-[215px]' : 'px-4 max-w-[260px]'}`}>
                             <div className="font-bold text-slate-900 dark:text-white truncate">{p.name}</div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                               {p.brand || 'Tharo Professional'}
                               {p.subCategory ? ` • ${p.subCategory}` : ''}
-                              {p.supplierName ? ` • ${p.supplierName}` : ''}
+                              {!isAnyModalActive && p.supplierName ? ` • ${p.supplierName}` : ''}
                             </div>
                           </td>
 
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'} whitespace-nowrap`}>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                                 {p.sku}
@@ -3792,7 +3792,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             )}
                           </td>
 
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'} whitespace-nowrap`}>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                               {p.category === 'Retail' ? (
                                 <>
@@ -3808,7 +3808,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             </span>
                           </td>
 
-                          <td className="py-3 px-3 min-w-[155px]">
+                          <td className={`py-3 ${isAnyModalActive ? 'px-2 min-w-[112px] xl:min-w-[136px]' : 'px-3 min-w-[155px]'}`}>
                             <div className="flex items-center justify-between text-xs mb-1 gap-2">
                               <span className={`font-extrabold ${stockState.textCls}`}>
                                 {p.stockLevel} units
@@ -3823,7 +3823,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             </div>
                           </td>
 
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-3'} whitespace-nowrap`}>
                             {p.category === 'Retail' ? (
                               <div>
                                 <span className="font-bold text-slate-900 dark:text-white font-mono">
@@ -3849,10 +3849,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </td>
 
                           <td
-                            className="py-3 px-3 text-center whitespace-nowrap"
+                            className={`py-3 ${isAnyModalActive ? 'px-1.5' : 'px-3'} text-center whitespace-nowrap`}
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-0.5 sm:gap-1">
                               <button
                                 type="button"
                                 onClick={(e) => handleInlineStockAdjust(p, -1, e)}
@@ -3878,7 +3878,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                           {/* Single Action Menu Trigger per Row */}
                           <td
-                            className="py-3 px-4 text-right whitespace-nowrap relative"
+                            className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-4'} text-right whitespace-nowrap relative`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="inline-flex items-center justify-end" data-row-menu="true">
@@ -4053,14 +4053,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </div>
             </div>
           ) : (
-            /* ── DESKTOP GRID CARDS VIEW (md+) ── */
-            <div className={`hidden md:grid gap-3.5 ${
-              isAnyModalActive && isEffectiveLeftRailOpen
-                ? 'md:grid-cols-2'
-                : isAnyModalActive || isEffectiveLeftRailOpen
-                ? 'md:grid-cols-2 xl:grid-cols-3'
-                : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-            }`}>
+            /* ── DESKTOP GRID CARDS VIEW (md+): Internal scroll container ── */
+            <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-0.5">
+              <div className={`grid gap-3.5 pb-1 ${
+                isAnyModalActive && isEffectiveLeftRailOpen
+                  ? 'md:grid-cols-2'
+                  : isAnyModalActive || isEffectiveLeftRailOpen
+                  ? 'md:grid-cols-2 xl:grid-cols-3'
+                  : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+              }`}>
               {filteredProducts.map((p) => {
                 const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
                 const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
@@ -4208,6 +4209,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </>
@@ -4912,36 +4914,37 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       {/* ── ADD / EDIT PRODUCT INSPECTOR / SHEET ── */}
       {activeInspectorKey?.startsWith('product-') && isProductModalOpen && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center">
-                  <Package className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {editingProduct ? 'Edit Inventory Product' : 'Add New Inventory Product'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Configure SKU, pricing, supplier, channel, and reorder thresholds.
-                  </p>
-                </div>
+          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                <Package className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsProductModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {editingProduct ? 'Edit Inventory Product' : 'Add New Inventory Product'}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  Configure SKU, pricing, supplier, and reorder thresholds
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsProductModalOpen(false);
+                playInventorySound('close', isSoundEnabled);
+              }}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleSaveProduct} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+          <form onSubmit={handleSaveProduct} className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="p-4 space-y-3 overflow-y-auto overscroll-contain flex-1">
+              {/* Row 1: Product Name */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Product Name *
                 </label>
                 <input
@@ -4950,14 +4953,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   value={productForm.name}
                   onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
                   placeholder="e.g. Kerastase Bain Satin Hydrating Shampoo (250ml)"
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Row 2: Channel & Category */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Operational Channel *
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Channel *
                   </label>
                   <select
                     value={productForm.category}
@@ -4970,19 +4974,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
                       }));
                     }}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                    className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
                   >
-                    <option value="Retail">{channelSettings.retailLabel || 'Retail'} Resale (Sold via POS)</option>
-                    <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon Consumable)</option>
+                    <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
+                    <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
                   </select>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Product Department / Category *
-                    </label>
-                  </div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Category *
+                  </label>
                   <select
                     value={productForm.subCategory}
                     onChange={(e) => {
@@ -4992,7 +4994,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
                       }
                     }}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                    className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
                   >
                     {availableSubCategories.map((c) => (
                       <option key={c} value={c}>{c}</option>
@@ -5002,29 +5004,46 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Brand / Manufacturer
-                </label>
-                <input
-                  type="text"
-                  value={productForm.brand}
-                  onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                  placeholder="e.g. Moroccanoil, Olaplex, L'Oréal Professional"
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
+              {/* Row 3: Brand & Supplier */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Brand / Manufacturer
+                  </label>
+                  <input
+                    type="text"
+                    value={productForm.brand}
+                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                    placeholder="e.g. Moroccanoil, Olaplex"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Supplier / Distributor
+                  </label>
+                  <input
+                    type="text"
+                    value={productForm.supplierName}
+                    onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
+                    placeholder="e.g. Nykaa Pro India"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Row 4: SKU Code & Volume */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
                     <button
                       type="button"
                       onClick={() =>
                         setProductForm({ ...productForm, sku: `SKU-${Date.now().toString().slice(-6)}` })
                       }
-                      className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                     >
                       Generate
                     </button>
@@ -5035,40 +5054,28 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     value={productForm.sku}
                     onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
                     placeholder="KER-SAT-250"
-                    className="w-full font-mono px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full h-9 font-mono px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     Volume / Pack Size
                   </label>
                   <input
                     type="text"
                     value={productForm.volume}
                     onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
-                    placeholder="250ml, 500g"
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Supplier / Distributor
-                  </label>
-                  <input
-                    type="text"
-                    value={productForm.supplierName}
-                    onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
-                    placeholder="e.g. Nykaa Pro India"
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="e.g. 250ml, 500g"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
 
+              {/* Row 5: Stock & Threshold */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     Current Stock Level
                   </label>
                   <input
@@ -5077,13 +5084,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     required
                     value={productForm.stockLevel}
                     onChange={(e) => setProductForm({ ...productForm, stockLevel: parseInt(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Low Stock Alert Threshold
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Low Stock Alert Limit
                   </label>
                   <input
                     type="number"
@@ -5093,14 +5100,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     onChange={(e) =>
                       setProductForm({ ...productForm, lowStockThreshold: parseInt(e.target.value) || 0 })
                     }
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Row 6: Selling Price & Cost Price */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     {productForm.category === 'Retail' ? 'Selling Price (₹) *' : 'Reference Value (₹)'}
                   </label>
                   <input
@@ -5109,12 +5117,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     required={productForm.category === 'Retail'}
                     value={productForm.price}
                     onChange={(e) => setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     Cost Price (₹)
                   </label>
                   <input
@@ -5122,12 +5130,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     min="0"
                     value={productForm.costPrice}
                     onChange={(e) => setProductForm({ ...productForm, costPrice: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
+              </div>
 
+              {/* Row 7: Commission & Unit Margin Readout */}
+              <div className="grid grid-cols-2 gap-3 items-end">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     {productForm.category === 'Retail' ? 'Staff Commission (%)' : 'Commission (Retail Only)'}
                   </label>
                   <input
@@ -5139,35 +5150,39 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     onChange={(e) =>
                       setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
                     }
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-50"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-50"
                   />
                 </div>
+
+                {productForm.category === 'Retail' ? (
+                  <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Unit Margin</span>
+                    <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
+                      +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center text-[11px] text-slate-500 dark:text-slate-400">
+                    Internal salon supply item
+                  </div>
+                )}
               </div>
 
-              {productForm.category === 'Retail' && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between px-1">
-                  <span>Estimated unit retail margin:</span>
-                  <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
-                    +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
-                  </span>
-                </div>
-              )}
-
-              {/* Automated Stock Replenishment Rule (Auto Restock vs Without Auto) */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Mode (Without Auto)'}
+              {/* Row 8: Replenishment Mode & Batch Configuration */}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                      {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Restock Mode'}
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
                       {productForm.autoRestockEnabled
-                        ? 'Auto-replenishes configured limit whenever stock drops to or below threshold'
-                        : 'Without auto: Uses configured set limit for 1-click restock in Alerts & Workspace'}
+                        ? 'Auto-adds batch when stock reaches threshold'
+                        : '1-click restock batch from Alerts & Watchlist'}
                     </div>
                   </div>
 
-                  {/* Toggle Mode: Without Auto vs Auto */}
+                  {/* Toggle Mode: Manual vs Auto */}
                   <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
                     <button
                       type="button"
@@ -5178,7 +5193,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                       }`}
                     >
-                      Without Auto
+                      Manual
                     </button>
                     <button
                       type="button"
@@ -5189,38 +5204,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                       }`}
                     >
-                      <span>Auto</span>
+                      Auto
                     </button>
                   </div>
                 </div>
 
-                {/* Batch / Set Limit Quantity Setting (Configurable for BOTH Auto and Without Auto) */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {productForm.autoRestockEnabled
-                        ? 'Auto-Increase Set Limit (+units)'
-                        : 'Configured Restock Batch (+units for Alert & 1-Click)'}
+                {/* Batch / Set Limit Quantity */}
+                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Restock Batch
                     </label>
-                    <div className="flex items-center gap-1">
-                      {[3, 5, 10, 20].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                            productForm.autoRestockQuantity === preset
-                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                          }`}
-                        >
-                          +{preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
                     <input
                       type="number"
                       min="1"
@@ -5232,38 +5226,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           autoRestockQuantity: Math.max(1, parseInt(e.target.value) || 1)
                         })
                       }
-                      placeholder="e.g. 3, 5, 10"
-                      className="w-28 px-3 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      className="w-16 h-7 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold text-center focus:outline-none focus:ring-1 focus:ring-teal-500"
                     />
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {productForm.autoRestockEnabled ? (
-                        <>
-                          When stock ≤ {productForm.lowStockThreshold || 0}, system auto-adds{' '}
-                          <strong className="text-teal-700 dark:text-teal-300">
-                            +{productForm.autoRestockQuantity || 5} units
-                          </strong>.
-                        </>
-                      ) : (
-                        <>
-                          Alert button in watchlist will show{' '}
-                          <strong className="text-teal-700 dark:text-teal-300">
-                            +{productForm.autoRestockQuantity || 5}
-                          </strong>{' '}
-                          to increase stock by this set limit.
-                        </>
-                      )}
-                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {[3, 5, 10, 20].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                          productForm.autoRestockQuantity === preset
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                        }`}
+                      >
+                        +{preset}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {/* Optional Auto-Restock by Date (Not compulsory) */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                {/* Optional Scheduled Auto-Restock Date */}
+                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Auto-Restock by Date <span className="text-[10px] font-normal text-slate-400">(Optional / Not Compulsory)</span>
-                      </label>
-                    </div>
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Scheduled Restock Date <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+                    </label>
                     {productForm.autoRestockDate && (
                       <button
                         type="button"
@@ -5276,80 +5265,72 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         }
                         className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
                       >
-                        Clear Date
+                        Clear
                       </button>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <span className="block text-[10px] text-slate-500 mb-0.5">Target Date:</span>
-                      <input
-                        type="date"
-                        value={productForm.autoRestockDate}
-                        onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                      />
-                    </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={productForm.autoRestockDate}
+                      onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
+                      className="w-full h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
                     {productForm.autoRestockDate && (
-                      <div>
-                        <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval:</span>
-                        <select
-                          value={productForm.autoRestockInterval}
-                          onChange={(e) =>
-                            setProductForm({
-                              ...productForm,
-                              autoRestockInterval: e.target.value as any
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                        >
-                          <option value="none">One-time only</option>
-                          <option value="weekly">Every week</option>
-                          <option value="biweekly">Every 2 weeks</option>
-                          <option value="monthly">Every month</option>
-                        </select>
-                      </div>
+                      <select
+                        value={productForm.autoRestockInterval}
+                        onChange={(e) =>
+                          setProductForm({
+                            ...productForm,
+                            autoRestockInterval: e.target.value as any
+                          })
+                        }
+                        className="w-full h-8 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      >
+                        <option value="none">One-time</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="biweekly">Every 2 weeks</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400">
-                    Not compulsory. If set, system will automatically restock +{productForm.autoRestockQuantity || 5} units on this date.
-                  </p>
                 </div>
               </div>
 
+              {/* Row 9: Description & Usage Notes */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Description & Usage Notes
                 </label>
                 <textarea
                   rows={2}
                   value={productForm.description}
                   onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
-                  placeholder="Usage instructions, ingredient notes, or retail pitch."
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  placeholder="Usage instructions, ingredient notes, or retail pitch"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 />
               </div>
             </div>
 
-            {/* Pinned Footer */}
-            <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 bg-slate-50/90 dark:bg-slate-900/80">
+            {/* Pinned Equal-Height Footer */}
+            <div className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 bg-slate-50/90 dark:bg-slate-900/80">
               <button
                 type="button"
                 onClick={() => {
                   setIsProductModalOpen(false);
                   playInventorySound('close', isSoundEnabled);
                 }}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
+                className="h-9 px-4 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={actionLoading}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-4 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
-                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />}
+                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 <span>{editingProduct ? 'Save Changes' : 'Add to Inventory'}</span>
               </button>
             </div>

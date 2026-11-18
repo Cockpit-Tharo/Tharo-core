@@ -829,7 +829,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       </header>
 
       {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none">
+      <div
+        className={
+          currentSubTab === 'inventory'
+            ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col p-3 sm:p-5 space-y-4 lg:space-y-0 scrollbar-none'
+            : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none'
+        }
+      >
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="flex items-start min-w-0">
