@@ -22,7 +22,8 @@ import {
   LayoutGrid,
   User,
   Settings,
-  Globe
+  Globe,
+  ChevronDown
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -154,6 +155,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const [isExpanded, setIsExpanded] = useState(true);
   const desktopScrollRef = useRef<HTMLDivElement>(null);
   const [hasVerticalOverflow, setHasVerticalOverflow] = useState(false);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
   const [isMobileSwitcherOpen, setIsMobileSwitcherOpen] = useState(false);
   const [mobileSearchQuery, setMobileSearchQuery] = useState('');
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -216,7 +218,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const checkScroll = () => {
     const el = desktopScrollRef.current;
     if (el) {
+      const remainingBelow = el.scrollHeight - el.scrollTop - el.clientHeight;
       setHasVerticalOverflow(el.scrollHeight > el.clientHeight + 8);
+      setHasMoreBelow(remainingBelow > 16);
     }
   };
 
@@ -460,6 +464,34 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             );
           })}
         </div>
+
+        {/* Bottom Scroll Cue when more items exist below */}
+        {hasMoreBelow && (
+          <div className="absolute bottom-2 inset-x-0 flex items-center justify-center pointer-events-none z-10">
+            {isExpanded ? (
+              <button
+                type="button"
+                onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
+                className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#1e1e24] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/15 shadow-sm hover:shadow hover:text-slate-950 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/25 transition cursor-pointer active:scale-95"
+                title="Scroll down to view remaining operations"
+                aria-label="Scroll down to view remaining operations"
+              >
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                <span className="text-[11px] font-semibold tracking-tight">Scroll for more</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => desktopScrollRef.current?.scrollBy({ top: 160, behavior: 'smooth' })}
+                className="pointer-events-auto w-7.5 h-7.5 rounded-full bg-white dark:bg-[#1e1e24] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/15 shadow-sm hover:shadow hover:text-slate-950 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center transition cursor-pointer active:scale-95"
+                title="Scroll down to view remaining operations"
+                aria-label="Scroll down to view remaining operations"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Floating Breakout Tooltip Pill (Active Only When Drawer is Collapsed) */}
         {!isExpanded && hoverTooltip && (

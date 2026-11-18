@@ -2753,6 +2753,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 107. Restored Stationary "Scroll for more" Overflow Control in Desktop Operations Sidebar
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 18 November 2026
+* **What was changed**:
+  * **Desktop Operations Sidebar Overflow Control (`web/src/components/layout/FloatingNavRail.tsx`)**:
+    * Restored `hasMoreBelow` (`el.scrollHeight - el.scrollTop - el.clientHeight > 16`) inside `checkScroll` and rendered the stationary `<ChevronDown /> Scroll for more` trigger at the bottom of the desktop Operations list (and compact chevron button when collapsed), scrolling smoothly (`scrollBy({ top: 160, behavior: 'smooth' })`) and dismissing automatically once scrolled to the bottom.
+    * Preserved `styles.scrollEdgeMask` instead of painted gradient overlay divs and kept `handleDesktopScroll` / collapsed hover pill tooltips intact.
+  * **Verification**:
+    * `tsc --noEmit --project web/tsconfig.json` passed with `0` errors; `npx eslint src/components/layout/FloatingNavRail.tsx` and `npx next build --webpack` verified cleanly across all 7 routes.
+* **Why it was added**:
+  * User reported that the `"Scroll for more"` indicator from commit `8b56ca2` had been dropped during the Tahoe shell refactor (`5a66aaa`), leaving overflow items clipped at the bottom edge of the Operations sidebar with no explicit scroll button.
+* **Decision Rationale**:
+  * Combining the CSS edge fade mask with an explicit, high-contrast bottom button satisfies Apple HIG (`scroll-views.md › Best practices`) while avoiding prohibited painted gradient overlays.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
