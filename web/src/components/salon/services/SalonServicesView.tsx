@@ -264,9 +264,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     category: 'Haircuts & Styling',
     description: '',
     durationMinutes: 45,
-    bufferTimeMinutes: 5,
     price: 850,
-    costPrice: 80,
     commissionRate: 15,
     isActive: true
   });
@@ -340,9 +338,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       category: selectedCategory === 'All' ? 'Haircuts & Styling' : selectedCategory,
       description: '',
       durationMinutes: 45,
-      bufferTimeMinutes: 5,
       price: 850,
-      costPrice: 80,
       commissionRate: 15,
       isActive: true
     });
@@ -357,9 +353,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       category: srv.category,
       description: srv.description || '',
       durationMinutes: srv.durationMinutes,
-      bufferTimeMinutes: srv.bufferTimeMinutes ?? 5,
       price: srv.price,
-      costPrice: srv.costPrice ?? 0,
       commissionRate: srv.commissionRate,
       isActive: srv.isActive
     });
@@ -835,7 +829,6 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           setIsModalOpen(false);
         }}
         ariaLabel="Service Inspector"
-        widthClassName={isModalOpen ? 'w-[380px] xl:w-[424px]' : undefined}
         heightClassName={isModalOpen ? 'h-[calc(100dvh-10.5rem)] max-h-[calc(100dvh-10.5rem)]' : undefined}
       >
       {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}
@@ -1118,179 +1111,96 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       )}
 
       {/* ── ADD / EDIT SERVICE INSPECTOR / SHEET ── */}
-      {servicePanelKey?.startsWith('service-form-') && isModalOpen && (() => {
-        const stylistPayout = Math.round(((formData.price || 0) * (formData.commissionRate || 0)) / 100);
-        const netMargin = Math.max(0, (formData.price || 0) - (formData.costPrice || 0) - stylistPayout);
-        const totalChairBlock = (formData.durationMinutes || 0) + (formData.bufferTimeMinutes || 0);
-
-        return (
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            {/* Pinned Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/70 dark:border-teal-800/70 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                  <Scissors className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-950 dark:text-white truncate">
-                    {editingService ? 'Edit Service' : 'Add New Salon Service'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    Configure pricing, duration, commission, and chair buffer
-                  </p>
-                </div>
+      {servicePanelKey?.startsWith('service-form-') && isModalOpen && (
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          {/* Pinned Header */}
+          <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center shrink-0">
+                <Scissors className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <h3 className="text-sm font-bold text-slate-950 dark:text-white truncate">
+                {editingService ? 'Edit Service' : 'Add New Salon Service'}
+              </h3>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <form onSubmit={handleSaveService} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
-              {/* Scrollable Body */}
-              <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain flex-1">
-                {/* Service Name */}
+          <form onSubmit={handleSaveService} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+            {/* Full-Height Flex Body using only existing fields */}
+            <div className="p-4 flex flex-col gap-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Service Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Keratin Smooth Therapy"
+                  value={formData.name}
+                  onChange={e => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Service Name *
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
+                    Category *
+                  </label>
+                  <select
+                    value={formData.category}
+                    onChange={e => setFormData({ ...formData, category: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {DEFAULT_CATEGORIES.filter(c => c !== 'All').map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
+                    Duration (Minutes) *
                   </label>
                   <input
-                    type="text"
+                    type="number"
+                    min={5}
+                    step={5}
                     required
-                    placeholder="e.g. Keratin Smooth Therapy"
-                    value={formData.name}
-                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white font-medium"
+                    value={formData.durationMinutes}
+                    onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
+                    Price (₹ INR) *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50}
+                    required
+                    value={formData.price}
+                    onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
                   />
                 </div>
 
-                {/* Category & Catalog Visibility */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                      Category *
-                    </label>
-                    <select
-                      value={formData.category}
-                      onChange={e => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
-                    >
-                      {DEFAULT_CATEGORIES.filter(c => c !== 'All').map(cat => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                      Catalog Status
-                    </label>
-                    <select
-                      value={formData.isActive ? 'active' : 'hidden'}
-                      onChange={e => setFormData({ ...formData, isActive: e.target.value === 'active' })}
-                      className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
-                    >
-                      <option value="active">Active on Menu</option>
-                      <option value="hidden">Hidden Draft</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Duration & Chair Cleanup Buffer */}
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        Duration (Minutes) *
-                      </label>
-                      <input
-                        type="number"
-                        min={5}
-                        step={5}
-                        required
-                        value={formData.durationMinutes}
-                        onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
-                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        Cleanup Buffer (Min)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={5}
-                        value={formData.bufferTimeMinutes}
-                        onChange={e => setFormData({ ...formData, bufferTimeMinutes: Math.max(0, parseInt(e.target.value) || 0) })}
-                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Quick Duration Presets */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Quick duration</span>
-                    <div className="flex items-center gap-1">
-                      {[30, 45, 60, 90, 120].map(mins => (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => setFormData({ ...formData, durationMinutes: mins })}
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                            formData.durationMinutes === mins
-                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400'
-                          }`}
-                        >
-                          {mins}m
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Pricing & Consumable Cost */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                      Service Price (₹ INR) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={50}
-                      required
-                      value={formData.price}
-                      onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                      className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                      Consumable Cost (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={10}
-                      value={formData.costPrice}
-                      onChange={e => setFormData({ ...formData, costPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                      className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                    />
-                  </div>
-                </div>
-
-                {/* Commission & Live Margin Summary */}
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 truncate">
                     Stylist Commission (%)
                   </label>
                   <input
@@ -1298,73 +1208,44 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     min={0}
                     max={100}
                     value={formData.commissionRate}
-                    onChange={e => setFormData({ ...formData, commissionRate: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) })}
-                    className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
-                  />
-                </div>
-
-                {/* Live Service Economics & Chair Impact Preview */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Service Economics & Chair Summary
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Stylist Share</div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                        ₹{stylistPayout.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Net Profit</div>
-                      <div className="text-xs font-bold text-teal-700 dark:text-teal-300 font-mono mt-0.5">
-                        ₹{netMargin.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Chair Block</div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                        {totalChairBlock} min
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Description / Treatment Notes */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Description / Treatment Notes
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Includes consultation, deep wash, organic serum application"
-                    value={formData.description}
-                    onChange={e => setFormData({ ...formData, description: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white resize-none"
+                    onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                   />
                 </div>
               </div>
 
-              {/* Pinned Bottom Footer */}
-              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-900/80 flex items-center justify-end gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="h-9 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
-                >
-                  {editingService ? 'Save Changes' : 'Create Service'}
-                </button>
+              <div className="flex-1 min-h-[120px] flex flex-col">
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 shrink-0">
+                  Description / Treatment Notes
+                </label>
+                <textarea
+                  placeholder="Includes consultation, deep wash, organic serum application..."
+                  value={formData.description}
+                  onChange={e => setFormData({ ...formData, description: e.target.value })}
+                  className="w-full flex-1 min-h-[120px] p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white resize-none focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                />
               </div>
-            </form>
-          </div>
-        );
-      })()}
+            </div>
+
+            {/* Pinned Bottom Footer */}
+            <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-900/80 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="h-9 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 font-semibold transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold shadow-xs transition cursor-pointer"
+              >
+                {editingService ? 'Save Changes' : 'Create Service'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       </SalonSplitInspector>
       </div>
     </div>
