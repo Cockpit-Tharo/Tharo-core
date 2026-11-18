@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import {
   ShieldCheck,
@@ -14,10 +14,14 @@ import {
   Trash2,
   RefreshCw,
   AlertCircle,
-  Edit2
+  Edit2,
+  Download
 } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { downloadCsvFile } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
+import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 
 export interface ClaimRecord {
   _id?: string;
@@ -85,7 +89,36 @@ const TPA_PROVIDERS = [
   'Corporate Tie-Up'
 ];
 
-const SHEET_SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.85 };
+const CLINICAL_STEPS: Array<{ id: ClaimRecord['status']; label: string }> = [
+  { id: 'submitted', label: 'Submitted' },
+  { id: 'pre_authorized', label: 'Preauthorized' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'settled', label: 'Settled' }
+];
+
+function formatIsoDate(value?: string | Date): string {
+  if (!value) return '';
+  if (typeof value === 'string') return value.split('T')[0];
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+}
+
+function getStageLabel(status: ClaimRecord['status']): string {
+  switch (status) {
+    case 'submitted':
+      return 'Submitted';
+    case 'pre_authorized':
+      return 'Preauthorized';
+    case 'approved':
+      return 'Approved';
+    case 'settled':
+      return 'Settled';
+    case 'rejected':
+      return 'Rejected';
+    default:
+      return status;
+  }
+}
 
 export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   claims,
@@ -102,6 +135,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     'all' | 'submitted' | 'pre_authorized' | 'approved' | 'settled' | 'rejected'
   >('all');
   const [tpaFilter, setTpaFilter] = useState<string>('all');
+  const [monthFilter, setMonthFilter] = useState<string>('');
 
   // Inline feedback banner
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -109,10 +143,10 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     setNotice({ type, text });
     setTimeout(() => {
       setNotice(prev => (prev?.text === text ? null : prev));
-    }, 4000);
+    }, 4200);
   }, []);
 
-  // File New Claim Drawer State
+  // File New Claim Inspector State
   const [isNewClaimOpen, setIsNewClaimOpen] = useState(false);
   const [fetchedInvoices, setFetchedInvoices] = useState<ClaimInvoiceOption[]>([]);
   const availableInvoices =
@@ -133,8 +167,9 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     notes: ''
   });
 
-  // Update / Edit Claim Drawer State
+  // Update / Manage Claim Inspector State
   const [selectedClaim, setSelectedClaim] = useState<ClaimRecord | null>(null);
+  const [activeStage, setActiveStage] = useState<ClaimRecord['status']>('submitted');
   const [editForm, setEditForm] = useState({
     claimReferenceNumber: '',
     preAuthCode: '',
@@ -145,40 +180,33 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   });
   const [isUpdating, setIsUpdating] = useState(false);
 
-  // Two-step inline delete & batch delete state (Claim-only, preserves invoice)
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Batch & single delete state (Claim-only, preserves invoice)
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
 
-  useEffect(() => {
-    if (!isNewClaimOpen && !selectedClaim) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsNewClaimOpen(false);
-        setSelectedClaim(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isNewClaimOpen, selectedClaim]);
-
   const getClaimKey = (claim: ClaimRecord): string => claim._id || claim.invoiceId;
 
-  const uniqueTpas = Array.from(new Set(claims.map(c => c.tpaName).filter(Boolean)));
+  const uniqueTpas = useMemo(
+    () => Array.from(new Set(claims.map(c => c.tpaName).filter(Boolean))),
+    [claims]
+  );
 
-  const filteredClaims = claims.filter(c => {
-    const q = searchTerm.toLowerCase();
-    const matchesSearch =
-      c.patientName.toLowerCase().includes(q) ||
-      c.tpaName.toLowerCase().includes(q) ||
-      c.invoiceNumber.toLowerCase().includes(q) ||
-      c.policyNumber.toLowerCase().includes(q);
-    const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
-    const matchesTpa = tpaFilter === 'all' || c.tpaName === tpaFilter;
-    return matchesSearch && matchesStatus && matchesTpa;
-  });
+  const filteredClaims = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return claims.filter(c => {
+      const matchesSearch =
+        !q ||
+        c.patientName.toLowerCase().includes(q) ||
+        c.tpaName.toLowerCase().includes(q) ||
+        (c.invoiceNumber || '').toLowerCase().includes(q) ||
+        c.policyNumber.toLowerCase().includes(q);
+      const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
+      const matchesTpa = tpaFilter === 'all' || c.tpaName === tpaFilter;
+      const matchesDate = !monthFilter || formatIsoDate(c.date).startsWith(monthFilter);
+      return matchesSearch && matchesStatus && matchesTpa && matchesDate;
+    });
+  }, [claims, searchTerm, statusFilter, tpaFilter, monthFilter]);
 
   const toggleSelectClaim = (id: string) => {
     setSelectedClaimIds(prev =>
@@ -201,6 +229,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   };
 
   const handleOpenNewClaim = async () => {
+    setSelectedClaim(null);
     setNewClaimForm({
       invoiceId: '',
       invoiceNumber: '',
@@ -219,14 +248,14 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
 
     if (!propInvoices || propInvoices.length === 0) {
       try {
-        const res = await apiClient(
+        const res = await apiClient<{ invoices?: ClaimInvoiceOption[] }>(
           `/api/dental/invoices?branchId=${encodeURIComponent(activeBranchId)}`
         );
         if (res && Array.isArray(res.invoices)) {
           setFetchedInvoices(res.invoices);
         }
       } catch {
-        // Allow manual entry cleanly
+        // Manual entry remains available if invoice list cannot be fetched
       }
     }
   };
@@ -295,7 +324,9 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   };
 
   const handleOpenUpdateClaim = (claim: ClaimRecord) => {
+    setIsNewClaimOpen(false);
     setSelectedClaim(claim);
+    setActiveStage(claim.status);
     setEditForm({
       claimReferenceNumber: claim.claimReferenceNumber || '',
       preAuthCode: claim.preAuthCode || '',
@@ -350,30 +381,22 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     setIsUpdating(true);
     try {
       const extras = buildExtras();
-      if (
-        extras.preAuthCode !== undefined ||
-        extras.approvedAmount !== undefined ||
-        extras.settledAmount !== undefined ||
-        extras.rejectionReason !== undefined ||
-        editForm.notes.trim()
-      ) {
-        await apiClient(`/api/dental/insurance-claims/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            ...extras,
-            claimReferenceNumber:
-              editForm.claimReferenceNumber.trim() || selectedClaim.claimReferenceNumber,
-            notes: editForm.notes.trim() || undefined
-          })
-        }).catch(() => undefined);
-      }
+      await apiClient(`/api/dental/insurance-claims/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...extras,
+          claimReferenceNumber:
+            editForm.claimReferenceNumber.trim() || selectedClaim.claimReferenceNumber,
+          notes: editForm.notes.trim() || undefined
+        })
+      });
       await onUpdateStatus(
         id,
         status,
         editForm.claimReferenceNumber.trim() || selectedClaim.claimReferenceNumber,
         extras
       );
-      showNotice('success', `Claim updated to ${status.replace('_', ' ')}`);
+      showNotice('success', `Claim updated to ${getStageLabel(status)}`);
       setSelectedClaim(null);
       onRefresh?.();
     } catch (err: unknown) {
@@ -387,21 +410,20 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
   const handleDeleteSingleClaim = async (claim: ClaimRecord) => {
     const id = getClaimKey(claim);
     if (!id) return;
-    setDeletingId(id);
     try {
       await apiClient(`/api/dental/insurance-claims/${id}`, { method: 'DELETE' });
-      setConfirmDeleteId(null);
       setSelectedClaimIds(prev => prev.filter(item => item !== id));
+      if (selectedClaim && getClaimKey(selectedClaim) === id) {
+        setSelectedClaim(null);
+      }
       showNotice(
         'success',
-        `Removed claim for ${claim.patientName}. Underlying invoice ${claim.invoiceNumber} is preserved`
+        `Removed claim for ${claim.patientName}. Underlying invoice ${claim.invoiceNumber || ''} is preserved`
       );
       onRefresh?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not delete claim';
       showNotice('error', msg);
-    } finally {
-      setDeletingId(null);
     }
   };
 
@@ -419,7 +441,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
       setConfirmBatchDelete(false);
       showNotice(
         'success',
-        `Removed ${count} insurance claim${count === 1 ? '' : 's'}. All underlying patient invoices were preserved`
+        `Removed ${count} insurance claim${count === 1 ? '' : 's'}. Underlying invoices preserved`
       );
       onRefresh?.();
     } catch (err: unknown) {
@@ -428,6 +450,49 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     } finally {
       setIsSubmittingBatchDelete(false);
     }
+  };
+
+  const handleExportCsv = () => {
+    downloadCsvFile(
+      `dental_insurance_claims_${new Date().toISOString().split('T')[0]}.csv`,
+      [
+        'Invoice Number',
+        'Date',
+        'Patient Name',
+        'Patient Phone',
+        'TPA / Insurer',
+        'Policy Number',
+        'Preauthorization Code',
+        'Procedure Total',
+        'Patient Copay',
+        'Claim Amount',
+        'Approved Amount',
+        'Settled Amount',
+        'Status',
+        'Aging Days',
+        'UTR / Reference',
+        'Notes'
+      ],
+      filteredClaims.map(c => [
+        c.invoiceNumber || 'Standalone',
+        formatIsoDate(c.date),
+        c.patientName,
+        c.patientPhone,
+        c.tpaName,
+        c.policyNumber,
+        c.preAuthCode || '',
+        c.grandTotal,
+        c.patientCoPay,
+        c.claimAmount,
+        c.approvedAmount ?? '',
+        c.settledAmount ?? '',
+        getStageLabel(c.status),
+        c.daysAging,
+        c.claimReferenceNumber || '',
+        c.notes || ''
+      ])
+    );
+    showNotice('success', `Exported ${filteredClaims.length} claims to CSV`);
   };
 
   // Analytics totals
@@ -451,7 +516,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
         return (
           <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Pre-Authorized</span>
+            <span>Preauthorized</span>
           </span>
         );
       case 'approved':
@@ -485,790 +550,902 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     }
   };
 
+  const renderClaimMenu = (claim: ClaimRecord): DentalActionMenuItem[] => [
+    {
+      id: 'manage-claim',
+      label: 'Manage TPA Claim',
+      icon: <Edit2 className="w-3.5 h-3.5" />,
+      onClick: () => handleOpenUpdateClaim(claim)
+    },
+    {
+      id: 'delete-claim',
+      label: 'Remove Claim Only',
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      variant: 'danger',
+      requireConfirm: true,
+      confirmLabel: 'Confirm Remove',
+      onClick: () => handleDeleteSingleClaim(claim)
+    }
+  ];
+
   const inputClass =
     'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
 
+  const activeStepIdx = CLINICAL_STEPS.findIndex(s => s.id === activeStage);
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-4 h-full flex flex-col">
-        {/* Inline Notice Banner */}
-        <AnimatePresence>
-          {notice && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                notice.type === 'success'
-                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {notice.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{notice.text}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                aria-label="Dismiss message"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 4 Summary Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-              Total Claims Filed
-            </div>
-            <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
-              ₹{totalClaimAmount.toLocaleString('en-IN')}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-              {claims.length} claims on file
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              Settled and Reconciled
-            </div>
-            <div className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-              ₹{settledAmount.toLocaleString('en-IN')}
-            </div>
-            <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-              Direct to clinic bank
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="text-xs font-medium text-amber-600 dark:text-amber-400">
-              Receivables in Flight
-            </div>
-            <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-              ₹{pendingAmount.toLocaleString('en-IN')}
-            </div>
-            <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-              Awaiting TPA settlement
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="text-xs font-medium text-rose-600 dark:text-rose-400">
-              Overdue Claims (&gt;30 Days)
-            </div>
-            <div className="text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400 mt-1">
-              {overdueCount} Claims
-            </div>
-            <div className="text-[11px] text-rose-500 dark:text-rose-400 mt-0.5">
-              Requires TPA escalation
-            </div>
-          </div>
-        </div>
-
-        {/* Filter, Search & File Claim Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-          <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search by patient, TPA, invoice, or policy number"
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-              />
-            </div>
-
-            {uniqueTpas.length > 0 && (
-              <select
-                value={tpaFilter}
-                onChange={e => setTpaFilter(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 focus:outline-none cursor-pointer"
-              >
-                <option value="all">All Insurers / TPAs</option>
-                {uniqueTpas.map(tpa => (
-                  <option key={tpa} value={tpa}>
-                    {tpa}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'submitted', label: 'Submitted' },
-                  { id: 'pre_authorized', label: 'Pre-Auth' },
-                  { id: 'approved', label: 'Approved' },
-                  { id: 'settled', label: 'Settled' },
-                  { id: 'rejected', label: 'Rejected' }
-                ] as const
-              ).map(tab => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    statusFilter === tab.id
-                      ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
-                title="Refresh Claims"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleOpenNewClaim}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>File New Claim</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Batch Selection Action Bar (Safe Claim-Only Removal with Two-Step Confirm) */}
-        {selectedClaimIds.length > 0 && (
-          <div className="p-3 bg-[#1C1C22] text-zinc-100 rounded-2xl border border-white/[0.1] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="font-semibold text-xs text-teal-400">
-                {selectedClaimIds.length} Selected
-              </span>
-              <span className="text-xs text-zinc-400 hidden sm:inline">
-                Claim-only deletion preserves underlying patient invoices
-              </span>
-              <button
-                type="button"
-                onClick={toggleSelectAllClaims}
-                className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline cursor-pointer"
-              >
-                {isAllClaimsSelected ? 'Deselect All' : `Select All (${filteredClaims.length})`}
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {confirmBatchDelete ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={isSubmittingBatchDelete}
-                    onClick={handleBatchDeleteClaims}
-                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {isSubmittingBatchDelete ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-3.5 h-3.5" />
-                    )}
-                    <span>Confirm Remove Claims ({selectedClaimIds.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSubmittingBatchDelete}
-                    onClick={() => setConfirmBatchDelete(false)}
-                    className="px-3 py-1.5 rounded-xl border border-white/[0.15] text-xs text-zinc-300 font-medium cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedClaimIds([])}
-                    className="px-3 py-1.5 rounded-xl border border-white/[0.15] hover:bg-[#24242B] text-xs text-zinc-300 font-medium transition cursor-pointer"
-                  >
-                    Clear Selection
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmBatchDelete(true)}
-                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove Claims ({selectedClaimIds.length})</span>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Main Claims Table */}
-        <div className="flex-1 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden flex flex-col">
-          <div className="overflow-x-auto flex-1">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-[#24242B] text-xs font-semibold text-slate-500 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.06]">
-                  <th className="py-3 pl-4 pr-1 w-10">
-                    <input
-                      type="checkbox"
-                      checked={isAllClaimsSelected}
-                      ref={el => {
-                        if (el) el.indeterminate = isSomeClaimsSelected;
-                      }}
-                      onChange={toggleSelectAllClaims}
-                      className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
-                      title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
-                    />
-                  </th>
-                  <th className="py-3 px-3 font-semibold">Invoice Number</th>
-                  <th className="py-3 px-3 font-semibold">Patient Details</th>
-                  <th className="py-3 px-3 font-semibold">Insurer / TPA</th>
-                  <th className="py-3 px-3 text-right font-semibold">Procedure Total</th>
-                  <th className="py-3 px-3 text-right font-semibold">Patient Co-Pay</th>
-                  <th className="py-3 px-3 text-right font-semibold">Claim Amount</th>
-                  <th className="py-3 px-3 font-semibold">Status and Aging</th>
-                  <th className="py-3 px-3 text-right font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                {filteredClaims.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={9}
-                      className="py-8 text-center text-slate-500 dark:text-zinc-400 text-xs"
-                    >
-                      No insurance or corporate claims matching filter.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredClaims.map(claim => {
-                    const rowKey = getClaimKey(claim);
-                    const isSelected = selectedClaimIds.includes(rowKey);
-                    const isConfirmingDelete = confirmDeleteId === rowKey;
-
-                    return (
-                      <tr
-                        key={rowKey}
-                        className={`transition ${
-                          isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-950/25'
-                            : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
-                        }`}
-                      >
-                        <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelectClaim(rowKey)}
-                            className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
-                          />
-                        </td>
-                        <td className="py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
-                          {claim.invoiceNumber || 'Standalone'}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                            {claim.patientName}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                            {claim.patientPhone}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                            <span>{claim.tpaName}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                            Policy {claim.policyNumber}
-                            {claim.preAuthCode ? ` · Pre-Auth ${claim.preAuthCode}` : ''}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300">
-                          ₹{claim.grandTotal.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
-                          ₹{claim.patientCoPay.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
-                          <div>₹{claim.claimAmount.toLocaleString('en-IN')}</div>
-                          {claim.approvedAmount !== undefined && (
-                            <div className="text-[10.5px] text-sky-600 dark:text-sky-400 font-normal">
-                              Approved ₹{claim.approvedAmount.toLocaleString('en-IN')}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="space-y-0.5">
-                            {renderStatusText(claim.status, claim.isOverdue)}
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {claim.daysAging} days in system
-                              {claim.claimReferenceNumber
-                                ? ` · Ref ${claim.claimReferenceNumber}`
-                                : ''}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          {isConfirmingDelete ? (
-                            <div className="flex flex-col items-end gap-1">
-                              <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                                Invoice stays intact
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={deletingId === rowKey}
-                                  onClick={() => handleDeleteSingleClaim(claim)}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                                >
-                                  {deletingId === rowKey ? 'Removing...' : 'Confirm'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenUpdateClaim(claim)}
-                                className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-950/80 text-teal-700 dark:text-teal-300 font-semibold text-[11px] transition cursor-pointer inline-flex items-center gap-1"
-                              >
-                                <Edit2 className="w-3 h-3" />
-                                <span>Manage</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(rowKey)}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
-                                title="Remove Claim Only (Invoice Preserved)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* File New Claim Liquid Glass Sheet (Zero Dark Scrim) */}
-        <AnimatePresence>
-          {isNewClaimOpen && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-              onMouseDown={e => {
-                if (e.target === e.currentTarget) setIsNewClaimOpen(false);
-              }}
-            >
+      <div className="flex items-start">
+        <div className="flex-1 min-w-0 space-y-4">
+          {/* Inline Notice Banner */}
+          <AnimatePresence>
+            {notice && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.97, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: 10 }}
-                transition={SHEET_SPRING}
-                className="bg-white/92 dark:bg-[#1C1C22]/92 backdrop-blur-2xl rounded-3xl border border-slate-200/90 dark:border-white/[0.12] max-w-lg w-full max-h-[90vh] flex flex-col shadow-[0_24px_60px_-12px_rgba(15,23,42,0.25)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] overflow-hidden"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                  notice.type === 'success'
+                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                }`}
               >
-                <div className="px-5 py-4 shrink-0 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                        File New TPA Insurance Claim
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-zinc-400">
-                        Link an existing clinic invoice or enter patient policy coverage details
-                      </p>
-                    </div>
-                  </div>
+                <div className="flex items-center gap-2">
+                  {notice.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{notice.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  aria-label="Dismiss message"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* 4 Summary Metric Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                Total Claims Filed
+              </div>
+              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
+                ₹{totalClaimAmount.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                {claims.length} claims on file
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                Settled and Reconciled
+              </div>
+              <div className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                ₹{settledAmount.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                Direct to clinic bank
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <div className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                Receivables in Flight
+              </div>
+              <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+                ₹{pendingAmount.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                Awaiting TPA settlement
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <div className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                Overdue Claims (&gt;30 Days)
+              </div>
+              <div className="text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+                {overdueCount} Claims
+              </div>
+              <div className="text-[11px] text-rose-500 dark:text-rose-400 mt-0.5">
+                Requires TPA escalation
+              </div>
+            </div>
+          </div>
+
+          {/* Filter, Search, Date & File Claim Bar */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 p-3.5 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search patient, TPA, invoice, or policy"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                />
+              </div>
+
+              {uniqueTpas.length > 0 && (
+                <select
+                  value={tpaFilter}
+                  onChange={e => setTpaFilter(e.target.value)}
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 focus:outline-none cursor-pointer"
+                >
+                  <option value="all">All Insurers / TPAs</option>
+                  {uniqueTpas.map(tpa => (
+                    <option key={tpa} value={tpa}>
+                      {tpa}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="flex items-center gap-1">
+                <input
+                  type="month"
+                  value={monthFilter}
+                  onChange={e => setMonthFilter(e.target.value)}
+                  aria-label="Filter claims by month"
+                  className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-teal-500"
+                />
+                {monthFilter && (
                   <button
                     type="button"
-                    onClick={() => setIsNewClaimOpen(false)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    onClick={() => setMonthFilter('')}
+                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    Clear
                   </button>
-                </div>
+                )}
+              </div>
+            </div>
 
-                <form
-                  onSubmit={handleCreateClaim}
-                  className="px-5 pb-5 overflow-y-auto space-y-3 flex-1"
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'submitted', label: 'Submitted' },
+                    { id: 'pre_authorized', label: 'Preauthorized' },
+                    { id: 'approved', label: 'Approved' },
+                    { id: 'settled', label: 'Settled' },
+                    { id: 'rejected', label: 'Rejected' }
+                  ] as const
+                ).map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      statusFilter === tab.id
+                        ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs font-semibold'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Claims CSV</span>
+              </button>
+
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                  title="Refresh Claims"
                 >
-                  {availableInvoices.length > 0 && (
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Link Patient Invoice (Optional)
-                      </label>
-                      <select
-                        value={newClaimForm.invoiceId}
-                        onChange={e => handleSelectInvoiceForClaim(e.target.value)}
-                        className={`${inputClass} cursor-pointer`}
-                      >
-                        <option value="">Select invoice or enter details manually</option>
-                        {availableInvoices.map((inv: ClaimInvoiceOption) => {
-                          const id = inv._id || inv.id || '';
-                          return (
-                            <option key={id} value={id}>
-                              {inv.invoiceNumber} · {inv.patientName} (₹
-                              {Number(inv.grandTotal || 0).toLocaleString('en-IN')})
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-                  )}
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+              )}
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Patient Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newClaimForm.patientName}
-                        onChange={e =>
-                          setNewClaimForm({ ...newClaimForm, patientName: e.target.value })
-                        }
-                        placeholder="Patient full name"
-                        className={inputClass}
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Patient Phone *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        minLength={6}
-                        value={newClaimForm.patientPhone}
-                        onChange={e =>
-                          setNewClaimForm({ ...newClaimForm, patientPhone: e.target.value })
-                        }
-                        placeholder="+91 98765 43210"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
+              <button
+                type="button"
+                onClick={handleOpenNewClaim}
+                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>File New Claim</span>
+              </button>
+            </div>
+          </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Insurer / TPA Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        list="dental-tpa-options"
-                        value={newClaimForm.tpaName}
-                        onChange={e =>
-                          setNewClaimForm({ ...newClaimForm, tpaName: e.target.value })
-                        }
-                        className={inputClass}
-                      />
-                      <datalist id="dental-tpa-options">
-                        {TPA_PROVIDERS.map(tpa => (
-                          <option key={tpa} value={tpa} />
-                        ))}
-                      </datalist>
-                    </div>
+          {/* Batch Selection Action Bar (Light and dark contrast safe) */}
+          {selectedClaimIds.length > 0 && (
+            <div className="p-3 bg-slate-100 dark:bg-[#24242B] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="font-semibold text-xs text-teal-600 dark:text-teal-400 tabular-nums">
+                  {selectedClaimIds.length} Selected
+                </span>
+                <span className="text-xs text-slate-500 dark:text-zinc-400 hidden sm:inline">
+                  Claim removal preserves underlying patient invoices
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSelectAllClaims}
+                  className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                >
+                  {isAllClaimsSelected ? 'Deselect All' : `Select All (${filteredClaims.length})`}
+                </button>
+              </div>
 
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Policy Number *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newClaimForm.policyNumber}
-                        onChange={e =>
-                          setNewClaimForm({ ...newClaimForm, policyNumber: e.target.value })
-                        }
-                        placeholder="e.g. SH-DENT-884920"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Procedure Total (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={newClaimForm.grandTotal}
-                        onChange={e =>
-                          setNewClaimForm({
-                            ...newClaimForm,
-                            grandTotal: Number(e.target.value)
-                          })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Claim Amount (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        min={0}
-                        value={newClaimForm.claimAmount}
-                        onChange={e =>
-                          setNewClaimForm({
-                            ...newClaimForm,
-                            claimAmount: Number(e.target.value)
-                          })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Patient Co-Pay (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={newClaimForm.patientCoPay}
-                        onChange={e =>
-                          setNewClaimForm({
-                            ...newClaimForm,
-                            patientCoPay: Number(e.target.value)
-                          })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Pre-Auth Code (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={newClaimForm.preAuthCode}
-                        onChange={e =>
-                          setNewClaimForm({ ...newClaimForm, preAuthCode: e.target.value })
-                        }
-                        placeholder="e.g. PA-2026-441"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Claim Reference No (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={newClaimForm.claimReferenceNumber}
-                        onChange={e =>
-                          setNewClaimForm({
-                            ...newClaimForm,
-                            claimReferenceNumber: e.target.value
-                          })
-                        }
-                        placeholder="e.g. CLM-SH-9921"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Clinical / TPA Notes
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={newClaimForm.notes}
-                      onChange={e => setNewClaimForm({ ...newClaimForm, notes: e.target.value })}
-                      placeholder="Diagnostic justification, X-ray attachment reference, or TPA desk notes"
-                      className={`${inputClass} resize-none`}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center gap-2">
+                {confirmBatchDelete ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => setIsNewClaimOpen(false)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
+                      disabled={isSubmittingBatchDelete}
+                      onClick={handleBatchDeleteClaims}
+                      className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {isSubmittingBatchDelete ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>Confirm Remove Claims ({selectedClaimIds.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmittingBatchDelete}
+                      onClick={() => setConfirmBatchDelete(false)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/[0.15] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
                     >
                       Cancel
                     </button>
+                  </>
+                ) : (
+                  <>
                     <button
-                      type="submit"
-                      disabled={isCreatingClaim}
-                      className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                      type="button"
+                      onClick={() => setSelectedClaimIds([])}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/[0.15] hover:bg-slate-200 dark:hover:bg-white/5 text-xs text-slate-600 dark:text-zinc-300 font-medium transition cursor-pointer"
                     >
-                      {isCreatingClaim ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>Submit Claim</span>
+                      Clear Selection
                     </button>
-                  </div>
-                </form>
-              </motion.div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBatchDelete(true)}
+                      className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove Claims ({selectedClaimIds.length})</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
-        </AnimatePresence>
 
-        {/* Manage / Edit Claim Status & Settlement Sheet (Zero Dark Scrim) */}
-        <AnimatePresence>
-          {selectedClaim && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-              onMouseDown={e => {
-                if (e.target === e.currentTarget) setSelectedClaim(null);
-              }}
-            >
-              <motion.div
-                initial={{ opacity: 0, scale: 0.97, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: 10 }}
-                transition={SHEET_SPRING}
-                className="bg-white/92 dark:bg-[#1C1C22]/92 backdrop-blur-2xl rounded-3xl border border-slate-200/90 dark:border-white/[0.12] max-w-lg w-full max-h-[90vh] flex flex-col shadow-[0_24px_60px_-12px_rgba(15,23,42,0.25)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] overflow-hidden"
-              >
-                <div className="px-5 py-4 shrink-0 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                      Manage TPA Claim: {selectedClaim.tpaName}
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      {selectedClaim.patientName} · Invoice #{selectedClaim.invoiceNumber}
-                    </p>
+          {/* Desktop Claims Table */}
+          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-[#24242B] text-[11px] font-semibold text-slate-500 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.06]">
+                    <th className="py-3 pl-4 pr-1 w-10">
+                      <input
+                        type="checkbox"
+                        checked={isAllClaimsSelected}
+                        ref={el => {
+                          if (el) el.indeterminate = isSomeClaimsSelected;
+                        }}
+                        onChange={toggleSelectAllClaims}
+                        className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                        title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
+                      />
+                    </th>
+                    <th className="py-3 px-3 font-semibold">Invoice Number</th>
+                    <th className="py-3 px-3 font-semibold">Patient Details</th>
+                    <th className="py-3 px-3 font-semibold">Insurer / TPA</th>
+                    <th className="py-3 px-3 text-right font-semibold">Procedure Total</th>
+                    <th className="py-3 px-3 text-right font-semibold">Patient Copay</th>
+                    <th className="py-3 px-3 text-right font-semibold">Claim Amount</th>
+                    <th className="py-3 px-3 font-semibold">Status and Aging</th>
+                    <th className="py-3 px-3 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  {filteredClaims.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={9}
+                        className="py-10 text-center text-slate-500 dark:text-zinc-400 text-xs"
+                      >
+                        No insurance or corporate claims matching filter
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredClaims.map(claim => {
+                      const rowKey = getClaimKey(claim);
+                      const isSelected = selectedClaimIds.includes(rowKey);
+                      const isInspecting = selectedClaim && getClaimKey(selectedClaim) === rowKey;
+
+                      return (
+                        <tr
+                          key={rowKey}
+                          onClick={() => handleOpenUpdateClaim(claim)}
+                          className={`transition cursor-pointer ${
+                            isInspecting
+                              ? 'bg-teal-50/70 dark:bg-teal-950/30'
+                              : isSelected
+                              ? 'bg-teal-50/40 dark:bg-teal-950/20'
+                              : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                          }`}
+                        >
+                          <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectClaim(rowKey)}
+                              className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
+                            <div>{claim.invoiceNumber || 'Standalone'}</div>
+                            <div className="text-[11px] font-normal text-slate-400 tabular-nums">
+                              {formatIsoDate(claim.date)}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                              {claim.patientName}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {claim.patientPhone}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                              <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                              <span>{claim.tpaName}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              Policy {claim.policyNumber}
+                              {claim.preAuthCode ? ` · Code ${claim.preAuthCode}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300">
+                            ₹{claim.grandTotal.toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
+                            ₹{claim.patientCoPay.toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
+                            <div>₹{claim.claimAmount.toLocaleString('en-IN')}</div>
+                            {claim.approvedAmount !== undefined && (
+                              <div className="text-[11px] text-sky-600 dark:text-sky-400 font-normal">
+                                Approved ₹{claim.approvedAmount.toLocaleString('en-IN')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="space-y-0.5">
+                              {renderStatusText(claim.status, claim.isOverdue)}
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {claim.daysAging} days in system
+                                {claim.claimReferenceNumber
+                                  ? ` · Ref ${claim.claimReferenceNumber}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right" onClick={e => e.stopPropagation()}>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenUpdateClaim(claim)}
+                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer"
+                              >
+                                Manage
+                              </button>
+                              <DentalActionMenu
+                                items={renderClaimMenu(claim)}
+                                ariaLabel={`Actions for ${claim.patientName} claim`}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile Claims Cards */}
+          <div className="md:hidden space-y-2.5">
+            {filteredClaims.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-400 dark:text-zinc-500">
+                No insurance or corporate claims matching filter
+              </div>
+            ) : (
+              filteredClaims.map(claim => {
+                const rowKey = getClaimKey(claim);
+                const isSelected = selectedClaimIds.includes(rowKey);
+                return (
+                  <div
+                    key={rowKey}
+                    onClick={() => handleOpenUpdateClaim(claim)}
+                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
+                      isSelected
+                        ? 'border-teal-500/60 bg-teal-50/40 dark:bg-teal-950/20'
+                        : 'border-slate-200/80 dark:border-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onClick={e => e.stopPropagation()}
+                          onChange={() => toggleSelectClaim(rowKey)}
+                          className="mt-0.5 w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-bold text-slate-900 dark:text-white truncate">
+                              {claim.patientName}
+                            </span>
+                            {renderStatusText(claim.status, claim.isOverdue)}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            {claim.tpaName} · Policy {claim.policyNumber}
+                          </div>
+                          <div className="text-[11px] text-slate-400 tabular-nums">
+                            {claim.invoiceNumber || 'Standalone'} · {claim.daysAging}d aging
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                          ₹{claim.claimAmount.toLocaleString('en-IN')}
+                        </div>
+                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                          Copay ₹{claim.patientCoPay.toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-end gap-1.5 pt-1"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenUpdateClaim(claim)}
+                        className="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold text-[11px] cursor-pointer"
+                      >
+                        Manage
+                      </button>
+                      <DentalActionMenu
+                        items={renderClaimMenu(claim)}
+                        ariaLabel={`Actions for ${claim.patientName} claim`}
+                      />
+                    </div>
                   </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Right Split Inspector: File New TPA Claim OR Manage TPA Claim */}
+        <DentalSplitInspector
+          isOpen={isNewClaimOpen || Boolean(selectedClaim)}
+          onClose={() => {
+            setIsNewClaimOpen(false);
+            setSelectedClaim(null);
+          }}
+          title={
+            isNewClaimOpen
+              ? 'File New TPA Claim'
+              : selectedClaim
+              ? `Manage TPA Claim: ${selectedClaim.tpaName}`
+              : 'TPA Claim'
+          }
+          subtitle={
+            isNewClaimOpen
+              ? 'Link a clinic invoice or enter policy coverage details'
+              : selectedClaim
+              ? `${selectedClaim.patientName} · ${selectedClaim.invoiceNumber || 'Standalone'}`
+              : undefined
+          }
+          panelKey={
+            isNewClaimOpen ? 'new-claim' : selectedClaim ? getClaimKey(selectedClaim) : 'none'
+          }
+        >
+          {/* MODE 1: FILE NEW TPA CLAIM */}
+          {isNewClaimOpen && (
+            <form onSubmit={handleCreateClaim} className="space-y-3 text-xs">
+              {availableInvoices.length > 0 && (
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Link Patient Invoice (Optional)
+                  </label>
+                  <select
+                    value={newClaimForm.invoiceId}
+                    onChange={e => handleSelectInvoiceForClaim(e.target.value)}
+                    className={`${inputClass} cursor-pointer`}
+                  >
+                    <option value="">Select invoice or enter details manually</option>
+                    {availableInvoices.map((inv: ClaimInvoiceOption) => {
+                      const id = inv._id || inv.id || '';
+                      return (
+                        <option key={id} value={id}>
+                          {inv.invoiceNumber} · {inv.patientName} (₹
+                          {Number(inv.grandTotal || 0).toLocaleString('en-IN')})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Patient Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newClaimForm.patientName}
+                    onChange={e =>
+                      setNewClaimForm({ ...newClaimForm, patientName: e.target.value })
+                    }
+                    placeholder="Patient full name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Patient Phone *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={newClaimForm.patientPhone}
+                    onChange={e =>
+                      setNewClaimForm({ ...newClaimForm, patientPhone: e.target.value })
+                    }
+                    placeholder="+91 98765 43210"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Insurer / TPA Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    list="dental-tpa-options"
+                    value={newClaimForm.tpaName}
+                    onChange={e =>
+                      setNewClaimForm({ ...newClaimForm, tpaName: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                  <datalist id="dental-tpa-options">
+                    {TPA_PROVIDERS.map(tpa => (
+                      <option key={tpa} value={tpa} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Policy Number *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newClaimForm.policyNumber}
+                    onChange={e =>
+                      setNewClaimForm({ ...newClaimForm, policyNumber: e.target.value })
+                    }
+                    placeholder="e.g. SH-DENT-884920"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Invoice Total (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newClaimForm.grandTotal}
+                    onChange={e => {
+                      const nextTotal = Math.max(0, Number(e.target.value) || 0);
+                      setNewClaimForm(prev => ({
+                        ...prev,
+                        grandTotal: nextTotal,
+                        patientCoPay: Math.max(0, nextTotal - prev.claimAmount)
+                      }));
+                    }}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Claim Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={newClaimForm.claimAmount}
+                    onChange={e => {
+                      const nextClaim = Math.max(0, Number(e.target.value) || 0);
+                      setNewClaimForm(prev => ({
+                        ...prev,
+                        claimAmount: nextClaim,
+                        patientCoPay: Math.max(0, prev.grandTotal - nextClaim)
+                      }));
+                    }}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Patient Copay (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newClaimForm.patientCoPay}
+                    onChange={e =>
+                      setNewClaimForm({
+                        ...newClaimForm,
+                        patientCoPay: Math.max(0, Number(e.target.value) || 0)
+                      })
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Preauthorization Code
+                  </label>
+                  <input
+                    type="text"
+                    value={newClaimForm.preAuthCode}
+                    onChange={e =>
+                      setNewClaimForm({ ...newClaimForm, preAuthCode: e.target.value })
+                    }
+                    placeholder="e.g. PA-2026-441"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Claim Reference No
+                  </label>
+                  <input
+                    type="text"
+                    value={newClaimForm.claimReferenceNumber}
+                    onChange={e =>
+                      setNewClaimForm({
+                        ...newClaimForm,
+                        claimReferenceNumber: e.target.value
+                      })
+                    }
+                    placeholder="e.g. CLM-SH-9921"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Clinical and TPA Notes
+                </label>
+                <textarea
+                  rows={2}
+                  value={newClaimForm.notes}
+                  onChange={e => setNewClaimForm({ ...newClaimForm, notes: e.target.value })}
+                  placeholder="Diagnostic justification, X-ray attachment reference, or TPA desk notes"
+                  className={`${inputClass} resize-none`}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewClaimOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingClaim}
+                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  {isCreatingClaim ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Submit Claim</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* MODE 2: MANAGE TPA CLAIM WITH ACTIVE CLINICAL STEPPER */}
+          {selectedClaim && (
+            <div className="space-y-4 text-xs">
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121216] space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Policy Number</span>
+                  <span className="tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
+                    {selectedClaim.policyNumber}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Claimed Amount</span>
+                  <span className="tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                    ₹{selectedClaim.claimAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Patient Copay</span>
+                  <span className="tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                    ₹{selectedClaim.patientCoPay.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Active-Highlighted Clinical Claim Stepper */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700 dark:text-zinc-200">
+                    Claim Workflow Stage
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setSelectedClaim(null)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    onClick={() => setActiveStage('rejected')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      activeStage === 'rejected'
+                        ? 'bg-rose-600 text-white'
+                        : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                    }`}
                   >
-                    <X className="w-4 h-4" />
+                    Mark Rejected
                   </button>
                 </div>
 
-                <div className="px-5 pb-5 overflow-y-auto space-y-3.5 flex-1">
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] text-xs space-y-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 dark:text-zinc-400">Claimed Amount</span>
-                      <span className="tabular-nums font-semibold text-amber-600 dark:text-amber-400">
-                        ₹{selectedClaim.claimAmount.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 dark:text-zinc-400">Patient Co-Pay</span>
-                      <span className="tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
-                        ₹{selectedClaim.patientCoPay.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {CLINICAL_STEPS.map((step, idx) => {
+                    const isActive = activeStage === step.id;
+                    const isPassed = activeStage !== 'rejected' && activeStepIdx > idx;
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => setActiveStage(step.id)}
+                        className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold transition text-center cursor-pointer border ${
+                          isActive
+                            ? 'bg-teal-600 border-teal-600 text-white shadow-2xs'
+                            : isPassed
+                            ? 'bg-teal-50 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800/60 text-teal-700 dark:text-teal-300'
+                            : 'bg-slate-50 dark:bg-[#24242B] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:border-teal-500/40'
+                        }`}
+                      >
+                        <div className="truncate">{step.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        TPA Reference / UTR No
-                      </label>
-                      <input
-                        type="text"
-                        value={editForm.claimReferenceNumber}
-                        onChange={e =>
-                          setEditForm({ ...editForm, claimReferenceNumber: e.target.value })
-                        }
-                        placeholder="e.g. TPA-UTR-9849204"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Pre-Auth Code
-                      </label>
-                      <input
-                        type="text"
-                        value={editForm.preAuthCode}
-                        onChange={e => setEditForm({ ...editForm, preAuthCode: e.target.value })}
-                        placeholder="e.g. PA-2026-441"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Approved Amount (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editForm.approvedAmount}
-                        onChange={e =>
-                          setEditForm({ ...editForm, approvedAmount: e.target.value })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Settled Amount (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editForm.settledAmount}
-                        onChange={e =>
-                          setEditForm({ ...editForm, settledAmount: e.target.value })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
+              {/* Stage-Relevant Inputs */}
+              <div className="space-y-3">
+                {activeStage !== 'rejected' && (
                   <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Rejection / Short-Settlement Reason
+                    <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                      {activeStage === 'settled' ? 'UTR / Settlement Reference' : 'TPA Reference / UTR No'}
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.claimReferenceNumber}
+                      onChange={e =>
+                        setEditForm({ ...editForm, claimReferenceNumber: e.target.value })
+                      }
+                      placeholder="e.g. TPA-UTR-9849204"
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </div>
+                )}
+
+                {(activeStage === 'pre_authorized' || activeStage === 'approved') && (
+                  <div>
+                    <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                      Preauthorization Code
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.preAuthCode}
+                      onChange={e => setEditForm({ ...editForm, preAuthCode: e.target.value })}
+                      placeholder="e.g. PA-2026-441"
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </div>
+                )}
+
+                {(activeStage === 'approved' || activeStage === 'settled') && (
+                  <div>
+                    <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                      Approved Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editForm.approvedAmount}
+                      onChange={e =>
+                        setEditForm({ ...editForm, approvedAmount: e.target.value })
+                      }
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </div>
+                )}
+
+                {activeStage === 'settled' && (
+                  <div>
+                    <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                      Settled Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editForm.settledAmount}
+                      onChange={e =>
+                        setEditForm({ ...editForm, settledAmount: e.target.value })
+                      }
+                      className={`${inputClass} tabular-nums font-semibold`}
+                    />
+                  </div>
+                )}
+
+                {activeStage === 'rejected' && (
+                  <div>
+                    <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                      Rejection or Short Settlement Reason
                     </label>
                     <input
                       type="text"
@@ -1276,75 +1453,64 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                       onChange={e =>
                         setEditForm({ ...editForm, rejectionReason: e.target.value })
                       }
-                      placeholder="Specify TPA deduction or rejection note if applicable"
+                      placeholder="Specify TPA deduction or rejection note"
                       className={inputClass}
                     />
                   </div>
+                )}
 
-                  <div className="flex items-center justify-end">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Clinical and TPA Notes
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editForm.notes}
+                    onChange={e => setEditForm({ ...editForm, notes: e.target.value })}
+                    placeholder="TPA follow-up logs, missing radiograph notes, or settlement details"
+                    className={`${inputClass} resize-none`}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {activeStage !== selectedClaim.status ? (
+                  <>
                     <button
                       type="button"
                       disabled={isUpdating}
                       onClick={handleSaveClaimDetails}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer disabled:opacity-40"
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-40"
                     >
-                      Save Claim Fields
+                      Save Fields Only
                     </button>
-                  </div>
-
-                  {/* TPA Status Transition Controls */}
-                  <div className="pt-2 space-y-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
-                      Update Claim Stage
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleStatusTransition('submitted')}
-                        className="py-2 px-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/60 transition cursor-pointer"
-                      >
-                        Submitted
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleStatusTransition('pre_authorized')}
-                        className="py-2 px-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-950/60 transition cursor-pointer"
-                      >
-                        Pre-Auth
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleStatusTransition('approved')}
-                        className="py-2 px-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/60 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-950/60 transition cursor-pointer"
-                      >
-                        Approved
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleStatusTransition('settled')}
-                        className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
-                      >
-                        Settled
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isUpdating}
-                        onClick={() => handleStatusTransition('rejected')}
-                        className="py-2 px-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/60 transition cursor-pointer"
-                      >
-                        Rejected
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
+                    <button
+                      type="button"
+                      disabled={isUpdating}
+                      onClick={() => handleStatusTransition(activeStage)}
+                      className={`px-4 py-2 rounded-xl text-white font-semibold cursor-pointer disabled:opacity-40 ${
+                        activeStage === 'rejected'
+                          ? 'bg-rose-600 hover:bg-rose-700'
+                          : 'bg-teal-600 hover:bg-teal-700'
+                      }`}
+                    >
+                      {isUpdating ? 'Updating...' : `Update to ${getStageLabel(activeStage)}`}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isUpdating}
+                    onClick={handleSaveClaimDetails}
+                    className="w-full py-2 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    {isUpdating ? 'Saving...' : 'Save Claim Details'}
+                  </button>
+                )}
+              </div>
             </div>
           )}
-        </AnimatePresence>
+        </DentalSplitInspector>
       </div>
     </MotionConfig>
   );

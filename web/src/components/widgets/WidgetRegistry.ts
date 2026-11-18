@@ -1325,11 +1325,30 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   }
 };
 
+const DENTAL_DEFAULT_WIDGET_IDS = new Set([
+  'clinic_visits_appointments',
+  'clinic_patient_checkins',
+  'clinic_clinical_production',
+  'clinic_collections_received',
+  'clinic_operatory_telemetry',
+  'clinic_live_queue',
+  'clinic_production_trend'
+]);
+
 export function getDefaultWidgetsForVertical(
   vertical: IndustryVerticalId,
   isSuperAdmin: boolean = false
 ): UserWidgetConfig[] {
   const allWidgets = Object.values(WIDGET_REGISTRY).filter((w) => w.vertical === vertical);
+
+  if (vertical === 'dental') {
+    return allWidgets
+      .filter((w) => DENTAL_DEFAULT_WIDGET_IDS.has(w.id) && (isSuperAdmin || !w.isSuperAdminOnly))
+      .map((w) => ({
+        id: w.id,
+        size: w.defaultSize
+      }));
+  }
 
   const visibleDefaults = allWidgets.filter((w) => {
     if (w.isMultiBranchOnly || w.isCustomPlanOnly) return false;

@@ -2249,10 +2249,14 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
         console.warn('[DentalRouter] Hook onServiceCompleted warning:', hookErr);
       }
 
-      // Auto-deduct linked procedure consumables from inventory
-      await deductConsumablesForProcedures(tenantId, appointment.branchId, [
-        { name: appointment.reasonForVisit }
-      ]);
+      // Auto-deduct linked procedure consumables from inventory (once per visit)
+      if (!appointment.consumablesDeducted) {
+        await deductConsumablesForProcedures(tenantId, appointment.branchId, [
+          { name: appointment.reasonForVisit }
+        ]);
+        appointment.consumablesDeducted = true;
+        await appointment.save();
+      }
 
       // Trigger appointment_completed workflows
       if (safeObjectId(appointment.customerId)) {
@@ -2721,6 +2725,9 @@ router.post('/invoices', async (req: Request, res: Response) => {
       payments = [],
       installments,
       insuranceClaim,
+      appointmentId,
+      treatmentPlanId,
+      treatmentPlanItemIds,
       notes
     } = req.body;
 
@@ -2731,9 +2738,12 @@ router.post('/invoices', async (req: Request, res: Response) => {
     // Calculate totals with non-negative clamping
     let totalAmount = 0;
     for (const item of lineItems) {
-      item.unitPrice = Math.max(0, item.unitPrice || 0);
-      item.discount = Math.max(0, item.discount || 0);
-      item.netAmount = Math.max(0, item.unitPrice - item.discount);
+      const qty = Math.max(1, Number(item.quantity || 1));
+      item.quantity = qty;
+      item.unitPrice = Math.max(0, Number(item.unitPrice || 0));
+      item.discount = Math.max(0, Number(item.discount || 0));
+      item.labCost = Math.max(0, Number(item.labCost || 0));
+      item.netAmount = Math.max(0, item.unitPrice * qty - item.discount);
       totalAmount += item.netAmount;
     }
 
@@ -2810,6 +2820,9 @@ router.post('/invoices', async (req: Request, res: Response) => {
       pendingDue,
       status,
       installments: sanitizedInstallments,
+      appointmentId: appointmentId || undefined,
+      treatmentPlanId: treatmentPlanId || undefined,
+      treatmentPlanItemIds: Array.isArray(treatmentPlanItemIds) ? treatmentPlanItemIds : undefined,
       insuranceClaim,
       notes
     });
@@ -2835,12 +2848,99 @@ router.post('/invoices', async (req: Request, res: Response) => {
       });
     }
 
-    // Auto-deduct procedure consumables from inventory
-    await deductConsumablesForProcedures(
-      tenantId,
-      branchId,
-      (lineItems || []).map((li: any) => ({ code: li.procedureCode, name: li.description }))
-    );
+    // Link appointment & prevent double consumable deduction
+    let skipProcedureConsumables = false;
+    if (appointmentId && safeObjectId(appointmentId)) {
+      try {
+        const appt = await DentalAppointment.findOne({ _id: appointmentId, tenantId });
+        if (appt) {
+          appt.invoiceId = invoice._id.toString();
+          if (['checked_in', 'in_process', 'confirmed', 'booked', 'pending'].includes(appt.status)) {
+            appt.status = 'completed';
+            if (!appt.chairEndTime) appt.chairEndTime = new Date();
+          }
+          if (appt.consumablesDeducted) {
+            skipProcedureConsumables = true;
+          } else {
+            appt.consumablesDeducted = true;
+          }
+          await appt.save();
+          broadcastRealtimeEvent(tenantId, 'appointment:updated', { appointment: appt });
+        }
+      } catch (apptLinkErr) {
+        console.warn('[DentalRouter] Appointment-to-invoice link warning:', apptLinkErr);
+      }
+    }
+
+    // Auto-deduct procedure consumables from inventory (unless already deducted for linked visit)
+    const clinicalProcedures = (lineItems || []).filter((li: any) => !li.inventoryItemId);
+    if (!skipProcedureConsumables && clinicalProcedures.length > 0) {
+      await deductConsumablesForProcedures(
+        tenantId,
+        branchId,
+        clinicalProcedures.map((li: any) => ({ code: li.procedureCode, name: li.description }))
+      );
+    }
+
+    // Direct stock deduction for retail/pharmacy items sold in POS
+    const retailItems = (lineItems || []).filter((li: any) => li.inventoryItemId && safeObjectId(li.inventoryItemId));
+    for (const ri of retailItems) {
+      try {
+        const saleQty = Math.max(1, Number(ri.quantity || 1));
+        await DentalInventoryItem.findOneAndUpdate(
+          { _id: ri.inventoryItemId, tenantId },
+          [{ $set: { currentStock: { $max: [0, { $subtract: ['$currentStock', saleQty] }] } } }]
+        );
+      } catch (retailErr) {
+        console.warn('[DentalRouter] Retail stock deduction warning:', retailErr);
+      }
+    }
+
+    // Sync linked DentalTreatmentPlan phases as completed/billed
+    if (treatmentPlanId && safeObjectId(treatmentPlanId)) {
+      try {
+        const plan = await DentalTreatmentPlan.findOne({ _id: treatmentPlanId, tenantId });
+        if (plan) {
+          const targetIds = Array.isArray(treatmentPlanItemIds)
+            ? treatmentPlanItemIds.map((id: any) => String(id))
+            : [];
+          const billedCodes = new Set(
+            (lineItems || []).map((li: any) => String(li.procedureCode || '').toLowerCase()).filter(Boolean)
+          );
+          const billedDescs = new Set(
+            (lineItems || []).map((li: any) => String(li.description || '').toLowerCase()).filter(Boolean)
+          );
+
+          let touched = false;
+          for (const item of plan.items) {
+            const itemIdStr = item._id ? item._id.toString() : '';
+            const isMatched =
+              targetIds.length > 0
+                ? targetIds.includes(itemIdStr)
+                : (item.procedureCode && billedCodes.has(item.procedureCode.toLowerCase())) ||
+                  (item.description && billedDescs.has(item.description.toLowerCase()));
+            if (isMatched) {
+              item.phaseStatus = 'completed';
+              item.invoiceId = invoice._id.toString();
+              touched = true;
+            }
+          }
+
+          if (touched) {
+            const allCompleted = plan.items.every(i => i.phaseStatus === 'completed');
+            const anyStarted = plan.items.some(i => i.phaseStatus === 'completed' || i.phaseStatus === 'in_progress');
+            if (allCompleted && plan.items.length > 0) {
+              plan.status = 'completed';
+            } else if (anyStarted) {
+              plan.status = 'in_progress';
+            }
+            await plan.save();
+          }
+        }
+      } catch (planLinkErr) {
+        console.warn('[DentalRouter] TreatmentPlan-to-invoice link warning:', planLinkErr);
+      }
+    }
 
     if (discountTotal > 0) {
       await logDentalAuditEvent({
@@ -6154,8 +6254,8 @@ router.post('/inventory', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    const { name, category, sku, currentStock, minAlertThreshold, unit, costPerUnit, supplierName, batchNumber, expiryDate, location } = req.body;
-    if (!name || currentStock === undefined || !costPerUnit) {
+    const { name, category, sku, currentStock, minAlertThreshold, unit, costPerUnit, isSellable, sellingPrice, supplierName, batchNumber, expiryDate, location } = req.body;
+    if (!name || currentStock === undefined || costPerUnit === undefined) {
       return res.status(400).json({ error: 'Item name, stock quantity, and unit cost are required.' });
     }
 
@@ -6169,6 +6269,8 @@ router.post('/inventory', async (req: Request, res: Response) => {
       minAlertThreshold: Number(minAlertThreshold) || 5,
       unit: unit || 'boxes',
       costPerUnit: Number(costPerUnit),
+      isSellable: Boolean(isSellable),
+      sellingPrice: sellingPrice !== undefined && sellingPrice !== '' ? Math.max(0, Number(sellingPrice)) : undefined,
       supplierName: supplierName ? supplierName.trim() : undefined,
       batchNumber: batchNumber ? batchNumber.trim() : undefined,
       expiryDate: expiryDate ? new Date(expiryDate) : undefined,
@@ -6190,6 +6292,8 @@ const UpdateInventorySchema = z.object({
   minAlertThreshold: z.number().min(0).optional(),
   unit: z.string().optional(),
   costPerUnit: z.number().min(0).optional(),
+  isSellable: z.boolean().optional(),
+  sellingPrice: z.number().min(0).optional(),
   supplierName: z.string().optional(),
   batchNumber: z.string().optional(),
   expiryDate: z.union([z.string(), z.date()]).optional(),
@@ -6374,6 +6478,40 @@ router.post('/expenses', async (req: Request, res: Response) => {
     });
 
     return res.status(201).json({ success: true, expense });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/expenses/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { title, category, amount, vendorName, date, paymentMode, invoiceRef, receiptUrl, isRecurring, notes, branchId } = req.body;
+    const updates: Record<string, any> = {};
+    if (title !== undefined) updates.title = String(title).trim();
+    if (category !== undefined) updates.category = category;
+    if (amount !== undefined) updates.amount = Math.max(0, Number(amount) || 0);
+    if (vendorName !== undefined) updates.vendorName = vendorName ? String(vendorName).trim() : undefined;
+    if (date !== undefined) updates.date = date ? new Date(date) : new Date();
+    if (paymentMode !== undefined) updates.paymentMode = paymentMode;
+    if (invoiceRef !== undefined) updates.invoiceRef = invoiceRef ? String(invoiceRef).trim() : undefined;
+    if (receiptUrl !== undefined) updates.receiptUrl = receiptUrl ? String(receiptUrl).trim() : undefined;
+    if (isRecurring !== undefined) updates.isRecurring = Boolean(isRecurring);
+    if (notes !== undefined) updates.notes = notes ? String(notes).trim() : undefined;
+    if (branchId !== undefined) updates.branchId = String(branchId);
+
+    const updated = await DentalExpense.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: updates },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Expense record not found.' });
+    }
+
+    return res.status(200).json({ success: true, expense: updated });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -6657,7 +6795,70 @@ router.get('/payroll', async (req: Request, res: Response) => {
       }
     }
 
+    const branchQuery = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
+    if (branchQuery && branchQuery !== 'all') {
+      const branchStaff = await DentalStaff.find({
+        tenantId,
+        branchId: { $in: [branchQuery, 'all'] }
+      }).lean();
+      if (branchStaff.length > 0) {
+        const staffIds = new Set(branchStaff.map((s: any) => String(s.staffId)));
+        const staffNames = new Set(branchStaff.map((s: any) => String(s.name || '').toLowerCase()));
+        const branchMatched = records.filter(
+          (r: any) =>
+            staffIds.has(String(r.staffId)) ||
+            staffNames.has(String(r.staffName || '').toLowerCase()) ||
+            String(r.staffId || '').startsWith('doc_') ||
+            String(r.staffId || '').startsWith('staff_')
+        );
+        if (branchMatched.length > 0) {
+          records = branchMatched;
+        }
+      }
+    }
+
     return res.status(200).json({ success: true, records, month: monthStr });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/payroll/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const existing = await DentalPayroll.findOne({ _id: req.params.id, tenantId });
+    if (!existing) {
+      return res.status(404).json({ error: 'Payroll record not found.' });
+    }
+    if (existing.status === 'paid') {
+      return res.status(400).json({ error: 'Paid payroll slips cannot be modified.' });
+    }
+
+    const baseSalary = req.body.baseSalary !== undefined ? Math.max(0, Number(req.body.baseSalary) || 0) : existing.baseSalary;
+    const bonus = req.body.bonus !== undefined ? Math.max(0, Number(req.body.bonus) || 0) : existing.bonus;
+    const deductions = req.body.deductions !== undefined ? Math.max(0, Number(req.body.deductions) || 0) : existing.deductions;
+    const procedureCommissions =
+      req.body.procedureCommissions !== undefined
+        ? Math.max(0, Number(req.body.procedureCommissions) || 0)
+        : existing.procedureCommissions;
+    const netPayout = Math.max(0, baseSalary + procedureCommissions + bonus - deductions);
+
+    existing.baseSalary = baseSalary;
+    existing.bonus = bonus;
+    existing.deductions = deductions;
+    existing.procedureCommissions = procedureCommissions;
+    existing.netPayout = netPayout;
+    if (req.body.paymentMode) existing.paymentMode = req.body.paymentMode;
+    if (req.body.notes !== undefined) existing.notes = String(req.body.notes || '').trim();
+    if (req.body.status && ['draft', 'pending_approval'].includes(req.body.status)) {
+      existing.status = req.body.status;
+    }
+
+    await existing.save();
+
+    return res.status(200).json({ success: true, payroll: existing });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -6824,6 +7025,51 @@ router.patch('/forms/:id/sign', async (req: Request, res: Response) => {
     }
 
     return res.status(200).json({ success: true, form: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/forms/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { patientName, patientPhone, formType, title, doctorName, content } = req.body;
+    const updates: Record<string, any> = {};
+    if (patientName !== undefined) updates.patientName = String(patientName).trim();
+    if (patientPhone !== undefined) updates.patientPhone = String(patientPhone).trim();
+    if (formType !== undefined) updates.formType = formType;
+    if (title !== undefined) updates.title = String(title).trim();
+    if (doctorName !== undefined) updates.doctorName = String(doctorName).trim();
+    if (content !== undefined) updates.content = String(content).trim();
+
+    const updated = await DentalConsentForm.findOneAndUpdate(
+      { _id: req.params.id, tenantId },
+      { $set: updates },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ error: 'Form not found.' });
+    }
+
+    return res.status(200).json({ success: true, form: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/forms/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const deleted = await DentalConsentForm.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Form not found.' });
+    }
+
+    return res.status(200).json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -9557,6 +9803,222 @@ router.post('/import/inventory', async (req: Request, res: Response) => {
       entityType: 'inventory',
       entityId: `import_inventory_${Date.now()}`,
       entityLabel: `Bulk Inventory CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/import/expenses', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const defaultBranchId = (req.body?.branchId as string) || 'branch_calicut';
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No expense rows supplied for import' });
+    }
+
+    const validCategories = ['lab_bills', 'materials_stock', 'equipment_maintenance', 'rent_utilities', 'staff_refreshments', 'marketing', 'other'];
+    const validModes = ['upi', 'bank_transfer', 'cash', 'card'];
+    let imported = 0;
+    let skipped = 0;
+
+    for (const raw of rows) {
+      const title = String(raw?.title || '').trim();
+      const amount = Number(raw?.amount);
+      if (!title || Number.isNaN(amount) || amount <= 0) {
+        skipped++;
+        continue;
+      }
+      const category = validCategories.includes(String(raw?.category || '').trim())
+        ? String(raw.category).trim()
+        : 'materials_stock';
+      const paymentMode = validModes.includes(String(raw?.paymentMode || '').trim())
+        ? String(raw.paymentMode).trim()
+        : 'upi';
+
+      await DentalExpense.create({
+        tenantId,
+        branchId: String(raw?.branchId || defaultBranchId),
+        title,
+        category,
+        amount,
+        vendorName: raw?.vendorName ? String(raw.vendorName).trim() : undefined,
+        date: raw?.date ? new Date(raw.date) : new Date(),
+        paymentMode,
+        invoiceRef: raw?.invoiceRef ? String(raw.invoiceRef).trim() : undefined,
+        isRecurring: String(raw?.isRecurring || '').toLowerCase() === 'true',
+        notes: raw?.notes ? String(raw.notes).trim() : undefined
+      });
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: defaultBranchId,
+      action: 'BULK_IMPORT',
+      entityType: 'expense',
+      entityId: `import_expenses_${Date.now()}`,
+      entityLabel: `Bulk Expenses CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/import/staff', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const defaultBranchId = (req.body?.branchId as string) || 'all';
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No staff rows supplied for import' });
+    }
+
+    const roleSlugMap: Record<string, string> = {
+      'super admin': 'role_super_admin',
+      'clinic admin': 'role_clinic_admin',
+      'dentist / doctor': 'role_dentist',
+      doctor: 'role_dentist',
+      dentist: 'role_dentist',
+      receptionist: 'role_receptionist',
+      accountant: 'role_accountant'
+    };
+
+    let imported = 0;
+    let skipped = 0;
+    let existingCount = await DentalStaff.countDocuments({ tenantId });
+
+    for (const raw of rows) {
+      const name = String(raw?.name || '').trim();
+      const rawEmail = String(raw?.email || '').trim().toLowerCase();
+      const rawMobile = String(raw?.mobile || '').trim();
+      if (!name || (!rawEmail && !rawMobile)) {
+        skipped++;
+        continue;
+      }
+
+      const roleName = String(raw?.roleName || 'Dentist / Doctor').trim();
+      const roleId = roleSlugMap[roleName.toLowerCase()] || 'role_dentist';
+      const branchId = String(raw?.branchId || defaultBranchId || 'all');
+      const staffEmail = rawEmail || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${Date.now() % 10000}@clinic.local`;
+
+      const existing = await DentalStaff.findOne({
+        tenantId,
+        $or: [
+          ...(rawEmail ? [{ email: rawEmail }] : []),
+          ...(rawMobile ? [{ mobile: rawMobile }] : [])
+        ]
+      });
+
+      if (existing) {
+        existing.name = name;
+        if (rawMobile) existing.mobile = rawMobile;
+        existing.roleId = roleId;
+        existing.roleName = roleName;
+        if (raw?.designation) existing.designation = String(raw.designation).trim();
+        if (raw?.employeeId) existing.employeeId = String(raw.employeeId).trim();
+        existing.branchId = branchId;
+        await existing.save();
+      } else {
+        existingCount++;
+        const staffId = `STF-${String(existingCount).padStart(3, '0')}`;
+        await DentalStaff.create({
+          tenantId,
+          staffId,
+          name,
+          email: staffEmail,
+          mobile: rawMobile || undefined,
+          employeeId: raw?.employeeId ? String(raw.employeeId).trim() : undefined,
+          roleId,
+          roleName,
+          branchId,
+          branchName: branchId === 'all' ? 'All Branches' : branchId,
+          designation: raw?.designation ? String(raw.designation).trim() : roleName,
+          accountStatus: 'Active',
+          invitationStatus: 'Accepted',
+          accountAccess: true
+        });
+      }
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: defaultBranchId,
+      action: 'BULK_IMPORT',
+      entityType: 'staff',
+      entityId: `import_staff_${Date.now()}`,
+      entityLabel: `Bulk Staff CSV Import (${imported} imported, ${skipped} skipped)`
+    });
+
+    return res.status(200).json({ success: true, imported, skipped });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/import/vendors', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const defaultBranchId = (req.body?.branchId as string) || 'branch_calicut';
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No vendor rows supplied for import' });
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    for (const raw of rows) {
+      const name = String(raw?.name || '').trim();
+      if (!name) {
+        skipped++;
+        continue;
+      }
+      const specialties = Array.isArray(raw?.specialties)
+        ? raw.specialties
+        : typeof raw?.specialties === 'string' && raw.specialties.trim()
+        ? raw.specialties.split(/[;|,]+/).map((s: string) => s.trim()).filter(Boolean)
+        : [];
+
+      await DentalLabVendor.findOneAndUpdate(
+        { tenantId, name },
+        {
+          $set: {
+            category: String(raw?.category || 'dental_lab').trim(),
+            contactPerson: raw?.contactPerson ? String(raw.contactPerson).trim() : undefined,
+            phone: raw?.phone ? String(raw.phone).trim() : undefined,
+            city: raw?.city ? String(raw.city).trim() : undefined,
+            turnaroundDays: Math.max(0, Number(raw?.turnaroundDays) || 3),
+            specialties,
+            outstandingPayables: Math.max(0, Number(raw?.outstandingPayables) || 0)
+          }
+        },
+        { upsert: true, new: true }
+      );
+      imported++;
+    }
+
+    await logDentalAuditEvent({
+      req,
+      tenantId,
+      branchId: defaultBranchId,
+      action: 'BULK_IMPORT',
+      entityType: 'vendor',
+      entityId: `import_vendors_${Date.now()}`,
+      entityLabel: `Bulk Lab Partners CSV Import (${imported} imported, ${skipped} skipped)`
     });
 
     return res.status(200).json({ success: true, imported, skipped });

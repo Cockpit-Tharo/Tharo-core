@@ -8,6 +8,8 @@ export interface IDentalInvoiceLineItem {
   discount: number;
   labCost: number; // For procedure profitability calculations
   netAmount: number;
+  inventoryItemId?: string;
+  quantity?: number;
 }
 
 export interface IDentalPaymentRecord {
@@ -61,6 +63,9 @@ export interface IDentalInvoice extends Document {
   installments?: IDentalInvoiceInstallment[];
   paymentLinkId?: string;
   paymentLinkUrl?: string;
+  appointmentId?: string;
+  treatmentPlanId?: string;
+  treatmentPlanItemIds?: string[];
   insuranceClaim?: IDentalInsuranceClaim;
   notes?: string;
   createdAt: Date;
@@ -75,7 +80,9 @@ const DentalInvoiceLineItemSchema = new Schema<IDentalInvoiceLineItem>(
     unitPrice: { type: Number, required: true, default: 0 },
     discount: { type: Number, default: 0 },
     labCost: { type: Number, default: 0 },
-    netAmount: { type: Number, required: true, default: 0 }
+    netAmount: { type: Number, required: true, default: 0 },
+    inventoryItemId: { type: String, trim: true },
+    quantity: { type: Number, min: 1, default: 1 }
   },
   { _id: false }
 );
@@ -159,6 +166,9 @@ const DentalInvoiceSchema = new Schema<IDentalInvoice>(
     installments: { type: [DentalInvoiceInstallmentSchema], default: [] },
     paymentLinkId: { type: String, trim: true },
     paymentLinkUrl: { type: String, trim: true },
+    appointmentId: { type: String, trim: true, index: true },
+    treatmentPlanId: { type: String, trim: true, index: true },
+    treatmentPlanItemIds: [{ type: String, trim: true }],
     insuranceClaim: DentalInsuranceClaimSchema,
     notes: { type: String, trim: true }
   },

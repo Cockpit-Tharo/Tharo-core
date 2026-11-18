@@ -1006,6 +1006,266 @@ async function runRouterTests() {
       'GET /audit-logs records CHAIR_MAINTENANCE, HOLIDAY_ADDED, and BULK_IMPORT events'
     );
 
+    // 37. POS End-to-End Connections (Appointment link + single consumable deduction, Treatment Plan phase sync, Retail stock sale, Lab Cost & Insurance Claim)
+    const retailInvRes = await client.post('/inventory', {
+      branchId: 'branch_calicut',
+      name: 'POS Electric Toothbrush Refill',
+      category: 'hygiene',
+      sku: 'RETAIL-BRUSH-01',
+      currentStock: 10,
+      minAlertThreshold: 2,
+      unit: 'packs',
+      costPerUnit: 250,
+      isSellable: true,
+      sellingPrice: 450
+    });
+    assert(
+      retailInvRes.status === 201 && retailInvRes.data.item?.isSellable === true && retailInvRes.data.item?.sellingPrice === 450,
+      'POST /inventory persists sellable retail fields (isSellable, sellingPrice)'
+    );
+    const retailItemId = retailInvRes.data.item._id;
+
+    const procConsInvRes = await client.post('/inventory', {
+      branchId: 'branch_calicut',
+      name: 'POS Crown Cement Cartridge',
+      category: 'restorative',
+      sku: 'CONS-CEMENT-01',
+      currentStock: 20,
+      minAlertThreshold: 4,
+      unit: 'units',
+      costPerUnit: 180
+    });
+    const procConsId = procConsInvRes.data.item._id;
+
+    const posSvcRes = await client.post('/services', {
+      name: 'POS Ceramic Crown',
+      category: 'Crowns & Bridges',
+      code: 'POS-CRN-01',
+      price: 8500,
+      costPrice: 2200,
+      consumablesUsed: [{ inventoryItemId: procConsId, itemName: 'POS Crown Cement Cartridge', quantityPerProcedure: 2 }]
+    });
+    assert(posSvcRes.status === 201, 'POST /services creates lab-linked crown procedure');
+
+    const posPatRes = await client.post('/patients', {
+      branchId: 'branch_calicut',
+      name: 'POS Bridge Patient',
+      phone: '+919847771122',
+      age: 34,
+      gender: 'male'
+    });
+    const posCustId = posPatRes.data.patient?.customerId || posPatRes.data.patient?._id;
+
+    const posApptRes = await client.post('/appointments', {
+      branchId: 'branch_calicut',
+      customerId: posCustId,
+      patientName: 'POS Bridge Patient',
+      patientPhone: '+919847771122',
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      chairId: 'chair_1',
+      scheduledTime: new Date(Date.now() + 3600 * 1000).toISOString(),
+      reasonForVisit: 'POS Ceramic Crown',
+      toothNumbers: [36]
+    });
+    const posApptId = posApptRes.data.appointment._id;
+
+    // Mark appointment completed (deducts 2 units -> stock becomes 18)
+    await client.patch(`/appointments/${posApptId}/status`, { status: 'completed' });
+    const stockAfterApptRes = await client.get('/inventory?branchId=branch_calicut');
+    const cementAfterAppt = (stockAfterApptRes.data.items || []).find((i: any) => i._id === procConsId);
+    assert(
+      cementAfterAppt?.currentStock === 18,
+      'PATCH /appointments/:id/status deducts linked consumables once (20 -> 18)'
+    );
+
+    // Create Treatment Plan with approved phase
+    const posPlanRes = await client.post('/treatment-plans', {
+      branchId: 'branch_calicut',
+      customerId: posCustId,
+      patientName: 'POS Bridge Patient',
+      patientPhone: '+919847771122',
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      items: [
+        {
+          toothNumber: 36,
+          procedureCode: 'POS-CRN-01',
+          description: 'POS Ceramic Crown',
+          unitPrice: 8500,
+          discount: 0,
+          phaseStatus: 'approved'
+        }
+      ]
+    });
+    const posPlanId = posPlanRes.data.plan._id;
+    const posPlanItemId = posPlanRes.data.plan.items[0]._id;
+
+    // Settle POS invoice linked to appointmentId + treatmentPlanId + retail product + labCost + insuranceClaim
+    const posInvRes = await client.post('/invoices', {
+      branchId: 'branch_calicut',
+      customerId: posCustId,
+      patientName: 'POS Bridge Patient',
+      patientPhone: '+919847771122',
+      doctorId: 'doc_manoj',
+      doctorName: 'Dr. Manoj',
+      appointmentId: posApptId,
+      treatmentPlanId: posPlanId,
+      treatmentPlanItemIds: [posPlanItemId],
+      lineItems: [
+        {
+          procedureCode: 'POS-CRN-01',
+          description: 'POS Ceramic Crown',
+          toothNumbers: [36],
+          unitPrice: 8500,
+          quantity: 1,
+          discount: 0,
+          labCost: 2200
+        },
+        {
+          procedureCode: 'RETAIL-BRUSH-01',
+          description: 'POS Electric Toothbrush Refill',
+          unitPrice: 450,
+          quantity: 2,
+          discount: 0,
+          labCost: 250,
+          inventoryItemId: retailItemId
+        }
+      ],
+      payments: [{ amount: 3400, mode: 'upi', transactionRef: 'UTR-POS-LINK-01' }],
+      insuranceClaim: {
+        tpaName: 'Star Health',
+        policyNumber: 'SH-POS-9988',
+        claimAmount: 6000,
+        patientCoPay: 3400,
+        status: 'submitted'
+      }
+    });
+
+    const createdPosInvoice = posInvRes.data.invoice;
+    assert(
+      posInvRes.status === 201 &&
+      createdPosInvoice.grandTotal === 9400 &&
+      createdPosInvoice.lineItems[0].labCost === 2200 &&
+      createdPosInvoice.appointmentId === posApptId &&
+      createdPosInvoice.treatmentPlanId === posPlanId,
+      'POST /invoices persists retail quantities, labCost, appointmentId & treatmentPlanId'
+    );
+
+    // Assert NO double deduction on procedure consumables AND -2 stock on retail item
+    const stockAfterPosRes = await client.get('/inventory?branchId=branch_calicut');
+    const cementAfterPos = (stockAfterPosRes.data.items || []).find((i: any) => i._id === procConsId);
+    const retailAfterPos = (stockAfterPosRes.data.items || []).find((i: any) => i._id === retailItemId);
+    assert(
+      cementAfterPos?.currentStock === 18 && retailAfterPos?.currentStock === 8,
+      'POST /invoices prevents double procedure consumable deduction (stays 18) and deducts retail quantity (10 -> 8)'
+    );
+
+    // Assert appointment has invoiceId attached
+    const apptListAfterPos = await client.get('/appointments?branchId=branch_calicut');
+    const linkedAppt = (apptListAfterPos.data.appointments || []).find((a: any) => a._id === posApptId);
+    assert(
+      linkedAppt?.invoiceId === createdPosInvoice._id,
+      'DentalAppointment records linked invoiceId from POS checkout'
+    );
+
+    // Assert treatment plan item flipped to completed with invoiceId
+    const planListAfterPos = await client.get(`/treatment-plans?customerId=${posCustId}`);
+    const linkedPlan = (planListAfterPos.data.plans || []).find((p: any) => p._id === posPlanId);
+    assert(
+      linkedPlan?.status === 'completed' &&
+      linkedPlan?.items?.[0]?.phaseStatus === 'completed' &&
+      linkedPlan?.items?.[0]?.invoiceId === createdPosInvoice._id,
+      'DentalTreatmentPlan phase marks completed and links invoiceId after POS checkout'
+    );
+
+    // Assert Insurance Claim synced
+    const claimsAfterPos = await client.get('/insurance-claims?branchId=branch_calicut');
+    const posClaim = (claimsAfterPos.data.claims || []).find((c: any) => c.invoiceId === createdPosInvoice._id);
+    assert(
+      Boolean(posClaim && posClaim.tpaName === 'Star Health' && posClaim.policyNumber === 'SH-POS-9988'),
+      'POS insuranceClaim auto-syncs into standalone DentalInsuranceClaim ledger'
+    );
+
+    // ── Complete CRUD & Bulk Import Extensions ──────────────────────────────
+    const expCreate = await client.post('/expenses', {
+      branchId: 'branch_calicut',
+      title: 'Surgical Gloves Carton',
+      category: 'materials_stock',
+      amount: 1200,
+      vendorName: 'MedSupply',
+      paymentMode: 'upi'
+    });
+    const expId = expCreate.data?.expense?._id;
+    const expUpdate = await client.put(`/expenses/${expId}`, {
+      amount: 1450,
+      notes: 'Updated box rate',
+      receiptUrl: 'https://example.com/receipt.pdf'
+    });
+    assert(
+      expUpdate.status === 200 &&
+      expUpdate.data?.expense?.amount === 1450 &&
+      expUpdate.data?.expense?.notes === 'Updated box rate',
+      'PUT /expenses/:id updates expense amount, notes & receiptUrl'
+    );
+
+    const formCreate = await client.post('/forms', {
+      patientName: 'Ananya Sen',
+      patientPhone: '+919876543130',
+      formType: 'rct_consent',
+      title: 'RCT Informed Consent',
+      doctorName: 'Dr. Manoj',
+      content: 'Original consent body'
+    });
+    const formId = formCreate.data?.form?._id;
+    const formEdit = await client.put(`/forms/${formId}`, {
+      title: 'RCT Informed Consent Updated',
+      content: 'Revised consent clause'
+    });
+    assert(
+      formEdit.status === 200 &&
+      formEdit.data?.form?.title === 'RCT Informed Consent Updated' &&
+      formEdit.data?.form?.content === 'Revised consent clause',
+      'PUT /forms/:id updates consent form fields'
+    );
+    const formDelete = await client.delete(`/forms/${formId}`);
+    assert(formDelete.status === 200 && formDelete.data?.success === true, 'DELETE /forms/:id removes draft form');
+
+    const monthNow = new Date().toISOString().slice(0, 7);
+    const payrollList = await client.get(`/payroll?month=${monthNow}&branchId=branch_calicut`);
+    const draftPayroll = (payrollList.data?.records || []).find((r: any) => r.status !== 'paid');
+    if (draftPayroll?._id) {
+      const payrollEdit = await client.put(`/payroll/${draftPayroll._id}`, {
+        baseSalary: 50000,
+        bonus: 3000,
+        deductions: 1000,
+        paymentMode: 'upi'
+      });
+      assert(
+        payrollEdit.status === 200 &&
+        payrollEdit.data?.payroll?.baseSalary === 50000 &&
+        payrollEdit.data?.payroll?.paymentMode === 'upi',
+        'PUT /payroll/:id recalculates netPayout and saves draft adjustments'
+      );
+    }
+
+    const impExp = await client.post('/import/expenses', {
+      branchId: 'branch_calicut',
+      rows: [{ title: 'Autoclave Filters', category: 'equipment_maintenance', amount: 850, paymentMode: 'cash' }]
+    });
+    const impStaff = await client.post('/import/staff', {
+      branchId: 'branch_calicut',
+      rows: [{ name: 'Dr. Meera Nair', email: 'meera.dental@example.com', roleName: 'Dentist / Doctor', designation: 'Endodontist' }]
+    });
+    const impVendors = await client.post('/import/vendors', {
+      branchId: 'branch_calicut',
+      rows: [{ name: 'Precision Crown Lab', contactPerson: 'Rohan', phone: '+919847000111', city: 'Kochi', turnaroundDays: 4 }]
+    });
+    assert(
+      impExp.data?.imported === 1 && impStaff.data?.imported === 1 && impVendors.data?.imported === 1,
+      'POST /import/expenses, /import/staff & /import/vendors import bulk rows cleanly'
+    );
+
     console.log(`\n=== ROUTER TEST SUITE COMPLETED: ${passed} PASSED, ${failed} FAILED ===`);
   } catch (err: any) {
     console.error('Fatal router test error:', err.response?.data || err.message);

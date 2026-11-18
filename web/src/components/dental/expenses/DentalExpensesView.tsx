@@ -1,20 +1,28 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Tenant } from '@/types';
 import { DentalExpenseRecord } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { downloadCsvFile } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
+import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
+import { BulkCsvImporterModal } from '@/components/dental/migration/BulkCsvImporterModal';
 import {
-  Receipt,
   Plus,
   Search,
   CheckCircle2,
   X,
   Trash2,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  Edit2,
+  Download,
+  Upload,
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 
 interface DentalExpensesViewProps {
@@ -23,7 +31,10 @@ interface DentalExpensesViewProps {
   branchId?: string;
 }
 
-const EXPENSE_CATEGORIES = [
+type ExpenseCategoryKey = DentalExpenseRecord['category'];
+type ExpenseInspectorMode = 'view' | 'create' | 'edit' | null;
+
+const EXPENSE_CATEGORIES: Array<'All' | ExpenseCategoryKey> = [
   'All',
   'lab_bills',
   'materials_stock',
@@ -34,7 +45,15 @@ const EXPENSE_CATEGORIES = [
   'other'
 ];
 
-const SHEET_SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.85 };
+const CATEGORY_COLORS: Record<ExpenseCategoryKey, string> = {
+  lab_bills: 'bg-teal-500',
+  materials_stock: 'bg-indigo-500',
+  equipment_maintenance: 'bg-amber-500',
+  rent_utilities: 'bg-sky-500',
+  staff_refreshments: 'bg-rose-500',
+  marketing: 'bg-violet-500',
+  other: 'bg-slate-400'
+};
 
 function formatLabel(value: string): string {
   if (value === 'All') return 'All Categories';
@@ -43,6 +62,13 @@ function formatLabel(value: string): string {
     .split('_')
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+function formatIsoDate(value?: string | Date): string {
+  if (!value) return '';
+  if (typeof value === 'string') return value.split('T')[0];
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
 }
 
 export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
@@ -54,7 +80,9 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
   const [expenses, setExpenses] = useState<DentalExpenseRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState<'All' | ExpenseCategoryKey>('All');
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Inline notice banner
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -62,23 +90,25 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     setNotice({ type, text });
     setTimeout(() => {
       setNotice(prev => (prev?.text === text ? null : prev));
-    }, 3600);
+    }, 3800);
   }, []);
 
-  // Modal & Delete State
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  // Split Inspector & Delete State
+  const [inspectorMode, setInspectorMode] = useState<ExpenseInspectorMode>(null);
+  const [activeExpense, setActiveExpense] = useState<DentalExpenseRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmInspectorDelete, setConfirmInspectorDelete] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
     title: '',
-    category: 'materials_stock' as DentalExpenseRecord['category'],
+    category: 'materials_stock' as ExpenseCategoryKey,
     amount: 0,
     vendorName: '',
     date: new Date().toISOString().split('T')[0],
     paymentMode: 'upi' as DentalExpenseRecord['paymentMode'],
     invoiceRef: '',
+    receiptUrl: '',
     isRecurring: false,
     notes: ''
   });
@@ -86,7 +116,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
   const fetchExpenses = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient(
+      const res = await apiClient<{ expenses?: DentalExpenseRecord[] }>(
         `/api/dental/expenses?branchId=${encodeURIComponent(activeBranchId)}`
       );
       if (res && Array.isArray(res.expenses)) {
@@ -102,7 +132,9 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    apiClient(`/api/dental/expenses?branchId=${encodeURIComponent(activeBranchId)}`)
+    apiClient<{ expenses?: DentalExpenseRecord[] }>(
+      `/api/dental/expenses?branchId=${encodeURIComponent(activeBranchId)}`
+    )
       .then(res => {
         if (active && res && Array.isArray(res.expenses)) {
           setExpenses(res.expenses);
@@ -122,16 +154,24 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     };
   }, [activeBranchId, showNotice]);
 
-  useEffect(() => {
-    if (!isModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isModalOpen]);
+  const populateFormFromExpense = (exp: DentalExpenseRecord) => {
+    setFormData({
+      title: exp.title || '',
+      category: exp.category || 'materials_stock',
+      amount: Number(exp.amount || 0),
+      vendorName: exp.vendorName || '',
+      date: formatIsoDate(exp.date) || new Date().toISOString().split('T')[0],
+      paymentMode: exp.paymentMode || 'upi',
+      invoiceRef: exp.invoiceRef || '',
+      receiptUrl: exp.receiptUrl || '',
+      isRecurring: Boolean(exp.isRecurring),
+      notes: exp.notes || ''
+    });
+  };
 
-  const handleOpenAddModal = () => {
+  const handleOpenCreate = () => {
+    setActiveExpense(null);
+    setConfirmInspectorDelete(false);
     setFormData({
       title: '',
       category: 'materials_stock',
@@ -140,10 +180,31 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
       date: new Date().toISOString().split('T')[0],
       paymentMode: 'upi',
       invoiceRef: '',
+      receiptUrl: '',
       isRecurring: false,
       notes: ''
     });
-    setIsModalOpen(true);
+    setInspectorMode('create');
+  };
+
+  const handleOpenView = (exp: DentalExpenseRecord) => {
+    setActiveExpense(exp);
+    setConfirmInspectorDelete(false);
+    populateFormFromExpense(exp);
+    setInspectorMode('view');
+  };
+
+  const handleOpenEdit = (exp: DentalExpenseRecord) => {
+    setActiveExpense(exp);
+    setConfirmInspectorDelete(false);
+    populateFormFromExpense(exp);
+    setInspectorMode('edit');
+  };
+
+  const closeInspector = () => {
+    setInspectorMode(null);
+    setActiveExpense(null);
+    setConfirmInspectorDelete(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -160,15 +221,37 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      await apiClient('/api/dental/expenses', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...formData,
-          branchId: writeBranchId
-        })
-      });
-      setIsModalOpen(false);
-      showNotice('success', `Recorded expense "${formData.title.trim()}"`);
+      const payload = {
+        ...formData,
+        title: formData.title.trim(),
+        vendorName: formData.vendorName.trim() || undefined,
+        invoiceRef: formData.invoiceRef.trim() || undefined,
+        receiptUrl: formData.receiptUrl.trim() || undefined,
+        notes: formData.notes.trim() || undefined,
+        branchId: writeBranchId
+      };
+
+      if (inspectorMode === 'edit' && activeExpense?._id) {
+        const res = await apiClient<{ expense?: DentalExpenseRecord }>(
+          `/api/dental/expenses/${activeExpense._id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          }
+        );
+        if (res?.expense) {
+          setActiveExpense(res.expense);
+        }
+        setInspectorMode('view');
+        showNotice('success', `Updated expense "${payload.title}"`);
+      } else {
+        await apiClient('/api/dental/expenses', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        closeInspector();
+        showNotice('success', `Recorded expense "${payload.title}"`);
+      }
       fetchExpenses();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not save expense';
@@ -183,7 +266,9 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
       await apiClient(`/api/dental/expenses/${exp._id}`, {
         method: 'DELETE'
       });
-      setConfirmDeleteId(null);
+      if (activeExpense?._id === exp._id) {
+        closeInspector();
+      }
       showNotice('success', `Deleted expense "${exp.title}"`);
       fetchExpenses();
     } catch (err: unknown) {
@@ -192,495 +277,826 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     }
   };
 
-  // Metrics
-  const totalSpend = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const labBillsTotal = expenses
-    .filter(e => e.category === 'lab_bills')
-    .reduce((sum, e) => sum + e.amount, 0);
-  const materialsTotal = expenses
-    .filter(e => e.category === 'materials_stock')
-    .reduce((sum, e) => sum + e.amount, 0);
-  const maintenanceTotal = expenses
-    .filter(e => e.category === 'equipment_maintenance')
-    .reduce((sum, e) => sum + e.amount, 0);
+  // Filtered Lists
+  const monthExpenses = useMemo(() => {
+    if (!selectedMonth) return expenses;
+    return expenses.filter(exp => formatIsoDate(exp.date).startsWith(selectedMonth));
+  }, [expenses, selectedMonth]);
 
-  const filteredExpenses = expenses.filter(exp => {
-    const matchesCat = selectedCategory === 'All' || exp.category === selectedCategory;
+  const filteredExpenses = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      exp.title.toLowerCase().includes(q) ||
-      (exp.vendorName && exp.vendorName.toLowerCase().includes(q)) ||
-      (exp.invoiceRef && exp.invoiceRef.toLowerCase().includes(q));
-    return matchesCat && matchesSearch;
-  });
+    return monthExpenses.filter(exp => {
+      const matchesCat = selectedCategory === 'All' || exp.category === selectedCategory;
+      const matchesSearch =
+        !q ||
+        exp.title.toLowerCase().includes(q) ||
+        (exp.vendorName && exp.vendorName.toLowerCase().includes(q)) ||
+        (exp.invoiceRef && exp.invoiceRef.toLowerCase().includes(q)) ||
+        (exp.notes && exp.notes.toLowerCase().includes(q));
+      return matchesCat && matchesSearch;
+    });
+  }, [monthExpenses, selectedCategory, searchQuery]);
+
+  // Metrics & Category Breakdown (computed over active month scope)
+  const totalSpend = useMemo(
+    () => monthExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [monthExpenses]
+  );
+  const labBillsTotal = useMemo(
+    () =>
+      monthExpenses
+        .filter(e => e.category === 'lab_bills')
+        .reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [monthExpenses]
+  );
+  const materialsTotal = useMemo(
+    () =>
+      monthExpenses
+        .filter(e => e.category === 'materials_stock')
+        .reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [monthExpenses]
+  );
+  const maintenanceTotal = useMemo(
+    () =>
+      monthExpenses
+        .filter(e => e.category === 'equipment_maintenance')
+        .reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [monthExpenses]
+  );
+
+  const categoryBreakdown = useMemo(() => {
+    const keys = EXPENSE_CATEGORIES.filter((c): c is ExpenseCategoryKey => c !== 'All');
+    return keys
+      .map(cat => {
+        const amount = monthExpenses
+          .filter(e => e.category === cat)
+          .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+        const percentage = totalSpend > 0 ? (amount / totalSpend) * 100 : 0;
+        return { category: cat, amount, percentage };
+      })
+      .filter(item => item.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+  }, [monthExpenses, totalSpend]);
+
+  const handleExportCsv = () => {
+    const suffix = selectedMonth || 'all';
+    downloadCsvFile(
+      `dental_expenses_${suffix}_${new Date().toISOString().split('T')[0]}.csv`,
+      [
+        'Title',
+        'Category',
+        'Date',
+        'Amount',
+        'Vendor',
+        'Payment Mode',
+        'Invoice Ref',
+        'Receipt URL',
+        'Recurring',
+        'Notes'
+      ],
+      filteredExpenses.map(exp => [
+        exp.title,
+        formatLabel(exp.category),
+        formatIsoDate(exp.date),
+        exp.amount,
+        exp.vendorName || '',
+        formatLabel(exp.paymentMode),
+        exp.invoiceRef || '',
+        exp.receiptUrl || '',
+        exp.isRecurring ? 'Yes' : 'No',
+        exp.notes || ''
+      ])
+    );
+    showNotice('success', `Exported ${filteredExpenses.length} expenses to CSV`);
+  };
+
+  const renderExpenseMenu = (exp: DentalExpenseRecord): DentalActionMenuItem[] => [
+    {
+      id: 'view-expense',
+      label: 'View Details',
+      icon: <Eye className="w-3.5 h-3.5" />,
+      onClick: () => handleOpenView(exp)
+    },
+    {
+      id: 'edit-expense',
+      label: 'Edit Expense',
+      icon: <Edit2 className="w-3.5 h-3.5" />,
+      onClick: () => handleOpenEdit(exp)
+    },
+    {
+      id: 'delete-expense',
+      label: 'Delete Expense',
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      variant: 'danger',
+      requireConfirm: true,
+      confirmLabel: 'Confirm Delete',
+      onClick: () => handleDeleteExpense(exp)
+    }
+  ];
 
   const inputClass =
     'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-4">
-        {/* Inline Notice Banner */}
-        <AnimatePresence>
-          {notice && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                notice.type === 'success'
-                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {notice.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{notice.text}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                aria-label="Dismiss message"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Metrics Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
-              Total Outflow
-            </span>
-            <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
-              ₹{totalSpend.toLocaleString('en-IN')}
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <span className="text-xs font-medium text-teal-600 dark:text-teal-400 block">
-              Dental Lab Dues
-            </span>
-            <div className="text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-300 mt-1">
-              ₹{labBillsTotal.toLocaleString('en-IN')}
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 block">
-              Consumables and Stock
-            </span>
-            <div className="text-xl font-semibold tabular-nums text-indigo-700 dark:text-indigo-300 mt-1">
-              ₹{materialsTotal.toLocaleString('en-IN')}
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-            <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
-              Equipment Maintenance
-            </span>
-            <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-              ₹{maintenanceTotal.toLocaleString('en-IN')}
-            </div>
-          </div>
-        </div>
-
-        {/* Action & Filter Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search expenses by vendor, reference, or description"
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
-            >
-              {EXPENSE_CATEGORIES.map(c => (
-                <option key={c} value={c}>
-                  {formatLabel(c)}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={fetchExpenses}
-              className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
-              title="Refresh Expenses"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Record Expense</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Expenses Table */}
-        <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                <tr>
-                  <th className="py-3 px-4 font-semibold">Expense and Vendor</th>
-                  <th className="py-3 px-4 font-semibold">Category</th>
-                  <th className="py-3 px-4 font-semibold">Date</th>
-                  <th className="py-3 px-4 font-semibold">Amount</th>
-                  <th className="py-3 px-4 font-semibold">Payment Mode</th>
-                  <th className="py-3 px-4 font-semibold">Invoice Ref</th>
-                  <th className="py-3 px-4 text-right font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="py-3 px-4">
-                        <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
-                        <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-20" />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
-                      </td>
-                    </tr>
-                  ))
-                ) : filteredExpenses.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-zinc-400">
-                      No expense records found.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredExpenses.map(exp => {
-                    const isConfirmingDelete = confirmDeleteId === exp._id;
-                    return (
-                      <tr
-                        key={exp._id}
-                        className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60 transition"
-                      >
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
-                            <span>{exp.title}</span>
-                            {exp.isRecurring && (
-                              <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                                Recurring
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                            {exp.vendorName || 'General Clinic Overhead'}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">
-                          {formatLabel(exp.category)}
-                        </td>
-
-                        <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400">
-                          {new Date(exp.date).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric'
-                          })}
-                        </td>
-
-                        <td className="py-3 px-4 tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
-                          ₹{exp.amount.toLocaleString('en-IN')}
-                        </td>
-
-                        <td className="py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300">
-                          {formatLabel(exp.paymentMode)}
-                        </td>
-
-                        <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px]">
-                          {exp.invoiceRef || 'Not recorded'}
-                        </td>
-
-                        <td className="py-3 px-4 text-right">
-                          {isConfirmingDelete ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExpense(exp)}
-                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(exp._id)}
-                              className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer"
-                              title="Delete Expense"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Record Expense Liquid Glass Sheet (Zero Dark Scrim) */}
-        <AnimatePresence>
-          {isModalOpen && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-              onMouseDown={e => {
-                if (e.target === e.currentTarget) setIsModalOpen(false);
-              }}
-            >
+      <div className="flex items-start">
+        <div className="flex-1 min-w-0 space-y-4">
+          {/* Inline Notice Banner */}
+          <AnimatePresence>
+            {notice && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.97, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: 10 }}
-                transition={SHEET_SPRING}
-                className="bg-white/92 dark:bg-[#1C1C22]/92 backdrop-blur-2xl rounded-3xl border border-slate-200/90 dark:border-white/[0.12] max-w-lg w-full max-h-[90vh] flex flex-col shadow-[0_24px_60px_-12px_rgba(15,23,42,0.25)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] overflow-hidden"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                  notice.type === 'success'
+                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                }`}
               >
-                <div className="px-5 py-4 shrink-0 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center">
-                      <Receipt className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                        Record Clinic Expense
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-zinc-400">
-                        Log lab invoices, maintenance charges, and consumable bills
-                      </p>
-                    </div>
-                  </div>
+                <div className="flex items-center gap-2">
+                  {notice.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{notice.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  aria-label="Dismiss message"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Metrics Row */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
+                {selectedMonth ? `Outflow (${selectedMonth})` : 'Total Outflow'}
+              </span>
+              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
+                ₹{totalSpend.toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <span className="text-xs font-medium text-teal-600 dark:text-teal-400 block">
+                Dental Lab Dues
+              </span>
+              <div className="text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-300 mt-1">
+                ₹{labBillsTotal.toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 block">
+                Consumables and Stock
+              </span>
+              <div className="text-xl font-semibold tabular-nums text-indigo-700 dark:text-indigo-300 mt-1">
+                ₹{materialsTotal.toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
+              <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
+                Equipment Maintenance
+              </span>
+              <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+                ₹{maintenanceTotal.toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+
+          {/* Category Breakdown Bar */}
+          {categoryBreakdown.length > 0 && (
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                  Spend Breakdown by Category
+                </span>
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  {monthExpenses.length} entries
+                </span>
+              </div>
+
+              <div className="h-2.5 w-full rounded-lg overflow-hidden bg-slate-100 dark:bg-[#24242B] flex">
+                {categoryBreakdown.map(item => (
+                  <div
+                    key={item.category}
+                    style={{ width: `${Math.max(2, item.percentage)}%` }}
+                    className={`${CATEGORY_COLORS[item.category]} transition-all`}
+                    title={`${formatLabel(item.category)}: ₹${item.amount.toLocaleString('en-IN')} (${item.percentage.toFixed(1)}%)`}
+                  />
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                {categoryBreakdown.map(item => (
+                  <button
+                    key={item.category}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCategory(prev =>
+                        prev === item.category ? 'All' : item.category
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 cursor-pointer transition ${
+                      selectedCategory === item.category
+                        ? 'font-bold text-slate-900 dark:text-white'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className={`w-2.5 h-2.5 rounded-xs ${CATEGORY_COLORS[item.category]}`} />
+                    <span>{formatLabel(item.category)}</span>
+                    <span className="tabular-nums text-slate-400">
+                      {item.percentage.toFixed(0)}%
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Action & Filter Bar */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search vendor, reference, notes, or title"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <select
+                value={selectedCategory}
+                onChange={e =>
+                  setSelectedCategory(e.target.value as 'All' | ExpenseCategoryKey)
+                }
+                className="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
+              >
+                {EXPENSE_CATEGORIES.map(c => (
+                  <option key={c} value={c}>
+                    {formatLabel(c)}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1">
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={e => setSelectedMonth(e.target.value)}
+                  aria-label="Filter expenses by month"
+                  className="px-2.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
+                />
+                {selectedMonth && (
                   <button
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    onClick={() => setSelectedMonth('')}
+                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    All Months
                   </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Expenses CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Import Expenses CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={fetchExpenses}
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                title="Refresh Expenses"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenCreate}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Record Expense</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop Expenses Table */}
+          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-[11px] font-semibold">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Expense and Vendor</th>
+                    <th className="py-3 px-4 font-semibold">Category</th>
+                    <th className="py-3 px-4 font-semibold">Date</th>
+                    <th className="py-3 px-4 font-semibold text-right">Amount</th>
+                    <th className="py-3 px-4 font-semibold">Payment Mode</th>
+                    <th className="py-3 px-4 font-semibold">Invoice Ref</th>
+                    <th className="py-3 px-4 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                  {loading ? (
+                    Array.from({ length: 4 }).map((_, i) => (
+                      <tr key={i} className="animate-pulse">
+                        <td className="py-3 px-4">
+                          <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
+                          <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-20" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-16 ml-auto" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : filteredExpenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-zinc-400">
+                        No expense records found
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredExpenses.map(exp => {
+                      const isInspecting = activeExpense?._id === exp._id;
+                      return (
+                        <tr
+                          key={exp._id}
+                          onClick={() => handleOpenView(exp)}
+                          className={`transition cursor-pointer ${
+                            isInspecting
+                              ? 'bg-teal-50/70 dark:bg-teal-950/30'
+                              : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                          }`}
+                        >
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+                              <span>{exp.title}</span>
+                              {exp.isRecurring && (
+                                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                                  Recurring
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                              {exp.vendorName || 'General Clinic Overhead'}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">
+                            {formatLabel(exp.category)}
+                          </td>
+
+                          <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400">
+                            {new Date(exp.date).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric'
+                            })}
+                          </td>
+
+                          <td className="py-3 px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
+                            ₹{exp.amount.toLocaleString('en-IN')}
+                          </td>
+
+                          <td className="py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300">
+                            {formatLabel(exp.paymentMode)}
+                          </td>
+
+                          <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px]">
+                            {exp.invoiceRef || 'Not recorded'}
+                          </td>
+
+                          <td className="py-3 px-4 text-right" onClick={e => e.stopPropagation()}>
+                            <div className="inline-flex items-center justify-end">
+                              <DentalActionMenu
+                                items={renderExpenseMenu(exp)}
+                                ariaLabel={`Actions for ${exp.title}`}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile Expenses Cards */}
+          <div className="md:hidden space-y-2.5">
+            {filteredExpenses.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                No expense records found
+              </div>
+            ) : (
+              filteredExpenses.map(exp => (
+                <div
+                  key={exp._id}
+                  onClick={() => handleOpenView(exp)}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-1.5 cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                        {exp.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {exp.vendorName || 'General Overhead'} · {formatLabel(exp.category)}
+                      </div>
+                    </div>
+                    <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white shrink-0">
+                      ₹{exp.amount.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between text-[11px] text-slate-400 pt-1"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <span className="tabular-nums">
+                      {formatIsoDate(exp.date)} · {formatLabel(exp.paymentMode)}
+                    </span>
+                    <DentalActionMenu
+                      items={renderExpenseMenu(exp)}
+                      ariaLabel={`Actions for ${exp.title}`}
+                    />
+                  </div>
                 </div>
+              ))
+            )}
+          </div>
+        </div>
 
-                <form onSubmit={handleSubmit} className="px-5 pb-5 overflow-y-auto space-y-3 flex-1">
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Expense Title / Purpose *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.title}
-                      onChange={e => setFormData({ ...formData, title: e.target.value })}
-                      placeholder="e.g. Lab Bill for Zirconia Crowns"
-                      className={inputClass}
-                    />
+        {/* Right Split Inspector: View / Create / Edit Expense */}
+        <DentalSplitInspector
+          isOpen={inspectorMode !== null}
+          onClose={closeInspector}
+          title={
+            inspectorMode === 'create'
+              ? 'Record Clinic Expense'
+              : inspectorMode === 'edit'
+              ? 'Edit Clinic Expense'
+              : activeExpense?.title || 'Expense Details'
+          }
+          subtitle={
+            inspectorMode === 'create'
+              ? 'Log lab bills, maintenance charges, and consumable invoices'
+              : activeExpense
+              ? `${formatLabel(activeExpense.category)} · ${formatIsoDate(activeExpense.date)}`
+              : undefined
+          }
+          panelKey={`${inspectorMode || 'none'}-${activeExpense?._id || 'new'}`}
+        >
+          {/* VIEW MODE */}
+          {inspectorMode === 'view' && activeExpense && (
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#121216] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Amount</span>
+                  <span className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                    ₹{activeExpense.amount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Category</span>
+                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                    {formatLabel(activeExpense.category)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Vendor / Payee</span>
+                  <span className="font-medium text-slate-800 dark:text-zinc-200">
+                    {activeExpense.vendorName || 'General Clinic Overhead'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Payment Mode</span>
+                  <span className="font-medium text-slate-800 dark:text-zinc-200">
+                    {formatLabel(activeExpense.paymentMode)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Invoice Ref</span>
+                  <span className="tabular-nums font-medium text-slate-800 dark:text-zinc-200">
+                    {activeExpense.invoiceRef || 'Not recorded'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-zinc-400">Schedule</span>
+                  <span className="font-medium text-slate-800 dark:text-zinc-200">
+                    {activeExpense.isRecurring ? 'Monthly Recurring' : 'One-time Expense'}
+                  </span>
+                </div>
+              </div>
+
+              {activeExpense.receiptUrl && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Receipt / Document Link
                   </div>
+                  <a
+                    href={activeExpense.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-teal-600 dark:text-teal-400 font-medium hover:underline inline-flex items-center gap-1 break-all"
+                  >
+                    <span>{activeExpense.receiptUrl}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                </div>
+              )}
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Category *
-                      </label>
-                      <select
-                        value={formData.category}
-                        onChange={e =>
-                          setFormData({
-                            ...formData,
-                            category: e.target.value as DentalExpenseRecord['category']
-                          })
-                        }
-                        className={`${inputClass} cursor-pointer`}
-                      >
-                        {EXPENSE_CATEGORIES.filter(c => c !== 'All').map(c => (
-                          <option key={c} value={c}>
-                            {formatLabel(c)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] space-y-1">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                  Notes and Breakdown
+                </div>
+                <p className="text-slate-700 dark:text-zinc-300 whitespace-pre-line">
+                  {activeExpense.notes || 'No breakdown notes recorded'}
+                </p>
+              </div>
 
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Amount (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        min={1}
-                        value={formData.amount || ''}
-                        onChange={e => setFormData({ ...formData, amount: Number(e.target.value) })}
-                        placeholder="0"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Vendor / Payee Name
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.vendorName}
-                        onChange={e => setFormData({ ...formData, vendorName: e.target.value })}
-                        placeholder="e.g. DentCare Dental Lab"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Date of Payment
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.date}
-                        onChange={e => setFormData({ ...formData, date: e.target.value })}
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Payment Mode
-                      </label>
-                      <select
-                        value={formData.paymentMode}
-                        onChange={e =>
-                          setFormData({
-                            ...formData,
-                            paymentMode: e.target.value as DentalExpenseRecord['paymentMode']
-                          })
-                        }
-                        className={`${inputClass} cursor-pointer`}
-                      >
-                        <option value="upi">UPI (GPay / PhonePe)</option>
-                        <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>
-                        <option value="card">Credit / Debit Card</option>
-                        <option value="cash">Petty Cash</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Invoice / Receipt Ref No
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.invoiceRef}
-                        onChange={e => setFormData({ ...formData, invoiceRef: e.target.value })}
-                        placeholder="e.g. INV-99210"
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Notes / Breakdown
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={formData.notes}
-                      onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                      placeholder="Additional remarks"
-                      className={`${inputClass} resize-none`}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formData.isRecurring}
-                        onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
-                        className="w-4 h-4 rounded accent-teal-600"
-                      />
-                      <span>Mark as monthly recurring expense</span>
-                    </label>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {confirmInspectorDelete ? (
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setIsModalOpen(false)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
+                      onClick={() => handleDeleteExpense(activeExpense)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmInspectorDelete(false)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer"
                     >
                       Cancel
                     </button>
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-                    >
-                      {isSubmitting ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>Save Expense</span>
-                    </button>
                   </div>
-                </form>
-              </motion.div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmInspectorDelete(true)}
+                    className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(activeExpense)}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>Edit Expense</span>
+                </button>
+              </div>
             </div>
           )}
-        </AnimatePresence>
+
+          {/* CREATE / EDIT FORM MODE */}
+          {(inspectorMode === 'create' || inspectorMode === 'edit') && (
+            <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Expense Title / Purpose *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.title}
+                  onChange={e => setFormData({ ...formData, title: e.target.value })}
+                  placeholder="e.g. Lab Bill for Zirconia Crowns"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Category *
+                  </label>
+                  <select
+                    value={formData.category}
+                    onChange={e =>
+                      setFormData({
+                        ...formData,
+                        category: e.target.value as ExpenseCategoryKey
+                      })
+                    }
+                    className={`${inputClass} cursor-pointer`}
+                  >
+                    {EXPENSE_CATEGORIES.filter(c => c !== 'All').map(c => (
+                      <option key={c} value={c}>
+                        {formatLabel(c)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={formData.amount || ''}
+                    onChange={e => setFormData({ ...formData, amount: Number(e.target.value) })}
+                    placeholder="0"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Vendor / Payee Name
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.vendorName}
+                    onChange={e => setFormData({ ...formData, vendorName: e.target.value })}
+                    placeholder="e.g. DentCare Dental Lab"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Date of Payment
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.date}
+                    onChange={e => setFormData({ ...formData, date: e.target.value })}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Payment Mode
+                  </label>
+                  <select
+                    value={formData.paymentMode}
+                    onChange={e =>
+                      setFormData({
+                        ...formData,
+                        paymentMode: e.target.value as DentalExpenseRecord['paymentMode']
+                      })
+                    }
+                    className={`${inputClass} cursor-pointer`}
+                  >
+                    <option value="upi">UPI (GPay / PhonePe)</option>
+                    <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>
+                    <option value="card">Credit / Debit Card</option>
+                    <option value="cash">Petty Cash</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Invoice / Receipt Ref No
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.invoiceRef}
+                    onChange={e => setFormData({ ...formData, invoiceRef: e.target.value })}
+                    placeholder="e.g. INV-99210"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Receipt / Bill URL
+                </label>
+                <input
+                  type="url"
+                  value={formData.receiptUrl}
+                  onChange={e => setFormData({ ...formData, receiptUrl: e.target.value })}
+                  placeholder="https://... (optional cloud receipt or invoice PDF link)"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Notes / Breakdown
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.notes}
+                  onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                  placeholder="Additional remarks or itemized expense breakdown"
+                  className={`${inputClass} resize-none`}
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={formData.isRecurring}
+                  onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
+                  className="w-4 h-4 rounded accent-teal-600"
+                />
+                <span>Mark as monthly recurring expense</span>
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    inspectorMode === 'edit' && activeExpense
+                      ? setInspectorMode('view')
+                      : closeInspector()
+                  }
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  {isSubmitting ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{inspectorMode === 'edit' ? 'Update Expense' : 'Save Expense'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </DentalSplitInspector>
       </div>
+
+      {/* Bulk CSV Import Modal for Expenses */}
+      <BulkCsvImporterModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        entityType="expenses"
+        branchId={activeBranchId}
+        onImported={fetchExpenses}
+      />
     </MotionConfig>
   );
 };
+
+export default DentalExpensesView;
