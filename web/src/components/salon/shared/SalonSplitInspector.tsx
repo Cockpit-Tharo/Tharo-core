@@ -17,6 +17,7 @@ interface SalonSplitInspectorProps {
   onClose: () => void;
   ariaLabel?: string;
   widthClassName?: string;
+  heightClassName?: string;
   children: React.ReactNode;
 }
 
@@ -26,6 +27,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   onClose,
   ariaLabel = 'Inspector Panel',
   widthClassName = 'w-[356px] xl:w-[404px]',
+  heightClassName = 'max-h-[calc(100dvh-14.25rem)]',
   children,
 }) => {
   const [isMounted, setIsMounted] = useState(false);
@@ -78,7 +80,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: 28, opacity: 0 }}
                 transition={SALON_INSPECTOR_SPRING}
-                className={`${widthClassName} max-h-[calc(100dvh-14.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
+                className={`${widthClassName} ${heightClassName} flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
               >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
@@ -87,7 +89,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.14 }}
-                    className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-14.25rem)] overflow-hidden"
+                    className={`flex flex-col flex-1 min-h-0 ${heightClassName} overflow-hidden`}
                   >
                     {children}
                   </motion.div>
