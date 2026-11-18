@@ -2818,6 +2818,46 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 110. In-Place New POS Bill Split Drawer in Salon Invoices
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: `develop`, Staging & Production
+* **Date**: 18 November 2026
+* **What was changed**:
+  * **In-Place Quick Billing Drawer (`web/src/components/salon/invoices/SalonInvoicesView.tsx`)**:
+    * Fixed the duplicate plus sign on the Invoices primary CTA (`+ + New POS Bill` -> `<Plus /> New POS Bill`) and converted `New POS Bill` (`handleOpenNewBill`) from full-tab POS navigation into an in-place right-side split drawer (`SalonSplitInspector`, `w-[420px] xl:w-[460px]` desktop rail and `< lg` Apple HIG bottom sheet) directly inside `SalonInvoicesView`.
+    * Added walk-in / custom client name & phone inputs, live service catalog selection via `GET /api/salon/services` (with `DEFAULT_SERVICES` fallback), per-line stylist assignment (`SALON_STYLISTS`), quantity steppers (`-` / `+`) and item removal, configurable 18% GST (`9% CGST + 9% SGST`) & flat discount calculation, settlement mode switcher (`upi`, `cash`, `card`, `split`), optional notes, and a subtle `Full POS` link when `onNavigateToPOS` is provided.
+    * Wired `handleCreateBill` to submit `POST /api/salon/invoices` (with offline fallback), prepend the settled invoice to `invoices`, show confirmation toast, and immediately transition the split inspector to the GST Tax Invoice thermal receipt view (`activeInvoice`) for 1-click printing or WhatsApp dispatch.
+  * **Verification**:
+    * `cd web && npx tsc --noEmit` exited with `0`; `cd web && npx next build --webpack` compiled cleanly across all 7 routes (`commit 99e3615`).
+* **Why it was added**:
+  * Front-desk staff needed to raise quick counter bills without losing their position in the Invoices ledger and tax settlement table.
+* **Decision Rationale**:
+  * Reusing `<SalonSplitInspector>` inside `SalonInvoicesView.tsx` matches the unified non-blocking right drawer pattern across all Salon modules while keeping full POS (`SalonPOSView`) available as an optional shortcut.
+
+---
+
+### 111. Salon Inventory Locked-Viewport Scrolling, Auto-Closing Filter Rail & Full-Height Product Inspector Alignment
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: `develop`, Staging & Production
+* **Date**: 18 November 2026
+* **What was changed**:
+  * **Auto-Closing Left Filter Panel on Inspector Open (`web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
+    * Updated `isEffectiveLeftRailOpen` (`isDesktopLg && isLeftRailOpen && !isAnyModalActive`) and `handleToggleLeftRail` so opening any right popup/inspector (`Add New Inventory Product`, `Edit Product`, `Stock Details`, `Adjust Stock`, `Bulk Settings`, etc.) automatically collapses the left `Filters & Operations` panel across all desktop viewports (`lg+`), restoring table width and automatically re-opening the filter panel on close if previously enabled.
+  * **Pinned KPI Cards, Filter Bar & Left Rail with Internal List Scroll (`web/src/components/salon/SalonHubView.tsx`, `web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
+    * Locked the desktop Inventory viewport wrapper in `SalonHubView.tsx` (`lg:overflow-hidden lg:flex lg:flex-col`) and `SalonInventoryView.tsx` (`lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col`) so the **4 KPI summary cards**, **Slim Table Header Bar**, **Left `Filters & Operations` Rail**, and **sticky table `<thead>`** stay stationary while only the product table (`flex-1 min-h-0 overflow-y-auto overflow-x-auto`) or Grid View (`lg:flex-1 lg:min-h-0 lg:overflow-y-auto`) scrolls internally.
+    * Added adaptive compact cell padding (`px-2`, `max-w-[170px] xl:max-w-[215px]` on `Product & Brand`, `min-w-[112px] xl:min-w-[136px]` on `Stock Level`) whenever `isAnyModalActive` is true so `Price / Cost`, `Adjust`, and action columns fit cleanly alongside the open drawer.
+  * **Full-Height Inspector Container & Balanced Product Form (`web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
+    * Removed the fixed `max-h-[calc(100dvh-14.25rem)]` height cap on desktop `InventoryPanelContainer`, replacing it with `h-full min-h-0 flex flex-col` (`w-[376px] xl:w-[424px]`) so every right inspector stretches flush to the bottom of the workspace with zero empty space below.
+    * Realigned the `Add / Edit Inventory Product` form into a clean 2-column grid with uniform `h-9` inputs/selects, non-wrapping single-line labels (`Channel *`, `Category *`, `Brand / Manufacturer`, `Supplier / Distributor`, `SKU Code *` + `Generate`, `Volume / Pack Size`, `Current Stock Level`, `Low Stock Alert Limit`, `Selling Price (₹) *`, `Cost Price (₹)`), an inline `Unit Margin` readout card paired beside `Staff Commission (%)`, compact `Manual | Auto` replenishment controls (`+3`, `+5`, `+10`, `+20`), and equal-height `h-9` footer buttons (`Cancel` & solid teal `Add to Inventory` / `Save Changes`).
+  * **Verification**:
+    * `cd web && npx tsc --noEmit` exited with `0`; `cd web && npx next build --webpack` compiled cleanly across all 7 routes (`commits 97710c4`, `6ad92ea`).
+* **Why it was added**:
+  * On desktop displays, keeping both the left filter rail and right inspector open squeezed table columns (`Price / Cost`, `Adjust`), a capped `max-h` left empty dead space beneath the popup while clipping the restock controls inside it, and whole-page scrolling moved the 4 KPI cards and filter controls out of view.
+* **Decision Rationale**:
+  * Containing vertical scroll inside the table/grid flex child while pinning KPI cards, filter bars, and full-height inspector panels aligns with desktop master-detail ergonomics and `.agents/rules/ui-design-rules.md` while keeping `< lg` mobile scroll behavior unchanged.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
