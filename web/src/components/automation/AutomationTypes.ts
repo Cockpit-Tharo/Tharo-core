@@ -96,6 +96,11 @@ export interface WorkflowNodeConfig {
   saveResponseAs?: string;
   retries?: number;
   preventReentryWhileActive?: boolean;
+  branchId?: string;
+  doctorName?: string;
+  serviceCategory?: string;
+  thresholdDays?: number;
+  minStockRatio?: number;
   [key: string]: unknown;
 }
 
@@ -352,6 +357,46 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     accentBg: 'bg-emerald-600',
     defaultConfig: { allowManualEnrollment: true }
   },
+  {
+    type: 'appointment_booked',
+    category: 'trigger',
+    label: 'Dental Appointment Booked',
+    subtitle: 'Starts when a patient visit slot is confirmed or booked',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all', doctorName: '' }
+  },
+  {
+    type: 'appointment_noshow',
+    category: 'trigger',
+    label: 'Appointment No-Show',
+    subtitle: 'Fires when a scheduled chair visit is marked no-show',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'appointment_completed',
+    category: 'trigger',
+    label: 'Treatment Visit Completed',
+    subtitle: 'Fires after a dental procedure or chair visit completes',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all', serviceCategory: '' }
+  },
+  {
+    type: 'low_stock',
+    category: 'trigger',
+    label: 'Consumable Low Stock Alert',
+    subtitle: 'Triggers when clinic inventory hits restock threshold',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'claim_overdue',
+    category: 'trigger',
+    label: 'Insurance Claim Overdue',
+    subtitle: 'Triggers when a TPA claim ages beyond 30 days unsettled',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all', thresholdDays: 30 }
+  },
 
   // Messaging & AI (6)
   {
@@ -553,7 +598,12 @@ export function getPaletteDef(type: string): PaletteNodeDef {
     ai_reply: 'ai_response',
     update_stage: 'update_status',
     payment_link: 'payment_razorpay',
-    capi_event: 'capi_milestone'
+    capi_event: 'capi_milestone',
+    trigger_appointment_booked: 'appointment_booked',
+    trigger_appointment_noshow: 'appointment_noshow',
+    trigger_appointment_completed: 'appointment_completed',
+    trigger_low_stock: 'low_stock',
+    trigger_claim_overdue: 'claim_overdue'
   };
   const resolved = aliasMap[type] || type;
   return (
@@ -567,6 +617,16 @@ export function getPaletteDef(type: string): PaletteNodeDef {
     }
   );
 }
+
+export const DENTAL_AUTOMATION_TRIGGERS: PaletteNodeDef[] = PALETTE_NODES.filter((node) =>
+  [
+    'appointment_booked',
+    'appointment_noshow',
+    'appointment_completed',
+    'low_stock',
+    'claim_overdue'
+  ].includes(node.type)
+);
 
 export function getNodeOutputHandles(node: WorkflowNodeData): NodeOutputHandle[] {
   const type = node.type;
@@ -635,6 +695,16 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return `After ${cfg.inactiveHours || 24}h of inactivity`;
     case 'trigger_manual':
       return 'Launchable from Contacts & Chats';
+    case 'appointment_booked':
+      return cfg.doctorName ? `Booked with ${cfg.doctorName}` : 'On new dental appointment booking';
+    case 'appointment_noshow':
+      return 'On missed chair appointment';
+    case 'appointment_completed':
+      return cfg.serviceCategory ? `Completed: ${cfg.serviceCategory}` : 'On procedure completion';
+    case 'low_stock':
+      return 'When consumable stock falls below threshold';
+    case 'claim_overdue':
+      return `TPA claim pending > ${cfg.thresholdDays || 30} days`;
     case 'send_text':
       return cfg.message || 'Configure WhatsApp reply message';
     case 'send_media':
@@ -1352,6 +1422,191 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
       { id: 'e_qs1', source: 'n_qs_tr', target: 'n_qs_q1', sourceHandle: 'default' },
       { id: 'e_qs2', source: 'n_qs_q1', target: 'n_qs_w1', sourceHandle: 'default' },
       { id: 'e_qs3', source: 'n_qs_w1', target: 'n_qs_up', sourceHandle: 'replied', label: 'Replied' }
+    ]
+  },
+  {
+    id: 'starter_dental_appt_confirmation',
+    name: 'Dental Appointment Confirmation & Prep',
+    category: 'Appointments',
+    description: 'Confirms booked dental slots automatically with clinic branch instructions and pre-visit guidance.',
+    triggerType: 'appointment_booked',
+    nodes: [
+      {
+        id: 'n_da_tr',
+        type: 'appointment_booked',
+        category: 'trigger',
+        label: 'Dental Appointment Booked',
+        position: { x: 80, y: 180 },
+        config: { branchId: 'all' }
+      },
+      {
+        id: 'n_da_msg',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Appointment Confirmation',
+        position: { x: 400, y: 180 },
+        config: {
+          message: 'Hi {{first_name}}, your dental appointment is confirmed. Please arrive 10 minutes early for digital intake.'
+        }
+      }
+    ],
+    edges: [{ id: 'e_da1', source: 'n_da_tr', target: 'n_da_msg', sourceHandle: 'default' }]
+  },
+  {
+    id: 'starter_dental_noshow_recovery',
+    name: 'Dental No-Show Reschedule Recovery',
+    category: 'Appointments',
+    description: 'Follows up automatically when a patient misses their chair slot and offers instant rescheduling buttons.',
+    triggerType: 'appointment_noshow',
+    nodes: [
+      {
+        id: 'n_dn_tr',
+        type: 'appointment_noshow',
+        category: 'trigger',
+        label: 'Appointment No-Show',
+        position: { x: 80, y: 180 },
+        config: { branchId: 'all' }
+      },
+      {
+        id: 'n_dn_dl',
+        type: 'time_delay',
+        category: 'logic',
+        label: 'Wait 1 Hour',
+        position: { x: 380, y: 180 },
+        config: { duration: 1, unit: 'hours' }
+      },
+      {
+        id: 'n_dn_btn',
+        type: 'send_interactive',
+        category: 'messaging',
+        label: 'Offer Reschedule Window',
+        position: { x: 680, y: 180 },
+        config: {
+          bodyText: 'Hi {{first_name}}, we missed you at the clinic today. Would you like to reschedule your dental visit?',
+          footerText: 'Choose a slot preference',
+          buttons: [
+            { id: 'btn_0', title: 'Rebook Slot' },
+            { id: 'btn_1', title: 'Call Reception' }
+          ]
+        }
+      }
+    ],
+    edges: [
+      { id: 'e_dn1', source: 'n_dn_tr', target: 'n_dn_dl', sourceHandle: 'default' },
+      { id: 'e_dn2', source: 'n_dn_dl', target: 'n_dn_btn', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_dental_post_visit_care',
+    name: 'Post-Treatment Care & Recall',
+    category: 'Appointments',
+    description: 'Sends post-procedure aftercare instructions after treatment completion and tags patient for routine recall.',
+    triggerType: 'appointment_completed',
+    nodes: [
+      {
+        id: 'n_dc_tr',
+        type: 'appointment_completed',
+        category: 'trigger',
+        label: 'Treatment Visit Completed',
+        position: { x: 80, y: 180 },
+        config: { branchId: 'all' }
+      },
+      {
+        id: 'n_dc_dl',
+        type: 'time_delay',
+        category: 'logic',
+        label: 'Wait 2 Hours',
+        position: { x: 380, y: 180 },
+        config: { duration: 2, unit: 'hours' }
+      },
+      {
+        id: 'n_dc_msg',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Post-Op Instructions',
+        position: { x: 680, y: 180 },
+        config: {
+          message: 'Hi {{first_name}}, thank you for visiting today. Reply anytime if you experience tenderness or need follow-up guidance.'
+        }
+      }
+    ],
+    edges: [
+      { id: 'e_dc1', source: 'n_dc_tr', target: 'n_dc_dl', sourceHandle: 'default' },
+      { id: 'e_dc2', source: 'n_dc_dl', target: 'n_dc_msg', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_dental_low_stock_alert',
+    name: 'Consumable Low Stock Procurement Alert',
+    category: 'CRM & Support',
+    description: 'Routes low clinical consumable alerts to the inventory procurement desk and logs a restock note.',
+    triggerType: 'low_stock',
+    nodes: [
+      {
+        id: 'n_ls_tr',
+        type: 'low_stock',
+        category: 'trigger',
+        label: 'Consumable Low Stock Alert',
+        position: { x: 80, y: 180 },
+        config: { branchId: 'all' }
+      },
+      {
+        id: 'n_ls_assign',
+        type: 'assign_agent',
+        category: 'crm',
+        label: 'Route Inventory Desk',
+        position: { x: 380, y: 180 },
+        config: { chatQueue: 'inventory_desk' }
+      },
+      {
+        id: 'n_ls_note',
+        type: 'internal_note',
+        category: 'crm',
+        label: 'Log Reorder Alert',
+        position: { x: 680, y: 180 },
+        config: { note: 'Consumable dropped at or below alert threshold. Raise supplier PO or inter-branch transfer.' }
+      }
+    ],
+    edges: [
+      { id: 'e_ls1', source: 'n_ls_tr', target: 'n_ls_assign', sourceHandle: 'default' },
+      { id: 'e_ls2', source: 'n_ls_assign', target: 'n_ls_note', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_dental_claim_overdue',
+    name: 'TPA Claim Overdue Escalation',
+    category: 'Payments',
+    description: 'Escalates overdue insurance claims past 30 days to the billing desk with a tracking note.',
+    triggerType: 'claim_overdue',
+    nodes: [
+      {
+        id: 'n_co_tr',
+        type: 'claim_overdue',
+        category: 'trigger',
+        label: 'Insurance Claim Overdue',
+        position: { x: 80, y: 180 },
+        config: { branchId: 'all', thresholdDays: 30 }
+      },
+      {
+        id: 'n_co_assign',
+        type: 'assign_agent',
+        category: 'crm',
+        label: 'Route TPA Billing Desk',
+        position: { x: 380, y: 180 },
+        config: { chatQueue: 'billing_tpa_desk' }
+      },
+      {
+        id: 'n_co_note',
+        type: 'internal_note',
+        category: 'crm',
+        label: 'Log Escalation Note',
+        position: { x: 680, y: 180 },
+        config: { note: 'TPA insurance claim exceeded 30-day aging window. Follow up with insurer UTR desk.' }
+      }
+    ],
+    edges: [
+      { id: 'e_co1', source: 'n_co_tr', target: 'n_co_assign', sourceHandle: 'default' },
+      { id: 'e_co2', source: 'n_co_assign', target: 'n_co_note', sourceHandle: 'default' }
     ]
   }
 ];

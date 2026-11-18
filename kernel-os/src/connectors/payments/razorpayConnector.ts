@@ -5,6 +5,8 @@ import Customer from '../../core/messaging/Customer';
 import Message from '../../core/messaging/Message';
 import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor';
 import { sendMetaCAPIEvent } from '../meta-ads/capiConnector';
+import { generateAndStorePdfDocument } from '../documents/pdfConnector';
+import DentalInvoice from '../../models/dental/DentalInvoice';
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
 
@@ -104,7 +106,8 @@ export async function createRazorpayPaymentLink(params: IRazorpayLinkRequest): P
     notes: {
       tenantId,
       customerId: customerId || '',
-      description
+      description,
+      ...(referenceId ? { referenceId } : {})
     },
     callback_method: 'get',
     expire_by: expireByTimestamp,
@@ -281,12 +284,141 @@ export async function processRazorpayWebhook(eventData: any) {
   const paymentEntity = payload?.payment?.entity;
 
   const notes = paymentLinkEntity?.notes || paymentEntity?.notes || {};
-  const tenantId = notes.tenantId;
+  let tenantId: string | undefined = notes.tenantId;
   const customerId = notes.customerId;
 
   const amountInRupees = (paymentLinkEntity?.amount_paid || paymentEntity?.amount || 0) / 100;
-  const paymentId = paymentEntity?.id || 'razorpay_pay_id';
+  const paymentId = paymentEntity?.id || paymentLinkEntity?.id || `rzp_${Date.now()}`;
   const method = paymentEntity?.method || 'UPI/Card';
+
+  const refCandidates = [
+    paymentLinkEntity?.reference_id,
+    paymentEntity?.notes?.referenceId,
+    paymentEntity?.notes?.reference_id,
+    paymentLinkEntity?.notes?.referenceId,
+    paymentLinkEntity?.notes?.reference_id,
+    payload?.order?.entity?.receipt,
+    eventData?.reference_id,
+    paymentEntity?.description
+  ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+
+  let dentalInvoiceId: string | undefined;
+  let dentalInstallmentIndex: number | undefined;
+  for (const cand of refCandidates) {
+    const instMatch = cand.match(/dental_inst_([a-fA-F0-9]{24})_(\d+)/);
+    if (instMatch) {
+      dentalInvoiceId = instMatch[1];
+      dentalInstallmentIndex = parseInt(instMatch[2], 10);
+      break;
+    }
+    const invMatch = cand.match(/dental_inv_([a-fA-F0-9]{24})/);
+    if (invMatch) {
+      dentalInvoiceId = invMatch[1];
+      break;
+    }
+  }
+
+  let settledDentalInvoice: any = null;
+  let dentalPdfUrl: string | undefined;
+
+  if (dentalInvoiceId) {
+    const invQuery: any = { _id: dentalInvoiceId };
+    if (tenantId) invQuery.tenantId = tenantId;
+    const invoice = await DentalInvoice.findOne(invQuery);
+
+    if (invoice) {
+      if (!tenantId) tenantId = invoice.tenantId;
+
+      const alreadyRecorded = (invoice.payments || []).some(
+        (p: any) => p.transactionRef && p.transactionRef === paymentId
+      );
+
+      if (!alreadyRecorded && invoice.pendingDue > 0) {
+        const inst =
+          dentalInstallmentIndex !== undefined && invoice.installments
+            ? invoice.installments[dentalInstallmentIndex]
+            : undefined;
+        const targetAmt =
+          amountInRupees > 0
+            ? amountInRupees
+            : inst
+            ? inst.amount
+            : invoice.pendingDue;
+        const appliedAmount = Math.min(Math.max(0, targetAmt), invoice.pendingDue);
+
+        if (appliedAmount > 0) {
+          const methodLower = String(method || '').toLowerCase();
+          const paymentMode: 'upi' | 'card' | 'emi' = methodLower.includes('card')
+            ? 'card'
+            : dentalInstallmentIndex !== undefined
+            ? 'emi'
+            : 'upi';
+
+          invoice.payments.push({
+            amount: appliedAmount,
+            mode: paymentMode,
+            transactionRef: paymentId,
+            paidAt: new Date()
+          });
+
+          const totalPaid = (invoice.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+          invoice.paidAmount = Math.min(invoice.grandTotal, totalPaid);
+          invoice.pendingDue = Math.max(0, invoice.grandTotal - invoice.paidAmount);
+          invoice.status =
+            invoice.paidAmount >= invoice.grandTotal && invoice.grandTotal > 0
+              ? 'paid'
+              : invoice.paidAmount > 0
+              ? 'partial'
+              : 'pending';
+
+          if (inst) {
+            inst.status = 'paid';
+            inst.paidAt = new Date();
+            inst.transactionRef = paymentId;
+          }
+          if (invoice.pendingDue === 0 && Array.isArray(invoice.installments)) {
+            for (const row of invoice.installments) {
+              if (row.status !== 'paid') {
+                row.status = 'paid';
+                row.paidAt = new Date();
+                row.transactionRef = paymentId;
+              }
+            }
+          }
+
+          await invoice.save();
+        }
+      }
+
+      settledDentalInvoice = invoice;
+
+      // Generate PDF receipt for dental invoice
+      try {
+        const tenantDoc = await Tenant.findById(invoice.tenantId).lean();
+        const clinicName = tenantDoc?.name || 'Dental Clinic';
+        const pdfRes = await generateAndStorePdfDocument({
+          tenantId: invoice.tenantId,
+          businessName: clinicName,
+          customerName: invoice.patientName,
+          customerPhone: invoice.patientPhone,
+          documentTitle: 'Dental Payment Receipt',
+          referenceNumber: invoice.invoiceNumber,
+          date: new Date(),
+          items: (invoice.lineItems || []).map((li: any) => ({
+            name: li.description || li.procedureCode || 'Dental Treatment',
+            quantity: 1,
+            total: li.netAmount || li.unitPrice || 0
+          })),
+          subtotal: invoice.totalAmount || invoice.grandTotal,
+          grandTotal: invoice.grandTotal,
+          notes: `Paid via Razorpay (${paymentId}) | Status: ${invoice.status.toUpperCase()} | Balance Due: INR ${invoice.pendingDue}`
+        });
+        dentalPdfUrl = pdfRes.publicUrl;
+      } catch (pdfErr: any) {
+        console.warn('[Razorpay Webhook] Dental PDF generation warning:', pdfErr.message);
+      }
+    }
+  }
 
   if (!tenantId) {
     console.warn('[Razorpay Webhook] No tenantId found in webhook notes.');
@@ -296,6 +428,10 @@ export async function processRazorpayWebhook(eventData: any) {
   let customer = null;
   if (customerId) {
     customer = await Customer.findById(customerId);
+  } else if (settledDentalInvoice?.customerId) {
+    customer = await Customer.findById(settledDentalInvoice.customerId);
+  } else if (settledDentalInvoice?.patientPhone) {
+    customer = await Customer.findOne({ tenantId, phone: settledDentalInvoice.patientPhone });
   } else if (paymentEntity?.contact) {
     const rawContact = paymentEntity.contact.replace(/[^0-9]/g, '');
     const phone = rawContact.length === 10 ? `+91${rawContact}` : `+${rawContact}`;
@@ -320,22 +456,41 @@ export async function processRazorpayWebhook(eventData: any) {
       isInternalNote: true,
       messageType: 'text',
       status: 'sent',
-      content: `✅ [Razorpay Payment Captured]\n• Amount Paid: ₹${amountInRupees.toLocaleString('en-IN')}\n• Payment ID: ${paymentId}\n• Method: ${method.toUpperCase()}`
+      content: `✅ [Razorpay Payment Captured]\n• Amount Paid: ₹${amountInRupees.toLocaleString('en-IN')}\n• Payment ID: ${paymentId}\n• Method: ${method.toUpperCase()}${settledDentalInvoice ? `\n• Invoice: ${settledDentalInvoice.invoiceNumber} (${settledDentalInvoice.status.toUpperCase()})` : ''}`
     });
 
-    // 3. Send instant WhatsApp Receipt to customer
-    try {
-      const receiptMsg = `Hi ${customer.name.split(' ')[0]}! 🎉 We have successfully received your payment of *₹${amountInRupees.toLocaleString('en-IN')}*.\n\n` +
+    // 3. Send instant WhatsApp Receipt (with PDF for dental invoices)
+    const receiptMsg = settledDentalInvoice
+      ? `Hi ${customer.name.split(' ')[0]}! 🎉 We have received your payment of *₹${amountInRupees.toLocaleString('en-IN')}* for Dental Invoice *${settledDentalInvoice.invoiceNumber}*.\n\n` +
+        `🧾 *Transaction ID:* ${paymentId}\n` +
+        `📊 *Invoice Status:* ${settledDentalInvoice.status.toUpperCase()} (Remaining Due: ₹${settledDentalInvoice.pendingDue.toLocaleString('en-IN')})\n` +
+        `Thank you for visiting us!`
+      : `Hi ${customer.name.split(' ')[0]}! 🎉 We have successfully received your payment of *₹${amountInRupees.toLocaleString('en-IN')}*.\n\n` +
         `🧾 *Reference ID:* ${paymentId}\n` +
         `Our team has updated your file and is preparing your booking. Thank you!`;
 
+    try {
       await sendWhatsAppSmartMessage({
         tenantId,
         customerId: customer._id.toString(),
-        customText: receiptMsg
+        customText: receiptMsg,
+        ...(dentalPdfUrl ? { mediaUrl: dentalPdfUrl, mediaType: 'document' as const } : {})
       });
     } catch (err: any) {
-      console.error('[Razorpay Webhook] WhatsApp confirmation send failed:', err.message);
+      console.warn('[Razorpay Webhook] WhatsApp smart dispatch fallback:', err.message);
+      try {
+        await Message.create({
+          tenantId,
+          customerId: customer._id,
+          senderName: 'Razorpay Connector',
+          senderType: 'system',
+          direction: 'outbound',
+          messageType: dentalPdfUrl ? 'document' : 'text',
+          status: 'sent',
+          content: receiptMsg,
+          ...(dentalPdfUrl ? { mediaUrl: dentalPdfUrl } : {})
+        });
+      } catch {}
     }
 
     // 4. Closed-Loop Meta Conversions API (CAPI) Purchase Event!
@@ -372,12 +527,26 @@ export async function processRazorpayWebhook(eventData: any) {
       const { triggerWorkflowsForEvent } = await import('../../core/automation/workflowEngine');
       await triggerWorkflowsForEvent(tenantId, 'payment_received', customer, {
         paymentAmount: amountInRupees,
-        paymentId
+        paymentId,
+        invoiceId: settledDentalInvoice?._id?.toString(),
+        invoiceNumber: settledDentalInvoice?.invoiceNumber
       });
     } catch (wfErr: any) {
       console.error('[Razorpay -> Workflow Engine Error]', wfErr.message);
     }
   }
 
-  return { success: true, paymentId, amount: amountInRupees };
+  return {
+    success: true,
+    paymentId,
+    amount: amountInRupees,
+    ...(settledDentalInvoice
+      ? {
+          dentalInvoiceId: settledDentalInvoice._id.toString(),
+          dentalInvoiceStatus: settledDentalInvoice.status,
+          pendingDue: settledDentalInvoice.pendingDue,
+          pdfUrl: dentalPdfUrl
+        }
+      : {})
+  };
 }

@@ -121,8 +121,8 @@ export const tenantApiLimiter = rateLimit({
     const userRole = (req as any).user?.role;
     if (userRole === 'SUPER_ADMIN') return 10000;
     
-    // Enterprise tier allows up to 3000 req/min; standard growth tier allows 600 req/min
-    return 600;
+    // Enterprise tier allows up to 3000 req/min; dev/demo avoids spurious 429s during rapid multi-tab navigation
+    return process.env.NODE_ENV === 'production' ? 600 : 3000;
   },
   keyGenerator: (req: Request) => {
     const tenantId = (req as any).user?.tenantId || req.headers['x-tenant-id'] || req.ip;

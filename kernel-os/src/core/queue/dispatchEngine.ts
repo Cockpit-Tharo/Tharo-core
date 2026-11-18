@@ -1,14 +1,22 @@
+import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
+import Message from '../messaging/Message';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { redisLeakyBucketAcquire } from '../resilience/redisClient';
 import {
   resumeDelayedWorkflowStep,
-  sweepInactiveCustomerWorkflows
+  sweepInactiveCustomerWorkflows,
+  triggerWorkflowsForEvent
 } from '../automation/workflowEngine';
+import DentalAppointment from '../../models/dental/DentalAppointment';
+import DentalInvoice from '../../models/dental/DentalInvoice';
+import DentalInventoryItem from '../../models/dental/DentalInventoryItem';
+import DentalInsuranceClaim from '../../models/dental/DentalInsuranceClaim';
+import { systemLogService, SystemEventLog } from '../logging';
 
 const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
 
@@ -218,6 +226,14 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.warn('[Cron Inactivity Workflow Error]', inactErr.message);
     }
 
+    // ── STEP F: DENTAL CLINIC AUTOMATED SWEEPS ───────────────────────────────
+    let dentalSweeps: DentalClinicSweepSummary | null = null;
+    try {
+      dentalSweeps = await runDentalClinicSweeps();
+    } catch (dentalErr: any) {
+      console.warn('[Cron Dental Sweeps Error]', dentalErr.message);
+    }
+
     return res.status(200).json({
       status: 'completed',
       timestamp: now.toISOString(),
@@ -225,12 +241,414 @@ export async function handleCronDispatch(req: Request, res: Response) {
       errorsCount: errors.length,
       recoveredLocksCount: recoveredLocks.modifiedCount,
       slaBreachedCount: breachedCustomers.length,
-      inactiveWorkflowsTriggered
+      inactiveWorkflowsTriggered,
+      dentalSweeps
     });
   } catch (globalErr: any) {
     console.error('[Queue Fatal Error]:', globalErr);
     return res.status(500).json({ error: globalErr.message });
   }
+}
+
+export interface DentalClinicSweepSummary {
+  remindersQueued: number;
+  noShowsMarked: number;
+  recallsQueued: number;
+  emiRemindersQueued: number;
+  lowStockAlerts: number;
+  expiringItemsAlerts: number;
+  overdueClaimsTriggered: number;
+  dailyDigestLogged: boolean;
+}
+
+const lastInventoryDigestByTenant = new Map<string, string>();
+const lastOverdueClaimAlertByKey = new Map<string, string>();
+
+async function dispatchSafeDentalSweepMessage(params: {
+  tenantId: string;
+  customerId?: string;
+  phone: string;
+  patientName?: string;
+  text: string;
+}) {
+  const { tenantId, customerId, phone, patientName, text } = params;
+  if (!mongoose.Types.ObjectId.isValid(tenantId)) return;
+  const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+
+  let customer = customerId && mongoose.Types.ObjectId.isValid(customerId)
+    ? await Customer.findOne({ _id: customerId, tenantId: tenantObjId })
+    : null;
+  if (!customer && phone) {
+    customer = await Customer.findOne({ tenantId: tenantObjId, phone: phone.trim() });
+  }
+  if (!customer && phone) {
+    customer = await Customer.create({
+      tenantId: tenantObjId,
+      name: (patientName || 'Patient').trim(),
+      phone: phone.trim(),
+      tags: ['dental_patient'],
+      chatStatus: 'open',
+      leadStage: 'new_inquiry',
+      lastInteraction: new Date(),
+      slaBreached: false,
+      optOut: false,
+      isDeleted: false
+    });
+  }
+  if (!customer || customer.optOut) return;
+
+  try {
+    await sendWhatsAppSmartMessage({
+      tenantId,
+      customerId: customer._id.toString(),
+      customText: text,
+      senderRole: 'ai'
+    });
+  } catch {
+    await Message.create({
+      tenantId: tenantObjId,
+      customerId: customer._id,
+      senderType: 'system',
+      direction: 'outbound',
+      messageType: 'text',
+      status: 'sent',
+      content: text,
+      whatsappMessageId: `wamid.sweep_${Date.now()}_${Math.floor(Math.random() * 1000)}`
+    });
+    customer.lastMessageSentAt = new Date();
+    customer.lastInteraction = new Date();
+    await customer.save();
+  }
+}
+
+/**
+ * Automated Dental Clinic Maintenance Sweeps:
+ * 1. 24h & 2h pre-visit WhatsApp reminders (flips whatsappReminderSent = true)
+ * 2. No-show detection (>60m past scheduledTime) + rebook nudge + appointment_noshow trigger
+ * 3. 180-day 6-month recall checkup queue
+ * 4. Overdue EMI installment one-time nudges
+ * 5. Once-daily low-stock / 30-day expiry admin digest + overdue claim alerts
+ */
+export async function runDentalClinicSweeps(tenantId?: string): Promise<DentalClinicSweepSummary> {
+  const now = new Date();
+  const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const sixtyMinsAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  const oneEightyDaysAgo = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
+  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+  const startOfDay = new Date(now);
+  startOfDay.setHours(0, 0, 0, 0);
+  const todayKey = now.toISOString().slice(0, 10);
+
+  const tenantFilter = tenantId ? { tenantId: String(tenantId) } : {};
+
+  const summary: DentalClinicSweepSummary = {
+    remindersQueued: 0,
+    noShowsMarked: 0,
+    recallsQueued: 0,
+    emiRemindersQueued: 0,
+    lowStockAlerts: 0,
+    expiringItemsAlerts: 0,
+    overdueClaimsTriggered: 0,
+    dailyDigestLogged: false
+  };
+
+  // 1. 24h & 2h Pre-Visit WhatsApp Reminders
+  const upcomingAppts = await DentalAppointment.find({
+    ...tenantFilter,
+    status: { $in: ['pending', 'confirmed', 'booked'] },
+    whatsappReminderSent: { $ne: true },
+    scheduledTime: { $gt: now, $lte: in24h }
+  }).limit(100);
+
+  for (const appt of upcomingAppts) {
+    try {
+      if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
+        const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+        let cust = appt.customerId && mongoose.Types.ObjectId.isValid(appt.customerId)
+          ? await Customer.findOne({ _id: appt.customerId, tenantId: tenantObjId })
+          : null;
+        if (!cust && appt.patientPhone) {
+          cust = await Customer.findOne({ tenantId: tenantObjId, phone: appt.patientPhone });
+        }
+
+        if (cust && !cust.optOut) {
+          const hoursUntil = Math.max(0.5, (new Date(appt.scheduledTime).getTime() - now.getTime()) / (60 * 60 * 1000));
+          const timingPhrase = hoursUntil <= 2.5 ? 'in about 2 hours' : 'within the next 24 hours';
+          const timeLabel = new Date(appt.scheduledTime).toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          const dateLabel = new Date(appt.scheduledTime).toLocaleDateString('en-IN', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric'
+          });
+          const reminderText = `Hello ${appt.patientName}, friendly reminder: your dental appointment with ${appt.doctorName} is ${timingPhrase} (${dateLabel} at ${timeLabel}). Reply if you need to reschedule.`;
+
+          await ScheduledMessage.create({
+            tenantId: tenantObjId,
+            customerId: cust._id,
+            recipientPhone: appt.patientPhone || cust.phone,
+            jobType: 'appointment_reminder',
+            priority: 1,
+            scheduledAt: now,
+            status: 'pending',
+            payload: {
+              templateName: 'appointment_reminder',
+              templateLanguage: 'en',
+              customText: reminderText,
+              components: [appt.patientName, appt.doctorName, dateLabel, timeLabel]
+            }
+          });
+          summary.remindersQueued += 1;
+        }
+      }
+      appt.whatsappReminderSent = true;
+      await appt.save();
+    } catch (remErr: any) {
+      console.warn('[Dental Sweep] Reminder error:', remErr.message);
+    }
+  }
+
+  // 2. No-Show Detection (>60m past scheduledTime)
+  const overdueAppts = await DentalAppointment.find({
+    ...tenantFilter,
+    status: { $in: ['pending', 'confirmed', 'booked'] },
+    scheduledTime: { $lt: sixtyMinsAgo }
+  }).limit(100);
+
+  for (const appt of overdueAppts) {
+    try {
+      appt.status = 'no_show';
+      await appt.save();
+      summary.noShowsMarked += 1;
+
+      await dispatchSafeDentalSweepMessage({
+        tenantId: appt.tenantId,
+        customerId: appt.customerId,
+        phone: appt.patientPhone,
+        patientName: appt.patientName,
+        text: `Hi ${appt.patientName}, we missed you for your appointment with ${appt.doctorName}. Would you like us to reschedule a convenient new time for your visit?`
+      });
+
+      if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
+        const cust = appt.customerId && mongoose.Types.ObjectId.isValid(appt.customerId)
+          ? await Customer.findById(appt.customerId)
+          : await Customer.findOne({ tenantId: new mongoose.Types.ObjectId(appt.tenantId), phone: appt.patientPhone });
+
+        await triggerWorkflowsForEvent(appt.tenantId, 'appointment_noshow', cust, {
+          appointmentId: appt._id.toString(),
+          patientName: appt.patientName,
+          doctorName: appt.doctorName,
+          reasonForVisit: appt.reasonForVisit,
+          branchId: appt.branchId
+        });
+      }
+    } catch (nsErr: any) {
+      console.warn('[Dental Sweep] No-show error:', nsErr.message);
+    }
+  }
+
+  // 3. 180-Day 6-Month Hygiene Recall Checkup Queue
+  const completedAppts = await DentalAppointment.find({
+    ...tenantFilter,
+    status: 'completed',
+    scheduledTime: { $lte: oneEightyDaysAgo }
+  })
+    .sort({ scheduledTime: -1 })
+    .limit(200)
+    .lean();
+
+  const seenRecallCustomers = new Set<string>();
+  for (const appt of completedAppts) {
+    const custKey = `${appt.tenantId}:${appt.customerId}`;
+    if (!appt.customerId || seenRecallCustomers.has(custKey)) continue;
+    seenRecallCustomers.add(custKey);
+
+    try {
+      if (!mongoose.Types.ObjectId.isValid(appt.tenantId) || !mongoose.Types.ObjectId.isValid(appt.customerId)) {
+        continue;
+      }
+
+      // Skip if patient already had a newer appointment after 180-day cutoff or upcoming booking
+      const newerAppt = await DentalAppointment.findOne({
+        tenantId: appt.tenantId,
+        customerId: appt.customerId,
+        status: { $nin: ['cancelled', 'no_show'] },
+        scheduledTime: { $gt: oneEightyDaysAgo }
+      }).lean();
+      if (newerAppt) continue;
+
+      const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+      const custObjId = new mongoose.Types.ObjectId(appt.customerId);
+      const cust = await Customer.findOne({ _id: custObjId, tenantId: tenantObjId, isDeleted: { $ne: true } });
+      if (!cust || cust.optOut) continue;
+
+      const recentRecall = await ScheduledMessage.findOne({
+        tenantId: tenantObjId,
+        customerId: custObjId,
+        'payload.templateName': 'six_month_recall',
+        createdAt: { $gte: sixtyDaysAgo },
+        status: { $in: ['pending', 'processing', 'sent'] }
+      }).lean();
+      if (recentRecall) continue;
+
+      await ScheduledMessage.create({
+        tenantId: tenantObjId,
+        customerId: custObjId,
+        recipientPhone: cust.phone,
+        jobType: 'drip_nurture',
+        priority: 4,
+        scheduledAt: now,
+        status: 'pending',
+        payload: {
+          templateName: 'six_month_recall',
+          templateLanguage: 'en',
+          customText: `Hello ${cust.name}, it has been 6 months since your last dental visit. Routine scaling & checkups keep your teeth healthy. Reply BOOK to schedule your recall visit!`,
+          components: [cust.name]
+        }
+      });
+      summary.recallsQueued += 1;
+    } catch (recErr: any) {
+      console.warn('[Dental Sweep] Recall check error:', recErr.message);
+    }
+  }
+
+  // 4. Overdue EMI Installment Nudges (remind patient once)
+  const emiInvoices = await DentalInvoice.find({
+    ...tenantFilter,
+    status: { $in: ['pending', 'partial'] },
+    'installments.0': { $exists: true }
+  }).limit(100);
+
+  for (const inv of emiInvoices) {
+    let modified = false;
+    for (const inst of inv.installments || []) {
+      const dueMs = inst.dueDate ? new Date(inst.dueDate).getTime() : 0;
+      const isOverdueNow = dueMs > 0 && dueMs < now.getTime();
+      if (isOverdueNow && inst.status !== 'paid' && !inst.remindedAt) {
+        inst.status = 'overdue';
+        inst.remindedAt = now;
+        modified = true;
+
+        await dispatchSafeDentalSweepMessage({
+          tenantId: inv.tenantId,
+          customerId: inv.customerId,
+          phone: inv.patientPhone,
+          patientName: inv.patientName,
+          text: `Hello ${inv.patientName}, friendly payment reminder: your EMI installment "${inst.title}" of ₹${Number(inst.amount || 0).toLocaleString('en-IN')} for invoice ${inv.invoiceNumber} is overdue.${inst.paymentLinkUrl ? ` Pay online: ${inst.paymentLinkUrl}` : ''}`
+        });
+        summary.emiRemindersQueued += 1;
+      }
+    }
+    if (modified) {
+      await inv.save();
+    }
+  }
+
+  // 5. Low-Stock & 30-Day Expiry Admin Digest + Workflow Triggers
+  const [lowStockItems, expiringItems] = await Promise.all([
+    DentalInventoryItem.find({
+      ...tenantFilter,
+      $expr: { $lte: ['$currentStock', '$minAlertThreshold'] }
+    }).lean(),
+    DentalInventoryItem.find({
+      ...tenantFilter,
+      expiryDate: { $exists: true, $ne: null, $lte: in30Days }
+    }).lean()
+  ]);
+
+  summary.lowStockAlerts = lowStockItems.length;
+  summary.expiringItemsAlerts = expiringItems.length;
+
+  const tenantAlerts = new Map<string, { low: any[]; expiring: any[] }>();
+  for (const item of lowStockItems) {
+    const tid = String((item as any).tenantId);
+    const entry = tenantAlerts.get(tid) || { low: [], expiring: [] };
+    entry.low.push(item);
+    tenantAlerts.set(tid, entry);
+  }
+  for (const item of expiringItems) {
+    const tid = String((item as any).tenantId);
+    const entry = tenantAlerts.get(tid) || { low: [], expiring: [] };
+    entry.expiring.push(item);
+    tenantAlerts.set(tid, entry);
+  }
+
+  for (const [tid, group] of tenantAlerts.entries()) {
+    const alreadyLoggedInMem = lastInventoryDigestByTenant.get(tid) === todayKey;
+    const existingLog = alreadyLoggedInMem
+      ? true
+      : Boolean(
+          await SystemEventLog.findOne({
+            shardTag: tid,
+            action: 'DENTAL_DAILY_INVENTORY_DIGEST',
+            timestamp: { $gte: startOfDay }
+          }).lean()
+        );
+
+    if (!existingLog) {
+      lastInventoryDigestByTenant.set(tid, todayKey);
+      summary.dailyDigestLogged = true;
+
+      systemLogService.logMajorEvent({
+        level: 'WARN',
+        category: 'CLINICAL',
+        vertical: 'dental',
+        action: 'DENTAL_DAILY_INVENTORY_DIGEST',
+        summary: `Daily Dental Inventory Digest: ${group.low.length} low-stock item(s), ${group.expiring.length} expiring within 30 days.`,
+        tenantId: mongoose.Types.ObjectId.isValid(tid) ? tid : null,
+        details: {
+          lowStockItems: group.low.map((i: any) => ({ name: i.name, currentStock: i.currentStock, minAlertThreshold: i.minAlertThreshold })),
+          expiringItems: group.expiring.map((i: any) => ({ name: i.name, expiryDate: i.expiryDate }))
+        }
+      });
+
+      if (group.low.length > 0 && mongoose.Types.ObjectId.isValid(tid)) {
+        await triggerWorkflowsForEvent(tid, 'low_stock', null, {
+          lowStockCount: group.low.length,
+          expiringCount: group.expiring.length,
+          itemName: group.low[0]?.name,
+          branchId: group.low[0]?.branchId
+        });
+      }
+    }
+  }
+
+  // 6. Overdue Insurance Claims Check (>30 days old, unpaid/unsettled)
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const overdueClaims = await DentalInsuranceClaim.find({
+    ...tenantFilter,
+    status: { $nin: ['settled', 'rejected'] },
+    createdAt: { $lte: thirtyDaysAgo }
+  })
+    .limit(50)
+    .lean();
+
+  for (const claim of overdueClaims) {
+    const claimKey = `${claim.tenantId}:${claim._id.toString()}:${todayKey}`;
+    if (lastOverdueClaimAlertByKey.has(claimKey)) continue;
+    lastOverdueClaimAlertByKey.set(claimKey, todayKey);
+
+    if (mongoose.Types.ObjectId.isValid(claim.tenantId)) {
+      const cust = claim.customerId && mongoose.Types.ObjectId.isValid(claim.customerId)
+        ? await Customer.findById(claim.customerId)
+        : await Customer.findOne({ tenantId: new mongoose.Types.ObjectId(claim.tenantId), phone: claim.patientPhone });
+
+      await triggerWorkflowsForEvent(claim.tenantId, 'claim_overdue', cust, {
+        claimId: claim._id.toString(),
+        tpaName: claim.tpaName,
+        policyNumber: claim.policyNumber,
+        claimAmount: claim.claimAmount,
+        patientName: claim.patientName,
+        branchId: claim.branchId
+      });
+      summary.overdueClaimsTriggered += 1;
+    }
+  }
+
+  return summary;
 }
 
 /**

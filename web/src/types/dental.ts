@@ -96,10 +96,27 @@ export interface DentalInsuranceClaim {
   policyNumber: string;
   claimAmount: number;
   patientCoPay: number;
-  status: 'submitted' | 'approved' | 'settled' | 'rejected';
+  status: 'submitted' | 'pre_authorized' | 'approved' | 'settled' | 'rejected';
   claimReferenceNumber?: string;
+  preAuthCode?: string;
+  approvedAmount?: number;
+  settledAmount?: number;
+  rejectionReason?: string;
   settledAt?: string | Date;
   notes?: string;
+}
+
+export interface DentalInvoiceInstallment {
+  _id?: string;
+  title: string;
+  amount: number;
+  dueDate: string | Date;
+  status: 'pending' | 'paid' | 'overdue';
+  paymentLinkId?: string;
+  paymentLinkUrl?: string;
+  paidAt?: string | Date;
+  transactionRef?: string;
+  remindedAt?: string | Date;
 }
 
 export interface DentalInvoice {
@@ -121,6 +138,9 @@ export interface DentalInvoice {
   paidAmount: number;
   pendingDue: number;
   status: 'paid' | 'partial' | 'pending';
+  installments?: DentalInvoiceInstallment[];
+  paymentLinkId?: string;
+  paymentLinkUrl?: string;
   insuranceClaim?: DentalInsuranceClaim;
   notes?: string;
 }
@@ -177,6 +197,8 @@ export interface DentalBranch {
   documents?: Array<{ name: string; url: string; type: string; uploadedAt?: string }>;
   assignedDoctors?: string[];
   assignedEmployees?: string[];
+  upiVpa?: string;
+  tagline?: string;
   logo?: string;
   icon?: string;
   emoji?: string;
@@ -223,15 +245,21 @@ export interface DentalRole {
 }
 
 export interface DentalLabOrder {
+  _id?: string;
   id: string;
+  branchId?: string;
+  customerId?: string;
   patientName: string;
+  patientPhone?: string;
   toothNumbers: number[];
-  itemType: 'Zirconia Crown' | 'PFM Crown' | 'Implant Abutment' | 'Clear Aligner Set' | 'Complete Denture';
-  shade: 'A1' | 'A2' | 'A3' | 'A3.5' | 'B1' | 'B2' | 'Bleach';
+  itemType: 'Zirconia Crown' | 'PFM Crown' | 'Implant Abutment' | 'Clear Aligner Set' | 'Complete Denture' | string;
+  shade: 'A1' | 'A2' | 'A3' | 'A3.5' | 'B1' | 'B2' | 'Bleach' | string;
   labName: string;
   cost: number;
   sentDate: string;
   expectedDate: string;
+  receivedAt?: string | Date;
+  notes?: string;
   status: 'sent_to_lab' | 'in_fabrication' | 'received_at_clinic' | 'cemented_fitted';
 }
 
@@ -279,7 +307,16 @@ export interface DentalPatientEMR {
   teethSummary: string;
 }
 
+export interface DentalVendorPayment {
+  amount: number;
+  mode: string;
+  reference?: string;
+  paidAt: string | Date;
+  notes?: string;
+}
+
 export interface DentalVendor {
+  _id?: string;
   id: string;
   name: string;
   category: 'dental_lab' | 'dental_materials' | 'pharma' | 'equipment';
@@ -288,6 +325,15 @@ export interface DentalVendor {
   city: string;
   outstandingPayables: number;
   rating: number;
+  turnaroundDays?: number;
+  specialties?: string[];
+  payments?: DentalVendorPayment[];
+}
+
+export interface DentalServiceConsumable {
+  inventoryItemId: string;
+  itemName: string;
+  quantityPerProcedure: number;
 }
 
 export interface DentalService {
@@ -301,6 +347,7 @@ export interface DentalService {
   price: number;
   costPrice?: number;
   commissionRate?: number;
+  consumablesUsed?: DentalServiceConsumable[];
   isActive: boolean;
   isPopular?: boolean;
   createdAt?: string | Date;
@@ -389,3 +436,191 @@ export interface DentalConsentForm {
   dispatchedViaWhatsApp?: boolean;
   createdAt: string;
 }
+
+export type DentalTreatmentPhaseStatus = 'proposed' | 'approved' | 'in_progress' | 'completed';
+
+export interface DentalTreatmentPlanItem {
+  _id?: string;
+  id?: string;
+  toothNumber?: number;
+  toothNumbers?: number[];
+  surfaces?: string[];
+  serviceId?: string;
+  procedureCode?: string;
+  description: string;
+  unitPrice: number;
+  discount: number;
+  phaseStatus: DentalTreatmentPhaseStatus;
+}
+
+export interface DentalTreatmentPlan {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  customerId: string;
+  patientName: string;
+  patientPhone: string;
+  doctorId: string;
+  doctorName: string;
+  items: DentalTreatmentPlanItem[];
+  status: DentalTreatmentPhaseStatus;
+  totalEstimate: number;
+  notes?: string;
+  linkedInvoiceId?: string;
+  linkedInvoiceNumber?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export type DentalClinicalMediaCategory = 'iopa' | 'opg' | 'cbct' | 'intraoral' | 'document';
+
+export interface DentalClinicalMedia {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  customerId: string;
+  patientName: string;
+  toothNumbers: number[];
+  toothNumber?: number;
+  category: DentalClinicalMediaCategory;
+  url: string;
+  fileUrl?: string;
+  mimeType: string;
+  caption?: string;
+  title?: string;
+  source: 'upload' | 'whatsapp';
+  capturedAt: string | Date;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export type DentalStockTransferStatus = 'requested' | 'in_transit' | 'received' | 'cancelled';
+
+export interface DentalStockTransferItem {
+  inventoryItemId: string;
+  itemName: string;
+  sku?: string;
+  batchNumber?: string;
+  quantity: number;
+  unit?: string;
+}
+
+export interface DentalStockTransfer {
+  _id: string;
+  tenantId?: string;
+  fromBranchId: string;
+  toBranchId: string;
+  items: DentalStockTransferItem[];
+  status: DentalStockTransferStatus;
+  requestedBy?: string;
+  dispatchedAt?: string | Date;
+  receivedAt?: string | Date;
+  notes?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export interface DentalSterilizationCycle {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  cycleNumber: string;
+  autoclaveUnit: string;
+  cassetteIds: string[];
+  temperatureCelsius: number;
+  pressurePsi: number;
+  durationMinutes: number;
+  chemicalIndicatorResult: 'pass' | 'fail';
+  sporeTestResult: 'pass' | 'fail' | 'pending';
+  operatorStaffId?: string;
+  operatorName: string;
+  signedOffAt: string | Date;
+  notes?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export interface DentalClinicRecall {
+  _id?: string;
+  customerId: string;
+  patientName: string;
+  patientPhone: string;
+  branchId?: string;
+  lastVisitDate?: string | Date;
+  lastProcedure?: string;
+  doctorName?: string;
+  daysSinceLastVisit?: number;
+  recallStatus?: 'due' | 'messaged';
+  dueDate?: string | Date;
+  monthsSinceLastVisit?: number;
+  daysOverdue?: number;
+  recommendedProcedure?: string;
+  status?: 'due' | 'contacted' | 'scheduled' | 'completed';
+  lastReminderSentAt?: string | Date;
+}
+
+export type DentalChairType = 'general' | 'surgical' | 'hygiene' | 'pediatric' | 'ortho';
+export type DentalChairStatus = 'active' | 'maintenance' | 'inactive';
+
+export interface DentalChair {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  chairId: string;
+  name: string;
+  operatoryNumber: number;
+  chairType: DentalChairType;
+  status: DentalChairStatus;
+  assignedDoctorId?: string;
+  assignedDoctorName?: string;
+  notes?: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export type DentalHolidayType = 'clinic_holiday' | 'doctor_leave' | 'emergency_closure';
+
+export interface DentalHoliday {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  date: string;
+  name: string;
+  type: DentalHolidayType;
+  doctorId?: string;
+  doctorName?: string;
+  isRecurringAnnual?: boolean;
+  notes?: string;
+  createdAt?: string | Date;
+}
+
+export type DentalAuditAction =
+  | 'INVOICE_EDIT'
+  | 'DISCOUNT_OVERRIDE'
+  | 'REFUND_ISSUED'
+  | 'PATIENT_DELETED'
+  | 'STOCK_ADJUSTMENT'
+  | 'PRICE_MODIFIED'
+  | 'CHAIR_MAINTENANCE'
+  | 'HOLIDAY_ADDED'
+  | 'BULK_IMPORT';
+
+export interface DentalAuditLog {
+  _id: string;
+  tenantId?: string;
+  branchId: string;
+  action: DentalAuditAction;
+  entityType: 'invoice' | 'patient' | 'service' | 'inventory' | 'chair' | 'holiday';
+  entityId: string;
+  entityLabel?: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  diff?: {
+    before?: unknown;
+    after?: unknown;
+  };
+  ipAddress?: string;
+  timestamp: string | Date;
+}
+

@@ -23,13 +23,21 @@ export function useDashboardWidgets({
   branchId,
   timeScope = 'week'
 }: UseDashboardWidgetsProps) {
-  const storageKey = `tharo_widgets_v2_${vertical}`;
+  const storageKey = `tharo_widgets_v3_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
   const [telemetry, setTelemetry] = useState<Record<string, unknown>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
   const isInternalUpdateRef = useRef(false);
+
+  const verticalWidgetIds = useMemo(
+    () =>
+      Object.values(WIDGET_REGISTRY)
+        .filter((w) => w.vertical === vertical)
+        .map((w) => w.id),
+    [vertical]
+  );
 
   // 1. Helper to load layout from localStorage or fall back to defaults
   const loadWidgetsFromStorage = useCallback(() => {
@@ -105,12 +113,11 @@ export function useDashboardWidgets({
     [storageKey, vertical]
   );
 
-  // 2. Batch Telemetry Fetcher
+  // 2. Batch Telemetry Fetcher (loads all widgets for active vertical so Gallery previews stay live)
   const fetchTelemetry = useCallback(async () => {
-    if (!widgets.length) return;
+    if (!verticalWidgetIds.length) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const widgetIds = widgets.map((w) => w.id);
       const token = typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('tharo_tenant_id') : null;
       const res = await fetch('/api/widgets/telemetry', {
@@ -124,7 +131,7 @@ export function useDashboardWidgets({
           vertical,
           branchId,
           isSuperAdmin,
-          widgetIds,
+          widgetIds: verticalWidgetIds,
           timeScope
         })
       });
@@ -140,7 +147,7 @@ export function useDashboardWidgets({
     } finally {
       setIsLoading(false);
     }
-  }, [vertical, branchId, isSuperAdmin, widgets, timeScope]);
+  }, [vertical, branchId, isSuperAdmin, verticalWidgetIds, timeScope]);
 
   // Fetch telemetry on init or when timeScope / widgets change
   useEffect(() => {

@@ -161,6 +161,7 @@ interface PersistedSuggestionsState {
   dismissedIds: string[];
   completedIds: string[];
   autoSurfaceAfterActions: boolean;
+  popupSuppressed: boolean;
 }
 
 const TELEMETRY_TTL_MS = 60_000;
@@ -179,6 +180,7 @@ const DEFAULT_PERSISTED_STATE: PersistedSuggestionsState = {
   dismissedIds: [],
   completedIds: [],
   autoSurfaceAfterActions: true,
+  popupSuppressed: false,
 };
 
 function getStorageKey(tenantId: string): string {
@@ -196,6 +198,8 @@ function readPersistedState(tenantId: string | undefined): PersistedSuggestionsS
       completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
       autoSurfaceAfterActions:
         typeof parsed.autoSurfaceAfterActions === 'boolean' ? parsed.autoSurfaceAfterActions : true,
+      popupSuppressed:
+        typeof parsed.popupSuppressed === 'boolean' ? parsed.popupSuppressed : false,
     };
   } catch {
     return DEFAULT_PERSISTED_STATE;
@@ -688,12 +692,22 @@ export function useSuggestionsEngine({
   activeTab: TabType;
   activeVertical?: IndustryVerticalId | string;
 }) {
-  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(() =>
-    tenant?.id ? telemetryCache.get(tenant.id) ?? null : null
-  );
-  const [isLoading, setIsLoading] = useState<boolean>(!telemetry);
-
   const tenantId = tenant?.id;
+  const [telemetryState, setTelemetryState] = useState<{
+    tenantId: string;
+    snapshot: TelemetrySnapshot;
+  } | null>(() => {
+    const cached = tenant?.id ? telemetryCache.get(tenant.id) : undefined;
+    return tenant?.id && cached ? { tenantId: tenant.id, snapshot: cached } : null;
+  });
+  const telemetry = useMemo(() => {
+    if (!tenantId) return null;
+    if (telemetryState?.tenantId === tenantId) return telemetryState.snapshot;
+    return telemetryCache.get(tenantId) ?? null;
+  }, [tenantId, telemetryState]);
+  const [isLoading, setIsLoading] = useState<boolean>(!telemetry);
+  const isReady = Boolean(tenantId) && telemetry !== null;
+
   const effectiveVertical = activeVertical || tenant?.vertical || 'general';
   const domainCopy = useMemo(() => getVerticalDomainCopy(effectiveVertical), [effectiveVertical]);
 
@@ -729,7 +743,7 @@ export function useSuggestionsEngine({
       }
       try {
         const snap = await fetchTenantTelemetry(tenant, force);
-        setTelemetry(snap);
+        setTelemetryState({ tenantId: tenant.id, snapshot: snap });
       } finally {
         setIsLoading(false);
       }
@@ -743,7 +757,7 @@ export function useSuggestionsEngine({
     fetchTenantTelemetry(tenant, false)
       .then((snap) => {
         if (!cancelled) {
-          setTelemetry(snap);
+          setTelemetryState({ tenantId: tenant.id, snapshot: snap });
           setIsLoading(false);
         }
       })
@@ -842,6 +856,18 @@ export function useSuggestionsEngine({
       ...prev,
       autoSurfaceAfterActions: !prev.autoSurfaceAfterActions,
     }));
+  }, [updatePersisted]);
+
+  const suppressPopup = useCallback(() => {
+    updatePersisted((prev) =>
+      prev.popupSuppressed ? prev : { ...prev, popupSuppressed: true }
+    );
+  }, [updatePersisted]);
+
+  const resetPopupSuppression = useCallback(() => {
+    updatePersisted((prev) =>
+      !prev.popupSuppressed ? prev : { ...prev, popupSuppressed: false }
+    );
   }, [updatePersisted]);
 
   const metrics = useMemo(() => {
@@ -1497,6 +1523,7 @@ export function useSuggestionsEngine({
 
   return {
     isLoading,
+    isReady,
     hadPartialError: telemetry?.hadPartialError ?? false,
     metrics,
     readinessItems,
@@ -1510,11 +1537,14 @@ export function useSuggestionsEngine({
     recentAction,
     actionRevision,
     autoSurfaceAfterActions: persistedState.autoSurfaceAfterActions,
+    isPopupSuppressed: persistedState.popupSuppressed,
     refreshTelemetry: () => refreshTelemetry(true),
     dismissSuggestion,
     markSuggestionDone,
     restoreSuggestion,
     restoreAllDismissed,
     toggleAutoSurfaceAfterActions,
+    suppressPopup,
+    resetPopupSuppression,
   };
 }

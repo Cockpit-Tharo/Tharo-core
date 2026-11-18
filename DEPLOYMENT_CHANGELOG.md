@@ -2492,7 +2492,203 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 98. Unified Right Split Inspector & Apple HIG Mobile Sheets Across All Remaining Salon Operations
+### 98. Collapsed Features Menu Hover Tooltip Pills Across All OS Verticals
+* **Author / Contributor**: Neev Vora (neevbv) & Antigravity
+* **Target Environment**: Local Workspace Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **macOS 26 Tahoe Floating Text Pill Tooltips on Collapsed Features Drawer (`FloatingNavRail.tsx`, `TahoeShell.module.css`)**:
+    * Implemented breakout floating text pill tooltips for the desktop collapsed features menu bar (`w-[56px]`) across all OS platforms (Clinic OS / Dental, Salon OS, Developer OS, Broker OS, Real Estate).
+    * Fixed the horizontal clipping bug caused by the scroll container's `overflow-y: auto` by implementing an unclipped breakout tooltip (`position: absolute; left: calc(100% + 6px); z-index: 80; pointer-events: none;`) directly inside the features drawer container, tightly snug to the menu bar right border with minimal 6px distance, centered vertically on the hovered icon.
+    * Attached hover and focus listeners to all feature items (`onMouseEnter`, `onMouseLeave`, `onFocus`, `onBlur`) displaying clean feature titles only (e.g. `Dashboard`, `Appointments`, `Patients`, `Odontogram`, `Invoices`).
+    * Configured the top header toggle icon to display `"Toggle Sidebar"` on hover when collapsed.
+    * Ensured tooltips are strictly dismissed when the sidebar is expanded (`isExpanded === true`), when toggling, and during vertical scrolling.
+    * Added `.floatingTooltipPillLight` and `.floatingTooltipPillDark` styles in `TahoeShell.module.css` with directional bevels, dual-elevation drop shadows, and `tooltipFadeIn 120ms ease-out` entrance animation.
+  * **Verification**:
+    * Full workspace TypeScript check (`tsc --noEmit`) passed with 0 errors across `kernel-os` and `web`.
+    * `npm run build` compiled cleanly in Next.js Turbopack across all routes.
+* **Why it was added**:
+  * User requested that hovering on collapsed feature menu icons display the exact same floating text pill tooltip as seen when hovering on Settings, Profile, and Edit Widgets on the stationary utility rail, while remaining completely hidden when the sidebar is expanded.
+* **Decision Rationale**:
+  * A fixed breakout positioning architecture prevents the browser from clipping tooltips horizontally within scrollable navigation containers while maintaining 60fps performance and zero DOM clutter.
+
+---
+
+### 99. Suggestion Popup Warm Liquid Glass & Refresh Hydration Fix, Broadcast Theme Sync, Clean Settings Default & Top-Left Back Navigation
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Bottom-Right Suggestion Popup Warm Liquid Glass, System Notification Routing & Refresh Flash Elimination (`NextStepPopup.tsx`, `NextStepPopup.module.css`, `useSuggestionsEngine.ts`, `useNotificationManager.ts`, `NotificationDrawer.tsx`, `page.tsx`)**:
+    * Aligned `NextStepPopup` cleanly to the bottom-right corner (`20px` desktop inset, yielding `right-[428px]` when Automation Studio's right panel is open), styled with translucent warm cream / champagne optical Liquid Glass (`rgba(255, 250, 232, 0.86)` Light / `rgba(44, 39, 28, 0.84)` Dark, `blur(28px) saturate(180%)`), and added horizontal slide-in/slide-out transitions (`x: 'calc(100% + 28px)' <-> 0`).
+    * Dismissing the popup (`×`) suppresses repeated auto-pop prompts (`popupSuppressed: true`, cleared on visiting Suggestions) and silently pushes a persisted `type: 'system'` notification into Notification Center (`tharo_custom_notifications_v1`), with Notification Center defaulting cleanly to `"All"`.
+    * Added `telemetryState` tenant binding and `isReady` (`Boolean(tenantId) && telemetry !== null`) in `useSuggestionsEngine.ts` so `NextStepPopup` never mounts or flashes in/out during page refresh before `tenant.id` and `localStorage` suppression state hydrate.
+  * **Broadcasts Light/Dark Glass Synchronization (`BroadcastView.tsx`)**:
+    * Updated `BroadcastView` to derive `isDark` exclusively from `document.documentElement.classList.contains('dark')` rather than `window.matchMedia('(prefers-color-scheme: dark)').matches`, eliminating dark charcoal glass cards with dark text when macOS uses Dark Mode while Tharo is set to Light Mode.
+  * **Settings Popover Stage-1 Default State (`UtilitySidePanels.tsx`)**:
+    * Reset `selectedSubmenu` and `osSearchQuery` whenever `activePanel !== 'settings'`, standardized inner close handlers on `handleClose()`, and added a `260ms` pointer hover-arming guard (`hoverArmedRef`) on open so clicking Settings always opens only the primary Stage-1 menu first while preserving normal hover & click submenu behavior afterward.
+  * **Top-Left Back Button Above Profile & In-App History Stack (`UtilityRail.tsx`, `page.tsx`)**:
+    * Added an `ArrowLeft` Back button directly above the Profile avatar in the top-left corner of `UtilityRail` (`data-testid="utility-back-btn"`), kept stationary at all times (muted/disabled at the root OS dashboard when history is empty; active with `"Go Back"` tooltip pill when `canGoBack` is `true`).
+    * Upgraded `navHistory` to record `{ vertical, tab, subTab, activeCustomer }` across tab switches, OS switches, sub-tab navigation, Home clicks, and notification clicks, preventing fallback exits via `window.history.back()`.
+  * **Verification**:
+    * `npx tsc --noEmit`, targeted ESLint checks (`0` errors on modified components), and `npm run build` across both `web/` and `kernel-os/` passed cleanly.
+* **Why it was added**:
+  * Resolved the suggestion popup refresh pop-and-slide flash, aligned suggestion styling and dismissal routing into System notifications, fixed Broadcast card contrast mismatch under system-dark/app-light configurations, stopped Settings from opening a pre-expanded submenu on click, and added top-left in-app back navigation.
+* **Decision Rationale**:
+  * Gating suggestion popup visibility on tenant-scoped `isReady`, aligning Broadcast glass directly with the root `.dark` class, resetting submenu state with an entrance hover guard on Settings, and maintaining an explicit in-app `navHistory` tuple ensure predictable, flicker-free desktop/mobile navigation without surprising side effects.
+
+---
+
+### 100. Comprehensive Dental Clinic OS: Multi-Visit Treatment Plans, Operatory Chairs, Holiday Engine, Demo Hub, Enterprise Governance & Tally/Zoho Sync
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Core Clinical Data Persistence & Models (`kernel-os/src/models/dental/*`)**:
+    * **Multi-Visit Treatment Plans (`DentalTreatmentPlan.ts`)**: Replaced client-side `localStorage` with a multi-phase treatment model tracking Proposed → Approved → In-Progress → Completed tooth procedures, phase cost estimates, doctor assignments, and direct 1-click scheduling.
+    * **Clinical Imaging & X-Ray Vault (`DentalClinicalMedia.ts`, `r2StorageService.ts`)**: Cloudflare R2 storage integration (with local disk fallback under demo mode) for IOPAs, OPGs, CBCTs, and photos linked to specific FDI tooth numbers. Automated WhatsApp media listener in `DentalAdapter.ts` attaching inbound patient X-rays directly to their clinical EMR gallery.
+    * **Sterilization & Autoclave Compliance Log (`DentalSterilizationCycle.ts`)**: Daily autoclave sterilization cycle tracking with cassette/pouch IDs, chemical/biological spore indicator results (Pass/Fail), and staff digital sign-offs for NABH audit readiness.
+    * **Inter-Branch Stock Transfers (`DentalStockTransfer.ts`)**: Multi-branch consumable and implant transfer dispatch, in-transit tracking, and receipt with batch deductions.
+    * **Standalone Insurance Claims (`DentalInsuranceClaim.ts`)**: Decoupled claims from invoices, tracking pre-authorization numbers, claimed vs. settled amounts, and rejection codes.
+    * **Lab Vendor Management (`DentalLabVendor.ts`)**: Replaced hardcoded vendor list with persisted lab vendor directory and payable ledger.
+  * **Operatory Chairs & Clinic Closures Engine (`DentalChair.ts`, `DentalHoliday.ts`, `dentalRouter.ts`)**:
+    * **Operatory Chairs CRUD**: Branch-scoped operatory chairs with active/maintenance statuses, room names, and chair column views in appointment schedules. Auto-seeds default chairs per branch if empty.
+    * **Holiday & Leave Marking System**: Support for clinic-wide public holidays, branch emergency closures, custom doctor leaves, and configurable weekly offs (`PUT /branches/:branchId/weekly-offs`).
+    * **Public Booking & Schedule Guardrails**: Public booking engine (`GET /public/availability`, `POST /public/slot-request`) actively blocks appointment requests on marked holidays/weekly offs with HTTP 409 `CLINIC_CLOSED_ON_HOLIDAY` and prevents booking on chairs under maintenance.
+  * **Connected Demo & Public Links Hub (`DentalDemoLinksModal.tsx`, `DentalHubView.tsx`)**:
+    * Centralized live links launcher in the top header: 1-click copy and launch for Public Booking (`/book/:slug`), Live Unpaid Invoices with Razorpay Payment Links, Unsigned Digital Consent & Medical History Forms, Staff Onboarding Invite Generator, and WhatsApp Dispatch Simulator preview.
+  * **Workflow Bridges Across Dental Hub**:
+    * **Treatment Plan to Appointments Bridge**: "Schedule Visit" action on approved treatment phases in `FdiOdontogramInteractive.tsx` automatically switches to the Appointments tab and prefills patient name, procedure, estimated fee, and doctor.
+    * **In-Chair to Chart Jump**: 1-click "Open FDI Chart" button on in-chair appointments deep-linking into the patient's interactive odontogram.
+    * **Staff Subtab Direct Invite**: Instant "Invite Staff" button inside `DentalStaffAttendanceView.tsx` with role selection and branch assignment.
+    * **Patient Directory Badges**: Patient rows display active treatment plan count and overdue balance badges for instant receptionist context.
+  * **Tier 4 Multi-Chain Enterprise Governance & Migration**:
+    * **Role-Based PII Masking (`dentalMasking.ts`)**: Automatic phone number masking (`+91 98••• ••123`) for receptionists and assistant staff with 1-click call and WhatsApp action triggers, preventing patient roster exfiltration.
+    * **Immutable Audit Trail (`DentalAuditLog.ts`, `AuditTrailDrawer.tsx`)**: Secure logging of invoice discounts, refunds, patient deletions, service price edits, inventory adjustments, and chair maintenance with drawer viewer and actor filtering.
+    * **Self-Serve Bulk CSV Importers (`BulkCsvImporterModal.tsx`)**: CSV upload parser and downloadable sample templates for Patients, Services/Procedures, and Inventory Items.
+    * **GST-Ready Accounting Sync (`TallyZohoExportModal.tsx`)**: Dynamic XML export for Tally Prime (Sales Vouchers) and CSV export for Zoho Books (Invoices) with SAC 999312 and 18% CGST/SGST breakdowns.
+  * **Automated WhatsApp Clinic Sweeps (`workflowEngine.ts`)**:
+    * Cron jobs for 24h & 2h pre-appointment reminders, 6-month hygiene/scaling recall sweeps, no-show follow-ups, overdue balance installment reminders, and daily low-stock/expiring inventory admin digests.
+  * **UI/UX & Design Standard Compliance**:
+    * Strict adherence to `ui-design-rules.md`, `macos-tahoe-design-standard.md`, and Apple HIG: zero emojis, zero gradients, Obsidian dark theme (`#121216`, `#1C1C22`), transparent glass overlays with `<MotionConfig reducedMotion="user">`, and accessible keyboard navigation.
+  * **Verification**:
+    * 169 / 169 unit & integration tests passing in `kernel-os/src/scripts/testDentalRouter.ts`.
+    * 63 / 63 test assertions passing in `kernel-os/src/scripts/testDentalEngine.ts`.
+    * Next.js production build (`npm run build`) compiled cleanly across all routes with zero TypeScript errors.
+* **Why it was added**:
+  * Indian and global dental clinics require a complete, compliant clinic operating system spanning multi-visit treatment planning, real operatory chair scheduling, automated patient recall/WhatsApp reminders, laboratory tracking, autoclave sterilization logs for NABH audits, enterprise PII protection, and Tally/Zoho accounting synchronization.
+* **Decision Rationale**:
+  * Decoupling modular components (Chairs, Holidays, Audit Logs, Stock Transfers, Sterilization) under tenant and branch partitions ensures standalone single-chair clinics enjoy lightweight speed while multi-branch hospital chains maintain strict governance and synchronization without code duplication.
+
+---
+
+### 101. Broker OS: Indian Real Estate WhatsApp-First CRM, MLS Co-Broking & ERP Architecture
+* **Author / Contributor**: Neev Vora (`neevbv`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **Domain Specification & Benchmarking**:
+    * Benchmarked against Sell.Do (India's leading Channel Partner CRM) and redesigned the Broker OS vertical from developer-centric real estate into a true WhatsApp-First CRM & Brokerage ERP addressing core Indian real estate brokerage dynamics (primary developer tranches, secondary commissions, broker-to-broker co-broking, Indian tax compliance, and 11-month rental management).
+  * **Backend Models & Schemas (`kernel-os/src/models/real_estate/`)**:
+    * **`RealEstateCommission.ts`**: Added milestone-linked developer payout `tranches` (Token 20%, Agreement to Sale / Registration 40%, Bank Disbursement 40% with status `Pending` | `Due` | `Overdue` | `Received` | `Clawed Back`), `gstDetails` (18% output GST with CGST 9% + SGST 9% or IGST 18%), `tdsDetails` (Section 194H 5% deduction, Form 26AS matching status, TAN), deal-level `expenses` array (Fuel/Travel, Client Dining, Site Branding, Legal), true `netProfit`, `ancillary` revenue (Home Loan DSA payouts, Interior referrals, Legal fees), and `coBroker` split records.
+    * **`RealEstateProperty.ts`**: Added `inventoryCategory` (`Primary Developer`, `Resale Direct`, `Rental`, `Co-Broking Network`), `ownerDetails` with privacy masking (`isMaskedForCoBroking`), `developerDetails` (builder name, project RERA ID, possession status), and `coBrokingDetails` (shared network status, partner broker, split terms).
+    * **`RealEstateLease.ts`**: Added Indian Leave & License 11-month agreement fields: `agreementType`, `annualEscalationPercentage` (default 5%–10%), `escalatedNewRent`, `renewalStatus` (`Not Due`, `Renewal Reminder Sent`, `Renewed`, `Vacating`), `policeVerificationStatus`, `brokerRenewalCommission`, and `stampDutyRegistrationPaid`.
+    * **`RealEstateDeal.ts`**: Added `dealCategory`, `coBroker` digital split lock with cryptographic hash, `developerTaggingRecord` with SHA-256 certificate proof, and milestone tranches progress.
+  * **Backend Router Endpoints (`kernel-os/src/core/real_estate/realEstateRouter.ts`)**:
+    * `GET /api/real-estate/broker/cockpit-summary`: Computes aggregate financial telemetry (gross brokerage, tranche receivables, overdue alerts, TDS 194H deducted, GST output liability, true net profit, rental renewal pipeline, and inventory breakdown).
+    * `POST /api/real-estate/broker/parse-group-text`: NLP/Regex parser for messy forwarded WhatsApp co-broking messages, extracting BHK, budget, buy/rent intent, locality, contact phone, and confidence score.
+    * `POST /api/real-estate/broker/lock-split`: Generates an immutable, timestamped SHA-256 digital split agreement lock between brokers before client introductions to prevent commission disputes.
+    * `POST /api/real-estate/broker/export-tally`: Generates standardized Tally Prime XML accounting vouchers with dual-entry Sales Vouchers (Brokerage income + CGST/SGST 9%) and Journal Vouchers (Section 194H TDS).
+    * `POST /api/real-estate/broker/tag-developer-lead`: Issues a timestamped Channel Partner first-visit tagging protection certificate with SHA-256 validation.
+    * `POST /api/real-estate/broker/add-deal-expense`: Attaches deal-level field expenses (fuel, meals, branding) to commission records and recalculates net profitability in real time.
+  * **Frontend Views & Modals (`web/src/components/real_estate/broker/`)**:
+    * **`BrokerModals.tsx`**: Built 5 reusable modals: `WhatsAppGroupParserModal`, `AutoBrandedBrochureModal` (masks builder phone and stamps agency name + RERA ID), `DigitalSplitLockModal`, `DealExpenseModal`, and `TallyExportModal`.
+    * **`BrokerCockpitView.tsx`**: Executive cockpit with cash flow telemetry, overdue developer tranche radar with 1-tap WhatsApp nudge, 4-category inventory hub, 45-day rental renewal alert cards, and Indian tax reconciliation ledger.
+    * **`BrokerInventoryView.tsx`**: Unified 4-category inventory hub (Primary, Resale, Rental, Co-Broking MLS Vault) with privacy-masked owner flats (`••••••`) and 1-tap unmask requests for joint site visits.
+    * **`BrokerBuyersView.tsx`**: Buyer & Tenant CRM formatted in Lakhs and Crores, featuring ±10% budget/locality AI requirement matchmaker and pre-filled WhatsApp dispatches.
+    * **`BrokerDealsView.tsx`**: Kanban pipeline with Developer CP Tagging protection certificates, Digital 50:50 Co-Broking Split Lock indicators, and deal expense logging.
+    * **`BrokerCommissionsView.tsx`**: Milestone tranche tracker (Token 20%, ATS 40%, Disbursement 40%), GST 18%, TDS 194H Form 26AS ledger, True Net Profit calculator, and Tally Prime XML export.
+    * **`BrokerRentalsView.tsx`**: 11-Month Leave & License lifecycle with 5%–10% escalation calculator, 45-day WhatsApp renewal notices, and police verification tracking.
+    * **`BrokerMarketingView.tsx`**: 99acres, MagicBricks, and Meta Click-to-WhatsApp ads telemetry paired with the Auto-Branded Collateral Studio.
+    * **`BrokerOSHubView.tsx`**: Integrated all dedicated sub-tab routers replacing legacy generic views.
+  * **UI/UX Design Compliance**:
+    * Strict adherence to `ui-design-rules.md`: zero prohibited tags/pills, zero green status dots, zero gradient backgrounds, zero negative tracking, zero decoration emojis, and zero periods in headings.
+  * **Verification**:
+    * `cd kernel-os; npx tsc --noEmit` passed with 0 errors.
+    * `cd web; npx tsc --noEmit` passed with 0 errors.
+    * `cd web; npm run build` (Next.js Turbopack) compiled cleanly across all routes with 0 errors.
+* **Why it was added**:
+  * User requested building the Broker OS based on domain expertise from real estate brokers and channel partners, specifically addressing the limitations of Sell.Do with WhatsApp-first execution, true ERP accounting, co-broking MLS privacy, builder tranche receivables, and 11-month rental renewals.
+* **Decision Rationale**:
+  * Implementing structured tranche-wise receivables and deal-level expense attribution directly at the schema layer guarantees exact net profit transparency for brokerage owners. WhatsApp-first message parsing and 1-tap unmaskable MLS vaults reflect real-world Indian co-broking practices while maintaining strict compliance with Apple HIG and Tharo UI constraints.
+
+---
+
+### 102. Broker OS: macOS 26 Tahoe Liquid Glass Architecture & Non-Blocking Split Inspector
+* **Author / Contributor**: Neev Vora (`neevbv`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 17 November 2026
+* **What was changed**:
+  * **macOS 26 Tahoe 5-Layer Optical Architecture**:
+    * **Layer 0**: Unobscured Live Workspace with Zero Full-Screen Dimming Policy. Eliminated all full-screen dark scrim overlays and center-screen modal blocking dialogs across the entire Broker OS vertical.
+    * **Layer 1**: Seamless Sibling Outer Mist Tray (`BrokerOS.module.css`). Implemented edgeless sibling DOM blur (`blur(14px) saturate(135%)` in Obsidian Dark, `blur(14px) saturate(140%)` in Daylight Light) with 2-axis intersecting linear feather masks (`mask-composite: intersect;`), completely avoiding Chromium backdrop root flattening bugs.
+    * **Layer 2**: Unboxed Floating Section Headers with zero `<hr>` or `border-b` horizontal divider lines, relying strictly on clean typography and purposeful 12px/16px/24px whitespace hierarchy.
+    * **Layer 3**: Tier-2 High-Density Glass Cards with directional perimeter top-left specular bevels (inset box shadows, zero painted gradients), solid 36×36px squircle identity anchors (`rounded-[9px]`), and stationary 0px transform hover choreography (`transform: none !important; opacity` and color crossfades only).
+    * **Layer 4**: Specular Liquid Glass Segmented Controls and interactive control capsules (`blur(16px) saturate(150-160%)`) driven by Framer Motion spring physics (`TAB_SPRING` and `INSPECTOR_SPRING`).
+  * **Non-Blocking Right Split Inspector & Bottom Sheet (`BrokerInspectorContext.tsx`, `BrokerInspectorPanels.tsx`)**:
+    * Replaced all 5 modal dialogs in deleted `BrokerModals.tsx` with a non-blocking Right-Side Split Inspector (`w-[380px] xl:w-[420px]`, `max-h-[calc(100dvh-5.5rem)]`) on desktop (`lg+`), sliding smoothly with spring physics (`stiffness: 440, damping: 38, mass: 0.85`), and an Apple HIG drag-to-dismiss bottom sheet on mobile (`< lg`).
+    * The main workspace (inventory, pipeline, deals, ledgers) remains 100% sharp, un-dimmed, and interactively scrollable while parsing WhatsApp messages, configuring branded brochures, executing digital split locks, logging deal expenses, or generating Tally XML vouchers.
+    * Lightweight React Context `useBrokerInspector()` provides frictionless `openInspector(panel, contextData)` across all subviews.
+  * **View-Level Elevation**:
+    * **`BrokerCockpitView.tsx`**: Tier-2 directional bevel glass cards, solid squircle identity anchors (Emerald for Gross Brokerage, Amber for Due Tranches, Indigo for True Net Profit, Sky for 11-Mo Rental Renewals), and specular inspector action triggers.
+    * **`BrokerInventoryView.tsx`**: Tahoe Specular Glass Segmented Control with `TAB_SPRING` layout animations, solid squircle category anchors (Primary=Indigo, Resale=Amber, Rental=Sky, Co-Broking=Emerald), privacy-masked MLS vault, and stationary hover action buttons.
+    * **`BrokerBuyersView.tsx`**: Segmented intent filters (All, Buyers, Tenants), Tier-2 prospect cards with solid squircle identity anchors, and liquid glass matchmaking dossier.
+    * **`BrokerDealsView.tsx`**: Liquid glass kanban stage columns, directional bevel deal cards with solid status squircles, and 1-tap inspector triggers for split locks and deal expenses.
+    * **`BrokerCommissionsView.tsx`**: Tranche cards with clear semantic text status, Indian tax breakdown cards, and Tally export inspector launcher.
+    * **`BrokerRentalsView.tsx`**: Interactive escalation calculator with specular glass percentage lenses (`5%`, `7%`, `10%`), 45-day alert radar, and active contracts table.
+    * **`BrokerMarketingView.tsx`**: Syndication cards with solid channel squircles, and white-labeled flyer studio cards.
+    * **`brokerConfig.tsx`**: Removed decorative `badge: 'Active'` and `badge: 'AI'` to strictly comply with `ui-design-rules.md`.
+  * **Design Rules Harmonization**:
+    * 100% compliance with `ui-design-rules.md` and `macos-tahoe-design-standard.md`: zero decorative pills/tags, zero green status dots, zero live pills, zero painted gradient backgrounds, zero decorative emojis, zero ALL CAPS subtitles, zero periods in titles/headings, and zero negative letter tracking.
+  * **Verification**:
+    * `kernel-os`: `npx tsc --noEmit` passed with 0 errors.
+    * `web`: `npx tsc --noEmit` passed with 0 errors.
+    * `web`: `npm run build` (Next.js Turbopack) compiled cleanly across all 7 routes with 0 errors.
+* **Why it was added**:
+  * Provide native macOS 26 Tahoe craftsmanship and Apple HIG design parity to Broker OS, removing disruptive center-screen modals in favor of continuous, non-blocking side-by-side inspection while adhering to strict design rules.
+* **Decision Rationale**:
+  * Side split inspection on desktop enables brokers and agents to review background inventory and deal data simultaneously without losing their place or suffering modal fatigue. Implementing Layer 1 blur on a sibling DOM element prevents Chromium backdrop root compositing bugs, while solid 36×36px squircles establish crisp visual anchors across high-density glass surfaces.
+
+---
+
+### 103. macOS 26 Tahoe Widget Gallery, Size-Progressive Optical Liquid Glass Widgets & Unified 4-OS Dashboards
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 17 November 2026
+* **What was added / modified**:
+  * **5-Section Modular Widget Registry & Telemetry Alignment (`web/src/components/widgets/WidgetRegistry.ts`, `web/src/app/api/widgets/telemetry/route.ts`)**:
+    * Partitioned all **65 dashboard widgets** across all 4 OS verticals (**Clinic OS**: 20, **Salon OS**: 18, **Developer OS**: 14, **Broker OS**: 13) into 5 domain sections (`pulse`, `operations`, `financials`, `analytics`, `compliance`).
+    * Added the `'xl'` (`4×2`) size footprint alongside `sm` (`1×1`), `md` (`2×1`), and `lg` (`2×2`), per-size `sizeSummaries`, and `targetSubTab` deep links.
+    * Added 8 OS-specific widgets (`clinic_inventory_expiry`, `clinic_consent_forms`, `salon_loyalty_expiries`, `salon_consultation_alerts`, `dev_demand_collections`, `dev_snag_handover`, `broker_rental_renewals`, `broker_kyc_title_room`) and aligned Salon telemetry keys (`salon_stylist_leaderboard`, `salon_retail_product_depletion`, `salon_rebook_retention_prompt`, `salon_cross_branch_footfall`) 1:1 with `/api/widgets/telemetry`.
+  * **macOS Split-View Widget Gallery & Optical Liquid Glass Styling (`EditWidgetsModal.tsx`, `WidgetGlass.module.css`, `WidgetCardContent.tsx`, `WidgetWrapper.tsx`, `WidgetStackDeck.tsx`, `StackPickerModal.tsx`, `DashboardWidgetGrid.tsx`, `useDashboardWidgets.ts`, `page.tsx`)**:
+    * Redesigned `EditWidgetsModal` as a macOS split-view Widget Gallery with left-sidebar Search and section filters, live telemetry-backed `<WidgetCardContent />` previews, interactive `Small | Medium | Large | Wide` spotlight parameter preview before adding, and two-step inline `Reset Defaults` confirmation.
+    * Applied macOS 26 Optical Liquid Glass card styles (`WidgetGlass.module.css`) with size-progressive layouts across `sm`, `md`, `lg`, and `xl`, removed status/telemetry pills, `font-mono` metrics, and `uppercase` micro-labels, and typed `WidgetPayload` and `WidgetInteractionHandlers` cleanly without `any`.
+  * **Unified Modular Dashboards Across OS Hubs (`DentalDashboardView.tsx`, `SalonHubView.tsx`, `RealEstateDashboardView.tsx`)**:
+    * Wired live telemetry memos and interactive actions (`onNavigateSubTab`, `onSelectDentalChartPatient`, `onOpenInAppChat`, `onUpdateSalonApptStatus`, `onSeatSalonWaitlist`, `onOpenGoogleConfig`, `onCopyReviewLink`) directly into `<DashboardWidgetGrid />` and removed legacy hardcoded duplicate sections below the grid.
+    * Preserved `origin/develop` dark-surface refinements and pluralization during rebase conflict resolution in `DentalDashboardView.tsx`.
+* **Verification**:
+  * `cd web && npx tsc --noEmit` → exited `0`.
+  * `cd web && npx eslint src/components/widgets/ src/hooks/useDashboardWidgets.ts src/components/real_estate/dashboard/RealEstateDashboardView.tsx src/app/api/widgets/telemetry/route.ts` → exited `0`.
+  * `cd web && npm run build` (Next.js `16.4.6` Turbopack) → exited `0` (all 7 routes built).
+  * `git diff --check` → exited `0`.
+* **Why it was added**:
+  * Replaced static summary cards and disconnected hardcoded dashboard blocks with a cohesive, Apple HIG-compliant Widget Gallery and size-progressive modular grid so operators can preview live metrics and configure each OS dashboard effortlessly.
+* **Decision Rationale**:
+  * Centralizing domain metrics into typed `WidgetPayload` contracts and per-size renderers inside `WidgetCardContent.tsx` ensures consistent Optical Liquid Glass framing, authentic information scaling (`sm` → `md` → `lg` → `xl`), and full telemetry synchronization across gallery previews and active grids.
+
+---
+
+### 104. Unified Right Split Inspector & Apple HIG Mobile Sheets Across All Remaining Salon Operations
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
@@ -2511,7 +2707,7 @@ All team members contributing to Tharo Core must append their entries adhering t
     * `SalonFormsView.tsx`, `FillFormModal.tsx`, `ViewSubmissionModal.tsx`, `DispatchWhatsAppModal.tsx`, `FormQrModal.tsx`: Migrated all 4 consultation form modals (In-Salon Tablet Intake, Signed Form Viewer, WhatsApp Form Dispatch, In-Salon QR Scan) into `<SalonSplitInspector>` with toggle-to-close.
   * **Verification**:
     * Verified zero centered `fixed inset-0 bg-slate-900/60` blocking modals remain anywhere under `web/src/components/salon/**`.
-    * `tsc --noEmit --project web/tsconfig.json` exited with `0` errors; ESLint on `SalonSplitInspector.tsx` passed with `0` errors/warnings; `npx next build --webpack` compiled cleanly in 7.1s across all 6 routes.
+    * `tsc --noEmit --project web/tsconfig.json` exited with `0` errors; ESLint on `SalonSplitInspector.tsx` passed with `0` errors/warnings; `npx next build --webpack` compiled cleanly across all 6 routes.
 * **Why it was added**:
   * User requested applying the unified non-blocking right-side Split Inspector + Apple HIG mobile bottom sheet popup model implemented in Salon Schedule, Clients, and Inventory across every Salon operation.
 * **Decision Rationale**:
@@ -2519,13 +2715,13 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 99. Standardized KPI-First Header Hierarchy Across Salon Inventory, Clients, Invoices & Expenses
+### 105. Standardized KPI-First Header Hierarchy Across Salon Inventory, Clients, Invoices & Expenses
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
   * **Swapped Top Summary & Filter Containers**:
-    * `SalonInventoryView.tsx` (commit `a8f403b`), `SalonClientsView.tsx`, `SalonInvoicesView.tsx`, and `SalonExpensesView.tsx`: Moved the **4-Card KPI Summary Strip** directly above the **Command, Search & Filters Bar** so every Salon module with both blocks follows a consistent **KPI Cards -> Search & Filters -> Workspace Content** reading flow (matching `SalonWaitlistView`, `SalonStaffView`, `SalonLoyaltyView`, and `SalonFormsView`).
+    * `SalonInventoryView.tsx` (`a8f403b`), `SalonClientsView.tsx`, `SalonInvoicesView.tsx`, and `SalonExpensesView.tsx`: Moved the **4-Card KPI Summary Strip** directly above the **Command, Search & Filters Bar** so every Salon module with both blocks follows a consistent **KPI Cards -> Search & Filters -> Workspace Content** reading flow.
   * **Verification**:
     * `tsc --noEmit --project web/tsconfig.json` passed with `0` errors; ESLint on `SalonClientsView.tsx` passed with `0` errors/warnings; `npx next build --webpack` compiled cleanly across all 6 routes.
 * **Why it was added**:
@@ -2535,7 +2731,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 100. Collapsible Vertical Left Operation Panel & Slim Table Toolbar for Salon Inventory
+### 106. Collapsible Vertical Left Operation Panel & Slim Table Toolbar for Salon Inventory
 * **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026

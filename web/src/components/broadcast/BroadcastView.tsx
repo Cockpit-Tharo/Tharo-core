@@ -133,14 +133,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   onRefreshWallet,
   initialSegmentRules
 }) => {
-  // Theme detector for Tahoe Optical Glass
+  // Theme detector for Tahoe Optical Glass (follows app-level .dark class on <html>)
   const [isDark, setIsDark] = useState(false);
   useEffect(() => {
     const checkDark = () => {
-      setIsDark(
-        document.documentElement.classList.contains('dark') ||
-        window.matchMedia('(prefers-color-scheme: dark)').matches
-      );
+      setIsDark(document.documentElement.classList.contains('dark'));
     };
     checkDark();
     const observer = new MutationObserver(checkDark);

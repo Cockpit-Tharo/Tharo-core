@@ -40,14 +40,14 @@ export const brokerConfig: VerticalConfig = {
   navPages: [
     { id: 'dashboard', label: 'Brokerage Cockpit', sublabel: 'Pipeline, Closings & Velocity', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'properties', label: 'Market Listings', sublabel: 'Resale, Direct & Off-Plan', icon: <Building2 className="w-4 h-4" /> },
-    { id: 'leads', label: 'Buyers & Tenants', sublabel: 'CRM, Requirements & Matching', icon: <Users className="w-4 h-4" />, badge: 'Active' },
+    { id: 'leads', label: 'Buyers & Tenants', sublabel: 'CRM, Requirements & Matching', icon: <Users className="w-4 h-4" /> },
     { id: 'deals', label: 'Deals & Negotiations', sublabel: 'Kanban, Offers & Tokens', icon: <FileCheck className="w-4 h-4" /> },
     { id: 'site_visits', label: 'Viewing Tours', sublabel: 'Schedule, Chauffeur & Notes', icon: <CalendarDays className="w-4 h-4" /> },
     { id: 'commissions', label: 'Commissions & Splits', sublabel: 'Agent Splits, TDS & Payouts', icon: <Receipt className="w-4 h-4" /> },
     { id: 'rental_mgmt', label: 'Rental & Leases', sublabel: 'Ejari, Rent Arrears & Renewals', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'marketing', label: 'Portals & Ads', sublabel: '99acres, Bayut & Meta Ads', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'deal_room', label: 'KYC & Legal Room', sublabel: 'Title Search & Token Agreements', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Pipo AI Closer', sublabel: 'Requirement Matcher & Copilot', icon: <BrainCircuit className="w-4 h-4" />, badge: 'AI' }
+    { id: 'intelligence', label: 'Pipo AI Closer', sublabel: 'Requirement Matcher & Copilot', icon: <BrainCircuit className="w-4 h-4" /> }
   ],
   permissionModules: [
     'Property Catalog & Verified Seller Mandates',

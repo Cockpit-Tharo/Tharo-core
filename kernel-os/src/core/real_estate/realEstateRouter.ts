@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 import systemLogService from '../logging/systemLogService';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import RealEstateProperty from '../../models/real_estate/RealEstateProperty';
@@ -962,6 +963,7 @@ const DEFAULT_COMMISSIONS = [
     dealNumber: 'DL-2026-002',
     clientName: 'Mohammed Al-Zahrani',
     propertyTitle: 'The Grand Canal T2-2401',
+    developerName: 'Emaar Properties PJSC',
     dealValue: 4917500,
     grossCommission: 98350,
     agentName: 'Tariq Al-Mansoor',
@@ -971,12 +973,20 @@ const DEFAULT_COMMISSIONS = [
     brokerageRetention: 34423,
     tdsDeduction: 0,
     currency: 'AED',
-    payoutStatus: 'Approved'
+    payoutStatus: 'Approved',
+    tranches: [
+      { trancheNumber: 1, name: 'Booking Token (20%)', percentage: 20, amount: 19670, dueMilestone: 'Booking Confirmed', status: 'Received', receivedDate: new Date('2026-02-15') },
+      { trancheNumber: 2, name: 'SPA Registration (40%)', percentage: 40, amount: 39340, dueMilestone: 'DLD Registration', status: 'Due', dueDate: new Date(Date.now() + 14 * 86400000) },
+      { trancheNumber: 3, name: 'Handover / Slab Disbursement (40%)', percentage: 40, amount: 39340, dueMilestone: 'Foundation Slab', status: 'Pending' }
+    ],
+    expenses: [],
+    netProfit: 34423
   },
   {
     dealNumber: 'DL-2026-001',
     clientName: 'Aditi Sharma',
     propertyTitle: 'Skyline Elysium A-1002',
+    developerName: 'Lodha Group / Macrotech Developers',
     dealValue: 54125000,
     grossCommission: 1082500,
     agentName: 'Vikram Singhania',
@@ -984,9 +994,48 @@ const DEFAULT_COMMISSIONS = [
     agentPayout: 595375,
     teamLeadOverride: 54125,
     brokerageRetention: 433000,
-    tdsDeduction: 29768,
+    tdsDeduction: 54125,
     currency: 'INR',
-    payoutStatus: 'Pending Approval'
+    payoutStatus: 'Pending Approval',
+    tranches: [
+      { trancheNumber: 1, name: 'Token Advance (20%)', percentage: 20, amount: 216500, dueMilestone: 'Token Receipt & Verification', status: 'Received', receivedDate: new Date('2026-03-01'), invoiceNumber: 'INV-2026-001A' },
+      { trancheNumber: 2, name: 'Agreement to Sale / Reg. (40%)', percentage: 40, amount: 433000, dueMilestone: 'Agreement to Sale (ATS) Registered', status: 'Due', dueDate: new Date(Date.now() + 7 * 86400000), invoiceNumber: 'INV-2026-001B' },
+      { trancheNumber: 3, name: 'Bank Disbursement (40%)', percentage: 40, amount: 433000, dueMilestone: 'First Bank Disbursement 30%', status: 'Pending', invoiceNumber: 'INV-2026-001C' }
+    ],
+    gstDetails: {
+      gstType: 'CGST+SGST',
+      gstRate: 18,
+      gstAmount: 194850,
+      cgst: 97425,
+      sgst: 97425,
+      igst: 0,
+      invoiceNumber: 'INV-2026-001-GST'
+    },
+    tdsDetails: {
+      section: '194H',
+      rate: 5,
+      amount: 54125,
+      form26asStatus: 'Matched',
+      tanNumber: 'MUMD12345E'
+    },
+    expenses: [
+      { expenseId: 'EXP-101', category: 'Fuel/Travel', description: 'Site visits to Lodha World One (Client Escort)', amount: 4500, date: new Date('2026-03-02') },
+      { expenseId: 'EXP-102', category: 'Client Dining', description: 'Closing dinner at Taj Lands End with buyer family', amount: 8200, date: new Date('2026-03-05') }
+    ],
+    netProfit: 420300,
+    ancillary: {
+      homeLoanDsaPayout: 45000,
+      interiorReferralPayout: 25000,
+      legalRegistrationFee: 15000,
+      totalAncillaryRevenue: 85000
+    },
+    coBroker: {
+      partnerBrokerName: 'Kapadia Realtors',
+      partnerReraId: 'MH-RERA-A51900098765',
+      splitPercentage: 50,
+      payoutAmount: 0,
+      agreementHash: 'SHA256-CK88219-LOCKED'
+    }
   }
 ];
 
@@ -1027,7 +1076,15 @@ const DEFAULT_LEASES = [
     rentPaymentFrequency: 'Monthly',
     arrearsAmount: 0,
     nextRentDueDate: new Date(Date.now() + 5 * 86400000),
-    workOrdersCount: 2
+    workOrdersCount: 2,
+    agreementType: 'Leave & License (11 Months)',
+    annualEscalationPercentage: 7,
+    escalatedNewRent: 342400,
+    renewalStatus: 'Renewal Reminder Sent',
+    policeVerificationStatus: 'Completed',
+    brokerRenewalCommission: 160000,
+    stampDutyRegistrationPaid: true,
+    renewalReminderSentAt: new Date(Date.now() - 2 * 86400000)
   }
 ];
 
@@ -2615,6 +2672,528 @@ router.post('/societies', async (req: Request, res: Response) => {
     res.status(201).json({ success: true, society });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// ── 11. BROKER OS ERP & WHATSAPP-FIRST SUITE ─────────────────────────────────
+
+// GET /api/real-estate/broker/cockpit-summary
+router.get('/broker/cockpit-summary', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    await ensureSeeded(tenantId);
+
+    const [commissions, leases, properties, deals, leads] = await Promise.all([
+      RealEstateCommission.find({ tenantId }),
+      RealEstateLease.find({ tenantId }),
+      RealEstateProperty.find({ tenantId }),
+      RealEstateDeal.find({ tenantId }),
+      RealEstateLead.find({ tenantId })
+    ]);
+
+    // Financial aggregates
+    let totalGrossBrokerage = 0;
+    let totalReceived = 0;
+    let totalDueReceivables = 0;
+    let totalOverdueReceivables = 0;
+    let totalTdsDeducted = 0;
+    let totalGstLiability = 0;
+    let totalDealExpenses = 0;
+    let totalTrueNetProfit = 0;
+    let totalAncillaryRevenue = 0;
+    let overdueTranchesList: any[] = [];
+
+    commissions.forEach(c => {
+      totalGrossBrokerage += c.grossCommission || 0;
+      totalTdsDeducted += c.tdsDeduction || c.tdsDetails?.amount || 0;
+      totalGstLiability += c.gstDetails?.gstAmount || 0;
+      totalTrueNetProfit += c.netProfit || c.brokerageRetention || 0;
+      totalAncillaryRevenue += c.ancillary?.totalAncillaryRevenue || 0;
+
+      const exps = c.expenses || [];
+      exps.forEach((e: any) => {
+        totalDealExpenses += e.amount || 0;
+      });
+
+      const tranches = c.tranches || [];
+      tranches.forEach((t: any) => {
+        if (t.status === 'Received') {
+          totalReceived += t.amount || 0;
+        } else if (t.status === 'Due') {
+          totalDueReceivables += t.amount || 0;
+        } else if (t.status === 'Overdue') {
+          totalOverdueReceivables += t.amount || 0;
+          overdueTranchesList.push({
+            dealNumber: c.dealNumber,
+            clientName: c.clientName,
+            propertyTitle: c.propertyTitle,
+            developerName: c.developerName || 'Direct Owner',
+            trancheNumber: t.trancheNumber,
+            name: t.name,
+            amount: t.amount,
+            dueDate: t.dueDate
+          });
+        }
+      });
+    });
+
+    // Leave & License Renewal Radar
+    const now = new Date();
+    const fortyFiveDaysLater = new Date(Date.now() + 45 * 86400000);
+    const expiringLeases = leases.filter(l => {
+      const end = new Date(l.leaseEndDate);
+      return end >= now && end <= fortyFiveDaysLater;
+    });
+
+    let recurringRenewalPipelineValue = 0;
+    expiringLeases.forEach(l => {
+      // 1 month rent or custom broker commission
+      recurringRenewalPipelineValue += l.brokerRenewalCommission || l.monthlyRent || 0;
+    });
+
+    // Co-Broking & Inventory categorization
+    const inventorySummary = {
+      primaryDeveloper: properties.filter(p => p.inventoryCategory === 'Primary Developer').length,
+      resaleDirect: properties.filter(p => p.inventoryCategory === 'Resale Direct').length,
+      rental: properties.filter(p => p.inventoryCategory === 'Rental').length,
+      coBrokingNetwork: properties.filter(p => p.inventoryCategory === 'Co-Broking Network').length,
+      totalStock: properties.length
+    };
+
+    // Co-brokered active deals
+    const coBrokeredDealsCount = deals.filter(d => d.coBroker?.isCoBrokered).length;
+
+    res.json({
+      success: true,
+      summary: {
+        financials: {
+          totalGrossBrokerage,
+          totalReceived,
+          totalDueReceivables,
+          totalOverdueReceivables,
+          totalTdsDeducted,
+          totalGstLiability,
+          totalDealExpenses,
+          totalTrueNetProfit,
+          totalAncillaryRevenue,
+          collectionRatioPct: totalGrossBrokerage > 0 ? Number(((totalReceived / totalGrossBrokerage) * 100).toFixed(1)) : 0
+        },
+        overdueTranches: overdueTranchesList,
+        rentalRenewals: {
+          expiringCount: expiringLeases.length,
+          pipelineValue: recurringRenewalPipelineValue,
+          upcomingLeases: expiringLeases.map(l => ({
+            leaseNumber: l.leaseNumber,
+            tenantName: l.tenantName,
+            propertyTitle: l.propertyTitle,
+            monthlyRent: l.monthlyRent,
+            escalatedNewRent: l.escalatedNewRent || Math.round(l.monthlyRent * 1.05),
+            annualEscalationPercentage: l.annualEscalationPercentage || 5,
+            leaseEndDate: l.leaseEndDate,
+            renewalStatus: l.renewalStatus || 'Not Due'
+          }))
+        },
+        inventorySummary,
+        coBroking: {
+          activeNetworkListings: inventorySummary.coBrokingNetwork,
+          coBrokeredDealsCount
+        },
+        leadsTelemetry: {
+          total: leads.length,
+          hotLeads: leads.filter(l => l.rating === 'Hot').length,
+          pendingSiteVisits: leads.filter(l => l.stage === 'Site Visit Scheduled').length
+        }
+      }
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/real-estate/broker/parse-group-text
+// Parses raw WhatsApp forwarded text into structured listing/lead
+router.post('/broker/parse-group-text', async (req: Request, res: Response) => {
+  try {
+    const rawText = typeof req.body.rawText === 'string' ? req.body.rawText.trim() : '';
+    if (!rawText) {
+      return res.status(400).json({ success: false, error: 'Raw WhatsApp message text is required.' });
+    }
+
+    // 1. Detect Intent: Buy / Sell / Rent / Requirement
+    let intent: 'Requirement' | 'Listing (Sale)' | 'Listing (Rent)' = 'Requirement';
+    const lower = rawText.toLowerCase();
+
+    const isRent = lower.includes('rent') || lower.includes('lease') || lower.includes('/mo') || lower.includes('per month') || lower.includes('deposit');
+    const isDirectAvailable = lower.includes('available') || lower.includes('for sale') || lower.includes('direct inventory') || lower.includes('ready to move') || lower.includes('possession');
+    const isRequirement = lower.includes('req') || lower.includes('required') || lower.includes('looking for') || lower.includes('need') || lower.includes('client wants');
+
+    if (isRequirement) {
+      intent = 'Requirement';
+    } else if (isRent) {
+      intent = 'Listing (Rent)';
+    } else {
+      intent = 'Listing (Sale)';
+    }
+
+    // 2. Detect BHK
+    let bhk = '2 BHK';
+    const bhkMatch = rawText.match(/(\d(?:\.5)?)\s*(?:bhk|rk|bed|bedroom)/i);
+    if (bhkMatch) {
+      bhk = `${bhkMatch[1]} BHK`;
+    } else if (lower.includes('studio')) {
+      bhk = 'Studio';
+    } else if (lower.includes('penthouse')) {
+      bhk = 'Penthouse';
+    } else if (lower.includes('villa')) {
+      bhk = 'Villa';
+    }
+
+    // 3. Detect Budget / Price
+    let budgetDisplay = 'On Request';
+    let budgetNumeric = 0;
+    const crMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(?:cr|crore|crores)/i);
+    const lacMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(?:lac|lacs|lakh|lakhs|l)/i);
+    const kMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(?:k|thousand)/i);
+
+    if (crMatch) {
+      const val = parseFloat(crMatch[1]);
+      budgetNumeric = val * 10000000;
+      budgetDisplay = `₹${val} Cr`;
+    } else if (lacMatch) {
+      const val = parseFloat(lacMatch[1]);
+      budgetNumeric = val * 100000;
+      budgetDisplay = `₹${val} Lakhs`;
+    } else if (kMatch) {
+      const val = parseFloat(kMatch[1]);
+      budgetNumeric = val * 1000;
+      budgetDisplay = `₹${val}k/mo`;
+    }
+
+    // 4. Detect Locality / Project
+    let locality = 'Mumbai / MMR';
+    const localities = [
+      'Bandra West', 'Bandra East', 'BKC', 'Bandra Kurla Complex', 'Khar', 'Santacruz',
+      'Juhu', 'Andheri West', 'Andheri East', 'Powai', 'Worli', 'Lower Parel',
+      'Prabhadevi', 'Dadar', 'Thane West', 'Ghodbunder Road', 'Kalyan', 'Navi Mumbai',
+      'Vashi', 'Nerul', 'Kharghar', 'Whitefield', 'Indiranagar', 'Gurugram', 'Golf Course Road'
+    ];
+    for (const loc of localities) {
+      if (lower.includes(loc.toLowerCase())) {
+        locality = loc;
+        break;
+      }
+    }
+
+    // 5. Detect Furnishing
+    let furnishing = 'Semi-Furnished';
+    if (lower.includes('fully') || lower.includes('furnished')) {
+      furnishing = 'Furnished';
+    } else if (lower.includes('raw') || lower.includes('unfurnished') || lower.includes('bare')) {
+      furnishing = 'Unfurnished';
+    }
+
+    // 6. Detect Phone Numbers
+    const phoneMatch = rawText.match(/(?:\+91[\-\s]?)?[6-9]\d{9}/);
+    const contactPhone = phoneMatch ? phoneMatch[0] : '';
+
+    res.json({
+      success: true,
+      parsed: {
+        rawText,
+        intent,
+        bhk,
+        budgetNumeric,
+        budgetDisplay,
+        locality,
+        furnishing,
+        contactPhone,
+        confidenceScore: 92,
+        suggestedTitle: `${bhk} ${intent === 'Listing (Rent)' ? 'Rental' : 'Apartment'} in ${locality}`,
+        extractedAt: new Date()
+      }
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/real-estate/broker/lock-split
+// 1-Tap Digital Co-Broking Split Lock with SHA-256 agreement stamp
+router.post('/broker/lock-split', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const {
+      dealId,
+      dealNumber,
+      partnerBrokerName,
+      partnerReraId,
+      splitRatio = '50:50',
+      clientName,
+      propertyTitle
+    } = req.body;
+
+    if (!partnerBrokerName || !partnerReraId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Partner broker name and RERA registration ID are required for digital split lock.'
+      });
+    }
+
+    const timestamp = new Date().toISOString();
+    const payload = `${tenantId}:${dealNumber || dealId}:${partnerBrokerName}:${partnerReraId}:${splitRatio}:${timestamp}`;
+    const agreementHash = `SHA256-CB-${crypto.createHash('sha256').update(payload).digest('hex').substring(0, 16).toUpperCase()}`;
+
+    // If dealId or dealNumber provided, update deal
+    if (dealId && mongoose.Types.ObjectId.isValid(dealId)) {
+      await RealEstateDeal.findOneAndUpdate(
+        { _id: dealId, tenantId },
+        {
+          $set: {
+            coBroker: {
+              isCoBrokered: true,
+              partnerBrokerName,
+              partnerReraId,
+              splitRatio,
+              splitLockedAt: new Date(),
+              agreementHash
+            }
+          }
+        }
+      );
+    }
+
+    systemLogService.logInfo(
+      'REAL_ESTATE',
+      'CO_BROKING_SPLIT_LOCKED',
+      `Locked ${splitRatio} digital split agreement with ${partnerBrokerName} (${partnerReraId}) for deal ${dealNumber || propertyTitle}`,
+      { tenantId, details: { partnerBrokerName, partnerReraId, splitRatio, agreementHash } }
+    );
+
+    res.json({
+      success: true,
+      lockRecord: {
+        agreementHash,
+        partnerBrokerName,
+        partnerReraId,
+        splitRatio,
+        clientName,
+        propertyTitle,
+        lockedAt: timestamp,
+        status: 'Enforceable Timestamped Lock'
+      }
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/real-estate/broker/export-tally
+// Generates Tally Prime XML for sales and journal vouchers
+router.post('/broker/export-tally', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    await ensureSeeded(tenantId);
+
+    const commissions = await RealEstateCommission.find({ tenantId, currency: 'INR' });
+
+    // Generate valid Tally Prime XML structure
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    let vouchersXml = '';
+
+    commissions.forEach((comm, idx) => {
+      const invNo = comm.gstDetails?.invoiceNumber || `INV-${comm.dealNumber}`;
+      const gstAmt = comm.gstDetails?.gstAmount || Math.round(comm.grossCommission * 0.18);
+      const cgst = Math.round(gstAmt / 2);
+      const sgst = Math.round(gstAmt / 2);
+      const tdsAmt = comm.tdsDetails?.amount || Math.round(comm.grossCommission * 0.05);
+
+      vouchersXml += `
+    <VOUCHER VCHTYPE="Sales" ACTION="Create" OBJVIEW="Invoice Voucher View">
+      <DATE>${dateStr}</DATE>
+      <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
+      <VOUCHERNUMBER>${invNo}</VOUCHERNUMBER>
+      <PARTYLEDGERNAME>${comm.developerName || comm.clientName}</PARTYLEDGERNAME>
+      <NARRATION>Brokerage commission for ${comm.propertyTitle} Deal ${comm.dealNumber}. TDS 194H deducted: Rs.${tdsAmt}</NARRATION>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>${comm.developerName || comm.clientName}</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+        <AMOUNT>-${comm.grossCommission + gstAmt}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>Real Estate Brokerage Income</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+        <AMOUNT>${comm.grossCommission}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>Output CGST @ 9%</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+        <AMOUNT>${cgst}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>Output SGST @ 9%</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+        <AMOUNT>${sgst}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+    </VOUCHER>
+    <VOUCHER VCHTYPE="Journal" ACTION="Create">
+      <DATE>${dateStr}</DATE>
+      <VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>
+      <VOUCHERNUMBER>TDS-${comm.dealNumber}</VOUCHERNUMBER>
+      <NARRATION>TDS Receivable Section 194H on ${comm.dealNumber}</NARRATION>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>TDS Receivable (Section 194H)</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+        <AMOUNT>-${tdsAmt}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>${comm.developerName || comm.clientName}</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+        <AMOUNT>${tdsAmt}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>
+    </VOUCHER>`;
+    });
+
+    const fullTallyXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>Vouchers</REPORTNAME>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          ${vouchersXml}
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>`;
+
+    res.json({
+      success: true,
+      voucherCount: commissions.length * 2,
+      xmlContent: fullTallyXml,
+      generatedAt: new Date()
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/real-estate/broker/tag-developer-lead
+// Generates developer CP tagging certificate proof
+router.post('/broker/tag-developer-lead', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const {
+      leadId,
+      developerName,
+      projectReraId,
+      clientName,
+      clientPhone,
+      brokerReraId
+    } = req.body;
+
+    if (!developerName || !clientName || !clientPhone) {
+      return res.status(400).json({
+        success: false,
+        error: 'Developer name, client name, and phone are required for CP Tagging.'
+      });
+    }
+
+    const timestamp = new Date().toISOString();
+    const payload = `${tenantId}:${developerName}:${clientName}:${clientPhone}:${timestamp}`;
+    const certificateHash = `CPTAG-${crypto.createHash('sha256').update(payload).digest('hex').substring(0, 16).toUpperCase()}`;
+
+    if (leadId && mongoose.Types.ObjectId.isValid(leadId)) {
+      await RealEstateLead.findOneAndUpdate(
+        { _id: leadId, tenantId },
+        {
+          $set: {
+            channelPartnerNotes: `CP Tagged with ${developerName}. Hash: ${certificateHash}`
+          }
+        }
+      );
+    }
+
+    res.json({
+      success: true,
+      certificate: {
+        certificateHash,
+        developerName,
+        projectReraId: projectReraId || 'MH-RERA-P51800000001',
+        clientName,
+        clientPhone: clientPhone.replace(/(\d{2})\d{4}(\d{4})/, '$1****$2'),
+        brokerReraId: brokerReraId || 'MH-RERA-A51800012345',
+        taggedAt: timestamp,
+        validityDays: 90,
+        status: 'Active Protection'
+      }
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/real-estate/broker/add-deal-expense
+// Adds deal-level expense & updates true net profit
+router.post('/broker/add-deal-expense', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const {
+      dealNumber,
+      category = 'Fuel/Travel',
+      description,
+      amount,
+      receiptUrl
+    } = req.body;
+
+    if (!dealNumber || !amount || !description) {
+      return res.status(400).json({
+        success: false,
+        error: 'dealNumber, description, and amount are required.'
+      });
+    }
+
+    const comm = await RealEstateCommission.findOne({ dealNumber, tenantId });
+    if (!comm) {
+      return res.status(404).json({ success: false, error: `Commission record for ${dealNumber} not found.` });
+    }
+
+    const expenseId = `EXP-${Date.now().toString().slice(-4)}`;
+    comm.expenses.push({
+      expenseId,
+      category,
+      description,
+      amount: Number(amount),
+      receiptUrl,
+      date: new Date()
+    });
+
+    // Recalculate netProfit
+    const totalExp = comm.expenses.reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
+    comm.netProfit = comm.brokerageRetention - totalExp - (comm.tdsDeduction || 0);
+
+    await comm.save();
+
+    res.json({
+      success: true,
+      commission: comm,
+      message: `Expense ₹${amount} logged for deal ${dealNumber}. Net profit updated to ₹${comm.netProfit}.`
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

@@ -19,6 +19,17 @@ export interface IRealEstateLease extends Document {
   arrearsAmount: number;
   nextRentDueDate: Date;
   workOrdersCount: number;
+
+  // ── Indian Leave & License 11-Month Engine ──
+  agreementType?: 'Leave & License (11 Months)' | 'Standard Commercial Lease' | 'Residential Long Term';
+  annualEscalationPercentage?: number;
+  escalatedNewRent?: number;
+  renewalStatus?: 'Not Due' | 'Renewal Reminder Sent' | 'Renewed' | 'Vacating';
+  policeVerificationStatus?: 'Pending' | 'Completed' | 'Exempt';
+  brokerRenewalCommission?: number;
+  stampDutyRegistrationPaid?: boolean;
+  renewalReminderSentAt?: Date;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -50,7 +61,29 @@ const RealEstateLeaseSchema = new Schema<IRealEstateLease>(
     },
     arrearsAmount: { type: Number, default: 0 },
     nextRentDueDate: { type: Date, required: true },
-    workOrdersCount: { type: Number, default: 0 }
+    workOrdersCount: { type: Number, default: 0 },
+
+    // Indian Leave & License Fields
+    agreementType: {
+      type: String,
+      enum: ['Leave & License (11 Months)', 'Standard Commercial Lease', 'Residential Long Term'],
+      default: 'Leave & License (11 Months)'
+    },
+    annualEscalationPercentage: { type: Number, default: 5 },
+    escalatedNewRent: { type: Number, default: 0 },
+    renewalStatus: {
+      type: String,
+      enum: ['Not Due', 'Renewal Reminder Sent', 'Renewed', 'Vacating'],
+      default: 'Not Due'
+    },
+    policeVerificationStatus: {
+      type: String,
+      enum: ['Pending', 'Completed', 'Exempt'],
+      default: 'Pending'
+    },
+    brokerRenewalCommission: { type: Number, default: 0 },
+    stampDutyRegistrationPaid: { type: Boolean, default: false },
+    renewalReminderSentAt: { type: Date }
   },
   { timestamps: true }
 );

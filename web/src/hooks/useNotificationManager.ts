@@ -13,12 +13,50 @@ export interface AppNotification {
   customerName?: string;
   phone?: string;
   actionUrl?: string;
+  actionTab?: string;
+  actionCustomer?: {
+    _id?: string;
+    name?: string;
+    phone?: string;
+  };
+  studioCommand?: unknown;
+  suggestionId?: string;
+  persist?: boolean;
   priority?: 'normal' | 'high' | 'urgent';
   threadId?: string;
   conversationId?: string;
   groupKey?: string;
   sourceApp?: string;
   category?: string;
+}
+
+const CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_v1';
+
+function readPersistedNotifications(): AppNotification[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_NOTIFICATIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<Omit<AppNotification, 'timestamp'> & { timestamp: string }>;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => ({
+      ...item,
+      timestamp: new Date(item.timestamp),
+      persist: true,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedNotifications(list: AppNotification[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const persistable = list.filter((item) => item.persist);
+    localStorage.setItem(CUSTOM_NOTIFICATIONS_KEY, JSON.stringify(persistable));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 /**
@@ -135,7 +173,8 @@ export function useNotificationManager() {
         setPermission(Notification.permission);
       }
 
-      setNotifications(DEFAULT_NOTIFICATIONS);
+      const persisted = readPersistedNotifications();
+      setNotifications([...persisted, ...DEFAULT_NOTIFICATIONS]);
     });
 
     // Register Service Worker for background Web Push
@@ -221,9 +260,13 @@ export function useNotificationManager() {
     });
   }, []);
 
-  // Push new notification into the stack (plays sound & triggers desktop banner)
+  // Push new notification into the stack (plays sound & triggers desktop banner unless silent)
   const pushNotification = useCallback(
-    (item: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => {
+    (
+      item: Omit<AppNotification, 'id' | 'timestamp' | 'read'>,
+      options?: { silent?: boolean }
+    ) => {
+      const silent = Boolean(options?.silent);
       const newNotif: AppNotification = {
         ...item,
         id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -231,7 +274,16 @@ export function useNotificationManager() {
         read: false
       };
 
-      setNotifications((prev) => [newNotif, ...prev]);
+      setNotifications((prev) => {
+        const deduped = newNotif.suggestionId
+          ? prev.filter((existing) => existing.suggestionId !== newNotif.suggestionId)
+          : prev;
+        const next = [newNotif, ...deduped];
+        writePersistedNotifications(next);
+        return next;
+      });
+
+      if (silent) return;
 
       // Play audio chime if enabled
       if (isSoundEnabled) {
@@ -264,26 +316,41 @@ export function useNotificationManager() {
   );
 
   const markAsRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    setNotifications((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+      writePersistedNotifications(next);
+      return next;
+    });
   }, []);
 
   const markAllAsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      writePersistedNotifications(next);
+      return next;
+    });
   }, []);
 
   const clearAll = useCallback(() => {
     setNotifications([]);
+    writePersistedNotifications([]);
   }, []);
 
   const dismissNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setNotifications((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      writePersistedNotifications(next);
+      return next;
+    });
   }, []);
 
   const dismissNotifications = useCallback((ids: string[]) => {
     const set = new Set(ids);
-    setNotifications((prev) => prev.filter((n) => !set.has(n.id)));
+    setNotifications((prev) => {
+      const next = prev.filter((n) => !set.has(n.id));
+      writePersistedNotifications(next);
+      return next;
+    });
   }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;

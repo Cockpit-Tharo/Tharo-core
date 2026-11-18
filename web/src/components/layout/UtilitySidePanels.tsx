@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   User,
@@ -82,12 +82,41 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
   const [selectedSubmenu, setActiveSubmenu] = useState<SettingsSubmenuId>(null);
   const [osSearchQuery, setOsSearchQuery] = useState('');
+  const hoverArmedRef = useRef(false);
   const activeSubmenu = activePanel === 'settings' ? selectedSubmenu : null;
 
   const handleClose = () => {
+    hoverArmedRef.current = false;
     setActiveSubmenu(null);
     setOsSearchQuery('');
     onClose();
+  };
+
+  // Ensure Settings opens cleanly to Stage-1 only (no stale or accidental hover submenu)
+  useEffect(() => {
+    if (activePanel !== 'settings') {
+      hoverArmedRef.current = false;
+      queueMicrotask(() => {
+        setActiveSubmenu(null);
+        setOsSearchQuery('');
+      });
+      return;
+    }
+    hoverArmedRef.current = false;
+    const armTimer = window.setTimeout(() => {
+      hoverArmedRef.current = true;
+    }, 260);
+    return () => window.clearTimeout(armTimer);
+  }, [activePanel]);
+
+  const handleRowHover = (submenu: Exclude<SettingsSubmenuId, null>) => {
+    if (!hoverArmedRef.current) return;
+    setActiveSubmenu(submenu);
+  };
+
+  const handleRowClick = (submenu: Exclude<SettingsSubmenuId, null>) => {
+    hoverArmedRef.current = true;
+    setActiveSubmenu((prev) => (prev === submenu ? null : submenu));
   };
 
   // Close cleanly on Escape key
@@ -95,6 +124,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     if (!activePanel) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        hoverArmedRef.current = false;
         setActiveSubmenu(null);
         setOsSearchQuery('');
         onClose();
@@ -169,7 +199,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     const idx = OS_SWITCH_ORDER.indexOf(activeVertical);
     const nextIdx = idx >= 0 ? (idx + 1) % OS_SWITCH_ORDER.length : 0;
     onSelectVertical(OS_SWITCH_ORDER[nextIdx]);
-    onClose();
+    handleClose();
   };
 
   return (
@@ -236,7 +266,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    onClose();
+                    handleClose();
                     onOpenProfile();
                   }}
                   data-testid="open-full-profile-btn"
@@ -280,8 +310,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                 <div className="space-y-0.5">
                   <button
                     type="button"
-                    onMouseEnter={() => setActiveSubmenu('modules')}
-                    onClick={() => setActiveSubmenu((prev) => (prev === 'modules' ? null : 'modules'))}
+                    onMouseEnter={() => handleRowHover('modules')}
+                    onClick={() => handleRowClick('modules')}
                     className={rowClass(activeSubmenu === 'modules')}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -293,8 +323,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                   <button
                     type="button"
-                    onMouseEnter={() => setActiveSubmenu('branches')}
-                    onClick={() => setActiveSubmenu((prev) => (prev === 'branches' ? null : 'branches'))}
+                    onMouseEnter={() => handleRowHover('branches')}
+                    onClick={() => handleRowClick('branches')}
                     className={rowClass(activeSubmenu === 'branches')}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -309,8 +339,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                   <button
                     type="button"
-                    onMouseEnter={() => setActiveSubmenu('os')}
-                    onClick={() => setActiveSubmenu((prev) => (prev === 'os' ? null : 'os'))}
+                    onMouseEnter={() => handleRowHover('os')}
+                    onClick={() => handleRowClick('os')}
                     data-testid="settings-switch-os-trigger"
                     className={rowClass(activeSubmenu === 'os')}
                   >
@@ -326,8 +356,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                   <button
                     type="button"
-                    onMouseEnter={() => setActiveSubmenu('demo')}
-                    onClick={() => setActiveSubmenu((prev) => (prev === 'demo' ? null : 'demo'))}
+                    onMouseEnter={() => handleRowHover('demo')}
+                    onClick={() => handleRowClick('demo')}
                     className={rowClass(activeSubmenu === 'demo')}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -342,8 +372,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                   <button
                     type="button"
-                    onMouseEnter={() => setActiveSubmenu('language')}
-                    onClick={() => setActiveSubmenu((prev) => (prev === 'language' ? null : 'language'))}
+                    onMouseEnter={() => handleRowHover('language')}
+                    onClick={() => handleRowClick('language')}
                     data-testid="settings-language-trigger"
                     className={rowClass(activeSubmenu === 'language')}
                   >
@@ -362,7 +392,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
+                      handleClose();
                       onOpenSystemLogs();
                     }}
                     className={rowClass(false)}
@@ -397,7 +427,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             key={mod.id}
                             type="button"
                             onClick={() => {
-                              onClose();
+                              handleClose();
                               onOpenSettings(mod.id);
                             }}
                             className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
@@ -419,7 +449,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onClose();
+                              handleClose();
                               onOpenSettings(null);
                             }}
                             className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
@@ -457,12 +487,12 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 type="button"
                                 onClick={async () => {
                                   if (demoPlan === 'BASIC' && !b.isPrimary) {
-                                    onClose();
+                                    handleClose();
                                     openUpgradeModal();
                                     return;
                                   }
                                   const ok = await switchBranch(branchId);
-                                  if (ok) onClose();
+                                  if (ok) handleClose();
                                 }}
                                 className={`w-full text-left p-2 rounded-xl flex items-start justify-between gap-2 transition-colors cursor-pointer ${
                                   isSelected
@@ -502,7 +532,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onClose();
+                              handleClose();
                               onOpenSettings('clinic');
                             }}
                             className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
@@ -558,7 +588,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 type="button"
                                 onClick={() => {
                                   onSelectVertical(os.id);
-                                  onClose();
+                                  handleClose();
                                 }}
                                 data-testid={`switch-os-option-${os.id}`}
                                 className={`w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition-colors cursor-pointer ${
@@ -653,7 +683,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onClose();
+                              handleClose();
                               void onSeedDemo();
                             }}
                             disabled={isLoadingDemo}

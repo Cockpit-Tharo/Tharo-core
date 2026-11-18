@@ -158,6 +158,26 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const [mobileSearchQuery, setMobileSearchQuery] = useState('');
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
+  const asideRef = useRef<HTMLElement>(null);
+
+  // Floating hover pill for collapsed mode (anchored tightly to the rail's right border)
+  const [hoverTooltip, setHoverTooltip] = useState<{ label: string; top: number } | null>(null);
+
+  const handleShowTooltip = (label: string, el: HTMLElement) => {
+    if (isExpanded) return;
+    const buttonRect = el.getBoundingClientRect();
+    const asideRect = asideRef.current?.getBoundingClientRect();
+    const asideTop = asideRect ? asideRect.top : 0;
+    setHoverTooltip({
+      label,
+      top: buttonRect.top - asideTop + buttonRect.height / 2
+    });
+  };
+
+  const handleHideTooltip = () => {
+    setHoverTooltip(null);
+  };
+
   const {
     language,
     setLanguage,
@@ -182,6 +202,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   }, []);
 
   const toggleExpanded = (next: boolean) => {
+    setHoverTooltip(null);
     setIsExpanded(next);
     try {
       localStorage.setItem('tharo_features_expanded', String(next));
@@ -196,6 +217,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     const el = desktopScrollRef.current;
     if (el) {
       setHasVerticalOverflow(el.scrollHeight > el.clientHeight + 8);
+    }
+  };
+
+  const handleDesktopScroll = () => {
+    checkScroll();
+    if (hoverTooltip) {
+      setHoverTooltip(null);
     }
   };
 
@@ -304,6 +332,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
       {/* Desktop Column 2: Collapsible Pure-OS Features Drawer */}
       <aside
+        ref={asideRef}
         aria-label={`${currentVertical.displayName} Features`}
         data-testid="features-drawer"
         data-expanded={isExpanded ? 'true' : 'false'}
@@ -314,11 +343,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         {/* Top Header aligned exactly to Upper Bar 46px height */}
         <div className="h-[46px] px-2.5 flex items-center justify-between shrink-0 border-b border-slate-200/70 dark:border-white/8">
           {!isExpanded ? (
-            <div className={`${styles.railItem} w-full flex justify-center`}>
+            <div className="w-full flex justify-center">
               <button
                 type="button"
                 onClick={() => toggleExpanded(true)}
-                aria-label={`Expand ${currentVertical.displayName} features`}
+                onMouseEnter={(e) => handleShowTooltip('Toggle Sidebar', e.currentTarget)}
+                onMouseLeave={handleHideTooltip}
+                onFocus={(e) => handleShowTooltip('Toggle Sidebar', e.currentTarget)}
+                onBlur={handleHideTooltip}
+                aria-label="Toggle Sidebar"
                 data-testid="features-collapse-toggle"
                 className={`w-9 h-9 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 group`}
               >
@@ -327,9 +360,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 </span>
                 <PanelLeftOpen className="w-4 h-4 hidden group-hover:block" />
               </button>
-              <span role="tooltip" className={tooltipClass}>
-                Expand {currentVertical.displayName}
-              </span>
             </div>
           ) : (
             <div className="w-full flex items-center justify-between gap-2 min-w-0">
@@ -361,7 +391,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         {/* Pure Vertical OS Features Navigation List */}
         <div
           ref={desktopScrollRef}
-          onScroll={checkScroll}
+          onScroll={handleDesktopScroll}
           className={`flex-1 min-h-0 overflow-y-auto overflow-x-visible py-2 px-1.5 space-y-0.5 overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
             hasVerticalOverflow ? styles.scrollEdgeMask : ''
           }`}
@@ -376,10 +406,14 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             const isActive = isPageActive(page.id);
 
             return (
-              <div key={page.id} className={styles.railItem}>
+              <div key={page.id} className="relative">
                 <button
                   type="button"
                   onClick={() => handlePageClick(page.id)}
+                  onMouseEnter={(e) => handleShowTooltip(page.label, e.currentTarget)}
+                  onMouseLeave={handleHideTooltip}
+                  onFocus={(e) => handleShowTooltip(page.label, e.currentTarget)}
+                  onBlur={handleHideTooltip}
                   aria-label={!isExpanded ? page.label : undefined}
                   aria-current={isActive ? 'page' : undefined}
                   className={`w-full flex items-center ${
@@ -422,16 +456,23 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     </div>
                   )}
                 </button>
-
-                {!isExpanded && (
-                  <span role="tooltip" className={tooltipClass}>
-                    {page.label}
-                  </span>
-                )}
               </div>
             );
           })}
         </div>
+
+        {/* Floating Breakout Tooltip Pill (Active Only When Drawer is Collapsed) */}
+        {!isExpanded && hoverTooltip && (
+          <div
+            role="tooltip"
+            style={{
+              top: `${hoverTooltip.top}px`
+            }}
+            className={isDarkMode ? styles.floatingTooltipPillDark : styles.floatingTooltipPillLight}
+          >
+            {hoverTooltip.label}
+          </div>
+        )}
       </aside>
 
       {/* Mobile & Tablet Drawer Sheet (< 1024px) */}

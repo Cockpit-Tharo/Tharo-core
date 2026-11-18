@@ -26,6 +26,11 @@ export type WorkflowTriggerEvent =
   | 'keyword_match'
   | 'tag_added'
   | 'payment_received'
+  | 'appointment_booked'
+  | 'appointment_noshow'
+  | 'appointment_completed'
+  | 'low_stock'
+  | 'claim_overdue'
   | 'manual';
 
 export interface WorkflowEventContext {
@@ -296,6 +301,29 @@ function matchesTriggerNode(
     return true;
   }
 
+  const dentalEvents: WorkflowTriggerEvent[] = [
+    'appointment_booked',
+    'appointment_noshow',
+    'appointment_completed',
+    'low_stock',
+    'claim_overdue'
+  ];
+  if (dentalEvents.includes(eventType)) {
+    const matchesEvent =
+      node.type === `trigger_${eventType}` ||
+      node.type === eventType ||
+      (node.type === 'trigger_dental_event' &&
+        (node.config?.event === eventType ||
+          node.config?.eventType === eventType ||
+          node.config?.triggerEvent === eventType)) ||
+      node.config?.triggerEvent === eventType;
+    if (!matchesEvent) return false;
+    if (node.config?.branchId && context.branchId && String(node.config.branchId) !== String(context.branchId)) {
+      return false;
+    }
+    return true;
+  }
+
   return false;
 }
 
@@ -340,7 +368,18 @@ async function advanceWorkflowRun(
         case 'trigger_tag_added':
         case 'trigger_payment':
         case 'trigger_inactive':
-        case 'trigger_manual': {
+        case 'trigger_manual':
+        case 'trigger_appointment_booked':
+        case 'trigger_appointment_noshow':
+        case 'trigger_appointment_completed':
+        case 'trigger_low_stock':
+        case 'trigger_claim_overdue':
+        case 'trigger_dental_event':
+        case 'appointment_booked':
+        case 'appointment_noshow':
+        case 'appointment_completed':
+        case 'low_stock':
+        case 'claim_overdue': {
           stepDetail = `Triggered via ${run.triggerEvent}`;
           break;
         }
@@ -1056,13 +1095,32 @@ export async function retryFailedWorkflowRun(tenantId: string, runId: string) {
 export async function triggerWorkflowsForEvent(
   tenantId: string,
   eventType: WorkflowTriggerEvent,
-  customer: ICustomer,
+  customer?: ICustomer | null,
   context: WorkflowEventContext = {}
 ): Promise<number> {
-  if (customer.optOut) return 0;
+  if (customer?.optOut) return 0;
 
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) return 0;
+
+  let resolvedCustomer: ICustomer | null = customer || null;
+  if (!resolvedCustomer) {
+    resolvedCustomer = await Customer.findOne({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true }
+    });
+  }
+  if (!resolvedCustomer) {
+    // Fallback ephemeral customer context for system-level dental events (e.g. low_stock)
+    resolvedCustomer = new Customer({
+      _id: new mongoose.Types.ObjectId(),
+      tenantId: tenant._id,
+      name: context.patientName || 'Clinic Admin',
+      phone: context.phone || '+910000000000',
+      optOut: false
+    });
+  }
+  if (resolvedCustomer.optOut) return 0;
 
   const workflows = await Workflow.find({
     tenantId: new mongoose.Types.ObjectId(tenantId),
@@ -1070,7 +1128,7 @@ export async function triggerWorkflowsForEvent(
   });
 
   const resolvedCtx: WorkflowEventContext = {
-    metaAdId: customer.metaAdId,
+    metaAdId: resolvedCustomer.metaAdId,
     ...context
   };
 
@@ -1084,7 +1142,7 @@ export async function triggerWorkflowsForEvent(
     if (preventReentry) {
       const existingActive = await WorkflowRun.findOne({
         workflowId: wf._id,
-        customerId: customer._id,
+        customerId: resolvedCustomer._id,
         status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] }
       }).lean();
       if (existingActive) continue;
@@ -1095,13 +1153,14 @@ export async function triggerWorkflowsForEvent(
         tenantId: tenant._id,
         workflowId: wf._id,
         workflowName: wf.name,
-        customerId: customer._id,
-        customerName: customer.name,
-        customerPhone: customer.phone,
+        customerId: resolvedCustomer._id,
+        customerName: resolvedCustomer.name,
+        customerPhone: resolvedCustomer.phone,
         triggerEvent: eventType,
         status: 'running',
         currentNodeId: startTrigger.id,
         variables: {
+          ...context,
           incomingText: context.incomingText || '',
           interactiveId: context.interactiveId || '',
           campaignName: context.campaignName || '',
@@ -1112,7 +1171,7 @@ export async function triggerWorkflowsForEvent(
         steps: []
       });
 
-      await advanceWorkflowRun(wf, run, startTrigger.id, tenant, customer);
+      await advanceWorkflowRun(wf, run, startTrigger.id, tenant, resolvedCustomer);
       triggered += 1;
     }
   }

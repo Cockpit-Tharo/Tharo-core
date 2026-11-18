@@ -5,6 +5,7 @@ export type StaffStatus = 'Active' | 'Pending Invitation' | 'Suspended' | 'Deact
 export interface IDentalStaff extends Document {
   tenantId: string;
   staffId: string; // e.g. STF-001
+  userId?: string;
   name: string;
   email: string;
   mobile?: string;
@@ -17,6 +18,7 @@ export interface IDentalStaff extends Document {
   accountStatus: StaffStatus;
   invitationStatus?: 'Pending' | 'Accepted' | 'Expired';
   inviteToken?: string;
+  inviteExpiresAt?: Date;
   avatarUrl?: string;
   accountAccess: boolean;
   permissions?: Record<string, Record<string, boolean>>;
@@ -30,6 +32,7 @@ const DentalStaffSchema = new Schema<IDentalStaff>(
   {
     tenantId: { type: String, required: true, index: true },
     staffId: { type: String, required: true, index: true },
+    userId: { type: String, index: true },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, trim: true, lowercase: true },
     mobile: { type: String, trim: true },
@@ -49,7 +52,8 @@ const DentalStaffSchema = new Schema<IDentalStaff>(
       enum: ['Pending', 'Accepted', 'Expired'],
       default: 'Accepted'
     },
-    inviteToken: { type: String },
+    inviteToken: { type: String, index: true },
+    inviteExpiresAt: { type: Date },
     avatarUrl: { type: String },
     accountAccess: { type: Boolean, default: true },
     permissions: { type: Schema.Types.Mixed, default: {} },
@@ -62,5 +66,6 @@ const DentalStaffSchema = new Schema<IDentalStaff>(
 DentalStaffSchema.index({ tenantId: 1, staffId: 1 }, { unique: true });
 DentalStaffSchema.index({ tenantId: 1, email: 1 });
 
-export default mongoose.models.DentalStaff || mongoose.model<IDentalStaff>('DentalStaff', DentalStaffSchema);
+export default (mongoose.models.DentalStaff as mongoose.Model<IDentalStaff>) ||
+  mongoose.model<IDentalStaff>('DentalStaff', DentalStaffSchema);
 
