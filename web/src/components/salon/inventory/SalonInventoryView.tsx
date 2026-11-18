@@ -812,11 +812,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     setIsBatchMoreOpen(false);
   }, []);
 
-  const isEffectiveLeftRailOpen = isDesktopLg && isLeftRailOpen && (!isAnyModalActive || isWide2xl);
+  const isEffectiveLeftRailOpen = isDesktopLg && isLeftRailOpen && !isAnyModalActive;
 
   const handleToggleLeftRail = () => {
-    if (isDesktopLg && isAnyModalActive && !isWide2xl && isLeftRailOpen) {
+    if (isDesktopLg && isAnyModalActive) {
       closeAllInventoryPanels();
+      setIsLeftRailOpen(true);
+      try {
+        localStorage.setItem('tharo_salon_inv_rail_open', 'true');
+      } catch {}
       playInventorySound('toggle', isSoundEnabled);
       return;
     }
@@ -825,9 +829,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     try {
       localStorage.setItem('tharo_salon_inv_rail_open', String(next));
     } catch {}
-    if (next && isAnyModalActive && !isWide2xl) {
-      closeAllInventoryPanels();
-    }
     playInventorySound('toggle', isSoundEnabled);
   };
 
