@@ -42,14 +42,11 @@ import {
   MoreVertical,
   Zap,
   Calendar,
-  Type,
   Volume2,
   VolumeX,
   Tag,
   Settings2,
   Edit3,
-  ChevronDown,
-  Upload,
   Sparkles,
   PanelLeftClose,
   PanelLeftOpen
@@ -59,155 +56,6 @@ import { SalonProduct, SalonStockMovement, SalonInventorySettings } from '@/type
 import { apiClient } from '@/lib/api';
 
 export type SalonInventoryFont = string;
-
-export interface SalonFontItem {
-  id: string;
-  name: string;
-  tag: string;
-  className?: string;
-  family: string;
-  desc: string;
-  isCustom?: boolean;
-  isUploaded?: boolean;
-  dataUrl?: string;
-}
-
-export const CORE_FONT_OPTIONS: SalonFontItem[] = [
-  {
-    id: 'jakarta',
-    name: 'Plus Jakarta Sans',
-    tag: 'Recommended • Luxury',
-    className: 'font-salon-jakarta',
-    family: "'Plus Jakarta Sans'",
-    desc: 'Editorial elegance, balanced weights & luxury salon aesthetic'
-  },
-  {
-    id: 'outfit',
-    name: 'Outfit',
-    tag: 'Boutique & Fashion',
-    className: 'font-salon-outfit',
-    family: "'Outfit'",
-    desc: 'Geometric sophistication, clean curves & high-end salon brand feel'
-  },
-  {
-    id: 'inter',
-    name: 'Inter',
-    tag: 'Crisp Tech',
-    className: 'font-salon-inter',
-    family: "'Inter'",
-    desc: 'Maximum legibility, dense tabular numbers & ultra-sharp alignment'
-  },
-  {
-    id: 'geist',
-    name: 'Geist Sans',
-    tag: 'Minimalist Clean',
-    className: 'font-salon-geist',
-    family: "var(--font-geist-sans)",
-    desc: 'Precision typography engineered for modern Apple/Vercel cockpits'
-  }
-];
-
-export const FONT_OPTIONS = CORE_FONT_OPTIONS;
-
-export const loadGoogleFont = (fontName: string) => {
-  if (typeof document === 'undefined') return;
-  const clean = fontName.trim();
-  if (!clean) return;
-  const id = `google-font-${clean.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-  if (document.getElementById(id)) return;
-
-  const link = document.createElement('link');
-  link.id = id;
-  link.rel = 'stylesheet';
-  const encodedName = clean.replace(/\s+/g, '+');
-  link.href = `https://fonts.googleapis.com/css2?family=${encodedName}:wght@300;400;500;600;700;800&display=swap`;
-  document.head.appendChild(link);
-};
-
-// ── UPLOADED / DOWNLOADED FONT STORAGE & DYNAMIC @font-face INJECTOR (IndexedDB) ──
-const FONT_IDB_NAME = 'tharo_salon_fonts_db';
-const FONT_IDB_STORE = 'uploaded_fonts';
-
-const openFontDB = (): Promise<IDBDatabase> => {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      return reject(new Error('IndexedDB not supported'));
-    }
-    const request = window.indexedDB.open(FONT_IDB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(FONT_IDB_STORE)) {
-        db.createObjectStore(FONT_IDB_STORE, { keyPath: 'id' });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-};
-
-export const saveUploadedFontToDB = async (font: {
-  id: string;
-  name: string;
-  dataUrl: string;
-  fileName: string;
-}) => {
-  try {
-    const db = await openFontDB();
-    const tx = db.transaction(FONT_IDB_STORE, 'readwrite');
-    tx.objectStore(FONT_IDB_STORE).put(font);
-    await new Promise((res, rej) => {
-      tx.oncomplete = res;
-      tx.onerror = rej;
-    });
-  } catch (err) {
-    console.error('[SalonInventory] Failed to save font to IndexedDB', err);
-  }
-};
-
-export const loadUploadedFontsFromDB = async (): Promise<
-  Array<{ id: string; name: string; dataUrl: string; fileName: string }>
-> => {
-  try {
-    const db = await openFontDB();
-    const tx = db.transaction(FONT_IDB_STORE, 'readonly');
-    const store = tx.objectStore(FONT_IDB_STORE);
-    const req = store.getAll();
-    return new Promise((resolve) => {
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => resolve([]);
-    });
-  } catch {
-    return [];
-  }
-};
-
-export const deleteUploadedFontFromDB = async (fontId: string) => {
-  try {
-    const db = await openFontDB();
-    const tx = db.transaction(FONT_IDB_STORE, 'readwrite');
-    tx.objectStore(FONT_IDB_STORE).delete(fontId);
-  } catch {}
-};
-
-export const injectFontFaceCSS = (fontName: string, dataUrl: string, id: string) => {
-  if (typeof document === 'undefined') return;
-  const styleId = `uploaded-font-style-${id}`;
-  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement('style');
-    styleEl.id = styleId;
-    document.head.appendChild(styleEl);
-  }
-  styleEl.textContent = `
-    @font-face {
-      font-family: '${fontName}';
-      src: url('${dataUrl}');
-      font-weight: 100 900;
-      font-style: normal;
-      font-display: swap;
-    }
-  `;
-};
 
 // ── BESPOKE SALON INVENTORY SENSORY AUDIO SYNTHESIZER (Web Audio API - Zero Asset Downloads) ──
 export const playInventorySound = (
@@ -822,205 +670,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const alertPopoverRef = useRef<HTMLDivElement>(null);
   const headerMenuRef = useRef<HTMLDivElement>(null);
 
-  // Typography / Bespoke Font State
-  const [activeFont, setActiveFont] = useState<string>('jakarta');
-  const [isFontMenuOpen, setIsFontMenuOpen] = useState<boolean>(false);
-  const fontMenuRef = useRef<HTMLDivElement>(null);
-  const fontHoverTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const [customFonts, setCustomFonts] = useState<SalonFontItem[]>([]);
-  const [isFontUploading, setIsFontUploading] = useState<boolean>(false);
-
-  const handleFontMouseEnter = () => {
-    if (fontHoverTimerRef.current) {
-      clearTimeout(fontHoverTimerRef.current);
-      fontHoverTimerRef.current = null;
-    }
-    setIsFontMenuOpen(true);
-  };
-
-  const handleFontMouseLeave = () => {
-    fontHoverTimerRef.current = setTimeout(() => {
-      setIsFontMenuOpen(false);
-    }, 250);
-  };
-
-  useEffect(() => {
-    // 1. Load Google custom fonts metadata from localStorage
-    try {
-      const savedCustom = localStorage.getItem('tharo_salon_custom_fonts');
-      if (savedCustom) {
-        const parsed = JSON.parse(savedCustom);
-        if (Array.isArray(parsed)) {
-          setCustomFonts(parsed);
-          parsed.forEach((f) => {
-            if (f.name && !f.isUploaded) loadGoogleFont(f.name);
-          });
-        }
-      }
-    } catch {}
-
-    // 2. Load downloaded/uploaded fonts from IndexedDB & inject @font-face rules
-    loadUploadedFontsFromDB().then((uploadedList) => {
-      if (uploadedList && uploadedList.length > 0) {
-        uploadedList.forEach((uf) => {
-          injectFontFaceCSS(uf.name, uf.dataUrl, uf.id);
-        });
-        setCustomFonts((prev) => {
-          const uploadedItems: SalonFontItem[] = uploadedList.map((uf) => ({
-            id: uf.id,
-            name: uf.name,
-            tag: 'Downloaded Font',
-            family: `'${uf.name}'`,
-            desc: `Downloaded font file (${uf.fileName || uf.name})`,
-            isCustom: true,
-            isUploaded: true
-          }));
-          const existingIds = new Set(uploadedItems.map((u) => u.id));
-          return [...uploadedItems, ...prev.filter((p) => !existingIds.has(p.id))];
-        });
-      }
-    });
-
-    // 3. Load active font
-    try {
-      const saved = localStorage.getItem('tharo_salon_inventory_font');
-      if (saved) {
-        setActiveFont(saved);
-        if (!['jakarta', 'outfit', 'inter', 'geist'].includes(saved)) {
-          loadGoogleFont(saved);
-        }
-      }
-    } catch {}
-  }, []);
-
-  const allFontOptions = useMemo<SalonFontItem[]>(() => {
-    return [...customFonts, ...CORE_FONT_OPTIONS];
-  }, [customFonts]);
-
-  const activeFontDisplayName = useMemo(() => {
-    const found = allFontOptions.find(
-      (f) => f.id === activeFont || f.name.toLowerCase() === activeFont.toLowerCase()
-    );
-    if (found) return found.name.replace(' Sans', '');
-    return activeFont;
-  }, [activeFont, allFontOptions]);
-
-  const activeFontFamily = useMemo(() => {
-    if (activeFont === 'jakarta') return "'Plus Jakarta Sans', system-ui, sans-serif";
-    if (activeFont === 'outfit') return "'Outfit', system-ui, sans-serif";
-    if (activeFont === 'inter') return "'Inter', system-ui, sans-serif";
-    if (activeFont === 'geist') return "var(--font-geist-sans), system-ui, sans-serif";
-
-    const custom = allFontOptions.find(
-      (f) => f.id === activeFont || f.name.toLowerCase() === activeFont.toLowerCase()
-    );
-    if (custom) return `'${custom.name}', system-ui, sans-serif`;
-
-    return `'${activeFont}', system-ui, sans-serif`;
-  }, [activeFont, allFontOptions]);
-
-  const activeFontClass = useMemo(() => {
-    if (['jakarta', 'outfit', 'inter', 'geist'].includes(activeFont)) {
-      return `font-salon-${activeFont}`;
-    }
-    return 'font-salon-custom';
-  }, [activeFont]);
-
-  const handleSelectFont = (fontKey: string) => {
-    setActiveFont(fontKey);
-    try {
-      localStorage.setItem('tharo_salon_inventory_font', fontKey);
-    } catch {}
-    window.dispatchEvent(new CustomEvent('salon-inventory-font-changed', { detail: fontKey }));
-    playInventorySound('toggle', isSoundEnabled);
-  };
-
-  const handleFontFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!['ttf', 'otf', 'woff', 'woff2'].includes(ext || '')) {
-      setStatusMessage({ type: 'error', text: 'Please upload a valid font file (.ttf, .otf, .woff, or .woff2)' });
-      return;
-    }
-
-    setIsFontUploading(true);
-    const rawName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').trim();
-    const fontName = rawName
-      .split(' ')
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-    const fontId = `upload-${rawName.toLowerCase().replace(/\s+/g, '-')}`;
-
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const dataUrl = reader.result as string;
-        if (!dataUrl) throw new Error('Could not read font file');
-
-        injectFontFaceCSS(fontName, dataUrl, fontId);
-        await saveUploadedFontToDB({ id: fontId, name: fontName, dataUrl, fileName: file.name });
-
-        const newItem: SalonFontItem = {
-          id: fontId,
-          name: fontName,
-          tag: 'Downloaded Font',
-          family: `'${fontName}'`,
-          desc: `Downloaded font file (${file.name})`,
-          isCustom: true,
-          isUploaded: true
-        };
-
-        const updated = [newItem, ...customFonts.filter((f) => f.id !== fontId)];
-        setCustomFonts(updated);
-        try {
-          localStorage.setItem(
-            'tharo_salon_custom_fonts',
-            JSON.stringify(updated.filter((f) => !f.isUploaded))
-          );
-        } catch {}
-
-        handleSelectFont(fontName);
-        setStatusMessage({ type: 'success', text: `Downloaded font "${fontName}" added & applied successfully!` });
-        playInventorySound('success', isSoundEnabled);
-      } catch (err: any) {
-        setStatusMessage({ type: 'error', text: err?.message || 'Failed to process font file' });
-      } finally {
-        setIsFontUploading(false);
-      }
-    };
-    reader.onerror = () => {
-      setStatusMessage({ type: 'error', text: 'Failed to read font file' });
-      setIsFontUploading(false);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
-
-  const handleRemoveCustomFont = async (fontId: string) => {
-    const targetFont = customFonts.find((f) => f.id === fontId);
-    const updated = customFonts.filter((f) => f.id !== fontId && f.name !== fontId);
-    setCustomFonts(updated);
-    try {
-      localStorage.setItem('tharo_salon_custom_fonts', JSON.stringify(updated.filter((f) => !f.isUploaded)));
-    } catch {}
-
-    if (targetFont?.isUploaded || fontId.startsWith('upload-')) {
-      await deleteUploadedFontFromDB(fontId);
-      const styleEl = document.getElementById(`uploaded-font-style-${fontId}`);
-      if (styleEl) styleEl.remove();
-    }
-
-    if (
-      activeFont === fontId ||
-      activeFont.toLowerCase() === fontId.toLowerCase() ||
-      (targetFont && activeFont.toLowerCase() === targetFont.name.toLowerCase())
-    ) {
-      handleSelectFont('jakarta');
-    }
-    setStatusMessage({ type: 'success', text: 'Font removed.' });
-  };
+  // Standard Plus Jakarta Sans typography (Font switcher backed up in code-backups/salon/)
+  const activeFontClass = 'font-salon-jakarta';
+  const activeFontFamily = "'Plus Jakarta Sans', system-ui, sans-serif";
 
   // Audio & Tactile Feedback State
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
@@ -1300,7 +952,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     window.addEventListener('salon-inventory-updated', onInventoryUpdated);
     return () => {
       window.removeEventListener('salon-inventory-updated', onInventoryUpdated);
-      if (fontHoverTimerRef.current) clearTimeout(fontHoverTimerRef.current);
     };
   }, [tenantId]);
 
@@ -1495,12 +1146,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         setIsHeaderMenuOpen(false);
       }
       if (
-        fontMenuRef.current &&
-        !fontMenuRef.current.contains(el)
-      ) {
-        setIsFontMenuOpen(false);
-      }
-      if (
         batchMoreMenuRef.current &&
         !batchMoreMenuRef.current.contains(el)
       ) {
@@ -1525,7 +1170,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       if (e.key === 'Escape') {
         setIsAlertsOpen(false);
         setIsHeaderMenuOpen(false);
-        setIsFontMenuOpen(false);
         setIsBatchMoreOpen(false);
         setOpenRowMenuId(null);
         setIsAdjustModalOpen(false);
@@ -3197,52 +2841,38 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </button>
 
-              {/* Inline Search & Add Product when Left Rail is collapsed or tucked */}
+              {/* Inline Search when Left Rail is collapsed or tucked */}
               {!isEffectiveLeftRailOpen && (
-                <>
-                  <div className="relative w-44 xl:w-56 shrink-0">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                    <input
-                      ref={searchInputRef}
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search SKU, product..."
-                      className="w-full h-8 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-                    />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-                      {searchQuery ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchQuery('');
-                            playInventorySound('close', isSoundEnabled);
-                          }}
-                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                          title="Clear search"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      ) : (
-                        <kbd className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 pointer-events-none">
-                          /
-                        </kbd>
-                      )}
-                    </div>
+                <div className="relative w-44 xl:w-56 shrink-0">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search SKU, product..."
+                    className="w-full h-8 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                    {searchQuery ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          playInventorySound('close', isSoundEnabled);
+                        }}
+                        className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        title="Clear search"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    ) : (
+                      <kbd className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-mono text-slate-400 bg-slate-200/60 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 pointer-events-none">
+                        /
+                      </kbd>
+                    )}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleOpenCreateModal}
-                    className={`h-8 px-2.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer shrink-0 ${
-                      isProductModalOpen && !editingProduct ? 'ring-2 ring-teal-500/35' : ''
-                    }`}
-                    title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
-                  >
-                    <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-                    <span className={isAnyModalActive ? 'hidden xl:inline' : 'inline'}>Add Product</span>
-                  </button>
-                </>
+                </div>
               )}
 
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
@@ -3363,40 +2993,38 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               )}
             </div>
 
-            {/* Right Controls: Alerts, Font, Refresh, Tools, Table | Grid Switcher */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Right Controls: Borderless Icon Actions with Hover Full-Name Labels */}
+            <div className="flex items-center gap-1 shrink-0">
               {/* Alerts Watchlist Popover */}
               <div className="relative" ref={alertPopoverRef}>
                 <button
                   type="button"
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
-                    setIsFontMenuOpen(false);
                     setIsAlertsOpen((prev) => {
                       playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
                       return !prev;
                     });
                   }}
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+                  aria-label="Reorder Watchlist Alerts"
+                  title="Reorder Watchlist Alerts"
+                  className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group ${
                     isAlertsOpen
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-2xs'
-                      : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
+                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
                   }`}
-                  title="Reorder Watchlist"
                 >
-                  <Bell className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-                  <span>Alerts</span>
-                  {criticalItems.length > 0 && (
-                    <span
-                      className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-bold flex items-center justify-center transition ${
-                        isAlertsOpen
-                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600'
-                          : 'bg-rose-500 text-white shadow-2xs'
-                      }`}
-                    >
-                      {criticalItems.length}
-                    </span>
-                  )}
+                  <span className="relative inline-flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4 shrink-0" />
+                    {criticalItems.length > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9.5px] font-semibold rounded-full flex items-center justify-center tabular-nums shadow-2xs">
+                        {criticalItems.length > 9 ? '9+' : criticalItems.length}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[72px] group-hover:opacity-100 group-hover:ml-1.5">
+                    Alerts
+                  </span>
                 </button>
 
                 {isAlertsOpen && (
@@ -3581,165 +3209,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Typography & Dynamic Font Switcher */}
-              <div
-                className="relative"
-                ref={fontMenuRef}
-                onMouseEnter={handleFontMouseEnter}
-                onMouseLeave={handleFontMouseLeave}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAlertsOpen(false);
-                    setIsHeaderMenuOpen(false);
-                    setIsFontMenuOpen((prev) => {
-                      playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                      return !prev;
-                    });
-                  }}
-                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                    isFontMenuOpen
-                      ? 'bg-slate-100 dark:bg-slate-800 text-[#008069] dark:text-emerald-400 border-slate-300 dark:border-slate-600 shadow-2xs'
-                      : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-[#008069]'
-                  }`}
-                  title="Hover or click to change typography or upload custom fonts"
-                >
-                  <Type className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span className="hidden xl:inline font-semibold">{activeFontDisplayName}</span>
-                  <ChevronDown
-                    className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
-                      isFontMenuOpen ? 'rotate-180 text-[#008069]' : ''
-                    }`}
-                  />
-                </button>
-
-                {isFontMenuOpen && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    onMouseEnter={handleFontMouseEnter}
-                    onMouseLeave={handleFontMouseLeave}
-                    className="hidden lg:block absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-2.5 text-xs space-y-2 animate-in fade-in zoom-in-95 duration-150"
-                  >
-                    <div className="px-1 pb-1.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Typography &amp; Fonts
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                          Hover or click to switch font style
-                        </p>
-                      </div>
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-[#008069] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/80">
-                        {allFontOptions.length} Fonts
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border-2 border-dashed border-slate-300 dark:border-slate-700/80 hover:border-[#008069] dark:hover:border-emerald-500/80 transition text-center relative group">
-                      <input
-                        type="file"
-                        accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
-                        onChange={handleFontFileUpload}
-                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
-                        title="Click or drop a downloaded font file (.ttf, .otf, .woff, .woff2) from your computer"
-                      />
-                      <div className="flex items-center justify-center gap-2 text-slate-700 dark:text-slate-200 group-hover:text-[#008069] dark:group-hover:text-emerald-400 transition">
-                        <Upload className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-                        <span className="text-xs font-bold">
-                          {isFontUploading ? 'Installing Font...' : 'Upload Downloaded Font File'}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        Browse or drop <strong className="text-slate-600 dark:text-slate-300">.ttf, .otf, .woff, .woff2</strong>
-                      </p>
-                    </div>
-
-                    <div className="max-h-56 overflow-y-auto overscroll-contain scrollbar-none space-y-1 pr-0.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 pt-0.5">
-                        Available Fonts
-                      </div>
-
-                      {allFontOptions.map((f) => {
-                        const isSelected =
-                          activeFont === f.id ||
-                          activeFont.toLowerCase() === f.name.toLowerCase() ||
-                          activeFont.toLowerCase() === f.id.toLowerCase();
-                        return (
-                          <div
-                            key={f.id}
-                            className={`w-full p-2 rounded-xl transition flex items-center justify-between gap-2 ${
-                              isSelected
-                                ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-950 dark:text-emerald-100'
-                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 border border-transparent'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleSelectFont(f.id);
-                                setIsFontMenuOpen(false);
-                              }}
-                              className="flex-1 text-left cursor-pointer min-w-0"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`text-xs font-bold truncate ${f.className || ''}`}
-                                  style={{ fontFamily: f.family || `'${f.name}', sans-serif` }}
-                                >
-                                  {f.name}
-                                </span>
-                                <span
-                                  className={`text-[9px] font-semibold px-1.5 py-0.2 rounded-full shrink-0 ${
-                                    f.isUploaded
-                                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80'
-                                      : f.isCustom
-                                      ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
-                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                                  }`}
-                                >
-                                  {f.tag}
-                                </span>
-                              </div>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">{f.desc}</p>
-                            </button>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              {isSelected && <Check className="w-4 h-4 text-[#008069] dark:text-emerald-400" />}
-                              {f.isCustom && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveCustomFont(f.id)}
-                                  title={`Remove custom font "${f.name}"`}
-                                  className="w-5 h-5 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between px-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSelectFont('jakarta');
-                          setIsFontMenuOpen(false);
-                        }}
-                        className="text-[10.5px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                      >
-                        Reset to Plus Jakarta
-                      </button>
-                      <span className="text-[10px] text-slate-400">
-                        {allFontOptions.length} available
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Refresh Button */}
               <button
                 type="button"
@@ -3747,13 +3216,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   fetchInventory();
                   playInventorySound('toggle', isSoundEnabled);
                 }}
-                className="h-8 w-8 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center cursor-pointer transition shadow-2xs shrink-0"
-                title="Refresh inventory data"
-                aria-label="Refresh inventory data"
+                aria-label="Refresh Inventory"
+                title="Refresh Inventory"
+                className="h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 group shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-slate-500 ${isLoading ? 'animate-spin text-[#008069] dark:text-emerald-400' : ''}`}
+                  className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
                 />
+                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[72px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Refresh
+                </span>
               </button>
 
               {/* Consolidated Tools Menu */}
@@ -3762,17 +3234,23 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   type="button"
                   onClick={() => {
                     setIsAlertsOpen(false);
-                    setIsFontMenuOpen(false);
                     setIsHeaderMenuOpen((prev) => {
                       playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
                       return !prev;
                     });
                   }}
-                  className="h-8 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition"
-                  title="Inventory Tools & Links"
+                  aria-label="Inventory Tools"
+                  title="Inventory Tools"
+                  className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group ${
+                    isHeaderMenuOpen
+                      ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
+                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
+                  }`}
                 >
-                  <MoreVertical className="w-3.5 h-3.5" />
-                  <span className="hidden xl:inline">Tools</span>
+                  <MoreVertical className="w-4 h-4 shrink-0" />
+                  <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[64px] group-hover:opacity-100 group-hover:ml-1.5">
+                    Tools
+                  </span>
                 </button>
 
                 {isHeaderMenuOpen && (
@@ -3864,33 +3342,39 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Table / Grid Switcher */}
-              <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 p-0.5 border border-slate-200/80 dark:border-slate-700">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('table')}
-                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    viewMode === 'table'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                  title="Table View"
-                >
-                  <TableIcon className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    viewMode === 'grid'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                  title="Grid View"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {/* Borderless View Icons: Table View & Grid View with Hover Full-Name Labels */}
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label="Table View"
+                title="Table View"
+                className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group hover:bg-slate-900/6 dark:hover:bg-white/10 ${
+                  viewMode === 'table'
+                    ? 'text-teal-700 dark:text-teal-300 font-semibold'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                <TableIcon className="w-4 h-4 shrink-0" />
+                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[84px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Table View
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid View"
+                title="Grid View"
+                className={`h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer group hover:bg-slate-900/6 dark:hover:bg-white/10 ${
+                  viewMode === 'grid'
+                    ? 'text-teal-700 dark:text-teal-300 font-semibold'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4 shrink-0" />
+                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[80px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Grid View
+                </span>
+              </button>
             </div>
           </div>
 

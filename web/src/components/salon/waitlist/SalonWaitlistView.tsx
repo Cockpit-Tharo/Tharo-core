@@ -206,7 +206,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           <button
             type="button"
             onClick={() => { setIsNotifyModalOpen(false); setIsAddModalOpen(prev => !prev); }}
-            className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add to Waitlist</span>

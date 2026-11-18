@@ -352,38 +352,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       <div className="flex items-start min-w-0">
       <div className="flex-1 min-w-0 space-y-4">
 
-      {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Staff & Shifts Management
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Attendance tracking, station assignments, shift rosters & stylist commission payouts.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={loadAllData}
-            title="Refresh staff data"
-            className="p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Stylist</span>
-          </button>
-        </div>
-      </div>
-
       {/* Symmetrical KPI Cards Row (Grid 2 on mobile, 4 on desktop) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
@@ -498,43 +466,63 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           </button>
         </div>
 
-        {/* Tab-Specific Control Badges */}
-        {activeTab === 'attendance' && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 font-medium">Select Date:</span>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
-              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={e => setSelectedDate(e.target.value)}
-                className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
-              />
+        {/* Right Controls: Tab-Specific Date/Month Controls + Refresh & Add Stylist */}
+        <div className="flex items-center gap-2 flex-wrap ml-auto">
+          {activeTab === 'attendance' && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 font-medium">Select Date:</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
+                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={e => setSelectedDate(e.target.value)}
+                  className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
+                className="text-[11px] px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold border border-teal-200/60 dark:border-teal-800/60 hover:bg-teal-100 transition cursor-pointer"
+              >
+                Today
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
-              className="text-[11px] px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold border border-teal-200/60 dark:border-teal-800/60 hover:bg-teal-100 transition cursor-pointer"
-            >
-              Today
-            </button>
-          </div>
-        )}
+          )}
 
-        {activeTab === 'commissions' && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 font-medium">Month:</span>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
-              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={e => setSelectedMonth(e.target.value)}
-                className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
-              />
+          {activeTab === 'commissions' && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 font-medium">Month:</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
+                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={e => setSelectedMonth(e.target.value)}
+                  className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
+                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          <button
+            type="button"
+            onClick={loadAllData}
+            title="Refresh staff data"
+            className="p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Stylist</span>
+          </button>
+        </div>
       </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────

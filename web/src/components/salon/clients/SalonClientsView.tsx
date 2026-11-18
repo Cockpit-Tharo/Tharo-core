@@ -1542,9 +1542,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   type="button"
                   onClick={handleOpenAdd}
                   title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
-                  className={`min-h-[38px] md:min-h-[34px] px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`min-h-[38px] md:min-h-[34px] px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     panelMode === 'form' && !editingClient
-                      ? 'ring-2 ring-teal-600/30 ring-offset-1 dark:ring-offset-[#0a0a0c]'
+                      ? 'ring-2 ring-teal-500/40 ring-offset-1 dark:ring-offset-[#0a0a0c]'
                       : ''
                   }`}
                 >

@@ -2770,6 +2770,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 108. Salon Inventory Toolbar Streamlining, Typography Feature Backup/Removal, Staff Action Repositioning & Standardized Primary Add Buttons
+* **Author / Contributor**: Antigravity Core AI Team
+* **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
+* **Date**: 18 November 2026
+* **What was changed**:
+  * **Local Backup & Removal of Inventory Typography Switcher (`code-backups/salon/SalonInventory-Typography-Font-Feature-Backup.tsx`)**:
+    * Backed up all Typography & Dynamic Font Switcher code (`CORE_FONT_OPTIONS`, Google Fonts loader, IndexedDB `.ttf`/`.otf`/`.woff`/`.woff2` uploader, state/handlers, and toolbar popover UI) into `code-backups/salon/SalonInventory-Typography-Font-Feature-Backup.tsx` and indexed it in `code-backups/README.md`.
+    * Removed the font switcher UI and unused font state/imports (`Type`, `Upload`, `ChevronDown`) from `web/src/components/salon/inventory/SalonInventoryView.tsx` while keeping standard Plus Jakarta Sans typography (`font-salon-jakarta`).
+  * **Inventory Slim Table Header Refinements (`web/src/components/salon/inventory/SalonInventoryView.tsx`)**:
+    * Removed the inline `+ Add Product` button next to the compact Search input when the Left Operation Rail is collapsed (`!isEffectiveLeftRailOpen`), keeping `+ Add Product` inside the Left Filter & Operations panel and mobile bar.
+    * Converted the right-side toolbar actions (`Alerts`, `Refresh`, `Tools`, `Table View`, `Grid View`) to borderless icon controls without outer button box containers that smoothly reveal their full names on hover (modeled on `web/src/components/layout/Header.tsx` without modifying `Header.tsx`).
+  * **Staff & Shifts Action Repositioning (`web/src/components/salon/staff/SalonStaffView.tsx`)**:
+    * Placed the 4-card KPI strip (`Total Team`, `On Duty Today`, `Commission Pool`, `Team Utilization`) at the top and moved `Refresh` and `+ Add Stylist` below the 4-card KPI strip into the right side of the Segmented View Tabs bar.
+  * **Standardized Primary Add Button Color Across Specified Salon Operations**:
+    * Updated the primary Add/Create CTA buttons in Clients (`Add Client`), Services (`Add Service`), Staff & Shifts (`Add Stylist`), Invoices (`+ New POS Bill`), Expenses (`Log Expense`), Waitlist (`Add to Waitlist`), and Loyalty & Packages (`New Package Pass`) to match Schedule's `+ Book Appointment` color (`bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white`).
+  * **Verification**:
+    * `npx tsc --noEmit --project tsconfig.json` exited `0`; `npx next build --webpack` exited `0` (all 7 routes built cleanly); `npx eslint` on all 8 modified files showed `0` issues on `SalonClientsView.tsx` and `0` issues introduced by our changes across the remaining 7 files (only pre-existing legacy `no-explicit-any`, `set-state-in-effect`, and unused-import lints remain in untouched sections).
+* **Why it was added**:
+  * User requested cleaning up the Salon Inventory toolbar (removing the font feature with a clearly named local backup, removing the duplicate inline Add Product beside Search, converting right toolbar buttons into borderless hover-labeled icons matching the top platform header), moving Staff Management's `+ Add Stylist` below the 4-card KPI strip, and aligning the primary Add button color across Clients, Services, Staff & Shifts, Invoices, Expenses, Waitlist, and Loyalty Packages with Schedule's `+ Book Appointment`.
+* **Decision Rationale**:
+  * Preserved `rounded-xl` button geometry and existing layouts outside the named controls in compliance with `.agents/rules/ui-design-rules.md`, kept `Header.tsx` and `SalonScheduleView.tsx` untouched, and kept the Typography feature safely restorable in `code-backups/salon/`.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
