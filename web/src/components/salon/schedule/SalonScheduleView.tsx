@@ -2076,7 +2076,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="animate-in fade-in duration-200">
+      <div className="animate-in fade-in duration-200 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col">
         {/* ── TOAST NOTIFICATION ── */}
         {toastMessage && (
           <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -2086,10 +2086,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         )}
 
         {/* ── SPLIT WORKSPACE: LEFT CALENDAR/TABLE + RIGHT INSPECTOR DRAWER (UN-BLURRED) ── */}
-        <div className="flex items-start w-full min-w-0">
-          <div className="flex-1 min-w-0 w-full space-y-3 sm:space-y-4">
-            {/* ── PRIMARY HEADER BAR (Minimal, Uniform Height on Mobile & Desktop) ── */}
-      <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3">
+        <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 w-full min-w-0">
+          <div className="flex-1 min-w-0 w-full space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3.5">
+            {/* ── PRIMARY HEADER BAR (Pinned above calendar/table on desktop) ── */}
+      <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 sm:space-y-3 shrink-0">
         {/* Top Row: Title + Compact Floor Count + Primary Actions */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
@@ -2569,12 +2569,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
       {viewMode === 'calendar' && (
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden w-full min-w-0">
+        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden w-full min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
           {/* SCALE 1: DAY VIEW */}
           {calendarScale === 'day' && (
             <>
               {/* 1A. DESKTOP DAY VIEW (Stylist Matrix Columns with Sticky Headers & Clean Empty Slots) */}
-              <div className="hidden md:flex flex-col overflow-auto max-h-[72vh] scrollbar-none w-full min-w-0">
+              <div className="hidden md:flex flex-col overflow-auto max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
                 {/* Desktop Holiday Alert Banner */}
                 {selectedDayHoliday && selectedDayIso >= todayIso && (
                   <div className="m-3 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/90 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
@@ -3066,7 +3066,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {calendarScale === 'week' && (
             <>
               {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns) */}
-              <div className="hidden md:block p-4 overflow-x-auto scrollbar-none">
+              <div className="hidden md:block p-4 overflow-y-auto overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
                 <div className={`grid grid-cols-7 gap-2.5 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
                   {weekDays.map((dayDate, idx) => {
                     const dayIso = toLocalIsoDate(dayDate);
@@ -3336,11 +3336,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* SCALE 3: FULL MONTH CALENDAR VIEW (Desktop 7-Column Grid + Mobile Compact Grid) */}
           {calendarScale === 'month' && (
             <>
-              {/* 3A. DESKTOP FULL MONTH CALENDAR (Real Interactive 7-Column Grid) */}
-              <div className="hidden md:block p-4 overflow-x-auto scrollbar-none">
+              {/* 3A. DESKTOP FULL MONTH CALENDAR (Real Interactive 7-Column Grid with internal scroll) */}
+              <div className="hidden md:block p-4 overflow-y-auto overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
                 <div className={`space-y-2 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
-                  {/* Month Grid Headers (Mon to Sun) */}
-                <div className="grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 text-center py-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                  {/* Month Grid Headers (Mon to Sun — sticky inside scrolling grid) */}
+                <div className="sticky top-0 z-10 grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border border-slate-200 dark:border-slate-800 text-center py-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
                   <div>Mon</div>
                   <div>Tue</div>
                   <div>Wed</div>
@@ -3614,8 +3614,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
       {viewMode === 'table' && (
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 p-3.5 sm:p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden space-y-3 lg:space-y-0 lg:gap-3 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
             <div className="relative flex-1 sm:w-64">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -3664,10 +3664,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto scrollbar-none">
+          <div className="hidden md:block lg:flex-1 lg:min-h-0 overflow-y-auto overflow-x-auto scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/50 dark:bg-slate-900/40">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-[10.5px] uppercase tracking-wider text-slate-400 font-bold">
                   <th className="py-3 px-4">CLIENT</th>
                   <th className="py-3 px-4">DATE & TIME</th>
                   <th className="py-3 px-4">SERVICE</th>
@@ -3771,14 +3771,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
                 exit={{ width: 0, opacity: 0, marginLeft: 0 }}
                 transition={INSPECTOR_SPRING}
-                className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-30"
+                className="hidden lg:flex lg:flex-col h-full min-h-0 shrink-0 overflow-hidden z-30"
               >
                 <motion.div
                   initial={{ x: 28, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   exit={{ x: 28, opacity: 0 }}
                   transition={INSPECTOR_SPRING}
-                  className="w-[336px] xl:w-[384px] max-h-[calc(100dvh-14.25rem)] flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+                  className="w-[336px] xl:w-[384px] h-full min-h-0 flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -3787,7 +3787,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.14 }}
-                      className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-14.25rem)] overflow-hidden"
+                      className="flex flex-col flex-1 min-h-0 h-full overflow-hidden"
                     >
                       {renderActivePanelContent()}
                     </motion.div>
