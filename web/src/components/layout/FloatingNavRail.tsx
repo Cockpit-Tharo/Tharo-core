@@ -299,7 +299,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     if (activeVertical === 'developer_os') return activeTab === 'developer_os' && developerSubTab === pageId;
     if (activeVertical === 'broker_os') return activeTab === 'broker_os' && brokerSubTab === pageId;
     if (activeVertical === 'real_estate') return activeTab === 'real_estate' && realEstateSubTab === pageId;
-    return activeTab === 'dental' && dentalSubTab === pageId;
+    if (activeTab !== 'dental') return false;
+    if (pageId === 'prescriptions') return dentalSubTab === 'prescriptions' || dentalSubTab === 'forms';
+    if (pageId === 'invoices') return dentalSubTab === 'invoices' || dentalSubTab === 'insurance' || dentalSubTab === 'expenses';
+    if (pageId === 'inventory') return dentalSubTab === 'inventory';
+    if (pageId === 'sterilization') return dentalSubTab === 'sterilization';
+    if (pageId === 'staff') return dentalSubTab === 'staff' || dentalSubTab === 'payroll';
+    return dentalSubTab === pageId;
   };
 
   const handleSelectVertical = (targetOS: OSDefinition) => {

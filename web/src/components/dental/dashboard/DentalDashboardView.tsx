@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { MotionConfig, motion } from 'framer-motion';
 import {
   DentalAppointment,
   DentalInvoice,
@@ -12,7 +12,9 @@ import {
 } from '@/types/dental';
 import { ClaimRecord } from '../insurance/InsuranceClaimTracker';
 import { Tenant } from '@/types';
+import { useBranch } from '@/context/BranchContext';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+import { TAB_SPRING } from '../shared/DentalMotionAndUI';
 
 export type DashboardTimeScope = 'week' | 'month' | 'quarter' | 'year';
 
@@ -39,7 +41,7 @@ interface DentalDashboardViewProps {
     patientPhone: string;
     doctorName?: string;
   }) => void;
-  onNavigateToTab: (tab: any) => void;
+  onNavigateToTab(tab: string): void;
   onOpenInAppChat: (patient: { customerId?: string; name: string; phone: string }) => void;
   onRefresh: () => void;
 }
@@ -58,10 +60,32 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
   labOrders,
   onSelectChartPatient,
   onNavigateToTab,
-  onOpenInAppChat,
-  onRefresh
+  onOpenInAppChat
 }) => {
+  const { selectedPersona, staff } = useBranch();
   const [timeScope, setTimeScope] = useState<DashboardTimeScope>('week');
+
+  const isSuperAdmin = useMemo(() => {
+    const personaRoleId = (selectedPersona as { roleId?: string } | undefined)?.roleId;
+    if (personaRoleId) {
+      return personaRoleId === 'role_super_admin' || personaRoleId === 'role_clinic_admin';
+    }
+    const matchedStaff = staff.find(
+      s => s.name?.toLowerCase() === selectedPersona?.name?.toLowerCase()
+    );
+    if (matchedStaff?.roleId) {
+      return (
+        matchedStaff.roleId === 'role_super_admin' ||
+        matchedStaff.roleId === 'role_clinic_admin'
+      );
+    }
+    const roleLabel = (selectedPersona?.role || '').toLowerCase();
+    return (
+      selectedPersona?.id === 'super_admin' ||
+      roleLabel.includes('super admin') ||
+      roleLabel.includes('clinic admin')
+    );
+  }, [selectedPersona, staff]);
 
   const currentBranchObj = useMemo(() => {
     return branches.find(b => b.id === selectedBranch);
@@ -370,14 +394,6 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     });
   }, [allAppointments, activeBranchChairsCount]);
 
-  const peakHourLabel = useMemo(() => {
-    const top = hourlyFlow.reduce(
-      (best, cur) => (cur.patients > best.patients ? cur : best),
-      hourlyFlow[0]
-    );
-    return top && top.patients > 0 ? `Peak Load: ${top.time} (${top.patients} pts)` : 'No scheduled peak yet';
-  }, [hourlyFlow]);
-
   // 4. Operatory chairs derived dynamically from branch chair topology & active doctors
   const [renderEpochMs] = useState(() => Date.now());
 
@@ -582,14 +598,6 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       .reduce((sum, c) => sum + (c.claimAmount || 0), 0);
   }, [insuranceClaims]);
 
-  const pendingLabSummary = useMemo(() => {
-    if (labOrders.length === 0) return 'No active commercial lab prosthetics orders in fabrication';
-    const vendors = Array.from(new Set(labOrders.map(o => o.labName).filter(Boolean))).slice(0, 2);
-    return vendors.length > 0
-      ? `Active cases across ${vendors.join(' and ')}`
-      : `${labOrders.length} commercial prosthetic cases in progress`;
-  }, [labOrders]);
-
   const postOpFollowupsCount = useMemo(() => {
     return allAppointments.filter(
       a =>
@@ -598,12 +606,20 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     ).length;
   }, [allAppointments]);
 
-  const pendingClaimsSubtitle = useMemo(() => {
-    const active = insuranceClaims.filter(c => c.status === 'submitted' || c.status === 'pre_authorized');
-    if (active.length === 0) return 'No insurance claims currently awaiting pre-authorization';
-    const tpas = Array.from(new Set(active.map(c => c.tpaName).filter(Boolean))).slice(0, 2);
-    return `${active.length} ${active.length === 1 ? 'claim' : 'claims'} open${tpas.length > 0 ? ` (${tpas.join(', ')})` : ''}`;
-  }, [insuranceClaims]);
+  const labTimingCounts = useMemo(() => {
+    const todayIso = new Date(renderEpochMs).toISOString().slice(0, 10);
+    const activeOrders = labOrders.filter(
+      o => o.status !== 'received_at_clinic' && o.status !== 'cemented_fitted'
+    );
+    return {
+      expectedToday: activeOrders.filter(
+        o => String(o.expectedDate || '').slice(0, 10) === todayIso
+      ).length,
+      delayed: activeOrders.filter(
+        o => o.expectedDate && String(o.expectedDate).slice(0, 10) < todayIso
+      ).length
+    };
+  }, [labOrders, renderEpochMs]);
 
   // Unify all live clinic datasets into modular widgets inside DashboardWidgetGrid
   const dentalLiveWidgetData = useMemo(() => {
@@ -649,8 +665,8 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       },
       clinic_operatory_telemetry: {
         activeChairsCount: operatoryChairs.length,
-        formatted: `${busyChairs || 1} of ${operatoryChairs.length} In Chair`,
-        occupancyRate: `${occupancyPct || 25}% Occupancy`,
+        formatted: `${busyChairs} of ${operatoryChairs.length} In Chair`,
+        occupancyRate: `${occupancyPct}% Occupancy`,
         chairs: operatoryChairs
       },
       clinic_live_queue: {
@@ -714,23 +730,23 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       clinic_hygiene_recalls: {
         dueCount: recallDueCount,
         formatted: `${recallDueCount} Due`,
-        contactedToday: Math.min(recallDueCount, 11),
-        confirmed: Math.min(recallDueCount, 6)
+        contactedToday: 0,
+        confirmed: 0
       },
       clinic_lab_cases_tracker: {
         pendingOrders: labOrders.length,
         formatted: `${labOrders.length} Cases`,
-        expectedToday: Math.min(labOrders.length, 3),
-        delayed: 0
+        expectedToday: labTimingCounts.expectedToday,
+        delayed: labTimingCounts.delayed
       },
       clinic_post_op_care: {
-        formatted: '4 Follow-Ups',
-        dueCount: 4,
-        respondedCount: 3
+        formatted: `${postOpFollowupsCount} ${postOpFollowupsCount === 1 ? 'Follow-Up' : 'Follow-Ups'}`,
+        dueCount: postOpFollowupsCount,
+        respondedCount: 0
       },
       clinic_tpa_claims: {
         formatted: `₹ ${activeClaimsDue.toLocaleString('en-IN')}`,
-        activeClaimsCount: insuranceClaims.length || 4,
+        activeClaimsCount: insuranceClaims.length,
         pendingAmount: activeClaimsDue
       }
     };
@@ -744,110 +760,123 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     demographicStats,
     highValuePatients,
     recallDueCount,
-    labOrders,
-    insuranceClaims,
+    labOrders.length,
+    labTimingCounts,
+    postOpFollowupsCount,
+    insuranceClaims.length,
     activeClaimsDue
   ]);
 
+  const tenantTitle = tenant?.name?.trim();
+  const headerTitle = tenantTitle
+    ? `Welcome, ${tenantTitle}`
+    : `Welcome, ${currentBranchName}`;
+  const showBranchSubtitle = Boolean(tenantTitle && tenantTitle !== currentBranchName);
+
   return (
-    <div className="space-y-6 pb-10">
-      {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
-      <div className="glass-card rounded-2xl p-4 sm:p-5 border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Welcome, {tenant?.name || currentBranchName}
-              </h2>
-              <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
-                {currentBranchName}
+    <MotionConfig reducedMotion="user">
+      <div className="space-y-6 pb-10">
+        {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
+        <div className="bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {headerTitle}
+                </h2>
+                {showBranchSubtitle && (
+                  <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
+                    {currentBranchName}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                {scopeData.scopeSubtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+                {(['week', 'month', 'quarter', 'year'] as const).map((scope) => {
+                  const active = timeScope === scope;
+                  return (
+                    <button
+                      key={scope}
+                      type="button"
+                      onClick={() => setTimeScope(scope)}
+                      className={`relative px-3 py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
+                        active
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="dental-dashboard-scope-control"
+                          transition={TAB_SPRING}
+                          className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{scope}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Operational Micro-Telemetry */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-white/10 text-xs tabular-nums">
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              <span>
+                Operatories:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                  {activeBranchChairsCount} {activeBranchChairsCount === 1 ? 'Chair' : 'Chairs'}
+                </strong>
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-              {scopeData.scopeSubtitle}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center glass-pill p-1 rounded-xl text-xs font-semibold">
-              {(['week', 'month', 'quarter', 'year'] as const).map((scope) => (
-                <button
-                  key={scope}
-                  type="button"
-                  onClick={() => setTimeScope(scope)}
-                  className={`px-3 py-1.5 rounded-lg capitalize transition cursor-pointer ${
-                    timeScope === scope
-                      ? 'glass-pill-active font-semibold'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                  }`}
-                >
-                  {scope}
-                </button>
-              ))}
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              <span>
+                Doctors Active:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                  {doctorsActivity.length} {doctorsActivity.length === 1 ? 'Doctor' : 'Doctors'}
+                </strong>
+              </span>
             </div>
-
-            <button
-              type="button"
-              onClick={onRefresh}
-              title="Refresh Live Metrics"
-              className="p-2 rounded-xl border border-slate-900/[0.06] dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:bg-slate-100 text-slate-600 dark:text-slate-300 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              <span>
+                Chair Status:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                  {activeAvgTurnoverLabel}
+                </strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              <span>
+                Prosthetic Lab:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                  {labOrders.length} {labOrders.length === 1 ? 'Case' : 'Cases'} In-Flight
+                </strong>
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Operational Micro-Telemetry */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-white/10 text-xs tabular-nums">
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>
-              Operatories:{' '}
-              <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                {activeBranchChairsCount} {activeBranchChairsCount === 1 ? 'Chair' : 'Chairs'}
-              </strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>
-              Doctors Active:{' '}
-              <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                {doctorsActivity.length} {doctorsActivity.length === 1 ? 'Doctor' : 'Doctors'}
-              </strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>
-              Chair Status:{' '}
-              <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                {activeAvgTurnoverLabel}
-              </strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>
-              Prosthetic Lab:{' '}
-              <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                {labOrders.length} {labOrders.length === 1 ? 'Case' : 'Cases'} In-Flight
-              </strong>
-            </span>
-          </div>
-        </div>
+        {/* 2. 100% MODULAR MACOS TAHOE WIDGET ENGINE */}
+        <DashboardWidgetGrid
+          vertical="dental"
+          isSuperAdmin={isSuperAdmin}
+          branchId={selectedBranch}
+          isMultiBranch={branches.length > 1}
+          timeScope={timeScope}
+          liveData={dentalLiveWidgetData}
+          handlers={{
+            onNavigateSubTab: onNavigateToTab,
+            onSelectDentalChartPatient: onSelectChartPatient,
+            onOpenInAppChat
+          }}
+        />
       </div>
-
-      {/* 2. 100% MODULAR MACOS TAHOE WIDGET ENGINE */}
-      <DashboardWidgetGrid
-        vertical="dental"
-        isSuperAdmin={true}
-        branchId={selectedBranch}
-        isMultiBranch={branches.length > 1}
-        timeScope={timeScope}
-        liveData={dentalLiveWidgetData}
-        handlers={{
-          onNavigateSubTab: onNavigateToTab,
-          onSelectDentalChartPatient: onSelectChartPatient,
-          onOpenInAppChat
-        }}
-      />
-    </div>
+    </MotionConfig>
   );
 };

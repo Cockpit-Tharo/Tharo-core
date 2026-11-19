@@ -156,7 +156,6 @@ body:has(.public-scroll-page) {
 }
 
 .glass-card:hover {
-  transform: translateY(-2px);
   box-shadow:
     inset 0 1px 1px 0 rgba(255, 255, 255, 1),
     inset 0 0 0 1px rgba(255, 255, 255, 0.5),
@@ -254,7 +253,6 @@ body:has(.public-scroll-page) {
 }
 
 .card-tactile:hover {
-  transform: translateY(-2px);
   box-shadow: 0 20px 40px -8px rgba(0, 0, 0, 0.06), 0 6px 18px -2px rgba(0, 0, 0, 0.03);
 }
 
@@ -578,5 +576,48 @@ select:focus-visible,
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none !important;
+  }
+}
+
+/* Clean A4 clinical document print isolation for POS bills, Rx slips, consent forms, payslips & sterilization SOPs */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  aside,
+  header[data-testid="platform-top-bar"],
+  .no-print {
+    display: none !important;
+  }
+
+  body.dental-printing * {
+    visibility: hidden;
+  }
+
+  body.dental-printing .dental-print-sheet,
+  body.dental-printing .dental-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body.dental-printing .dental-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 20px !important;
+    margin: 0 !important;
+    z-index: 9999 !important;
   }
 }

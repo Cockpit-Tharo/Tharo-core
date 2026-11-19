@@ -17,7 +17,10 @@ export type DentalAuditEntityType =
   | 'service'
   | 'inventory'
   | 'chair'
-  | 'holiday';
+  | 'holiday'
+  | 'expense'
+  | 'staff'
+  | 'vendor';
 
 export interface IDentalAuditLog extends Document {
   tenantId: string;
@@ -61,7 +64,7 @@ const DentalAuditLogSchema = new Schema<IDentalAuditLog>(
     },
     entityType: {
       type: String,
-      enum: ['invoice', 'patient', 'service', 'inventory', 'chair', 'holiday'],
+      enum: ['invoice', 'patient', 'service', 'inventory', 'chair', 'holiday', 'expense', 'staff', 'vendor'],
       required: true
     },
     entityId: { type: String, required: true },

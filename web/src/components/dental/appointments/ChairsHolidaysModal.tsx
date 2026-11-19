@@ -13,9 +13,14 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import { DentalChair, DentalChairStatus, DentalChairType, DentalHoliday, DentalHolidayType } from '@/types/dental';
-
-const SHEET_SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.85 };
+import { SHEET_SPRING, useEscapeKey } from '@/components/dental/shared/DentalMotionAndUI';
+import {
+  DentalChair,
+  DentalChairStatus,
+  DentalChairType,
+  DentalHoliday,
+  DentalHolidayType
+} from '@/types/dental';
 
 interface ChairsHolidaysModalProps {
   isOpen: boolean;
@@ -36,6 +41,24 @@ const CHAIR_TYPES: Array<{ value: DentalChairType; label: string }> = [
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+const DEFAULT_CHAIR_FORM = (nextNumber: number) => ({
+  name: '',
+  operatoryNumber: nextNumber,
+  chairType: 'general' as DentalChairType,
+  status: 'active' as DentalChairStatus,
+  assignedDoctorId: '',
+  notes: ''
+});
+
+const DEFAULT_HOLIDAY_FORM = () => ({
+  date: new Date().toISOString().split('T')[0],
+  name: '',
+  type: 'clinic_holiday' as DentalHolidayType,
+  doctorId: '',
+  isRecurringAnnual: false,
+  notes: ''
+});
+
 export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
   isOpen,
   initialTab = 'chairs',
@@ -52,43 +75,42 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
-  // Chair Form
+  // Chair Form & Confirm State
   const [editingChairId, setEditingChairId] = useState<string | null>(null);
-  const [chairForm, setChairForm] = useState<{
-    name: string;
-    operatoryNumber: number;
-    chairType: DentalChairType;
-    status: DentalChairStatus;
-    assignedDoctorId: string;
-    notes: string;
-  }>({
-    name: '',
-    operatoryNumber: 1,
-    chairType: 'general',
-    status: 'active',
-    assignedDoctorId: '',
-    notes: ''
-  });
+  const [savingChair, setSavingChair] = useState(false);
+  const [confirmDeleteChairId, setConfirmDeleteChairId] = useState<string | null>(null);
+  const [deletingChairId, setDeletingChairId] = useState<string | null>(null);
+  const [chairForm, setChairForm] = useState(() => DEFAULT_CHAIR_FORM(1));
 
-  // Holiday Form
-  const [holidayForm, setHolidayForm] = useState<{
-    date: string;
-    name: string;
-    type: DentalHolidayType;
-    doctorId: string;
-    isRecurringAnnual: boolean;
-    notes: string;
-  }>({
-    date: new Date().toISOString().split('T')[0],
-    name: '',
-    type: 'clinic_holiday',
-    doctorId: '',
-    isRecurringAnnual: false,
-    notes: ''
-  });
+  // Holiday Form & Confirm State
+  const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
+  const [savingHoliday, setSavingHoliday] = useState(false);
+  const [confirmDeleteHolidayId, setConfirmDeleteHolidayId] = useState<string | null>(null);
+  const [deletingHolidayId, setDeletingHolidayId] = useState<string | null>(null);
+  const [holidayForm, setHolidayForm] = useState(() => DEFAULT_HOLIDAY_FORM());
+
+  useEscapeKey(() => {
+    if (confirmDeleteChairId) {
+      setConfirmDeleteChairId(null);
+    } else if (confirmDeleteHolidayId) {
+      setConfirmDeleteHolidayId(null);
+    } else {
+      onClose();
+    }
+  }, isOpen);
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    const rafId = window.requestAnimationFrame(() => {
+      setActiveTab(initialTab);
+      if (!isOpen) {
+        setConfirmDeleteChairId(null);
+        setConfirmDeleteHolidayId(null);
+        setEditingChairId(null);
+        setEditingHolidayId(null);
+        setErrorMsg(null);
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [initialTab, isOpen]);
 
   const effectiveBranch = branchId === 'all' ? 'branch_calicut' : branchId;
@@ -98,7 +120,9 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
     setErrorMsg(null);
     try {
       const [cRes, hRes] = await Promise.all([
-        apiClient<{ chairs: DentalChair[] }>(`/api/dental/chairs?branchId=${encodeURIComponent(effectiveBranch)}`),
+        apiClient<{ chairs: DentalChair[] }>(
+          `/api/dental/chairs?branchId=${encodeURIComponent(effectiveBranch)}`
+        ),
         apiClient<{
           holidays: DentalHoliday[];
           branchWeeklyOffs?: Array<{ branchId: string; weeklyHolidays?: string }>;
@@ -106,10 +130,14 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
       ]);
       const loadedChairs = cRes?.chairs || [];
       setChairs(loadedChairs);
-      setChairForm(prev => ({
-        ...prev,
-        operatoryNumber: loadedChairs.length + 1
-      }));
+      setChairForm(prev =>
+        prev.name.trim()
+          ? prev
+          : {
+              ...prev,
+              operatoryNumber: loadedChairs.length + 1
+            }
+      );
       setHolidays(hRes?.holidays || []);
 
       const branchMeta = (hRes?.branchWeeklyOffs || []).find(b => b.branchId === effectiveBranch);
@@ -128,7 +156,11 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
   }, [effectiveBranch]);
 
   useEffect(() => {
-    if (isOpen) loadConfig();
+    if (!isOpen) return;
+    const rafId = window.requestAnimationFrame(() => {
+      void loadConfig();
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [isOpen, loadConfig]);
 
   const showNotice = (msg: string) => {
@@ -136,13 +168,24 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
     setTimeout(() => setNoticeMsg(prev => (prev === msg ? null : prev)), 3000);
   };
 
+  const resetChairEditor = (nextCount: number) => {
+    setEditingChairId(null);
+    setChairForm(DEFAULT_CHAIR_FORM(nextCount));
+  };
+
+  const resetHolidayEditor = () => {
+    setEditingHolidayId(null);
+    setHolidayForm(DEFAULT_HOLIDAY_FORM());
+  };
+
   const handleSaveChair = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chairForm.name.trim()) {
-      setErrorMsg('Enter an operatory chair name.');
+      setErrorMsg('Enter an operatory chair name');
       return;
     }
     setErrorMsg(null);
+    setSavingChair(true);
     const assignedDoc = doctors.find(d => d.id === chairForm.assignedDoctorId);
     const payload = {
       branchId: effectiveBranch,
@@ -169,30 +212,32 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
         });
         showNotice('Operatory chair added');
       }
-      setEditingChairId(null);
-      setChairForm({
-        name: '',
-        operatoryNumber: chairs.length + 2,
-        chairType: 'general',
-        status: 'active',
-        assignedDoctorId: '',
-        notes: ''
-      });
+      resetChairEditor(chairs.length + (editingChairId ? 1 : 2));
       await loadConfig();
       onUpdated();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save chair');
+    } finally {
+      setSavingChair(false);
     }
   };
 
   const handleDeleteChair = async (chairId: string) => {
+    setDeletingChairId(chairId);
+    setErrorMsg(null);
     try {
       await apiClient(`/api/dental/chairs/${chairId}`, { method: 'DELETE' });
+      setConfirmDeleteChairId(null);
+      if (editingChairId === chairId) {
+        resetChairEditor(Math.max(chairs.length, 1));
+      }
       showNotice('Operatory chair removed');
       await loadConfig();
       onUpdated();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete chair');
+    } finally {
+      setDeletingChairId(null);
     }
   };
 
@@ -211,52 +256,92 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
     }
   };
 
+  const handleEditHoliday = (holiday: DentalHoliday) => {
+    setErrorMsg(null);
+    setConfirmDeleteHolidayId(null);
+    setEditingHolidayId(holiday._id);
+    setHolidayForm({
+      date: holiday.date,
+      name: holiday.name,
+      type: holiday.type,
+      doctorId: holiday.doctorId || '',
+      isRecurringAnnual: Boolean(holiday.isRecurringAnnual),
+      notes: holiday.notes || ''
+    });
+  };
+
   const handleSaveHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!holidayForm.date || !holidayForm.name.trim()) {
-      setErrorMsg('Enter both a date and closure title.');
+      setErrorMsg('Enter both a date and closure title');
+      return;
+    }
+    if (holidayForm.name.trim().length < 2) {
+      setErrorMsg('Closure title must be at least 2 characters');
       return;
     }
     setErrorMsg(null);
+    setSavingHoliday(true);
     const doc = doctors.find(d => d.id === holidayForm.doctorId);
+
     try {
-      await apiClient('/api/dental/holidays', {
-        method: 'POST',
-        body: JSON.stringify({
-          branchId: effectiveBranch,
-          date: holidayForm.date,
-          name: holidayForm.name.trim(),
-          type: holidayForm.type,
-          doctorId: holidayForm.type === 'doctor_leave' ? holidayForm.doctorId : undefined,
-          doctorName: holidayForm.type === 'doctor_leave' ? doc?.name : undefined,
-          isRecurringAnnual: holidayForm.isRecurringAnnual,
-          notes: holidayForm.notes.trim() || undefined
-        })
-      });
-      setHolidayForm({
-        date: new Date().toISOString().split('T')[0],
-        name: '',
-        type: 'clinic_holiday',
-        doctorId: '',
-        isRecurringAnnual: false,
-        notes: ''
-      });
-      showNotice('Holiday saved and synced to public booking');
+      if (editingHolidayId) {
+        await apiClient(`/api/dental/holidays/${editingHolidayId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            branchId: effectiveBranch,
+            date: holidayForm.date,
+            name: holidayForm.name.trim(),
+            type: holidayForm.type,
+            doctorId: holidayForm.type === 'doctor_leave' ? holidayForm.doctorId : '',
+            doctorName: holidayForm.type === 'doctor_leave' ? doc?.name || '' : '',
+            isRecurringAnnual: holidayForm.isRecurringAnnual,
+            notes: holidayForm.notes.trim() || ''
+          })
+        });
+        showNotice('Holiday updated and synced to public booking');
+      } else {
+        await apiClient('/api/dental/holidays', {
+          method: 'POST',
+          body: JSON.stringify({
+            branchId: effectiveBranch,
+            date: holidayForm.date,
+            name: holidayForm.name.trim(),
+            type: holidayForm.type,
+            doctorId: holidayForm.type === 'doctor_leave' ? holidayForm.doctorId : undefined,
+            doctorName: holidayForm.type === 'doctor_leave' ? doc?.name : undefined,
+            isRecurringAnnual: holidayForm.isRecurringAnnual,
+            notes: holidayForm.notes.trim() || undefined
+          })
+        });
+        showNotice('Holiday saved and synced to public booking');
+      }
+      resetHolidayEditor();
       await loadConfig();
       onUpdated();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save holiday');
+    } finally {
+      setSavingHoliday(false);
     }
   };
 
   const handleDeleteHoliday = async (id: string) => {
+    setDeletingHolidayId(id);
+    setErrorMsg(null);
     try {
       await apiClient(`/api/dental/holidays/${id}`, { method: 'DELETE' });
+      setConfirmDeleteHolidayId(null);
+      if (editingHolidayId === id) {
+        resetHolidayEditor();
+      }
       showNotice('Holiday removed');
       await loadConfig();
       onUpdated();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to remove holiday');
+    } finally {
+      setDeletingHolidayId(null);
     }
   };
 
@@ -283,44 +368,51 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md bg-slate-900/15 dark:bg-black/35"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-xs"
             onClick={onClose}
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Branch Operatory Chairs and Holidays Configuration"
               initial={{ opacity: 0, scale: 0.97, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.97, y: 12 }}
               transition={SHEET_SPRING}
               onClick={e => e.stopPropagation()}
-              className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-[#1C1C22]/95 border border-slate-200/80 dark:border-white/10 shadow-2xl p-5 space-y-4"
+              className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-[#1C1C22]/95 border border-slate-200/90 dark:border-white/12 shadow-2xl p-5 space-y-4"
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    Branch Operatory Chairs & Holidays Configuration
+                    Operatory Chairs & Holidays
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Configure clinic chairs, maintenance downtime, weekly offs, and public booking holidays
+                    Configure clinic chairs, maintenance downtime, weekly offs, and public booking closures
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  aria-label="Close modal"
+                  className="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Switcher */}
-              <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/10 w-fit">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216]">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('chairs')}
+                  onClick={() => {
+                    setActiveTab('chairs');
+                    setConfirmDeleteHolidayId(null);
+                  }}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                     activeTab === 'chairs'
-                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <Armchair className="w-3.5 h-3.5 text-teal-600" />
@@ -328,11 +420,14 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('holidays')}
+                  onClick={() => {
+                    setActiveTab('holidays');
+                    setConfirmDeleteChairId(null);
+                  }}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                     activeTab === 'holidays'
-                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <CalendarOff className="w-3.5 h-3.5 text-teal-600" />
@@ -341,30 +436,32 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               {noticeMsg && (
-                <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-500/30 text-xs text-teal-700 dark:text-teal-300 flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 text-xs text-teal-700 dark:text-teal-300 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{noticeMsg}</span>
                 </div>
               )}
 
               {loading ? (
-                <div className="py-10 text-center text-xs text-slate-400">Loading branch settings...</div>
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Loading branch settings
+                </div>
               ) : activeTab === 'chairs' ? (
                 <div className="space-y-4">
                   {/* Add / Edit Chair Form */}
                   <form
                     onSubmit={handleSaveChair}
-                    className="p-4 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-3"
+                    className="p-4 rounded-xl bg-slate-50/90 dark:bg-[#121216]/80 space-y-3"
                   >
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      {editingChairId ? 'Edit Operatory Chair' : 'Add New Operatory Chair'}
+                      {editingChairId ? 'Edit Operatory Chair' : 'Add Operatory Chair'}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
@@ -372,7 +469,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         placeholder="Chair Name (e.g. Operatory 4 - Ortho)"
                         value={chairForm.name}
                         onChange={e => setChairForm({ ...chairForm, name: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <input
@@ -383,14 +480,14 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                           onChange={e =>
                             setChairForm({ ...chairForm, operatoryNumber: Number(e.target.value) || 1 })
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
                         />
                         <select
                           value={chairForm.chairType}
                           onChange={e =>
                             setChairForm({ ...chairForm, chairType: e.target.value as DentalChairType })
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                         >
                           {CHAIR_TYPES.map(ct => (
                             <option key={ct.value} value={ct.value}>
@@ -402,7 +499,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                       <select
                         value={chairForm.assignedDoctorId}
                         onChange={e => setChairForm({ ...chairForm, assignedDoctorId: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                       >
                         <option value="">Any Attending Doctor</option>
                         {doctors.map(d => (
@@ -416,7 +513,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         onChange={e =>
                           setChairForm({ ...chairForm, status: e.target.value as DentalChairStatus })
                         }
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                       >
                         <option value="active">Active (Bookable Online & In-Clinic)</option>
                         <option value="maintenance">Under Maintenance (Blocked)</option>
@@ -427,102 +524,137 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                       {editingChairId && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingChairId(null);
-                            setChairForm({
-                              name: '',
-                              operatoryNumber: chairs.length + 1,
-                              chairType: 'general',
-                              status: 'active',
-                              assignedDoctorId: '',
-                              notes: ''
-                            });
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-medium cursor-pointer"
+                          onClick={() => resetChairEditor(chairs.length + 1)}
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                         >
                           Cancel Edit
                         </button>
                       )}
                       <button
                         type="submit"
-                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        disabled={savingChair}
+                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>{editingChairId ? 'Save Changes' : 'Add Operatory Chair'}</span>
+                        <span>
+                          {savingChair
+                            ? 'Saving...'
+                            : editingChairId
+                            ? 'Save Changes'
+                            : 'Add Operatory Chair'}
+                        </span>
                       </button>
                     </div>
                   </form>
 
                   {/* Chairs List */}
                   <div className="space-y-2">
-                    {chairs.map(c => (
-                      <div
-                        key={c._id}
-                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <span>#{c.operatoryNumber} · {c.name}</span>
-                            <span
-                              className={`text-[11px] font-semibold ${
-                                c.status === 'active'
-                                  ? 'text-teal-600 dark:text-teal-400'
-                                  : c.status === 'maintenance'
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {c.status === 'active' ? 'Active' : c.status === 'maintenance' ? 'Maintenance' : 'Inactive'}
-                            </span>
+                    {chairs.length === 0 ? (
+                      <p className="text-center py-6 text-xs text-slate-500 dark:text-slate-400">
+                        No operatory chairs configured for this branch
+                      </p>
+                    ) : (
+                      chairs.map(c => {
+                        const isConfirmingDelete = confirmDeleteChairId === c._id;
+                        return (
+                          <div
+                            key={c._id}
+                            className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50/70 dark:bg-white/[0.04] text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                                <span>
+                                  #{c.operatoryNumber} · {c.name}
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    c.status === 'active'
+                                      ? 'text-teal-600 dark:text-teal-400'
+                                      : c.status === 'maintenance'
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {c.status === 'active'
+                                    ? 'Active'
+                                    : c.status === 'maintenance'
+                                    ? 'Maintenance'
+                                    : 'Inactive'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {CHAIR_TYPES.find(t => t.value === c.chairType)?.label || c.chairType}
+                                {c.assignedDoctorName ? ` · Assigned: ${c.assignedDoctorName}` : ''}
+                              </div>
+                            </div>
+
+                            {isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={deletingChairId === c._id}
+                                  onClick={() => handleDeleteChair(c._id)}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  {deletingChairId === c._id ? 'Removing...' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingChairId === c._id}
+                                  onClick={() => setConfirmDeleteChairId(null)}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleChairMaintenance(c)}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                                >
+                                  {c.status === 'active' ? 'Set Maintenance' : 'Activate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteChairId(null);
+                                    setEditingChairId(c._id);
+                                    setChairForm({
+                                      name: c.name,
+                                      operatoryNumber: c.operatoryNumber,
+                                      chairType: c.chairType,
+                                      status: c.status,
+                                      assignedDoctorId: c.assignedDoctorId || '',
+                                      notes: c.notes || ''
+                                    });
+                                  }}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-teal-600 cursor-pointer"
+                                  title="Edit Chair"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteChairId(c._id)}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-rose-500 cursor-pointer"
+                                  title="Delete Chair"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            Type: {CHAIR_TYPES.find(t => t.value === c.chairType)?.label || c.chairType}
-                            {c.assignedDoctorName ? ` · Assigned: ${c.assignedDoctorName}` : ''}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleChairMaintenance(c)}
-                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
-                          >
-                            {c.status === 'active' ? 'Set Maintenance' : 'Activate'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingChairId(c._id);
-                              setChairForm({
-                                name: c.name,
-                                operatoryNumber: c.operatoryNumber,
-                                chairType: c.chairType,
-                                status: c.status,
-                                assignedDoctorId: c.assignedDoctorId || '',
-                                notes: c.notes || ''
-                              });
-                            }}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-500 hover:text-teal-600 cursor-pointer"
-                            title="Edit Chair"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteChair(c._id)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-500 hover:text-rose-500 cursor-pointer"
-                            title="Delete Chair"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {/* Branch Weekly Offs */}
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-2.5">
+                  <div className="p-4 rounded-xl bg-slate-50/90 dark:bg-[#121216]/80 space-y-2.5">
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
                       Recurring Branch Weekly Off-Days
                     </div>
@@ -547,34 +679,36 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Add Specific Holiday / Leave */}
+                  {/* Add / Edit Specific Holiday / Leave */}
                   <form
                     onSubmit={handleSaveHoliday}
-                    className="p-4 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-3"
+                    className="p-4 rounded-xl bg-slate-50/90 dark:bg-[#121216]/80 space-y-3"
                   >
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      Mark Specific Clinic Holiday or Doctor Leave
+                      {editingHolidayId
+                        ? 'Edit Clinic Holiday or Doctor Leave'
+                        : 'Mark Clinic Holiday or Doctor Leave'}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
                         type="date"
                         value={holidayForm.date}
                         onChange={e => setHolidayForm({ ...holidayForm, date: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
                       />
                       <input
                         type="text"
                         placeholder="Title (e.g. Diwali Closure / Autoclave Service)"
                         value={holidayForm.name}
                         onChange={e => setHolidayForm({ ...holidayForm, name: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                       />
                       <select
                         value={holidayForm.type}
                         onChange={e =>
                           setHolidayForm({ ...holidayForm, type: e.target.value as DentalHolidayType })
                         }
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                       >
                         <option value="clinic_holiday">Full Clinic Holiday (Closed)</option>
                         <option value="emergency_closure">Maintenance / Emergency Closure</option>
@@ -584,7 +718,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         <select
                           value={holidayForm.doctorId}
                           onChange={e => setHolidayForm({ ...holidayForm, doctorId: e.target.value })}
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white"
+                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
                         >
                           <option value="">Select Doctor on Leave</option>
                           {doctors.map(d => (
@@ -607,13 +741,29 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         </label>
                       )}
                     </div>
-                    <div className="flex justify-end">
+                    <div className="flex items-center justify-end gap-2">
+                      {editingHolidayId && (
+                        <button
+                          type="button"
+                          onClick={resetHolidayEditor}
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          Cancel Edit
+                        </button>
+                      )}
                       <button
                         type="submit"
-                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        disabled={savingHoliday}
+                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Mark Holiday</span>
+                        <span>
+                          {savingHoliday
+                            ? 'Saving...'
+                            : editingHolidayId
+                            ? 'Save Holiday Changes'
+                            : 'Mark Holiday'}
+                        </span>
                       </button>
                     </div>
                   </form>
@@ -622,37 +772,72 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                   <div className="space-y-2">
                     {holidays.length === 0 ? (
                       <p className="text-center py-6 text-xs text-slate-500 dark:text-slate-400">
-                        No upcoming specific holidays or doctor leaves marked.
+                        No upcoming specific holidays or doctor leaves marked
                       </p>
                     ) : (
-                      holidays.map(h => (
-                        <div
-                          key={h._id}
-                          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {h.date} · {h.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {h.type === 'doctor_leave'
-                                ? `Doctor Leave: ${h.doctorName || h.doctorId}`
-                                : h.type === 'emergency_closure'
-                                ? 'Clinic Maintenance Closure'
-                                : 'Full Clinic Holiday'}
-                              {h.isRecurringAnnual ? ' · Annual Recurring' : ''}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteHoliday(h._id)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-500 hover:text-rose-500 cursor-pointer"
-                            title="Delete Holiday"
+                      holidays.map(h => {
+                        const isConfirmingDelete = confirmDeleteHolidayId === h._id;
+                        return (
+                          <div
+                            key={h._id}
+                            className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50/70 dark:bg-white/[0.04] text-xs"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                {h.date} · {h.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {h.type === 'doctor_leave'
+                                  ? `Doctor Leave: ${h.doctorName || h.doctorId}`
+                                  : h.type === 'emergency_closure'
+                                  ? 'Clinic Maintenance Closure'
+                                  : 'Full Clinic Holiday'}
+                                {h.isRecurringAnnual ? ' · Annual Recurring' : ''}
+                              </div>
+                            </div>
+
+                            {isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={deletingHolidayId === h._id}
+                                  onClick={() => handleDeleteHoliday(h._id)}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  {deletingHolidayId === h._id ? 'Removing...' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingHolidayId === h._id}
+                                  onClick={() => setConfirmDeleteHolidayId(null)}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditHoliday(h)}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-teal-600 cursor-pointer"
+                                  title="Edit Holiday"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteHolidayId(h._id)}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-rose-500 cursor-pointer"
+                                  title="Delete Holiday"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
                     )}
                   </div>
                 </div>

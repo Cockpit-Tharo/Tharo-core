@@ -33,6 +33,8 @@ export interface DentalAppointment {
   chairStartTime?: string | Date;
   chairEndTime?: string | Date;
   whatsappReminderSent?: boolean;
+  invoiceId?: string;
+  consumablesDeducted?: boolean;
   notes?: string;
   createdAt?: string | Date;
   updatedAt?: string | Date;
@@ -82,6 +84,8 @@ export interface DentalInvoiceLineItem {
   discount: number;
   labCost: number;
   netAmount: number;
+  inventoryItemId?: string;
+  quantity?: number;
 }
 
 export interface DentalPaymentRecord {
@@ -141,6 +145,9 @@ export interface DentalInvoice {
   installments?: DentalInvoiceInstallment[];
   paymentLinkId?: string;
   paymentLinkUrl?: string;
+  appointmentId?: string;
+  treatmentPlanId?: string;
+  treatmentPlanItemIds?: string[];
   insuranceClaim?: DentalInsuranceClaim;
   notes?: string;
 }
@@ -397,6 +404,8 @@ export interface DentalInventoryItem {
   minAlertThreshold: number;
   unit: string;
   costPerUnit: number;
+  isSellable?: boolean;
+  sellingPrice?: number;
   supplierName?: string;
   batchNumber?: string;
   expiryDate?: string;
@@ -451,6 +460,7 @@ export interface DentalTreatmentPlanItem {
   unitPrice: number;
   discount: number;
   phaseStatus: DentalTreatmentPhaseStatus;
+  invoiceId?: string;
 }
 
 export interface DentalTreatmentPlan {
@@ -622,5 +632,30 @@ export interface DentalAuditLog {
   };
   ipAddress?: string;
   timestamp: string | Date;
+}
+
+export interface PosPrefillItem {
+  procedureCode: string;
+  procedureName: string;
+  toothNumbers?: number[];
+  unitPrice: number;
+  discount?: number;
+  labCost?: number;
+  inventoryItemId?: string;
+  quantity?: number;
+}
+
+export interface PosPrefillPayload {
+  customerId?: string;
+  patientName?: string;
+  patientPhone?: string;
+  doctorId?: string;
+  doctorName?: string;
+  appointmentId?: string;
+  treatmentPlanId?: string;
+  treatmentPlanItemIds?: string[];
+  existingInvoiceId?: string;
+  notes?: string;
+  items?: PosPrefillItem[];
 }
 

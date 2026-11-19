@@ -12,6 +12,7 @@ export interface IDentalTreatmentPlanItem {
   unitPrice: number;
   discount: number;
   phaseStatus: TreatmentPhaseStatus;
+  invoiceId?: string;
 }
 
 export interface IDentalTreatmentPlan extends Document {
@@ -42,7 +43,8 @@ const DentalTreatmentPlanItemSchema = new Schema<IDentalTreatmentPlanItem>({
     type: String,
     enum: ['proposed', 'approved', 'in_progress', 'completed'],
     default: 'proposed'
-  }
+  },
+  invoiceId: { type: String, trim: true }
 });
 
 const DentalTreatmentPlanSchema = new Schema<IDentalTreatmentPlan>(

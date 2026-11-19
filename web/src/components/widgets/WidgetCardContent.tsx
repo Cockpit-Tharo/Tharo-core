@@ -339,7 +339,7 @@ export function renderWidgetIcon(name: string, className = 'w-4 h-4') {
 }
 
 function extractPrimaryValue(d: WidgetPayload | null | undefined): string {
-  if (!d) return '—';
+  if (!d) return '0';
   if (d.formatted) return String(d.formatted);
   if (d.amount !== undefined && d.amount !== null) {
     if (d.amount >= 10000000) return `₹ ${(d.amount / 10000000).toFixed(2)} Cr`;
@@ -364,7 +364,7 @@ function extractPrimaryValue(d: WidgetPayload | null | undefined): string {
   if (d.conversionRate !== undefined) return String(d.conversionRate);
   if (d.utilizationRate !== undefined) return String(d.utilizationRate);
   if (d.avgMinutes !== undefined) return `${d.avgMinutes} Mins`;
-  return '—';
+  return '0';
 }
 
 function extractSecondaryLine(d: WidgetPayload | null | undefined, def: WidgetDefinition): string {

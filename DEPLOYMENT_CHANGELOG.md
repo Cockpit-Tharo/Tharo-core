@@ -2858,6 +2858,47 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 112. Dental Clinic OS: Apple HIG Master-Detail Split Inspector Architecture, POS & Billing Overhaul, and Modularization
+* **Author / Contributor**: Himank Lalani & Antigravity Core AI Team
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 18 November 2026
+* **What was added / modified**:
+  * **Master-Detail Split Inspector & Contextual Action Popover (`DentalSplitInspector.tsx`, `DentalActionPopover.tsx`, `DentalMotionAndUI.ts`)**:
+    * Created `<DentalSplitInspector>` (`lg+` non-blocking right split drawer + `< lg` drag-to-dismiss bottom sheet with grabber handle) and `<DentalActionMenu>` (`...` contextual action popover with 2-step danger confirmation).
+    * Replaced 25+ centered modal popups and scattered inline action buttons across all clinical, billing, and operational tables.
+    * Added Apple HIG spring physics tokens (`INSPECTOR_SPRING`, `SHEET_SPRING`, `POPOVER_SPRING`, `TAB_SPRING`), RFC 4180 CSV export (`downloadCsvFile`), escape key listener (`useEscapeKey`), and isolated `@media print` helper (`printDentalDocument`).
+  * **Permanent Elimination of Redundant UI Elements & Buttons**:
+    * Permanently purged `Demo Links`, `Audit`, and `Tally / Zoho Export` buttons and dialogs from all Dental OS headers and pages.
+    * Removed the `PII Visible / PII Masked` header toggle button; patient phone masking is now governed purely by server/RBAC permissions via `shouldMaskPatientPii`.
+    * Enforced Tharo UI rules: zero tags/pills, zero gradient backgrounds, zero decorative emojis, zero ALL CAPS subtitles, and zero periods at the ends of headings.
+  * **Frictionless POS & Real-Time Patient Auto-Population (`PointOfSaleView.tsx`)**:
+    * Selecting or typing a registered patient automatically pre-fills the POS cart with their pending treatment plan procedures, linked appointment, and unpaid balance invoices.
+    * Unblocked direct partial / advance collections (`Collect Today`) on any bill without requiring an installment schedule.
+    * Added split-tender payments (UPI + Cash / Card + UPI) with live cash change calculator.
+    * Integrated post-op clinical care instructions and clinic legal GST/registration header overrides directly into printable A4 clinical receipts (`.dental-print-sheet`).
+  * **Modularization of Dental Hub & Retirement of Orphan Invoice Generator (`DentalHubView.tsx`, `BillingInvoicesView.tsx`, `DentalLabTrackerView.tsx`)**:
+    * Extracted `BillingInvoicesView.tsx` (treatment pipeline, invoice status filters, balance collection UPI modal, CSV export) and `DentalLabTrackerView.tsx` (6-stage lab tracking, lab partners directory, payable settlement) from `DentalHubView.tsx`, reducing hub code size from 4,118 lines to ~780 lines.
+    * Deleted orphan `FreeInvoiceGenerator.tsx` and dead modal files (`AuditTrailDrawer.tsx`, `DentalDemoLinksModal.tsx`, `TallyZohoExportModal.tsx`).
+    * Parallelized data fetching via `Promise.allSettled`.
+  * **First-Thought Navigation & Command Palette**:
+    * Promoted `Sterilization` (Autoclave cycles and spore testing) to the 12th independent top-level sidebar item in `dentalConfig.tsx` and `FloatingNavRail.tsx`.
+    * Integrated all 12 Dental OS modules and registered patient lookup into `CommandSearchModal.tsx` (`⌘K`).
+  * **Backend CRUD, Multi-Branch Transfers & Integration Tests (`dentalRouter.ts`, `testDentalRouter.ts`, `DentalAuditLog.ts`)**:
+    * Added `PUT /api/dental/expenses/:id`, `PUT /api/dental/payroll/:id` (with branch filtering), `PUT/DELETE /api/dental/forms/:id`, and bulk CSV import endpoints (`/import/expenses`, `/import/staff`, `/import/vendors`).
+    * Expanded `DentalAuditEntityType` to support `'expense' | 'staff' | 'vendor'`.
+    * Verified 245 passing tests (63 engine + 182 router).
+* **Verification**:
+  * `cd kernel-os && npx ts-node src/scripts/testDentalEngine.ts` → **63 PASSED, 0 FAILED**.
+  * `cd kernel-os && npx ts-node src/scripts/testDentalRouter.ts` → **182 PASSED, 0 FAILED**.
+  * `cd web && npx tsc --noEmit` → **0 errors**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack) → **Compiled cleanly across all 7 routes**.
+* **Why it was added**:
+  * Clinical workflows suffered from modal fatigue (25+ blocking popups), disconnected billing with no advance collections or auto-population from charts, cluttered headers with dead demo/audit buttons, and monolithic code in `DentalHubView`.
+* **Decision Rationale**:
+  * Grounding the clinical OS in Apple HIG master-detail ergonomics keeps tables, appointments, and charts in constant view while drawers handle deep inspections. Auto-populating treatment plans into the POS cart eliminates double entry and billing errors for dentists and clinic receptionists.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

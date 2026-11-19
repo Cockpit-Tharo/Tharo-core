@@ -20,6 +20,8 @@ export interface IDentalInventoryItem extends Document {
   minAlertThreshold: number;
   unit: string;
   costPerUnit: number;
+  isSellable?: boolean;
+  sellingPrice?: number;
   supplierName?: string;
   batchNumber?: string;
   expiryDate?: Date;
@@ -45,6 +47,8 @@ const DentalInventoryItemSchema = new Schema<IDentalInventoryItem>(
     minAlertThreshold: { type: Number, required: true, default: 5, min: 0 },
     unit: { type: String, required: true, default: 'boxes' },
     costPerUnit: { type: Number, required: true, min: 0 },
+    isSellable: { type: Boolean, default: false, index: true },
+    sellingPrice: { type: Number, min: 0 },
     supplierName: { type: String },
     batchNumber: { type: String },
     expiryDate: { type: Date },

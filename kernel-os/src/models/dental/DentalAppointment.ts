@@ -34,6 +34,8 @@ export interface IDentalAppointment extends Document {
   chairStartTime?: Date;
   chairEndTime?: Date;
   whatsappReminderSent: boolean;
+  invoiceId?: string;
+  consumablesDeducted?: boolean;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -68,6 +70,8 @@ const DentalAppointmentSchema = new Schema<IDentalAppointment>(
     chairStartTime: { type: Date },
     chairEndTime: { type: Date },
     whatsappReminderSent: { type: Boolean, default: false },
+    invoiceId: { type: String, trim: true, index: true },
+    consumablesDeducted: { type: Boolean, default: false },
     notes: { type: String, trim: true }
   },
   { timestamps: true }
