@@ -126,9 +126,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   const [menuPosition, setMenuPosition] = useState<{
     top?: number;
     bottom?: number;
-    left?: number;
-    right?: number;
-    minWidth: number;
+    left: number;
+    width: number;
     maxHeight: number;
     openUp: boolean;
   } | null>(null);
@@ -163,25 +162,24 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
     const maxHeight = Math.max(160, Math.min(320, openUp ? spaceAbove : spaceBelow));
 
-    const longestLabelLen = options.reduce(
-      (max, o) => Math.max(max, o.label.length),
-      0
-    );
-    const desiredMinWidth = Math.max(
-      rect.width,
-      Math.min(380, Math.max(176, longestLabelLen * 7.2 + 48))
-    );
+    // Match the trigger box width directly so the menu opens flush right below it;
+    // only expand ultra-compact triggers (< 180px) to a readable minimum width.
+    const menuWidth =
+      rect.width >= 180
+        ? rect.width
+        : Math.min(window.innerWidth - 24, Math.max(rect.width, 190));
 
-    const fitsLeft = rect.left + desiredMinWidth <= window.innerWidth - 12;
+    const left = Math.min(
+      Math.max(12, rect.left),
+      Math.max(12, window.innerWidth - menuWidth - 12)
+    );
 
     setMenuPosition({
       ...(openUp
-        ? { bottom: window.innerHeight - rect.top + 6 }
-        : { top: rect.bottom + 6 }),
-      ...(fitsLeft
-        ? { left: Math.max(12, rect.left) }
-        : { right: Math.max(12, window.innerWidth - rect.right) }),
-      minWidth: desiredMinWidth,
+        ? { bottom: window.innerHeight - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+      left,
+      width: menuWidth,
       maxHeight,
       openUp,
     });
@@ -420,10 +418,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
           ...(menuPosition.bottom !== undefined
             ? { bottom: `${menuPosition.bottom}px` }
             : {}),
-          ...(menuPosition.left !== undefined ? { left: `${menuPosition.left}px` } : {}),
-          ...(menuPosition.right !== undefined ? { right: `${menuPosition.right}px` } : {}),
-          minWidth: `${menuPosition.minWidth}px`,
-          maxWidth: 'min(calc(100vw - 24px), 400px)',
+          left: `${menuPosition.left}px`,
+          width: `${menuPosition.width}px`,
+          maxWidth: 'calc(100vw - 24px)',
           maxHeight: `${menuPosition.maxHeight}px`,
         }}
         className={`z-[220] rounded-[14px] p-1.5 overflow-y-auto overscroll-contain bg-[#343438]/95 dark:bg-[#26262b]/96 backdrop-blur-2xl backdrop-saturate-150 text-white border border-white/15 shadow-[0_18px_44px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)] animate-in fade-in duration-100 ${menuClassName}`}
