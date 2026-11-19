@@ -2,10 +2,16 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SalonFilterPopover,
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   FileText,
-  Search,
-  Filter,
   Download,
   Plus,
   RefreshCw,
@@ -499,6 +505,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
   };
 
+  const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
+  const activeInvoiceFilterCount =
+    (selectedPaymentMethod !== 'all' ? 1 : 0) + (selectedStatus !== 'all' ? 1 : 0);
+
   return (
     <div className="flex items-start min-w-0 animate-in fade-in duration-200">
       <div className="flex-1 min-w-0 space-y-5">
@@ -511,19 +521,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       )}
 
       {/* ── TOP KPI PULSE CARDS ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+      <div className={`grid gap-3 sm:gap-4 ${isInvoiceInspectorOpen ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-2 md:grid-cols-4'}`}>
         {/* Card 1: Gross Sales */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gross Invoiced</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Gross Invoiced</span>
             <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
             ₹{metrics.totalBilled.toLocaleString('en-IN')}
           </p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold">
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold tabular-nums">
             <Check className="w-3 h-3" />
             <span>Across {metrics.count} bills</span>
           </p>
@@ -532,28 +542,28 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         {/* Card 2: GST Collected */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
             <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <ShieldCheck className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
             ₹{metrics.totalTax.toLocaleString('en-IN')}
           </p>
-          <p className="text-[11px] text-slate-400 font-mono">
-            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} • SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
+          <p className="text-[11px] text-slate-400 tabular-nums">
+            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
           </p>
         </div>
 
         {/* Card 3: Digital Payments Share */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <QrCode className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
             {metrics.digitalShare}%
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">UPI, Card & Split settlement</p>
@@ -562,12 +572,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         {/* Card 4: Average Bill Value */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
             <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
             ₹{metrics.avgBill.toLocaleString('en-IN')}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">Per salon transaction</p>
@@ -575,132 +585,124 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       </div>
 
       {/* ── TOP ACTION BAR & CONTROLS ── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          {/* Left: Search & Filter Summary */}
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-72">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search invoice #, client, item..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 font-sans"
+      <SalonToolbarBar>
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonFilterPopover
+            activeCount={activeInvoiceFilterCount}
+            onReset={() => {
+              setSelectedPaymentMethod('all');
+              setSelectedStatus('all');
+            }}
+          >
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                Payment Mode
+              </label>
+              <SalonSelect
+                aria-label="Filter invoices by payment mode"
+                value={selectedPaymentMethod}
+                onChange={e => setSelectedPaymentMethod(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                <option value="all">All Modes</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="cash">Cash</option>
+                <option value="wallet">Wallet</option>
+                <option value="split">Split</option>
+              </SalonSelect>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                Status
+              </label>
+              <SalonSelect
+                aria-label="Filter invoices by status"
+                value={selectedStatus}
+                onChange={e => setSelectedStatus(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                <option value="all">All Statuses</option>
+                <option value="paid">Paid</option>
+                <option value="refunded">Refunded</option>
+                <option value="cancelled">Cancelled</option>
+              </SalonSelect>
+            </div>
+          </SalonFilterPopover>
+
+          <SalonToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search invoice #, client, item..."
+            className={isInvoiceInspectorOpen ? 'flex-1 min-w-[160px]' : 'w-full sm:w-52 xl:w-60'}
+          />
+
+          <SalonSegmentedControl
+            layoutId="salon-invoices-date-range"
+            ariaLabel="Filter invoices by date range"
+            equalWidth={false}
+            className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+            buttonClassName="px-2.5"
+            value={selectedDateRange}
+            onChange={setSelectedDateRange}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'today', label: 'Today' },
+              { value: 'week', label: 'Week' },
+              { value: 'month', label: 'Month' },
+            ]}
+          />
+
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            {filteredInvoices.length} {filteredInvoices.length === 1 ? 'invoice' : 'invoices'}
+          </span>
+
+          {(activeInvoiceFilterCount > 0 || searchQuery.trim() !== '' || selectedDateRange !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedPaymentMethod('all');
+                setSelectedStatus('all');
+                setSelectedDateRange('all');
+              }}
+              className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Date Range Selector */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
-              {(['all', 'today', 'week', 'month'] as const).map(range => (
-                <button
-                  key={range}
-                  type="button"
-                  onClick={() => setSelectedDateRange(range)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold capitalize transition cursor-pointer ${
-                    selectedDateRange === range
-                      ? 'bg-white dark:bg-[#0f172a] text-teal-600 dark:text-teal-400 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {range === 'all' ? 'All Time' : range}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Right: Actions */}
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <button
-              type="button"
-              onClick={fetchInvoices}
-              disabled={isLoading}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs transition cursor-pointer"
-              title="Refresh Invoices"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-teal-600' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenNewBill}
-              className="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New POS Bill</span>
-            </button>
-          </div>
+            }
+            label="Refresh"
+            title="Refresh Invoices"
+            onClick={fetchInvoices}
+            disabled={isLoading}
+          />
+          <SalonToolbarIconButton
+            icon={<Download className="w-4 h-4 shrink-0" />}
+            label="Export CSV"
+            title="Export Invoices CSV"
+            onClick={handleExportCSV}
+          />
+          <SalonToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="New Bill"
+            onClick={handleOpenNewBill}
+            isActive={isNewBillOpen}
+          />
         </div>
-
-        {/* Filter Pills (Status & Payment Mode) */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80 text-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Payment:</span>
-          {['all', 'upi', 'card', 'cash', 'wallet', 'split'].map(mode => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setSelectedPaymentMethod(mode)}
-              className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
-                selectedPaymentMethod === mode
-                  ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
-                  : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {mode}
-            </button>
-          ))}
-
-          <span className="text-slate-300 dark:text-slate-700 mx-1">|</span>
-
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Status:</span>
-          {['all', 'paid', 'refunded', 'cancelled'].map(st => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setSelectedStatus(st)}
-              className={`px-2 py-0.5 rounded-lg font-medium capitalize transition cursor-pointer ${
-                selectedStatus === st
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                  : 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-        </div>
-      </div>
+      </SalonToolbarBar>
 
       {/* ── INVOICES TABLE & LIST VIEW ── */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <h2 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-              Tax Invoices & Settlement Journal ({filteredInvoices.length})
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-400 font-mono">
-            Showing filtered settlement entries
-          </span>
-        </div>
 
         {isLoading ? (
           <div className="py-16 text-center space-y-3">
@@ -1030,7 +1032,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           IN-PLACE SPLIT INSPECTOR: NEW POS BILL DRAWER & TAX INVOICE RECEIPT
           ───────────────────────────────────────────────────────────────────────────── */}
       <SalonSplitInspector
-        isOpen={(isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen}
+        isOpen={isInvoiceInspectorOpen}
         panelKey={isNewBillOpen ? 'new-pos-bill' : activeInvoice ? `invoice-${activeInvoice._id}` : null}
         onClose={() => {
           setIsDetailModalOpen(false);
@@ -1103,7 +1105,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       value={billClientName}
                       onChange={e => setBillClientName(e.target.value)}
                       placeholder="Client Name"
-                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
                   <div className="relative">
@@ -1113,7 +1115,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       value={billClientPhone}
                       onChange={e => setBillClientPhone(e.target.value)}
                       placeholder="Phone (+91)"
-                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 font-mono"
+                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-mono"
                     />
                   </div>
                 </div>
@@ -1131,7 +1133,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     onChange={e => {
                       if (e.target.value) handleAddItem(e.target.value);
                     }}
-                    className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
+                    className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   >
                     <option value="">+ Add service to bill...</option>
                     {availableServices.map(srv => (
@@ -1232,7 +1234,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       type="checkbox"
                       checked={billApplyGST}
                       onChange={e => setBillApplyGST(e.target.checked)}
-                      className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      className="rounded border-slate-300 text-teal-600 focus:ring-slate-400"
                     />
                     <span>Apply 18% GST (9% CGST + 9% SGST)</span>
                   </label>
@@ -1249,7 +1251,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     value={billDiscountValue || ''}
                     onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
                     placeholder="0"
-                    className="w-24 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-24 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-right font-mono text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
@@ -1283,7 +1285,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   value={billNotes}
                   onChange={e => setBillNotes(e.target.value)}
                   placeholder="e.g. Counter discount or appointment ref"
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
 

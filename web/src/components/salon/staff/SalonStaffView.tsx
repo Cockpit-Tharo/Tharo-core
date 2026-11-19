@@ -2,12 +2,18 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   Users,
   UserCheck,
   Plus,
-  Search,
-  Filter,
   Clock,
   DollarSign,
   TrendingUp,
@@ -354,14 +360,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       <div className="flex-1 min-w-0 space-y-4">
 
       {/* Symmetrical KPI Cards Row (Grid 2 on mobile, 4 on desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className={`grid gap-3 ${isStaffModalOpen ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-2 lg:grid-cols-4'}`}>
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Total Team</span>
+            <span className="text-xs font-medium">Total Team</span>
             <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {totalStaffCount}
             </div>
             <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
@@ -372,28 +378,27 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-bold uppercase tracking-wider">On Duty Today</span>
+            <span className="text-xs font-medium">On Duty Today</span>
             <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-white flex items-baseline gap-1.5">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums flex items-baseline gap-1.5">
               <span>{onDutyCount}</span>
               <span className="text-xs font-normal text-slate-500">/ {totalStaffCount}</span>
             </div>
-            <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Chairs manned & active</span>
+            <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
+              Chairs manned &amp; active
             </div>
           </div>
         </div>
 
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Commission Pool</span>
+            <span className="text-xs font-medium">Commission Pool</span>
             <DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               ₹{estCommissionPool.toLocaleString('en-IN')}
             </div>
             <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
@@ -404,11 +409,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Team Utilization</span>
+            <span className="text-xs font-medium">Team Utilization</span>
             <TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {avgUtilization}%
             </div>
             <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
@@ -418,149 +423,114 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         </div>
       </div>
 
-      {/* Segmented View Tabs */}
-      <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-2">
-        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900/60 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab('roster')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'roster'
-                ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Staff Directory & Roster</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/60 dark:bg-slate-800 font-mono">
-              {filteredStaff.length}
-            </span>
-          </button>
+      {/* Unified Staff Toolbar */}
+      <SalonToolbarBar>
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonSegmentedControl
+            layoutId="salon-staff-view-tabs"
+            ariaLabel="Staff workspace views"
+            equalWidth={false}
+            className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'roster', label: 'Roster' },
+              { value: 'attendance', label: 'Attendance' },
+              { value: 'commissions', label: 'Commissions' },
+            ]}
+          />
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('attendance')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'attendance'
-                ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Attendance & Shifts</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-mono">
-              {attendanceSummary.present} Present
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('commissions')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'commissions'
-                ? 'bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <DollarSign className="w-3.5 h-3.5" />
-            <span>Commission Ledger</span>
-          </button>
-        </div>
-
-        {/* Right Controls: Tab-Specific Date/Month Controls + Refresh & Add Stylist */}
-        <div className="flex items-center gap-2 flex-wrap ml-auto">
-          {activeTab === 'attendance' && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 font-medium">Select Date:</span>
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
-                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={e => setSelectedDate(e.target.value)}
-                  className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
-                className="text-[11px] px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold border border-teal-200/60 dark:border-teal-800/60 hover:bg-teal-100 transition cursor-pointer"
+          {activeTab === 'roster' && (
+            <>
+              <SalonSelect
+                aria-label="Filter stylists by role"
+                value={selectedRole}
+                onChange={e => setSelectedRole(e.target.value)}
+                className="h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 font-medium cursor-pointer shrink-0"
               >
-                Today
-              </button>
+                {ROLE_OPTIONS.map(role => (
+                  <option key={role} value={role}>
+                    {role === 'All' ? 'All Roles' : role}
+                  </option>
+                ))}
+              </SalonSelect>
+
+              <SalonToolbarSearch
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search stylists, chair..."
+                className={isStaffModalOpen ? 'flex-1 min-w-[150px]' : 'w-full sm:w-48 xl:w-56'}
+              />
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredStaff.length} staff
+              </span>
+            </>
+          )}
+
+          {activeTab === 'attendance' && (
+            <div className="flex items-center gap-2 shrink-0">
+              <SalonDatePicker
+                value={selectedDate}
+                onChange={e => setSelectedDate(e.target.value)}
+                showIcon={false}
+                align="right"
+                leadingIcon={
+                  <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
+                }
+                className="h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer"
+              />
+              {selectedDate !== new Date().toISOString().slice(0, 10) && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
+                  className="text-xs font-medium text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+                >
+                  Today
+                </button>
+              )}
             </div>
           )}
 
           {activeTab === 'commissions' && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 font-medium">Month:</span>
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
-                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                  className="bg-transparent focus:outline-none font-mono text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
-                />
-              </div>
+            <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums shrink-0">
+              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <input
+                type="month"
+                aria-label="Select commission month"
+                value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value)}
+                className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
+              />
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={loadAllData}
-            title="Refresh staff data"
-            className="p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Stylist</span>
-          </button>
         </div>
-      </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+              />
+            }
+            label="Refresh"
+            title="Refresh Staff Data"
+            onClick={loadAllData}
+          />
+          <SalonToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="Add Stylist"
+            onClick={handleOpenAdd}
+            isActive={isStaffModalOpen}
+          />
+        </div>
+      </SalonToolbarBar>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           TAB 1: STAFF DIRECTORY & ROSTER GRID
           ───────────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'roster' && (
         <div className="space-y-3.5">
-          {/* Search & Role Filter Bar */}
-          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search stylists by name, phone, chair or station..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-800 dark:text-slate-200 placeholder-slate-400"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-              {ROLE_OPTIONS.slice(0, 5).map(role => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => setSelectedRole(role)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                    selectedRole === role
-                      ? 'bg-teal-600 text-white shadow-2xs'
-                      : 'bg-white dark:bg-[#0f172a] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50'
-                  }`}
-                >
-                  {role}
-                </button>
-              ))}
-            </div>
-          </div>
 
           {/* Stylist Cards Grid - Symmetrical & Responsive */}
           {isLoading ? (
@@ -741,14 +711,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200/80 dark:border-emerald-800/80">
+            <div className="flex items-center gap-2.5 flex-wrap text-xs font-medium tabular-nums">
+              <span className="text-emerald-700 dark:text-emerald-300">
                 {attendanceSummary.present} Present
               </span>
-              <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold border border-amber-200/80 dark:border-amber-800/80">
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-amber-700 dark:text-amber-300">
                 {attendanceSummary.late} Late
               </span>
-              <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-slate-500 dark:text-slate-400">
                 {attendanceSummary.absent} Absent
               </span>
             </div>
@@ -1015,7 +987,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     placeholder="e.g. Rahul Mehta"
                     value={formData.name}
                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1030,7 +1002,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     placeholder="+91 98111 22334"
                     value={formData.phone}
                     onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1044,7 +1016,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     placeholder="rahul@salon.com"
                     value={formData.email}
                     onChange={e => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1056,7 +1028,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   <SalonSelect
                     value={formData.role}
                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white cursor-pointer"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
                   >
                     {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
                       <option key={r} value={r}>
@@ -1077,7 +1049,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     placeholder="e.g. Station 1, Spa Room 1, Nail Bar"
                     value={formData.chairNumber}
                     onChange={e => setFormData({ ...formData, chairNumber: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1093,7 +1065,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     required
                     value={formData.commissionRate}
                     onChange={e => setFormData({ ...formData, commissionRate: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
                   />
                 </div>
 
@@ -1108,7 +1080,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     step="1000"
                     value={formData.salaryBase}
                     onChange={e => setFormData({ ...formData, salaryBase: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
                   />
                 </div>
 
@@ -1144,7 +1116,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     placeholder="e.g. French Balayage, Layer Cut, Keratin, Beard Styling"
                     value={formData.specialties}
                     onChange={e => setFormData({ ...formData, specialties: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
               </div>

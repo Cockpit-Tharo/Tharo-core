@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
   X,
   FileCheck2,
@@ -224,7 +225,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="e.g. Kavita Sundaram"
                   required
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                 />
               </div>
 
@@ -238,7 +239,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   onChange={(e) => setClientPhone(e.target.value)}
                   placeholder="e.g. +91 98201 11223"
                   required
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400 font-mono"
                 />
               </div>
 
@@ -251,7 +252,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   value={clientEmail}
                   onChange={(e) => setClientEmail(e.target.value)}
                   placeholder="client@example.com"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                 />
               </div>
 
@@ -264,7 +265,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   value={stylistName}
                   onChange={(e) => setStylistName(e.target.value)}
                   placeholder="e.g. Simran K."
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                 />
               </div>
             </div>
@@ -275,10 +276,10 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>48-Hour Skin Allergy Patch Test Verified Date:</span>
                 </div>
-                <input
-                  type="date"
+                <SalonDatePicker
                   value={patchTestDate}
                   onChange={(e) => setPatchTestDate(e.target.value)}
+                  align="right"
                   className="px-2.5 py-1 text-xs rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-white cursor-pointer"
                 />
               </div>
@@ -390,7 +391,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Formula: 30ml 7.1 + 10ml 6.0 with 20 Vol. Scalp barrier cream applied."
-              className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
             />
           </div>
 

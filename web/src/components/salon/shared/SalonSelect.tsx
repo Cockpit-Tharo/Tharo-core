@@ -94,12 +94,22 @@ function parseOptions(
   return result;
 }
 
-function normalizeTriggerClass(cls?: string): string {
-  const base = (cls || '').replace(/\b(md:|sm:|lg:|xl:)?block\b/g, (m, prefix) =>
-    prefix ? `${prefix}flex` : 'flex'
-  );
+function normalizeTriggerClass(cls?: string, isOpen = false): string {
+  const base = (cls || '')
+    .replace(/\b(md:|sm:|lg:|xl:)?block\b/g, (m, prefix) =>
+      prefix ? `${prefix}flex` : 'flex'
+    )
+    .replace(
+      /\b(?:dark:)?focus:(?:outline-none|ring-(?:0|1|2|indigo-\d+|sky-\d+|slate-\d+|teal-\d+(?:\/\d+)?|emerald-\d+|\[#008069\]|\[#00a884\])|border-(?:indigo-\d+|sky-\d+|slate-\d+|teal-\d+|emerald-\d+|\[#008069\]|\[#00a884\]))\b/g,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
   const needsFlex = !/\b(inline-)?flex\b/.test(base);
-  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none ${base}`.trim();
+  const focusClasses = isOpen
+    ? 'ring-1 ring-slate-400 dark:ring-slate-500'
+    : 'focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500';
+  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none ${base} ${focusClasses}`.trim();
 }
 
 export const SalonSelect: React.FC<SalonSelectProps> = ({
@@ -382,15 +392,16 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       id={id}
       name={name}
       type="button"
+      data-salon-select="true"
       disabled={disabled}
-      title={title}
+      title={title || selectedOption?.label}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       aria-haspopup="listbox"
       aria-expanded={isOpen}
       onClick={() => (isOpen ? setIsOpen(false) : openMenu())}
       onKeyDown={handleKeyDown}
-      className={normalizeTriggerClass(className)}
+      className={normalizeTriggerClass(className, isOpen)}
     >
       <span className="truncate flex-1 min-w-0 text-left">
         {selectedOption?.label ?? ''}
@@ -450,6 +461,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
               key={entry.key}
               type="button"
               role="option"
+              title={option.label}
               aria-selected={isSelected}
               disabled={option.disabled}
               data-option-index={index}

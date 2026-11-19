@@ -2,11 +2,17 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
+  SalonFilterPopover,
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
+import {
   Receipt,
-  Search,
-  Filter,
   Download,
   Plus,
   RefreshCw,
@@ -419,6 +425,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     showToast('Exported expense ledger CSV successfully!');
   };
 
+  const activeExpenseFilterCount =
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (selectedStatus !== 'all' ? 1 : 0) +
+    (selectedPaymentMethod !== 'all' ? 1 : 0);
+
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
       {/* Toast Notification */}
@@ -434,17 +445,17 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       <div className="flex-1 min-w-0 space-y-5">
 
       {/* ── 4 KPI PULSE CARDS ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid gap-4 ${isModalOpen ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'}`}>
         {/* Card 1: Monthly Total Expenses */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>This Month Outflow</span>
             <Receipt className="w-4 h-4 text-rose-500" />
           </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             ₹{(stats?.monthlyTotal || 0).toLocaleString('en-IN')}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex items-center justify-between">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5 flex items-center justify-between">
             <span>All-time: ₹{(stats?.totalExpenses || 0).toLocaleString('en-IN')}</span>
             <span className="font-semibold text-rose-600 dark:text-rose-400">{stats?.totalCount || 0} Bills</span>
           </div>
@@ -452,14 +463,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
         {/* Card 2: Top Expense Category */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Top Cost Driver</span>
             <TrendingUp className="w-4 h-4 text-indigo-500" />
           </div>
           <div className="text-base font-bold text-slate-900 dark:text-white mt-1 truncate" title={stats?.topCategory || 'N/A'}>
             {stats?.topCategory || 'Rent & Lease'}
           </div>
-          <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-0.5">
+          <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold tabular-nums mt-0.5">
             ₹{(stats?.topCategoryAmount || 0).toLocaleString('en-IN')}{' '}
             <span className="text-slate-400 font-normal">
               ({stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend)
@@ -469,137 +480,112 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
         {/* Card 3: Petty Cash Outflow */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Petty Cash Drawer</span>
             <Coins className="w-4 h-4 text-emerald-500" />
           </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             ₹{(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-            Hospitality, laundry & cash tips
+            Hospitality, laundry &amp; cash tips
           </div>
         </div>
 
         {/* Card 4: Pending Vendor Bills */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Pending Invoices</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             ₹{(stats?.pendingExpenses || 0).toLocaleString('en-IN')}
           </div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+          <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold tabular-nums mt-0.5">
             {stats?.pendingCount || 0} Bills due for vendor clearance
           </div>
         </div>
       </div>
 
       {/* ── TOP ACTION BAR & CONTROLS ── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          {/* Left: Search Bar */}
-          <div className="relative flex-1 w-full sm:w-80">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search by expense, vendor, bill #..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 font-sans"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+      <SalonToolbarBar>
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonFilterPopover
+            activeCount={activeExpenseFilterCount}
+            onReset={() => {
+              setSelectedCategory('all');
+              setSelectedStatus('all');
+              setSelectedPaymentMethod('all');
+            }}
+          >
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                Category
+              </label>
+              <SalonSelect
+                aria-label="Filter expenses by category"
+                value={selectedCategory}
+                onChange={e => setSelectedCategory(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+                <option value="all">All Categories</option>
+                {EXPENSE_CATEGORIES.map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
 
-          {/* Right: Actions */}
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            <button
-              type="button"
-              onClick={fetchData}
-              className="p-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-              title="Refresh expenses"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            </button>
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                Status
+              </label>
+              <SalonSelect
+                aria-label="Filter expenses by status"
+                value={selectedStatus}
+                onChange={e => setSelectedStatus(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                <option value="all">All Statuses</option>
+                <option value="paid">Paid</option>
+                <option value="pending">Pending</option>
+                <option value="cancelled">Cancelled</option>
+              </SalonSelect>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                Payment Mode
+              </label>
+              <SalonSelect
+                aria-label="Filter expenses by payment method"
+                value={selectedPaymentMethod}
+                onChange={e => setSelectedPaymentMethod(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                <option value="all">All Payment Modes</option>
+                <option value="upi">UPI / QR</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="card">Card Swipe</option>
+                <option value="petty_cash">Petty Cash</option>
+                <option value="cash">Cash</option>
+              </SalonSelect>
+            </div>
+          </SalonFilterPopover>
 
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Log Expense</span>
-            </button>
-          </div>
-        </div>
+          <SalonToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search expense, vendor, bill #..."
+            className={isModalOpen ? 'flex-1 min-w-[160px]' : 'w-full sm:w-56 xl:w-64'}
+          />
 
-        {/* Filter Row */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-          <div className="flex items-center gap-1 text-[11px] text-slate-400 font-medium mr-1">
-            <Filter className="w-3 h-3" />
-            <span>Filters:</span>
-          </div>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            {filteredExpenses.length} {filteredExpenses.length === 1 ? 'expense' : 'expenses'}
+          </span>
 
-          {/* Category Dropdown */}
-          <SalonSelect
-            value={selectedCategory}
-            onChange={e => setSelectedCategory(e.target.value)}
-            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
-          >
-            <option value="all">All Categories</option>
-            {EXPENSE_CATEGORIES.map(cat => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </SalonSelect>
-
-          {/* Status Dropdown */}
-          <SalonSelect
-            value={selectedStatus}
-            onChange={e => setSelectedStatus(e.target.value)}
-            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
-          >
-            <option value="all">All Statuses</option>
-            <option value="paid">Paid</option>
-            <option value="pending">Pending</option>
-            <option value="cancelled">Cancelled</option>
-          </SalonSelect>
-
-          {/* Payment Method Dropdown */}
-          <SalonSelect
-            value={selectedPaymentMethod}
-            onChange={e => setSelectedPaymentMethod(e.target.value)}
-            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
-          >
-            <option value="all">All Payment Modes</option>
-            <option value="upi">UPI / QR</option>
-            <option value="bank_transfer">Bank Transfer</option>
-            <option value="card">Card Swipe</option>
-            <option value="petty_cash">Petty Cash</option>
-            <option value="cash">Cash</option>
-          </SalonSelect>
-
-          {/* Reset Filters */}
-          {(selectedCategory !== 'all' || selectedStatus !== 'all' || selectedPaymentMethod !== 'all' || searchQuery) && (
+          {(activeExpenseFilterCount > 0 || searchQuery.trim() !== '') && (
             <button
               type="button"
               onClick={() => {
@@ -608,13 +594,38 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 setSelectedPaymentMethod('all');
                 setSearchQuery('');
               }}
-              className="px-2 py-1 rounded-lg text-[11px] text-teal-600 dark:text-teal-400 hover:underline font-semibold cursor-pointer ml-auto"
+              className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
             >
-              Clear filters
+              Clear
             </button>
           )}
         </div>
-      </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+              />
+            }
+            label="Refresh"
+            title="Refresh Expenses"
+            onClick={fetchData}
+          />
+          <SalonToolbarIconButton
+            icon={<Download className="w-4 h-4 shrink-0" />}
+            label="Export CSV"
+            title="Export Expenses CSV"
+            onClick={handleExportCSV}
+          />
+          <SalonToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="Log Expense"
+            onClick={handleOpenAddModal}
+            isActive={isModalOpen && !editingExpense}
+          />
+        </div>
+      </SalonToolbarBar>
 
       {/* ── CATEGORY DISTRIBUTION PROGRESS BAR ── */}
       {stats && stats.categoryBreakdown && Object.keys(stats.categoryBreakdown).length > 0 && (
@@ -1005,7 +1016,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   value={formData.title}
                   onChange={e => setFormData({ ...formData, title: e.target.value })}
                   placeholder="e.g. Commercial 3-Phase Electric, L'Oréal Restock"
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
 
@@ -1018,7 +1029,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <SalonSelect
                     value={formData.category}
                     onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   >
                     {EXPENSE_CATEGORIES.map(cat => (
                       <option key={cat} value={cat}>
@@ -1040,7 +1051,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     value={formData.amount}
                     onChange={e => setFormData({ ...formData, amount: e.target.value })}
                     placeholder="e.g. 18500"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
@@ -1056,7 +1067,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     value={formData.paidTo}
                     onChange={e => setFormData({ ...formData, paidTo: e.target.value })}
                     placeholder="e.g. L'Oréal Distributor, MSEDCL"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
 
@@ -1069,7 +1080,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     value={formData.invoiceRefNumber}
                     onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
                     placeholder="e.g. LOR-DIST-7721"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
@@ -1083,7 +1094,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <SalonSelect
                     value={formData.paymentMethod}
                     onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   >
                     <option value="upi">UPI / QR</option>
                     <option value="bank_transfer">Bank Transfer</option>
@@ -1097,11 +1108,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
                     Expense Date
                   </label>
-                  <input
-                    type="date"
+                  <SalonDatePicker
                     value={formData.expenseDate}
                     onChange={e => setFormData({ ...formData, expenseDate: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   />
                 </div>
 
@@ -1112,7 +1122,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <SalonSelect
                     value={formData.status}
                     onChange={e => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   >
                     <option value="paid">Paid</option>
                     <option value="pending">Pending</option>
@@ -1131,7 +1141,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   value={formData.notes}
                   onChange={e => setFormData({ ...formData, notes: e.target.value })}
                   placeholder="Optional details, terms, vendor agreement notes..."
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 resize-none"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 />
               </div>
               </div>

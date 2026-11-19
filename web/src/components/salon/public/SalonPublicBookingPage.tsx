@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
   Calendar,
   CheckCircle2,
@@ -270,7 +271,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   placeholder="Priya Sharma"
                   value={clientName}
                   onChange={e => setClientName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
               <div>
@@ -283,7 +284,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   placeholder="+91 98765 43210"
                   value={clientPhone}
                   onChange={e => setClientPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-slate-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
             </div>
@@ -329,11 +330,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <Calendar className="w-3 h-3 inline mr-1" />Preferred Date *
                 </label>
-                <input
-                  type="date"
+                <SalonDatePicker
                   value={selectedDate}
                   onChange={e => setSelectedDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none"
+                  align="right"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none cursor-pointer"
                 />
               </div>
             </div>

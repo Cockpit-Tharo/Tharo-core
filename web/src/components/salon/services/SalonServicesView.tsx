@@ -1,11 +1,20 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { Tenant } from '@/types';
 import { SalonService, SalonAppointment } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   SALON_STYLISTS,
   ALL_SALON_SERVICES,
@@ -16,7 +25,6 @@ import {
 import {
   Scissors,
   Plus,
-  Search,
   Clock,
   CreditCard,
   Percent,
@@ -28,7 +36,6 @@ import {
   ArrowLeft,
   RotateCw,
   Tag,
-  Filter,
   Calendar,
   CalendarDays,
   Send,
@@ -38,8 +45,17 @@ import {
   Check,
   User,
   Phone,
-  FileText
+  FileText,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
+
+const RAIL_SPRING = {
+  type: 'spring',
+  stiffness: 420,
+  damping: 36,
+  mass: 0.85,
+} as const;
 
 interface SalonServicesViewProps {
   tenant: Tenant | null;
@@ -230,6 +246,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const [services, setServices] = useState<SalonService[]>(INITIAL_DEMO_SERVICES);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [durationScope, setDurationScope] = useState<'all' | 'quick' | 'extended'>('all');
+  const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc' | 'duration_asc' | 'name_asc'>('default');
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(true);
+  const [isLeftRailOpen, setIsLeftRailOpen] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingService, setEditingService] = useState<SalonService | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -305,6 +325,28 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   useEffect(() => {
     fetchServices();
     fetchAppointments();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const syncBreakpoint = () => setIsDesktopLg(mq.matches);
+    const frameId = window.requestAnimationFrame(() => {
+      syncBreakpoint();
+      try {
+        const savedRail = localStorage.getItem('tharo_salon_services_rail_open');
+        if (savedRail === 'true') setIsLeftRailOpen(true);
+        else if (savedRail === 'false') setIsLeftRailOpen(false);
+        else setIsLeftRailOpen(window.innerWidth >= 1280);
+      } catch {
+        setIsLeftRailOpen(window.innerWidth >= 1280);
+      }
+    });
+    mq.addEventListener('change', syncBreakpoint);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      mq.removeEventListener('change', syncBreakpoint);
+    };
   }, []);
 
   // Live schedule check: is stylist busy at the given hour?
@@ -556,25 +598,85 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     }
   };
 
-  // Filtered Services
-  const filteredServices = services.filter(srv => {
-    const matchesCat = selectedCategory === 'All' || srv.category === selectedCategory;
-    const matchesSearch =
-      srv.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      srv.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (srv.description && srv.description.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesCat && matchesSearch;
-  });
+  // Filtered & Sorted Services
+  const filteredServices = services
+    .filter(srv => {
+      const matchesCat = selectedCategory === 'All' || srv.category === selectedCategory;
+      const q = searchQuery.toLowerCase();
+      const matchesSearch =
+        srv.name.toLowerCase().includes(q) ||
+        srv.category.toLowerCase().includes(q) ||
+        (srv.description && srv.description.toLowerCase().includes(q));
+      const matchesDuration =
+        durationScope === 'all'
+          ? true
+          : durationScope === 'quick'
+          ? srv.durationMinutes <= 45
+          : srv.durationMinutes > 45;
+      return matchesCat && matchesSearch && matchesDuration;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'price_asc') return a.price - b.price;
+      if (sortBy === 'price_desc') return b.price - a.price;
+      if (sortBy === 'duration_asc') return a.durationMinutes - b.durationMinutes;
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      return 0;
+    });
 
   const isAnyServicePanelOpen = Boolean((isDirectBookOpen && selectedServiceForBooking) || isModalOpen);
+  const isEffectiveLeftRailOpen = isDesktopLg && isLeftRailOpen && !isAnyServicePanelOpen;
+  const activeFilterCount =
+    (selectedCategory !== 'All' ? 1 : 0) +
+    (durationScope !== 'all' ? 1 : 0) +
+    (sortBy !== 'default' ? 1 : 0);
+
   const servicePanelKey = isModalOpen
     ? `service-form-${editingService?._id || 'new'}`
     : isDirectBookOpen && selectedServiceForBooking
       ? `service-book-${selectedServiceForBooking._id}`
       : null;
 
+  const handleToggleLeftRail = () => {
+    if (isDesktopLg && isAnyServicePanelOpen) {
+      setIsDirectBookOpen(false);
+      setIsModalOpen(false);
+      setIsLeftRailOpen(true);
+      try {
+        localStorage.setItem('tharo_salon_services_rail_open', 'true');
+      } catch {}
+      return;
+    }
+    const next = !isLeftRailOpen;
+    setIsLeftRailOpen(next);
+    try {
+      localStorage.setItem('tharo_salon_services_rail_open', String(next));
+    } catch {}
+  };
+
+  const handleResetFilters = () => {
+    setSelectedCategory('All');
+    setDurationScope('all');
+    setSortBy('default');
+    setSearchQuery('');
+  };
+
+  const getFilterRowClass = (isActive: boolean) =>
+    `w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+      isActive
+        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+        : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-white/55 dark:hover:bg-white/[0.06]'
+    }`;
+
+  const getFilterCountClass = (isActive: boolean) =>
+    `text-[11.5px] tabular-nums shrink-0 ${
+      isActive
+        ? 'text-[#0f766e] dark:text-teal-300 font-semibold'
+        : 'text-slate-500 dark:text-slate-400 font-medium'
+    }`;
+
   return (
-    <div className="space-y-4 animate-in fade-in duration-200 relative">
+    <MotionConfig reducedMotion="user">
+    <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col animate-in fade-in duration-200 relative">
       {/* ── RICH TOAST NOTIFICATION WITH SCHEDULE & CHATS CTA ── */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 max-w-md p-3.5 rounded-2xl bg-slate-900 text-white text-xs shadow-2xl border border-slate-700/80 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-3 duration-200">
@@ -620,96 +722,393 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
-      {/* Split Layout: Catalog Workspace (Left) + Split Inspector / Mobile Sheet (Right) */}
-      <div className="flex items-start min-w-0">
-      <div className="flex-1 min-w-0 space-y-4">
-      {/* ── TOOLBAR: SEARCH, CATEGORY PILLS & ACTION BUTTON ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Category Pills Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5 text-xs">
-          {DEFAULT_CATEGORIES.map(cat => {
-            const isSelected = selectedCategory === cat;
-            const count =
-              cat === 'All'
-                ? services.length
-                : services.filter(s => s.category === cat).length;
-            return (
+      {/* Split Layout: Collapsible Left Filters Rail (lg+) + Main Catalog Column + Right Inspector */}
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:gap-3.5 min-w-0">
+        {/* Column A: Collapsible Left Operation & Filter Panel (lg+) */}
+        <AnimatePresence initial={false}>
+          {isEffectiveLeftRailOpen && (
+            <motion.aside
+              key="salon-services-left-rail"
+              aria-label="Services Filters and Operations"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 252, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={RAIL_SPRING}
+              className="hidden lg:flex lg:flex-col h-full min-h-0 shrink-0 overflow-hidden z-20"
+            >
+              <div className="w-[252px] flex-1 min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs overflow-hidden">
+                {/* Top Pinned Rail Header, CTA & Search */}
+                <div className="px-3 pt-3 pb-2.5 space-y-2.5 shrink-0">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[13px] font-semibold text-slate-900 dark:text-white tracking-normal">
+                      Filters &amp; Operations
+                    </span>
+                    <div className="flex items-center gap-1.5 -mr-1">
+                      {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={handleResetFilters}
+                          className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer px-1"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleToggleLeftRail}
+                        title="Collapse Filters Panel"
+                        aria-label="Collapse Filters Panel"
+                        className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
+                      >
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Full-width Primary CTA */}
+                  <button
+                    type="button"
+                    onClick={handleOpenAdd}
+                    className={`w-full h-9 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer active:scale-[0.99] ${
+                      isModalOpen && !editingService
+                        ? 'ring-2 ring-[#0f766e]/35 ring-offset-1 ring-offset-[#eef1f6] dark:ring-offset-[#14161c]'
+                        : ''
+                    }`}
+                    title={isModalOpen && !editingService ? 'Close Add Service' : 'Add New Salon Service'}
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Add Service</span>
+                  </button>
+
+                  {/* Full-width Search Input */}
+                  <SalonToolbarSearch
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Search treatments..."
+                    enableSlashShortcut={isEffectiveLeftRailOpen}
+                    className="w-full"
+                  />
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="px-3 pt-1.5 pb-3.5 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+                  {/* 1. Duration Scope */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11.5px] font-semibold text-slate-500 dark:text-slate-400 block px-2.5">
+                      Duration
+                    </span>
+                    <SalonSegmentedControl
+                      layoutId="salon-services-duration-scope"
+                      ariaLabel="Filter services by duration"
+                      equalWidth={false}
+                      className="w-fit self-start max-w-full"
+                      buttonClassName="px-2.5 text-[11px]"
+                      value={durationScope}
+                      onChange={setDurationScope}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'quick', label: 'Quick ≤45m' },
+                        { value: 'extended', label: '60m+' },
+                      ]}
+                    />
+                  </div>
+
+                  {/* 2. Categories List */}
+                  <div className="space-y-1">
+                    <span className="text-[11.5px] font-semibold text-slate-500 dark:text-slate-400 block px-2.5">
+                      Categories
+                    </span>
+                    <div className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory('All')}
+                        className={getFilterRowClass(selectedCategory === 'All')}
+                      >
+                        <span className="truncate">All Categories</span>
+                        <span className={getFilterCountClass(selectedCategory === 'All')}>
+                          {services.length}
+                        </span>
+                      </button>
+
+                      {DEFAULT_CATEGORIES.filter(c => c !== 'All').map(cat => {
+                        const count = services.filter(s => s.category === cat).length;
+                        const isSelected = selectedCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setSelectedCategory(cat)}
+                            className={getFilterRowClass(isSelected)}
+                            title={`Filter by ${cat} (${count} services)`}
+                          >
+                            <span className="truncate">{cat}</span>
+                            <span className={getFilterCountClass(isSelected)}>
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. Sort */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11.5px] font-semibold text-slate-500 dark:text-slate-400 block px-2.5">
+                      Sort
+                    </span>
+                    <SalonSelect
+                      aria-label="Sort services"
+                      value={sortBy}
+                      onChange={e =>
+                        setSortBy(
+                          e.target.value as 'default' | 'price_asc' | 'price_desc' | 'duration_asc' | 'name_asc'
+                        )
+                      }
+                      className="w-full h-8 px-2.5 rounded-xl text-[12px] bg-white/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer font-medium shadow-2xs"
+                    >
+                      <option value="default">Sort: Default Order</option>
+                      <option value="price_asc">Price: Low to High</option>
+                      <option value="price_desc">Price: High to Low</option>
+                      <option value="duration_asc">Duration: Shortest First</option>
+                      <option value="name_asc">Name: A–Z</option>
+                    </SalonSelect>
+                  </div>
+                </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        {/* Column B: Main Catalog Column */}
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:gap-3">
+          {/* Desktop Slim Top Bar */}
+          <SalonToolbarBar className="hidden lg:flex shrink-0">
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
               <button
-                key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  isSelected
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
-                    : 'bg-white dark:bg-[#0f172a] text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                onClick={handleToggleLeftRail}
+                className={`h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                  isEffectiveLeftRailOpen || activeFilterCount > 0
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-2xs'
+                    : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+                title={isEffectiveLeftRailOpen ? 'Collapse Filters Panel' : 'Open Filters & Operations Panel'}
+              >
+                {isEffectiveLeftRailOpen ? (
+                  <PanelLeftClose className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                ) : (
+                  <PanelLeftOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                )}
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {!isEffectiveLeftRailOpen && (
+                <SalonToolbarSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder="Search treatments..."
+                  enableSlashShortcut={!isEffectiveLeftRailOpen}
+                  className="w-44 xl:w-56 shrink-0"
+                />
+              )}
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredServices.length} {filteredServices.length === 1 ? 'service' : 'services'}
+              </span>
+
+              {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear search"
+                    >
+                      <span>&ldquo;{searchQuery}&rdquo;</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {selectedCategory !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('All')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear category filter"
+                    >
+                      <span>{selectedCategory}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {durationScope !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setDurationScope('all')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Clear duration filter"
+                    >
+                      <span>{durationScope === 'quick' ? 'Quick ≤45m' : '60m+'}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  {sortBy !== 'default' && (
+                    <button
+                      type="button"
+                      onClick={() => setSortBy('default')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
+                      title="Reset sort order"
+                    >
+                      <span>
+                        {sortBy === 'price_asc'
+                          ? 'Price: Low to High'
+                          : sortBy === 'price_desc'
+                          ? 'Price: High to Low'
+                          : sortBy === 'duration_asc'
+                          ? 'Shortest First'
+                          : 'Name: A–Z'}
+                      </span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SalonToolbarIconButton
+                icon={
+                  <RotateCw
+                    className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                  />
+                }
+                label="Refresh"
+                title="Refresh Service Catalog"
+                onClick={fetchServices}
+              />
+              {!isEffectiveLeftRailOpen && (
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Service"
+                  onClick={handleOpenAdd}
+                  isActive={isModalOpen && !editingService}
+                />
+              )}
+            </div>
+          </SalonToolbarBar>
+
+          {/* Mobile / Tablet Compact Toolbar */}
+          <SalonToolbarBar className="lg:hidden">
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <SalonSelect
+                aria-label="Filter services by category"
+                value={selectedCategory}
+                onChange={e => setSelectedCategory(e.target.value)}
+                className="h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 font-medium cursor-pointer shrink-0"
+              >
+                {DEFAULT_CATEGORIES.map(cat => {
+                  const count =
+                    cat === 'All'
+                      ? services.length
+                      : services.filter(s => s.category === cat).length;
+                  return (
+                    <option key={cat} value={cat}>
+                      {cat === 'All' ? `All Categories (${count})` : `${cat} (${count})`}
+                    </option>
+                  );
+                })}
+              </SalonSelect>
+
+              <SalonToolbarSearch
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search treatments..."
+                enableSlashShortcut={false}
+                className="flex-1 min-w-[150px]"
+              />
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredServices.length} {filteredServices.length === 1 ? 'service' : 'services'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SalonToolbarIconButton
+                icon={
+                  <RotateCw
+                    className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                  />
+                }
+                label="Refresh"
+                title="Refresh Service Catalog"
+                onClick={fetchServices}
+              />
+              <SalonToolbarPrimaryButton
+                icon={<Plus className="w-3.5 h-3.5" />}
+                label="Add Service"
+                mobileLabel="Add"
+                onClick={handleOpenAdd}
+                isActive={isModalOpen && !editingService}
+              />
+            </div>
+          </SalonToolbarBar>
+
+          {/* Scrollable Service Cards Grid Container */}
+          <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2">
+            {filteredServices.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                <Scissors className="w-8 h-8 text-slate-400 mb-2" />
+                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
+                  No services found
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 max-w-xs">
+                  No services matched &ldquo;{searchQuery}&rdquo; in category &ldquo;{selectedCategory}&rdquo;.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Service</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                className={`grid gap-4 ${
+                  isAnyServicePanelOpen
+                    ? 'grid-cols-1 md:grid-cols-2'
+                    : isEffectiveLeftRailOpen
+                    ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+                    : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
                 }`}
               >
-                <span>{cat}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                    isSelected
-                      ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900 font-bold'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Search & Action Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="relative flex-1 sm:w-60">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search treatments..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 focus:outline-none focus:border-teal-500 text-slate-800 dark:text-slate-200 shadow-2xs"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={fetchServices}
-            className="p-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 transition cursor-pointer shrink-0 shadow-2xs"
-            title="Refresh Service Catalog"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Add Service</span>
-            <span className="sm:hidden">Add</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── UNIFORM SERVICES CARD GRID WITH DIRECT BOOKING CTA ── */}
-      <div className={`grid gap-4 ${isAnyServicePanelOpen ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}`}>
-        {filteredServices.map(srv => {
-          const stylistCommissionAmt = (srv.price * (srv.commissionRate / 100)).toFixed(0);
-          return (
-            <div
-              key={srv._id}
-              onClick={() => handleOpenDirectBook(srv)}
-              className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] cursor-pointer"
-            >
-              {/* Card Header & Description */}
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[10px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wider block">
-                      {srv.category}
-                    </span>
+                {filteredServices.map(srv => {
+                  const stylistCommissionAmt = (srv.price * (srv.commissionRate / 100)).toFixed(0);
+                  return (
+                    <div
+                      key={srv._id}
+                      onClick={() => handleOpenDirectBook(srv)}
+                      className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] cursor-pointer"
+                    >
+                      {/* Card Header & Description */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 block">
+                              {srv.category}
+                            </span>
                     <h3
                       className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
                       title={srv.name}
@@ -796,29 +1195,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
           );
         })}
-      </div>
+              </div>
+            )}
+          </div>
 
-      {filteredServices.length === 0 && (
-        <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <Scissors className="w-8 h-8 text-slate-400 mb-2" />
-          <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-            No services found
-          </h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-xs">
-            No services matched "{searchQuery}" in category "{selectedCategory}".
-          </p>
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Create Service</span>
-          </button>
-        </div>
-      )}
-
-      {/* Close Left Catalog Workspace */}
+      {/* Close Column B: Main Catalog Column */}
       </div>
 
       {/* ── RIGHT SPLIT INSPECTOR (lg+) / APPLE HIG MOBILE SHEET (< lg) ── */}
@@ -830,7 +1211,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           setIsModalOpen(false);
         }}
         ariaLabel="Service Inspector"
-        heightClassName={isModalOpen ? 'h-[calc(100dvh-10.5rem)] max-h-[calc(100dvh-10.5rem)]' : undefined}
+        heightClassName={isModalOpen ? 'h-full max-h-[calc(100dvh-9.5rem)]' : 'max-h-[calc(100dvh-9.5rem)]'}
       >
       {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}
       {servicePanelKey?.startsWith('service-book-') && selectedServiceForBooking && (
@@ -868,7 +1249,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     placeholder="Priya Sharma"
                     value={directBookForm.clientName}
                     onChange={e => setDirectBookForm({ ...directBookForm, clientName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -882,7 +1263,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     placeholder="+91 98765 43210"
                     value={directBookForm.clientPhone}
                     onChange={e => setDirectBookForm({ ...directBookForm, clientPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-500 font-mono text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 font-mono text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -995,12 +1376,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     </button>
                   </div>
                 </div>
-                <input
-                  type="date"
+                <SalonDatePicker
                   required
                   value={directBookForm.date}
                   onChange={e => setDirectBookForm({ ...directBookForm, date: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none font-mono cursor-pointer"
                 />
               </div>
 
@@ -1146,7 +1526,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="e.g. Keratin Smooth Therapy"
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white font-medium"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-medium"
                 />
               </div>
 
@@ -1178,7 +1558,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   required
                   value={formData.durationMinutes}
                   onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
                 />
               </div>
 
@@ -1193,7 +1573,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   required
                   value={formData.price}
                   onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono font-bold"
                 />
               </div>
 
@@ -1207,7 +1587,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   max={100}
                   value={formData.commissionRate}
                   onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
                 />
               </div>
 
@@ -1220,7 +1600,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="Includes consultation, deep wash, organic serum application..."
                   value={formData.description}
                   onChange={e => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-slate-900 dark:text-white"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                 />
               </div>
             </div>
@@ -1247,6 +1627,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       </SalonSplitInspector>
       </div>
     </div>
+    </MotionConfig>
   );
 };
 

@@ -2,14 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   ClipboardList,
   FileCheck2,
   AlertTriangle,
   Clock,
   Plus,
-  Search,
-  Filter,
   RefreshCw,
   Send,
   QrCode,
@@ -214,51 +219,16 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   return (
     <div className="flex items-start min-w-0 animate-in fade-in duration-200">
       <div className="flex-1 min-w-0 space-y-5">
-      {/* ── TOP HEADER & ACTIONS ── */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-            <ClipboardList className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                Digital Consultations & Consent Forms
-              </h2>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
-                Salon Compliance & Safety
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Client health intake, chemical liability waivers, 48h patch tests & touch e-signatures
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
-            type="button"
-            onClick={() => {
-              if (templates.length > 0) handleToggleFillTemplate(templates[0]);
-            }}
-            className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Fill Form in Salon (Tablet)</span>
-          </button>
-        </div>
-      </div>
-
       {/* ── 5 SUMMARY METRICS CARDS ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div className={`grid gap-3.5 ${isFormsInspectorOpen ? 'grid-cols-2 sm:grid-cols-3 2xl:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'}`}>
         {/* 1. Templates */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Templates</span>
             <ClipboardList className="w-4 h-4 text-slate-400" />
           </div>
           <div className="my-2">
-            <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {stats.totalTemplates || templates.length}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Active Consent Forms</div>
@@ -268,12 +238,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
         {/* 2. Total Signed */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Total Records</span>
             <FileCheck2 className="w-4 h-4 text-slate-400" />
           </div>
           <div className="my-2">
-            <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {stats.totalSubmissions || submissions.length}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Stored in Client Vault</div>
@@ -283,12 +253,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
         {/* 3. Signed Today */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Signed Today</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="my-2">
-            <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
               {stats.signedToday}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Completed Consultations</div>
@@ -298,12 +268,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
         {/* 4. Pending WhatsApp */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Pending Links</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <div className="my-2">
-            <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
+            <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
               {stats.pendingSignature}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Awaiting Client Sign</div>
@@ -313,12 +283,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
         {/* 5. Flagged Allergies */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Allergy Flags</span>
             <AlertTriangle className="w-4 h-4 text-rose-500" />
           </div>
           <div className="my-2">
-            <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400">
+            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
               {stats.flaggedAllergies}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Requires Precaution</div>
@@ -327,75 +297,84 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         </div>
       </div>
 
+      {/* ── UNIFIED FORMS TOOLBAR ── */}
+      <SalonToolbarBar>
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonSegmentedControl
+            layoutId="salon-forms-tabs"
+            ariaLabel="Consultation form sections"
+            equalWidth={false}
+            className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'submissions', label: 'Submissions' },
+              { value: 'templates', label: 'Templates' },
+              {
+                value: 'allergies',
+                label: 'Allergies',
+                activeTextClassName: 'text-rose-700 dark:text-rose-400',
+              },
+            ]}
+          />
+
+          {activeTab === 'submissions' && (
+            <SalonSelect
+              aria-label="Filter submissions by status"
+              value={selectedStatus}
+              onChange={(e) =>
+                setSelectedStatus(e.target.value as 'all' | 'signed' | 'pending' | 'flagged')
+              }
+              className="h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 font-medium cursor-pointer shrink-0"
+            >
+              <option value="all">All Statuses</option>
+              <option value="signed">Signed</option>
+              <option value="pending">Pending</option>
+              <option value="flagged">Flagged</option>
+            </SalonSelect>
+          )}
+
+          <SalonToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search client or form..."
+            className={isFormsInspectorOpen ? 'flex-1 min-w-[150px]' : 'w-full sm:w-48 xl:w-56'}
+          />
+
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            {activeTab === 'submissions'
+              ? `${submissions.length} records`
+              : activeTab === 'templates'
+              ? `${templates.length} templates`
+              : `${stats.flaggedAllergies} alerts`}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+              />
+            }
+            label="Refresh"
+            title="Refresh Forms"
+            onClick={fetchFormsData}
+          />
+          <SalonToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="Fill Form"
+            onClick={() => {
+              if (templates.length > 0) handleToggleFillTemplate(templates[0]);
+            }}
+            disabled={templates.length === 0}
+            isActive={Boolean(activeFillTemplate)}
+          />
+        </div>
+      </SalonToolbarBar>
+
       {/* ── MAIN TABBED VIEWS ── */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-        {/* Navigation Tabs Strip */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setActiveTab('submissions')}
-              className={`px-3 py-1.5 rounded-lg transition font-bold cursor-pointer ${
-                activeTab === 'submissions'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Signed Submissions ({submissions.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('templates')}
-              className={`px-3 py-1.5 rounded-lg transition font-bold cursor-pointer ${
-                activeTab === 'templates'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Templates Library ({templates.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('allergies')}
-              className={`px-3 py-1.5 rounded-lg transition font-bold cursor-pointer ${
-                activeTab === 'allergies'
-                  ? 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-400 shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Allergy Watchlist ({stats.flaggedAllergies})
-            </button>
-          </div>
-
-          {/* Search & Status Filter Controls */}
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-56">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by client or form..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
-            </div>
-
-            {activeTab === 'submissions' && (
-              <SalonSelect
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value as any)}
-                className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
-              >
-                <option value="all">All Statuses</option>
-                <option value="signed">Signed & Verified</option>
-                <option value="pending">Pending Client Sign</option>
-                <option value="flagged">Allergy Flagged</option>
-              </SalonSelect>
-            )}
-          </div>
-        </div>
 
         {/* ── TAB 1: SUBMISSIONS FEED (REAL-TIME LOG) ── */}
         {activeTab === 'submissions' && (
@@ -460,9 +439,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           {sub.allergyDetails.map((a, i) => (
                             <span
                               key={i}
-                              className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700"
+                              className="inline-flex items-center gap-1 text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700"
                             >
-                              ⚠️ {a}
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              <span>{a}</span>
                             </span>
                           ))}
                         </div>

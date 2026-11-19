@@ -407,9 +407,15 @@ body {
 
 /* ── FOCUS RING ── */
 :focus-visible {
-  outline: 2px solid #008069;
+  outline: 2px solid rgba(100, 116, 139, 0.45);
   outline-offset: 2px;
-  border-radius: 4px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[data-salon-select]:focus-visible {
+  outline: none;
 }
 
 /* ── SMOOTH TRANSITIONS FOR THEME ── */
@@ -434,8 +440,140 @@ body {
   animation: pageFadeIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Adaptive Liquid Glass functional layer (Regular variant for popovers/pickers) */
+.salon-liquid-glass {
+  background-color: rgba(255, 255, 255, 0.91);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 20px 48px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+}
+
+.dark .salon-liquid-glass {
+  background-color: rgba(28, 28, 34, 0.89);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.56),
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Notification Center / macOS 26 Tahoe Layer-4 Liquid Glass Capsule Segmented Control */
+.salon-tahoe-track {
+  background-color: rgba(15, 23, 42, 0.055);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.dark .salon-tahoe-track {
+  background-color: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.salon-tahoe-thumb {
+  background-color: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.dark .salon-tahoe-thumb {
+  background-color: rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .salon-liquid-glass {
+    background-color: rgba(255, 255, 255, 0.97);
+  }
+
+  .dark .salon-liquid-glass {
+    background-color: rgba(28, 28, 34, 0.97);
+  }
+
+  .salon-tahoe-track {
+    background-color: rgba(255, 255, 255, 0.94);
+  }
+
+  .dark .salon-tahoe-track {
+    background-color: rgba(46, 46, 54, 0.94);
+  }
+
+  .salon-tahoe-thumb {
+    background-color: rgba(255, 255, 255, 0.94);
+  }
+
+  .dark .salon-tahoe-thumb {
+    background-color: rgba(46, 46, 54, 0.94);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .salon-liquid-glass {
+    background-color: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgba(15, 23, 42, 0.22);
+  }
+
+  .dark .salon-liquid-glass {
+    background-color: #1c1c20;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .salon-tahoe-track,
+  .salon-tahoe-thumb {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .salon-tahoe-track {
+    background-color: rgba(255, 255, 255, 0.98);
+    border-color: rgba(15, 23, 42, 0.18);
+  }
+
+  .dark .salon-tahoe-track {
+    background-color: rgba(48, 48, 56, 0.98);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .salon-tahoe-thumb {
+    background-color: rgba(255, 255, 255, 0.98);
+    border-color: rgba(15, 23, 42, 0.18);
+  }
+
+  .dark .salon-tahoe-thumb {
+    background-color: rgba(48, 48, 56, 0.98);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+}
+
 /* Accessibility: respect user preferences for reduced motion */
 @media (prefers-reduced-motion: reduce) {
+  .salon-liquid-glass,
+  .salon-tahoe-track,
+  .salon-tahoe-thumb {
+    animation: none !important;
+    transition: none !important;
+  }
 
   ::view-transition-old(root),
   ::view-transition-new(root) {

@@ -2,14 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   Sparkles,
   Award,
   Crown,
   Gift,
   Plus,
-  Search,
-  Filter,
   RefreshCw,
   CheckCircle2,
   Clock,
@@ -310,63 +315,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   return (
     <div className="flex items-start min-w-0 animate-in fade-in duration-200">
       <div className="flex-1 min-w-0 space-y-4 sm:space-y-5">
-      {/* ── Top Header & Action Controls ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>Loyalty, Tiers & Prepaid Packages</span>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
-              Retention Hub
-            </span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Client rewards program, Silver/Gold/Platinum memberships, and prepaid session package bundles.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={fetchLoyaltyData}
-            title="Refresh loyalty metrics"
-            className="p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-teal-600' : ''}`} />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleSellPackage}
-            className={`px-3 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer ${
-              isSellPackageModalOpen
-                ? 'border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
-                : 'border-slate-200/80 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            <Gift className="w-3.5 h-3.5 text-amber-500" />
-            <span>Sell Package</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleCreateTemplate}
-            className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Package Pass</span>
-          </button>
-        </div>
-      </div>
-
       {/* ── Metric Bento Grid (4 Cards) ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className={`grid gap-3 sm:gap-4 ${isLoyaltyInspectorOpen ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-2 lg:grid-cols-4'}`}>
         {/* Total Points Outstanding */}
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Points Outstanding</span>
             <Sparkles className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             {summary.totalPointsOutstanding.toLocaleString()} pts
           </div>
           <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
@@ -376,128 +333,140 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
         {/* Prepaid Wallet Balance */}
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Client Wallet Balances</span>
             <DollarSign className="w-4 h-4 text-emerald-500" />
           </div>
-          <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+          <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
             ₹{summary.totalWalletBalance.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 font-medium mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
             Pre-deposited store credit
           </div>
         </div>
 
         {/* Membership Tiers Distribution */}
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Active Memberships</span>
             <Crown className="w-4 h-4 text-purple-500" />
           </div>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
+            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {summary.tierCounts.Platinum + summary.tierCounts.Gold + summary.tierCounts.Silver}
             </span>
-            <span className="text-xs text-purple-600 dark:text-purple-400 font-bold">
+            <span className="text-xs text-purple-600 dark:text-purple-400 font-bold tabular-nums">
               ({summary.tierCounts.Platinum} Platinum)
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 font-medium mt-0.5">
-            {summary.tierCounts.Gold} Gold • {summary.tierCounts.Silver} Silver
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5">
+            {summary.tierCounts.Gold} Gold · {summary.tierCounts.Silver} Silver
           </div>
         </div>
 
         {/* Active Client Packages */}
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
             <span>Active Packages</span>
             <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400" />
           </div>
-          <div className="text-2xl font-black font-mono text-teal-600 dark:text-teal-400 mt-1">
+          <div className="text-2xl font-bold text-teal-600 dark:text-teal-400 tabular-nums mt-1">
             {summary.activePackagesCount}
           </div>
-          <div className="text-[11px] text-slate-500 font-medium mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5">
             Across {summary.templatesCount} package templates
           </div>
         </div>
       </div>
 
-      {/* ── Segmented Navigation Subtabs ── */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('members')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'members'
-              ? 'bg-teal-600 text-white shadow-2xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Award className="w-3.5 h-3.5" />
-          <span>Loyalty Members & Tiers ({members.length})</span>
-        </button>
+      {/* ── Unified Loyalty Toolbar ── */}
+      <SalonToolbarBar>
+        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonSegmentedControl
+            layoutId="salon-loyalty-tabs"
+            ariaLabel="Loyalty and package views"
+            equalWidth={false}
+            className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'members', label: 'Members' },
+              { value: 'templates', label: 'Templates' },
+              { value: 'active_packages', label: 'Active Passes' },
+            ]}
+          />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('templates')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'templates'
-              ? 'bg-teal-600 text-white shadow-2xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Gift className="w-3.5 h-3.5" />
-          <span>Package Templates ({templates.length})</span>
-        </button>
+          {activeTab === 'members' && (
+            <>
+              <SalonSelect
+                aria-label="Filter members by tier"
+                value={selectedTier}
+                onChange={e => setSelectedTier(e.target.value)}
+                className="h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 font-medium cursor-pointer shrink-0"
+              >
+                <option value="all">All Tiers</option>
+                <option value="Platinum">Platinum</option>
+                <option value="Gold">Gold</option>
+                <option value="Silver">Silver</option>
+                <option value="None">None</option>
+              </SalonSelect>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('active_packages')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'active_packages'
-              ? 'bg-teal-600 text-white shadow-2xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Client Package Passes ({activePackages.length})</span>
-        </button>
-      </div>
+              <SalonToolbarSearch
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search member, phone..."
+                className={isLoyaltyInspectorOpen ? 'flex-1 min-w-[150px]' : 'w-full sm:w-48 xl:w-56'}
+              />
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {members.length} members
+              </span>
+            </>
+          )}
+
+          {activeTab === 'templates' && (
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {templates.length} templates
+            </span>
+          )}
+
+          {activeTab === 'active_packages' && (
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {activePackages.length} passes
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+              />
+            }
+            label="Refresh"
+            title="Refresh Loyalty Data"
+            onClick={fetchLoyaltyData}
+          />
+          <SalonToolbarIconButton
+            icon={<Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />}
+            label="Sell Package"
+            title="Sell Package to Client"
+            onClick={handleToggleSellPackage}
+            isActive={isSellPackageModalOpen}
+          />
+          <SalonToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="New Package"
+            onClick={handleToggleCreateTemplate}
+            isActive={isCreateTemplateModalOpen}
+          />
+        </div>
+      </SalonToolbarBar>
 
       {/* ── TAB 1: MEMBERS & LOYALTY TIERS ── */}
       {activeTab === 'members' && (
         <div className="space-y-3">
-          {/* Filter Bar */}
-          <div className="p-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search member by name, phone, or loyalty tag..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-              {(['all', 'Platinum', 'Gold', 'Silver', 'None'] as const).map(tier => (
-                <button
-                  key={tier}
-                  type="button"
-                  onClick={() => setSelectedTier(tier)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                    selectedTier === tier
-                      ? 'bg-teal-600 text-white shadow-2xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200/80'
-                  }`}
-                >
-                  {tier === 'all' ? 'All Tiers' : tier}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Members Table */}
           <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
             <div className="hidden md:block overflow-x-auto">
@@ -645,7 +614,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`grid gap-4 ${isLoyaltyInspectorOpen ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-4'}`}>
           {templates.map(tmpl => (
             <div
               key={tmpl._id}
@@ -1027,7 +996,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   placeholder="e.g. Bridal Glow VIP Pass (5 Sessions)"
                   value={templateForm.name}
                   onChange={e => setTemplateForm({ ...templateForm, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
 

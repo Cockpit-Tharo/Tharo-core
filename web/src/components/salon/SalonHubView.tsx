@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
+import { SalonDatePicker } from './shared/SalonDatePicker';
+import { SalonSegmentedControl } from './shared/SalonSegmentedControl';
 import { SalonClientsView } from './clients/SalonClientsView';
 import { SalonScheduleView } from './schedule/SalonScheduleView';
 import { SalonStaffView } from './staff/SalonStaffView';
@@ -763,39 +765,17 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
 
-              <div className="relative flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70 transition cursor-pointer">
-                <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block pointer-events-none" />
-                {currentSubTab === 'schedule' && scheduleScale === 'month' ? (
-                  <>
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                      {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', {
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </span>
-                    <input
-                      type="date"
-                      value={selectedDate}
-                      onChange={e => setSelectedDate(e.target.value)}
-                      onClick={e => {
-                        try {
-                          (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-                        } catch {}
-                      }}
-                      aria-label="Selected month date"
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    />
-                  </>
-                ) : (
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={e => setSelectedDate(e.target.value)}
-                    aria-label="Selected date"
-                    className="bg-transparent focus:outline-none text-xs tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer w-24 sm:w-auto"
-                  />
-                )}
-              </div>
+              <SalonDatePicker
+                value={selectedDate}
+                onChange={e => setSelectedDate(e.target.value)}
+                showIcon={false}
+                align="center"
+                aria-label="Selected date"
+                leadingIcon={
+                  <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block pointer-events-none" />
+                }
+                className="px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70 bg-transparent text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200 transition cursor-pointer"
+              />
 
               <button
                 type="button"
@@ -842,7 +822,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
       <div
         className={
-          currentSubTab === 'inventory' || currentSubTab === 'schedule'
+          currentSubTab === 'inventory' || currentSubTab === 'schedule' || currentSubTab === 'services' || currentSubTab === 'clients'
             ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col p-3 sm:p-5 space-y-4 lg:space-y-0 scrollbar-none'
             : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none'
         }
@@ -873,22 +853,21 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </div>
 
               {/* Time Horizon Pills Switcher (Day, Week, Month, Quarter, Year) */}
-              <div className="flex items-center glass-pill p-1 rounded-xl text-xs font-semibold shrink-0 self-start md:self-center">
-                {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => (
-                  <button
-                    key={scope}
-                    type="button"
-                    onClick={() => setTimeScope(scope)}
-                    className={`px-3 py-1.5 rounded-lg transition capitalize cursor-pointer font-bold ${
-                      timeScope === scope
-                        ? 'glass-pill-active'
-                        : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                    }`}
-                  >
-                    {scope}
-                  </button>
-                ))}
-              </div>
+              <SalonSegmentedControl
+                layoutId="salon-hub-time-scope"
+                ariaLabel="Dashboard time horizon"
+                className="shrink-0 self-start md:self-center"
+                buttonClassName="px-3"
+                value={timeScope}
+                onChange={setTimeScope}
+                options={[
+                  { value: 'day', label: 'Day' },
+                  { value: 'week', label: 'Week' },
+                  { value: 'month', label: 'Month' },
+                  { value: 'quarter', label: 'Quarter' },
+                  { value: 'year', label: 'Year' },
+                ]}
+              />
             </div>
 
             {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
@@ -973,7 +952,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             }
                           }}
                           placeholder="Paste link here (e.g. https://maps.app.goo.gl/... or https://g.page/r/...)"
-                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
+                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400 font-mono"
                         />
                         <button
                           type="button"

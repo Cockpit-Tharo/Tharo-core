@@ -2,12 +2,17 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+  SalonToolbarSearch,
+} from '../shared/SalonToolbarPrimitives';
 import {
   CreditCard,
   Plus,
   Minus,
   Trash2,
-  Search,
   CheckCircle2,
   Scissors,
   Package,
@@ -425,116 +430,87 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
       )}
 
-      {/* POS Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Point of Sale (POS) Cashier
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Quick cashier checkout, treatment bundling, retail product stock deduction & GST billing.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={loadPOSData}
-            title="Refresh catalog"
-            className="p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
       {/* Mobile Tab Switcher (Catalog vs Cart) */}
-      <div className="lg:hidden flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setMobilePosTab('catalog')}
-          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer ${
-            mobilePosTab === 'catalog'
-              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Catalog ({services.length + products.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMobilePosTab('cart')}
-          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer relative ${
-            mobilePosTab === 'cart'
-              ? 'bg-teal-600 text-white shadow-2xs'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          <span>Cart ({totalCartQuantity})</span>
-          {totalCartQuantity > 0 && (
-            <span className="font-mono text-[11px] opacity-90">• ₹{totalAmount.toLocaleString('en-IN')}</span>
-          )}
-        </button>
-      </div>
+      <SalonSegmentedControl
+        layoutId="salon-pos-mobile-tabs"
+        ariaLabel="POS mobile view"
+        className={`${isPosInspectorOpen ? '2xl:hidden' : 'lg:hidden'} w-full`}
+        buttonClassName="h-[34px]"
+        value={mobilePosTab}
+        onChange={setMobilePosTab}
+        options={[
+          {
+            value: 'catalog',
+            label: (
+              <>
+                <Scissors className="w-3.5 h-3.5 shrink-0" />
+                <span>Catalog ({services.length + products.length})</span>
+              </>
+            ),
+          },
+          {
+            value: 'cart',
+            label: (
+              <>
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span>Cart ({totalCartQuantity})</span>
+                {totalCartQuantity > 0 && (
+                  <span className="text-[11px] opacity-85">
+                    • ₹{totalAmount.toLocaleString('en-IN')}
+                  </span>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
 
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className={`grid grid-cols-1 ${isPosInspectorOpen ? '2xl:grid-cols-12' : 'lg:grid-cols-12'} gap-4 items-start`}>
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} lg:block lg:col-span-7 space-y-3.5`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} ${isPosInspectorOpen ? '2xl:block 2xl:col-span-7' : 'lg:block lg:col-span-7'} space-y-3.5`}>
           {/* Search & Category Filter Bar */}
-          <div className="p-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search treatments, styling, facials or retail products..."
+          <SalonToolbarBar>
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <SalonToolbarSearch
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white"
+                onChange={setSearchQuery}
+                placeholder="Search services or retail products..."
+                className="flex-1 min-w-[170px]"
               />
+
+              <SalonSegmentedControl
+                layoutId="salon-pos-catalog-tab"
+                ariaLabel="Filter catalog items"
+                equalWidth={false}
+                className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+                value={catalogTab}
+                onChange={setCatalogTab}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'services', label: 'Services' },
+                  { value: 'products', label: 'Retail' },
+                ]}
+              />
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredServices.length + filteredProducts.length} items
+              </span>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <button
-                type="button"
-                onClick={() => setCatalogTab('all')}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                  catalogTab === 'all'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60'
-                }`}
-              >
-                All Items ({services.length + products.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogTab('services')}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-                  catalogTab === 'services'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60'
-                }`}
-              >
-                <Scissors className="w-3 h-3" />
-                <span>Services ({services.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogTab('products')}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-                  catalogTab === 'products'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60'
-                }`}
-              >
-                <Package className="w-3 h-3" />
-                <span>Retail Products ({products.length})</span>
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                  />
+                }
+                label="Refresh"
+                title="Refresh Catalog"
+                onClick={loadPOSData}
+              />
             </div>
-          </div>
+          </SalonToolbarBar>
 
           {/* Catalog Grid */}
           {isLoading ? (
@@ -640,12 +616,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
 
         {/* ── RIGHT PANEL: BILLING CART & CASHIER (5 Cols) ─────────────────────────── */}
-        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} lg:block lg:col-span-5 space-y-3.5`}>
+        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} ${isPosInspectorOpen ? '2xl:block 2xl:col-span-5' : 'lg:block lg:col-span-5'} space-y-3.5`}>
           {/* Mobile Back to Catalog Button */}
           <button
             type="button"
             onClick={() => setMobilePosTab('catalog')}
-            className="lg:hidden w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
+            className={`${isPosInspectorOpen ? '2xl:hidden' : 'lg:hidden'} w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]`}
           >
             <Scissors className="w-3.5 h-3.5" />
             <span>← Back to Catalog (Add Treatments/Retail)</span>
@@ -701,7 +677,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       const c = clients.find(item => item._id === e.target.value);
                       setSelectedClient(c || null);
                     }}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400"
                   >
                     <option value="">Select registered client...</option>
                     {clients.map(c => (
