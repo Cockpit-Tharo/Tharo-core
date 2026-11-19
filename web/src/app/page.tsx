@@ -68,7 +68,7 @@ function GlobalUpgradePlanModal() {
 }
 
 function HomeContent() {
-  const { activeVertical, setActiveVertical, openUpgradeModal, isMultiBranch, currentBranch } = useBranch();
+  const { activeVertical, setActiveVertical, openUpgradeModal, isMultiBranch, currentBranch, isSuperAdmin } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
@@ -93,19 +93,28 @@ function HomeContent() {
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const modalHistoryPushedRef = useRef(false);
 
-  // Deep-link query param listener for modals (Zero SSR hydration mismatches)
+  // Deep-link query param & widget corner menu event listeners
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const p = new URLSearchParams(window.location.search);
-      if (p.get('editWidgets') === 'true') setIsEditWidgetsOpen(true);
-      if (p.get('notifications') === 'true') setIsNotificationOpen(true);
+    if (typeof window === 'undefined') return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('editWidgets') === 'true') {
+      queueMicrotask(() => setIsEditWidgetsOpen(true));
     }
+    if (p.get('notifications') === 'true') {
+      queueMicrotask(() => setIsNotificationOpen(true));
+    }
+    const handleOpenEditWidgets = () => {
+      setActiveUtilityPanel(null);
+      setIsEditWidgetsOpen(true);
+    };
+    window.addEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
+    return () => window.removeEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
   }, []);
 
   // Modular Widget Engine State
   const widgetEngine = useDashboardWidgets({
     vertical: activeVertical,
-    isSuperAdmin: true,
+    isSuperAdmin,
     branchId: currentBranch?.id,
     isMultiBranch: isMultiBranch
   });
@@ -1153,7 +1162,7 @@ function HomeContent() {
         onRemoveWidget={widgetEngine.removeWidget}
         onSetWidgetSize={widgetEngine.setWidgetSize}
         onResetDefaults={widgetEngine.resetToDefaults}
-        isSuperAdmin={true}
+        isSuperAdmin={isSuperAdmin}
         isMultiBranch={isMultiBranch}
         onOpenUpgradeModal={openUpgradeModal}
         isDarkMode={isDarkMode}

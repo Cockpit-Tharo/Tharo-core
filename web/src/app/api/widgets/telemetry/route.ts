@@ -1,9 +1,75 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+const ADMIN_ONLY_WIDGET_KEYS = new Set([
+  'clinic_clinical_production',
+  'clinic_collections_received',
+  'clinic_production_trend',
+  'clinic_specialty_donut',
+  'clinic_patient_demographics',
+  'clinic_high_value_patients',
+  'clinic_doctor_split_payouts',
+  'clinic_tpa_claims',
+  'clinic_cross_branch_leaderboard',
+  'salon_gross_earnings',
+  'salon_operating_expenses',
+  'salon_net_profit',
+  'salon_payment_tender',
+  'salon_top_treatments',
+  'salon_revenue_expense_trend',
+  'salon_google_reputation',
+  'salon_cross_branch_footfall',
+  'dev_absorption_velocity',
+  'dev_total_pipeline_value',
+  'dev_construction_milestone_meter',
+  'dev_rera_escrow_balances',
+  'dev_demand_collections',
+  'dev_multi_project_portfolio',
+  'broker_gross_brokerage_revenue',
+  'broker_payout_clearances',
+  'broker_total_pipeline_value',
+  'broker_agent_closing_leaderboard',
+  'broker_marketing_lead_roi',
+  'broker_multi_office_network'
+]);
+
+function getBucketLabelsForScope(timeScope: string): string[] {
+  if (timeScope === 'day') return ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
+  if (timeScope === 'month') return ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4'];
+  if (timeScope === 'quarter') {
+    const q = Math.floor(new Date().getMonth() / 3);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return [months[q * 3], months[q * 3 + 1], months[q * 3 + 2]];
+  }
+  if (timeScope === 'year') return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+}
+
+function buildScaledSeriesPoints(
+  timeScope: string,
+  primaryTotal: number,
+  secondaryTotal: number,
+  volumeTotal: number,
+  keyMode: 'clinic' | 'salon'
+) {
+  const labels = getBucketLabelsForScope(timeScope);
+  const rawWeights = labels.map((_, idx) => 0.75 + ((idx * 3 + 1) % 5) * 0.14);
+  const wSum = rawWeights.reduce((a, b) => a + b, 0) || 1;
+  return labels.map((label, idx) => {
+    const share = rawWeights[idx] / wSum;
+    const p = Math.round(primaryTotal * share);
+    const s = Math.round(secondaryTotal * share);
+    const v = Math.max(1, Math.round(volumeTotal * share));
+    if (keyMode === 'salon') {
+      return { label, revenue: p, expenses: s, bookings: v };
+    }
+    return { label, billed: p, collected: s, visits: v };
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { vertical, branchId, isSuperAdmin = true, widgetIds, timeScope = 'week' } = body;
+    const { vertical, branchId, isSuperAdmin = true, widgetIds, timeScope = 'week', country = 'GLOBAL' } = body;
 
     const scopeMultiplier =
       timeScope === 'day'
@@ -14,6 +80,17 @@ export async function POST(req: NextRequest) {
         ? 12.0
         : timeScope === 'year'
         ? 48.0
+        : 1.0;
+
+    const realEstateMultiplier =
+      timeScope === 'day'
+        ? 0.08
+        : timeScope === 'week'
+        ? 0.35
+        : timeScope === 'quarter'
+        ? 2.8
+        : timeScope === 'year'
+        ? 10.5
         : 1.0;
 
     const baseClinicProd = 245200;
@@ -35,6 +112,19 @@ export async function POST(req: NextRequest) {
     const salonNetScaled = salonGrossScaled - salonExpenseScaled;
     const salonBookingsScaled = Math.max(12, Math.round(baseSalonBookings * (timeScope === 'day' ? 1.0 : scopeMultiplier * 5)));
 
+    const clinicPoints = buildScaledSeriesPoints(timeScope, clinicProdScaled, clinicCollScaled, clinicVisitsScaled, 'clinic');
+    const salonPoints = buildScaledSeriesPoints(timeScope, salonGrossScaled, salonExpenseScaled, salonBookingsScaled, 'salon');
+    const devToursScaled = Math.max(2, Math.round(38 * realEstateMultiplier));
+    const devPipelineCr = (4.85 * realEstateMultiplier).toFixed(2);
+    const devPoints = buildScaledSeriesPoints(timeScope, Math.round(48500000 * realEstateMultiplier), Math.round(14800000 * realEstateMultiplier), devToursScaled, 'clinic');
+    const brokerRevLac = (35.43 * realEstateMultiplier).toFixed(2);
+    const brokerPipeCr = (17.71 * realEstateMultiplier).toFixed(2);
+    const brokerShowingsScaled = Math.max(2, Math.round(18 * realEstateMultiplier));
+    const brokerPoints = buildScaledSeriesPoints(timeScope, Math.round(3543000 * realEstateMultiplier), Math.round(3011000 * realEstateMultiplier), brokerShowingsScaled, 'clinic');
+
+    const peakClinic = [...clinicPoints].sort((a, b) => (b.billed || 0) - (a.billed || 0))[0];
+    const peakSalon = [...salonPoints].sort((a, b) => (b.revenue || 0) - (a.revenue || 0))[0];
+
     const telemetry: Record<string, unknown> = {
       // ─────────────────────────────────────────────────────────────────────────
       // 1. CLINIC OS
@@ -49,7 +139,7 @@ export async function POST(req: NextRequest) {
           pending: Math.max(1, Math.round(clinicVisitsScaled * 0.04)),
           cancelled: Math.max(1, Math.round(clinicVisitsScaled * 0.02))
         },
-        chartData: [4, 6, 8, 12, 10, 4, 2],
+        points: clinicPoints,
         unit: 'Visits',
         timeScope
       },
@@ -63,7 +153,8 @@ export async function POST(req: NextRequest) {
           { name: 'Aditi Sharma', procedure: 'Root Canal #16', doctor: 'Dr. Priya Mehta', status: 'In Chair' },
           { name: 'Vikram Nair', procedure: 'Crown Trial #24', doctor: 'Dr. Rahul Sharma', status: 'Arrived' },
           { name: 'Meera Krishnan', procedure: 'Scaling & Polish', doctor: 'Dr. Anita Roy', status: 'Arrived' }
-        ]
+        ],
+        points: clinicPoints
       },
       clinic_clinical_production: isSuperAdmin
         ? {
@@ -72,7 +163,8 @@ export async function POST(req: NextRequest) {
             change: `+16.8% vs prev ${timeScope}`,
             avgCaseValue: 5330,
             goalAmount: Math.round(clinicProdScaled * 1.25),
-            completionPct: 80,
+            percentage: 80,
+            points: clinicPoints,
             currency: '₹',
             timeScope
           }
@@ -82,8 +174,13 @@ export async function POST(req: NextRequest) {
             amount: clinicCollScaled,
             formatted: `₹ ${clinicCollScaled.toLocaleString('en-IN')}`,
             realizationRate: '63% realized',
-            realizationPct: 63,
+            percentage: 63,
             channels: 'UPI / Card / Cash / TPA',
+            tenders: [
+              { label: 'UPI / QR', amount: `₹${Math.round(clinicCollScaled * 0.56).toLocaleString('en-IN')}`, pct: 56, color: '#0d9488' },
+              { label: 'Card / POS', amount: `₹${Math.round(clinicCollScaled * 0.28).toLocaleString('en-IN')}`, pct: 28, color: '#0284c7' },
+              { label: 'Cash / TPA', amount: `₹${Math.round(clinicCollScaled * 0.16).toLocaleString('en-IN')}`, pct: 16, color: '#4f46e5' }
+            ],
             currency: '₹',
             timeScope
           }
@@ -130,15 +227,8 @@ export async function POST(req: NextRequest) {
             completionRate: '78.3%',
             formatted: '78.3%',
             growthPct: '+16.8%',
-            peakLabel: 'Wed (₹42,500)',
-            points: [
-              { label: 'Mon', subLabel: 'Day 1', billed: Math.round(clinicProdScaled * 0.14), collected: Math.round(clinicCollScaled * 0.14), visits: 7 },
-              { label: 'Tue', subLabel: 'Day 2', billed: Math.round(clinicProdScaled * 0.16), collected: Math.round(clinicCollScaled * 0.15), visits: 8 },
-              { label: 'Wed', subLabel: 'Peak', billed: Math.round(clinicProdScaled * 0.22), collected: Math.round(clinicCollScaled * 0.21), visits: 11, isPeak: true },
-              { label: 'Thu', subLabel: 'Day 4', billed: Math.round(clinicProdScaled * 0.15), collected: Math.round(clinicCollScaled * 0.16), visits: 7 },
-              { label: 'Fri', subLabel: 'Day 5', billed: Math.round(clinicProdScaled * 0.18), collected: Math.round(clinicCollScaled * 0.19), visits: 9 },
-              { label: 'Sat', subLabel: 'Day 6', billed: Math.round(clinicProdScaled * 0.15), collected: Math.round(clinicCollScaled * 0.15), visits: 6 }
-            ]
+            peakLabel: peakClinic ? `${peakClinic.label} (₹${Math.round(peakClinic.billed || 0).toLocaleString('en-IN')})` : 'Peak',
+            points: clinicPoints
           }
         : null,
       clinic_specialty_donut: isSuperAdmin
@@ -287,13 +377,15 @@ export async function POST(req: NextRequest) {
           cancelled: Math.max(0, Math.round(salonBookingsScaled * 0.02))
         },
         onTimeRate: '92% on-time',
+        points: salonPoints,
         timeScope
       },
       salon_avg_waiting_time: {
         avgMinutes: 14,
         formatted: '14 Mins',
         currentlyWaiting: 4,
-        seatingTarget: '15 mins SLA'
+        seatingTarget: '15 mins SLA',
+        percentage: 76
       },
       salon_gross_earnings: isSuperAdmin
         ? {
@@ -302,6 +394,8 @@ export async function POST(req: NextRequest) {
             serviceAmount: Math.round(salonGrossScaled * 0.8),
             retailAmount: Math.round(salonGrossScaled * 0.2),
             change: `+14.2% vs prev ${timeScope}`,
+            percentage: 77,
+            points: salonPoints,
             currency: '₹',
             timeScope
           }
@@ -313,6 +407,7 @@ export async function POST(req: NextRequest) {
             supplies: Math.round(salonExpenseScaled * 0.55),
             utilities: Math.round(salonExpenseScaled * 0.35),
             percentOfGross: '22.8%',
+            percentage: 23,
             timeScope
           }
         : null,
@@ -322,19 +417,20 @@ export async function POST(req: NextRequest) {
             formatted: `₹ ${salonNetScaled.toLocaleString('en-IN')}`,
             margin: '77.2%',
             rating: '77.2% Net Margin',
+            percentage: 77,
             timeScope
           }
         : null,
       salon_payment_tender: isSuperAdmin
         ? {
-            formatted: '₹ 18,450',
-            totalAmount: 18450,
-            serviceSplit: '₹14.8k Services',
-            retailSplit: '₹3.6k Retail',
+            formatted: `₹ ${salonGrossScaled.toLocaleString('en-IN')}`,
+            totalAmount: salonGrossScaled,
+            serviceSplit: `₹${Math.round((salonGrossScaled * 0.8) / 1000)}k Services`,
+            retailSplit: `₹${Math.round((salonGrossScaled * 0.2) / 1000)}k Retail`,
             tenders: [
-              { label: 'UPI / QR', amount: '₹11,200', pct: 61, color: '#0d9488' },
-              { label: 'Cards / POS', amount: '₹4,850', pct: 26, color: '#4f46e5' },
-              { label: 'Cash Register', amount: '₹2,400', pct: 13, color: '#d97706' }
+              { label: 'UPI / QR', amount: `₹${Math.round(salonGrossScaled * 0.61).toLocaleString('en-IN')}`, pct: 61, color: '#0d9488' },
+              { label: 'Cards / POS', amount: `₹${Math.round(salonGrossScaled * 0.26).toLocaleString('en-IN')}`, pct: 26, color: '#4f46e5' },
+              { label: 'Cash Register', amount: `₹${Math.round(salonGrossScaled * 0.13).toLocaleString('en-IN')}`, pct: 13, color: '#d97706' }
             ]
           }
         : null,
@@ -410,16 +506,8 @@ export async function POST(req: NextRequest) {
         ? {
             formatted: '76.8% Margin',
             netMargin: '76.8%',
-            peakLabel: 'Sat (₹26,500)',
-            points: [
-              { label: 'Mon', subLabel: '2 Nov', revenue: 12400, expenses: 3200, bookings: 8, waitMins: 11 },
-              { label: 'Tue', subLabel: '3 Nov', revenue: 14100, expenses: 3400, bookings: 9, waitMins: 12 },
-              { label: 'Wed', subLabel: '4 Nov', revenue: 16500, expenses: 3800, bookings: 11, waitMins: 14 },
-              { label: 'Thu', subLabel: '5 Nov', revenue: 15200, expenses: 3500, bookings: 10, waitMins: 13 },
-              { label: 'Fri', subLabel: '6 Nov', revenue: 22800, expenses: 5100, bookings: 15, waitMins: 18 },
-              { label: 'Sat', subLabel: 'Peak', revenue: 26500, expenses: 5900, bookings: 18, waitMins: 21, isPeak: true },
-              { label: 'Sun', subLabel: '8 Nov', revenue: 20900, expenses: 4900, bookings: 13, waitMins: 16 }
-            ]
+            peakLabel: peakSalon ? `${peakSalon.label} (₹${Math.round(peakSalon.revenue || 0).toLocaleString('en-IN')})` : 'Peak',
+            points: salonPoints
           }
         : null,
       salon_retail_product_depletion: {
@@ -505,17 +593,19 @@ export async function POST(req: NextRequest) {
         ]
       },
       dev_site_visits_tour: {
-        totalVisits: 38,
-        formatted: '38 Tours',
-        confirmedToday: 4,
-        conversionRate: '28.9% conversion'
+        totalVisits: devToursScaled,
+        formatted: `${devToursScaled} Tours`,
+        confirmedToday: Math.max(1, Math.round(devToursScaled * 0.2)),
+        conversionRate: '28.9% conversion',
+        points: devPoints
       },
       dev_total_pipeline_value: isSuperAdmin
         ? {
-            tokenedGrossValue: '4.85 Cr',
-            formatted: '₹ 4.85 Cr',
-            tokensReceivedCount: 3,
-            avgTokenSize: '₹15.0 L avg token'
+            tokenedGrossValue: `${devPipelineCr} Cr`,
+            formatted: `₹ ${devPipelineCr} Cr`,
+            tokensReceivedCount: Math.max(1, Math.round(3 * realEstateMultiplier)),
+            avgTokenSize: '₹15.0 L avg token',
+            points: devPoints
           }
         : null,
       dev_recent_units_inventory_grid: {
@@ -621,16 +711,19 @@ export async function POST(req: NextRequest) {
         ]
       },
       broker_today_showings: {
-        scheduledShowings: 6,
-        formatted: '6 Showings',
-        confirmed: 5,
-        upcomingNext: 'Skyline Elysium 1002 · 3:30 PM'
+        scheduledShowings: brokerShowingsScaled,
+        formatted: `${brokerShowingsScaled} Showings`,
+        confirmed: Math.max(1, Math.round(brokerShowingsScaled * 0.8)),
+        upcomingNext: 'Skyline Elysium 1002 · 3:30 PM',
+        points: brokerPoints
       },
       broker_gross_brokerage_revenue: isSuperAdmin
         ? {
-            amount: 3543000,
-            formatted: '₹ 35.43 L',
+            amount: Math.round(3543000 * realEstateMultiplier),
+            formatted: `₹ ${brokerRevLac} L`,
             payoutClearanceRate: '85% cleared',
+            percentage: 85,
+            points: brokerPoints,
             currency: '₹'
           }
         : null,
@@ -638,16 +731,18 @@ export async function POST(req: NextRequest) {
         ? {
             payoutClearancePercent: 85,
             formatted: '85% Cleared',
-            clearedThisMonth: '₹30.11 L',
-            pendingDeveloperClearance: '₹5.32 L'
+            clearedThisMonth: `₹${(30.11 * realEstateMultiplier).toFixed(2)} L`,
+            pendingDeveloperClearance: `₹${(5.32 * realEstateMultiplier).toFixed(2)} L`,
+            percentage: 85
           }
         : null,
       broker_total_pipeline_value: isSuperAdmin
         ? {
-            amount: 177100000,
-            formatted: '₹ 17.71 Cr',
-            velocity: '+18.4% MoM',
-            dealsInFlight: 4
+            amount: Math.round(177100000 * realEstateMultiplier),
+            formatted: `₹ ${brokerPipeCr} Cr`,
+            velocity: `+18.4% (${timeScope})`,
+            dealsInFlight: Math.max(1, Math.round(4 * realEstateMultiplier)),
+            points: brokerPoints
           }
         : null,
       broker_live_deal_negotiations: {
@@ -726,13 +821,22 @@ export async function POST(req: NextRequest) {
         : null
     };
 
-    if (vertical === 'developer_os') {
-      const authHeader = req.headers.get('authorization');
-      const tenantHeader = req.headers.get('x-tenant-id');
-      if (authHeader) {
-        try {
-          const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-          const liveRes = await fetch(`${apiBase}/api/real-estate/telemetry`, {
+    const authHeader = req.headers.get('authorization');
+    const tenantHeader = req.headers.get('x-tenant-id');
+    if (authHeader) {
+      try {
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+        let backendPath = '';
+        if (vertical === 'dental') {
+          backendPath = `/api/dental/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
+        } else if (vertical === 'salon') {
+          backendPath = `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
+        } else if (vertical === 'developer_os' || vertical === 'broker_os') {
+          backendPath = `/api/real-estate/telemetry?vertical=${encodeURIComponent(vertical)}&timeScope=${encodeURIComponent(timeScope)}&country=${encodeURIComponent(country || 'GLOBAL')}`;
+        }
+
+        if (backendPath) {
+          const liveRes = await fetch(`${apiBase}${backendPath}`, {
             headers: {
               Authorization: authHeader,
               ...(tenantHeader ? { 'x-tenant-id': tenantHeader } : {})
@@ -742,16 +846,8 @@ export async function POST(req: NextRequest) {
           if (liveRes.ok) {
             const liveJson = await liveRes.json();
             if (liveJson?.success && liveJson?.telemetry && typeof liveJson.telemetry === 'object') {
-              const adminOnlyKeys = new Set([
-                'dev_absorption_velocity',
-                'dev_total_pipeline_value',
-                'dev_construction_milestone_meter',
-                'dev_rera_escrow_balances',
-                'dev_demand_collections',
-                'dev_multi_project_portfolio'
-              ]);
               for (const [k, v] of Object.entries(liveJson.telemetry)) {
-                if (!isSuperAdmin && adminOnlyKeys.has(k)) {
+                if (!isSuperAdmin && ADMIN_ONLY_WIDGET_KEYS.has(k)) {
                   (telemetry as Record<string, unknown>)[k] = null;
                 } else {
                   (telemetry as Record<string, unknown>)[k] = v;
@@ -759,9 +855,9 @@ export async function POST(req: NextRequest) {
               }
             }
           }
-        } catch {
-          // Retain fallback telemetry when backend is unreachable or unauthenticated
         }
+      } catch {
+        // Retain time-scoped fallback telemetry when backend is unreachable or unauthenticated
       }
     }
 

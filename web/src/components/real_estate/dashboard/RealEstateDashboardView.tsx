@@ -2,9 +2,13 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { apiClient } from '@/lib/api';
 import { RealEstateKPIs, RealEstateLead, RealEstateDeal, CountryCode } from '@/types/realEstate';
+import { useBranch } from '@/context/BranchContext';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+
+type RealEstateTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 interface RealEstateDashboardViewProps {
   onNavigateSubTab: (subTab: string) => void;
@@ -19,33 +23,42 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
   onSelectCountry,
   vertical = 'developer_os'
 }) => {
+  const { isSuperAdmin } = useBranch();
+  const [timeScope, setTimeScope] = useState<RealEstateTimeScope>('month');
   const [kpis, setKpis] = useState<RealEstateKPIs | null>(null);
   const [recentLeads, setRecentLeads] = useState<RealEstateLead[]>([]);
   const [activeDeals, setActiveDeals] = useState<RealEstateDeal[]>([]);
+  const [backendTelemetry, setBackendTelemetry] = useState<Record<string, Record<string, unknown>>>({});
   const [loading, setLoading] = useState(true);
 
-  const fetchDashboardData = async (showSpinner = true) => {
+  const fetchDashboardData = useCallback(async (showSpinner = true) => {
     try {
       if (showSpinner) setLoading(true);
-      const [kpiRes, leadRes, dealRes] = await Promise.all([
+      const [kpiRes, leadRes, dealRes, telemetryRes] = await Promise.all([
         apiClient('/api/real-estate/kpis').catch(() => ({ success: true, kpis: null })),
         apiClient('/api/real-estate/leads').catch(() => ({ success: true, leads: [] })),
-        apiClient('/api/real-estate/deals').catch(() => ({ success: true, deals: [] }))
+        apiClient('/api/real-estate/deals').catch(() => ({ success: true, deals: [] })),
+        apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
+          `/api/real-estate/telemetry?vertical=${encodeURIComponent(vertical)}&timeScope=${encodeURIComponent(timeScope)}&country=${encodeURIComponent(selectedCountry)}`
+        ).catch(() => ({ success: false, telemetry: undefined }))
       ]);
 
       if (kpiRes?.kpis) setKpis(kpiRes.kpis);
       if (leadRes?.leads) setRecentLeads(leadRes.leads.slice(0, 5));
-      if (dealRes?.deals) setActiveDeals(dealRes.deals.slice(0, 4));
+      if (dealRes?.deals) setActiveDeals(dealRes.deals.slice(0, 5));
+      if (telemetryRes?.success && telemetryRes.telemetry) {
+        setBackendTelemetry(telemetryRes.telemetry);
+      }
     } catch {
       // Fallback
     } finally {
       setLoading(false);
     }
-  };
+  }, [vertical, timeScope, selectedCountry]);
 
   useEffect(() => {
     void Promise.resolve().then(() => fetchDashboardData(false));
-  }, []);
+  }, [fetchDashboardData]);
 
   const formatCurrency = useCallback((val: number, cur: 'AED' | 'INR' = 'INR') => {
     if (cur === 'AED') {
@@ -61,7 +74,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
   }, []);
 
   const realEstateLiveWidgetData = useMemo(() => {
-    const out: Record<string, Record<string, unknown>> = {};
+    const out: Record<string, Record<string, unknown>> = { ...backendTelemetry };
 
     const scopedLeads =
       selectedCountry === 'GLOBAL'
@@ -177,7 +190,7 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
     }
 
     return out;
-  }, [kpis, recentLeads, activeDeals, selectedCountry, formatCurrency]);
+  }, [backendTelemetry, kpis, recentLeads, activeDeals, selectedCountry, formatCurrency]);
 
   const realEstateHandlers = useMemo(
     () => ({ onNavigateSubTab }),
@@ -200,8 +213,35 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
           </p>
         </div>
 
-        {/* Quick Country Switcher & Refresh */}
-        <div className="flex items-center gap-2 self-start sm:self-center">
+        {/* Time Horizon, Country Switcher & Refresh */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+            {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => {
+              const active = timeScope === scope;
+              return (
+                <button
+                  key={scope}
+                  type="button"
+                  onClick={() => setTimeScope(scope)}
+                  className={`relative px-2.5 py-1 rounded-lg capitalize transition-colors cursor-pointer ${
+                    active
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="developer-os-time-scope"
+                      transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{scope}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="inline-flex rounded-xl p-1 glass-pill">
             <button
               type="button"
@@ -252,7 +292,8 @@ export const RealEstateDashboardView: React.FC<RealEstateDashboardViewProps> = (
       {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
       <DashboardWidgetGrid
         vertical={vertical === 'broker_os' ? 'broker_os' : 'developer_os'}
-        isSuperAdmin={true}
+        isSuperAdmin={isSuperAdmin}
+        timeScope={timeScope}
         liveData={realEstateLiveWidgetData}
         handlers={realEstateHandlers}
       />

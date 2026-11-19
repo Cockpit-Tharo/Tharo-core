@@ -16,7 +16,7 @@ import { useBranch } from '@/context/BranchContext';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { TAB_SPRING } from '../shared/DentalMotionAndUI';
 
-export type DashboardTimeScope = 'week' | 'month' | 'quarter' | 'year';
+export type DashboardTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 interface DentalDashboardViewProps {
   tenant: Tenant | null;
@@ -125,7 +125,37 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     let scopeSubtitle = 'Live production and collection trajectory across current 7-day schedule';
     let points: Array<{ label: string; subLabel: string; billed: number; collected: number; visits: number; isPeak: boolean }> = [];
 
-    if (timeScope === 'week') {
+    if (timeScope === 'day') {
+      scopeStart = new Date(currentYear, currentMonth, now.getDate(), 0, 0, 0);
+      scopeEnd = new Date(currentYear, currentMonth, now.getDate(), 23, 59, 59);
+      prevStart = new Date(currentYear, currentMonth, now.getDate() - 1, 0, 0, 0);
+      prevEnd = new Date(currentYear, currentMonth, now.getDate() - 1, 23, 59, 59);
+      scopeTitle = 'Today Live Performance';
+      scopeSubtitle = 'Intraday clinical queue, chair production, and cleared receipts';
+
+      const windows = [
+        { label: '9 AM', subLabel: '09-11', h1: 9, h2: 10 },
+        { label: '11 AM', subLabel: '11-01', h1: 11, h2: 12 },
+        { label: '1 PM', subLabel: '01-03', h1: 13, h2: 14 },
+        { label: '3 PM', subLabel: '03-05', h1: 15, h2: 16 },
+        { label: '5 PM', subLabel: '05-07', h1: 17, h2: 18 },
+        { label: '7 PM', subLabel: '07-10', h1: 19, h2: 22 }
+      ];
+      points = windows.map(w => {
+        const wStart = new Date(currentYear, currentMonth, now.getDate(), w.h1, 0, 0);
+        const wEnd = new Date(currentYear, currentMonth, now.getDate(), w.h2, 59, 59);
+        const wInvs = allInvoices.filter(inv => isInRange(inv.date, wStart, wEnd));
+        const wAppts = allAppointments.filter(a => isInRange(a.scheduledTime, wStart, wEnd));
+        return {
+          label: w.label,
+          subLabel: w.subLabel,
+          billed: wInvs.reduce((acc, curr) => acc + (curr.grandTotal || 0), 0),
+          collected: wInvs.reduce((acc, curr) => acc + (curr.paidAmount || 0), 0),
+          visits: wAppts.length,
+          isPeak: false
+        };
+      });
+    } else if (timeScope === 'week') {
       const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
       points = days.map((label, i) => {
         const dayStart = new Date(startOfWeek.getTime() + i * 86400000);
@@ -622,6 +652,27 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     const topSlice = [...serviceDistribution.slices].sort((a, b) => b.pctRevenue - a.pctRevenue)[0];
     const peakSlot = [...hourlyFlow].sort((a, b) => b.occupancy - a.occupancy)[0];
 
+    const tenderAcc = { upi: 0, card: 0, cash: 0 };
+    allInvoices.forEach(inv => {
+      (inv.payments || []).forEach(p => {
+        const amt = Number(p.amount || 0);
+        if (p.mode === 'upi') tenderAcc.upi += amt;
+        else if (p.mode === 'card') tenderAcc.card += amt;
+        else tenderAcc.cash += amt;
+      });
+    });
+    const tenderSum = Math.max(tenderAcc.upi + tenderAcc.card + tenderAcc.cash, 1);
+
+    const surgicalFollowUps = allAppointments
+      .filter(a => a.status === 'completed' && /implant|extract|surg|disimpact|flap|root canal/i.test(a.reasonForVisit || ''))
+      .slice(0, 4)
+      .map(a => ({
+        patient: a.patientName,
+        procedure: a.reasonForVisit,
+        elapsed: '24h check',
+        status: 'Follow-Up Due'
+      }));
+
     return {
       clinic_visits_appointments: {
         total: scopeData.totalAppointments,
@@ -632,7 +683,8 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
           inChair: scopeData.inChair,
           pending: scopeData.checkedIn,
           cancelled: scopeData.cancelled
-        }
+        },
+        points: scopeData.points
       },
       clinic_patient_checkins: {
         total: scopeData.checkedIn + scopeData.inChair,
@@ -649,13 +701,21 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         amount: scopeData.billing,
         formatted: `₹ ${scopeData.billing.toLocaleString('en-IN')}`,
         change: `${scopeData.growthPct} vs prev`,
-        avgCaseValue: scopeData.avgTicket
+        avgCaseValue: scopeData.avgTicket,
+        percentage: scopeData.collectionRate,
+        points: scopeData.points
       },
       clinic_collections_received: {
         amount: scopeData.paymentsReceived,
         formatted: `₹ ${scopeData.paymentsReceived.toLocaleString('en-IN')}`,
         realizationRate: `${scopeData.collectionRate}% realized`,
-        channels: 'UPI / Card / Cash / TPA'
+        percentage: scopeData.collectionRate,
+        channels: 'UPI / Card / Cash / TPA',
+        tenders: [
+          { label: 'UPI / QR', amount: `₹${tenderAcc.upi.toLocaleString('en-IN')}`, pct: Math.round((tenderAcc.upi / tenderSum) * 100), color: '#0d9488' },
+          { label: 'Card / POS', amount: `₹${tenderAcc.card.toLocaleString('en-IN')}`, pct: Math.round((tenderAcc.card / tenderSum) * 100), color: '#0284c7' },
+          { label: 'Cash / TPA', amount: `₹${tenderAcc.cash.toLocaleString('en-IN')}`, pct: Math.round((tenderAcc.cash / tenderSum) * 100), color: '#4f46e5' }
+        ]
       },
       clinic_operatory_telemetry: {
         activeChairsCount: operatoryChairs.length,
@@ -666,6 +726,12 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
       clinic_live_queue: {
         activeCount: liveQueue.length,
         formatted: `${liveQueue.length} Queued`,
+        breakdown: {
+          done: scopeData.completed,
+          inChair: scopeData.inChair,
+          pending: scopeData.checkedIn,
+          cancelled: scopeData.cancelled
+        },
         items: liveQueue.slice(0, 6).map(a => ({
           id: a._id,
           customerId: a.customerId,
@@ -731,17 +797,29 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         pendingOrders: labOrders.length,
         formatted: `${labOrders.length} Cases`,
         expectedToday: labTimingCounts.expectedToday,
-        delayed: labTimingCounts.delayed
+        delayed: labTimingCounts.delayed,
+        items: labOrders.slice(0, 4).map(l => ({
+          patient: l.patientName,
+          procedure: `${l.itemType} (${l.labName})`,
+          status: l.status === 'received_at_clinic' ? 'Arrived' : 'In Lab'
+        }))
       },
       clinic_post_op_care: {
         formatted: `${postOpFollowupsCount} ${postOpFollowupsCount === 1 ? 'Follow-Up' : 'Follow-Ups'}`,
         dueCount: postOpFollowupsCount,
-        respondedCount: 0
+        respondedCount: 0,
+        items: surgicalFollowUps
       },
       clinic_tpa_claims: {
         formatted: `₹ ${activeClaimsDue.toLocaleString('en-IN')}`,
         activeClaimsCount: insuranceClaims.length,
-        pendingAmount: activeClaimsDue
+        pendingAmount: activeClaimsDue,
+        claims: insuranceClaims.slice(0, 4).map(c => ({
+          patient: c.patientName,
+          insurer: c.tpaName,
+          status: c.status,
+          amount: `₹${Number(c.claimAmount || 0).toLocaleString('en-IN')}`
+        }))
       }
     };
   }, [
@@ -754,11 +832,13 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     demographicStats,
     highValuePatients,
     recallDueCount,
-    labOrders.length,
+    labOrders,
     labTimingCounts,
     postOpFollowupsCount,
-    insuranceClaims.length,
-    activeClaimsDue
+    insuranceClaims,
+    activeClaimsDue,
+    allInvoices,
+    allAppointments
   ]);
 
   return (
@@ -803,7 +883,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
-              {(['week', 'month', 'quarter', 'year'] as const).map((scope) => {
+              {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => {
                 const active = timeScope === scope;
                 return (
                   <button

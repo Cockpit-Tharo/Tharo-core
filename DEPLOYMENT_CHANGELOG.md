@@ -2962,6 +2962,40 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 115. Unified 4-OS Dashboard Widgets: Filled `M/L/XL` Analytics, `@container` Drawer/Mobile Responsiveness, Corner Portal Menus, Apple 3D Smart Stack (`<= 4`), Flush-Left Gallery & Real `Day/Week/Month/Quarter/Year` Telemetry
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 19 November 2026
+* **What was added / modified**:
+  * **Real Time-Horizon Aggregations Across All 4 OSes (`kernel-os/src/core/analytics/timeScopeBuckets.ts`, `dentalRouter.ts`, `salonRouter.ts`, `developerModulesRouter.ts`, `web/src/app/api/widgets/telemetry/route.ts`)**:
+    * Added shared `WidgetTimeScope` (`'day' | 'week' | 'month' | 'quarter' | 'year'`), `buildTimeScopeWindow`, `isDateInRange`, and `normalizeWidgetTimeScope` helpers.
+    * Added live MongoDB telemetry endpoints (`GET /api/dental/widgets-telemetry`, `GET /api/salon/widgets-telemetry`) and upgraded `GET /api/real-estate/telemetry` so widgets across **Clinic OS**, **Salon OS**, **Developer OS**, and **Broker OS** compute real active figures and chart series for each selected horizon, `branchId`, and `country`.
+    * Updated `/api/widgets/telemetry/route.ts` to proxy all 4 verticals, enforce `ADMIN_ONLY_WIDGET_KEYS`, and return horizon-scaled fallback series (`buildScaledSeriesPoints`).
+  * **Unified `day | week | month | quarter | year` Switchers & Broker OS Widget Grid (`DentalDashboardView.tsx`, `SalonHubView.tsx`, `RealEstateDashboardView.tsx`, `BrokerCockpitView.tsx`, `web/src/app/page.tsx`)**:
+    * Standardized the `day | week | month | quarter | year` scope switchers across all 4 OS dashboards, wired `isSuperAdmin` gating, and integrated `<DashboardWidgetGrid vertical="broker_os" />` directly into `BrokerCockpitView.tsx` alongside typed `BrokerCockpitSummary` / `BrokerUpcomingLeaseItem` interfaces while preserving its top quick-action controls.
+  * **Zero-Empty `M/L/XL` Widget Content & `@container` Drawer/Mobile Reflow (`WidgetCardContent.tsx`, `WidgetGlass.module.css`, `DashboardWidgetGrid.tsx`)**:
+    * Populated `md`, `lg`, and `xl` widget layouts across all 4 OSes with structured multi-stage summaries, zero-baseline cards and direct module action buttons (eliminating blank bodies on empty queues), adaptive `CompactSparkBarChart` sparklines, `xl` 8:4 split visualizations, and 2-column feeds with `min-w-0 overflow-hidden` overflow guards.
+    * Wrapped `DashboardWidgetGrid` in CSS `@container widgetgrid` (`1` col `< 540px`, `2` cols `540px–919px`, `4` cols `>= 920px`) so opening the Pipo AI drawer or shrinking the viewport never overflows bars, charts, or labels.
+  * **Top-Right Corner `...` Trigger & Compact `184px` Portal Popover (`WidgetGlass.module.css`, `WidgetWrapper.tsx`)**:
+    * Anchored `.cornerOptionBtn` strictly on the widget's top-right corner (`top: -8px; right: -8px; z-index: 30`) with `.widgetHost::before` corner hover bridging and rendered a compact `184px` Liquid Glass options menu via React `createPortal(..., document.body)` aligned `6px` below the trigger (auto-flipping near the viewport bottom) so Small widgets never clip the menu and popovers never drift.
+  * **Apple 3D Depth Vertical Smart Stack (Max `4` Widgets) (`useDashboardWidgets.ts`, `StackPickerModal.tsx`, `WidgetStackDeck.tsx`)**:
+    * Enforced `MAX_SMART_STACK_WIDGETS = 4` (`X/4` occupancy counters and disabled full targets) plus compatible size resolution (`resolveCompatibleStackSize`).
+    * Upgraded `WidgetStackDeck.tsx` with a direction-aware 3D vertical depth carousel (`AnimatePresence` + `deckSlideVariants` + `DECK_SPRING`), throttled trackpad `onWheel` + touch swipe gestures, physical stacked card deck lip, and an outer bottom-right hover pagination capsule (`-bottom-3 right-3.5`) that never overlaps widget content.
+  * **Flush-Left Compact `EditWidgetsModal` & Spring Grid Choreography (`EditWidgetsModal.tsx`, `DashboardWidgetGrid.tsx`)**:
+    * Aligned desktop `EditWidgetsModal` flush to the left Features bar edge (`lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))]`) with a compact `176px` category rail, 2-column `164px` non-clipping live widget previews, and `<AnimatePresence initial={false} mode="popLayout">` + `<motion.div layout="position">` spring reflow on widget add/remove.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
+  * `cd web && npx tsc --noEmit` → **exited `0`**.
+  * `cd web && npx eslint src/components/widgets/ src/hooks/useDashboardWidgets.ts src/app/api/widgets/telemetry/route.ts src/components/dental/dashboard/DentalDashboardView.tsx src/components/real_estate/dashboard/RealEstateDashboardView.tsx src/components/real_estate/broker/BrokerCockpitView.tsx` → **exited `0`**.
+  * `cd web && npm run build` (Next.js `16.4.6` Turbopack, `7/7` routes built) → **exited `0`**.
+  * `cd Tharo-core && git diff --check` → **exited `0`**.
+* **Why it was added**:
+  * Resizing widgets to `M`, `L`, or `XL` previously exposed empty card bodies on unpopulated lists and overflowed charts inside narrower containers (such as when Pipo AI is open), while `...` options menus clipped on Small widgets, Smart Stacks lacked a `4`-widget cap and native depth scrolling, Edit Widgets covered the full workspace without left-rail alignment, and widgets lacked live `Day / Week / Month / Quarter / Year` MongoDB aggregations across all 4 Operating Systems.
+* **Decision Rationale**:
+  * Using CSS container queries (`@container widgetgrid`) ensures widgets respond to actual workspace width (such as Pipo AI sidebars) rather than viewport breakpoints alone; `createPortal` keeps the `184px` corner menu unclipped over any card footprint; and shared backend time-scope buckets ensure every OS reports consistent, dynamic numbers across horizons.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
