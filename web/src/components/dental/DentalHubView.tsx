@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Tenant, Customer } from '@/types';
 import {
@@ -21,7 +21,7 @@ import {
   PosPrefillPayload
 } from '@/types/dental';
 import { apiClient } from '@/lib/api';
-import { useBranch } from '@/context/BranchContext';
+import { useBranch, getBranchDoctors, isDoctorDutyActive } from '@/context/BranchContext';
 import { shouldMaskPatientPii } from '@/lib/dentalMasking';
 import { FdiOdontogramInteractive } from './odontogram/FdiOdontogramInteractive';
 import { InsuranceClaimTracker, ClaimRecord } from './insurance/InsuranceClaimTracker';
@@ -61,7 +61,9 @@ import {
   Banknote,
   UserCheck,
   FileSignature,
-  ExternalLink
+  ExternalLink,
+  Stethoscope,
+  ChevronDown
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -171,43 +173,185 @@ interface StaffApiRecord {
 
 interface HeaderMeta {
   title: string;
+  description: string;
   icon: React.ReactNode;
 }
+
+interface ClinicalShortcut {
+  tab: DentalSubTab;
+  label: string;
+  isPrimary?: boolean;
+}
+
+const SHORTCUTS_BY_TAB: Record<DentalSubTab, ClinicalShortcut[]> = {
+  dashboard: [],
+  appointments: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'prescriptions', label: 'Rx & Consent' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  patients: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'prescriptions', label: 'Rx & Consent' },
+    { tab: 'appointments', label: 'Book Visit', isPrimary: true }
+  ],
+  odontogram: [
+    { tab: 'prescriptions', label: 'Rx & Consent' },
+    { tab: 'lab_tracker', label: 'Lab Order' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  prescriptions: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'appointments', label: 'Appointments' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  forms: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'appointments', label: 'Appointments' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  pos: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'prescriptions', label: 'Rx & Consent' },
+    { tab: 'invoices', label: 'Invoices', isPrimary: true }
+  ],
+  invoices: [
+    { tab: 'patients', label: 'Patients' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  insurance: [
+    { tab: 'patients', label: 'Patients' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  expenses: [
+    { tab: 'patients', label: 'Patients' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  lab_tracker: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'appointments', label: 'Appointments' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  services: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'pos', label: 'POS Checkout', isPrimary: true }
+  ],
+  inventory: [
+    { tab: 'services', label: 'Services' },
+    { tab: 'appointments', label: 'Appointments' }
+  ],
+  sterilization: [
+    { tab: 'odontogram', label: 'Chart' },
+    { tab: 'appointments', label: 'Appointments' }
+  ],
+  staff: [
+    { tab: 'appointments', label: 'Appointments' },
+    { tab: 'invoices', label: 'Billing' }
+  ],
+  payroll: [
+    { tab: 'appointments', label: 'Appointments' },
+    { tab: 'invoices', label: 'Billing' }
+  ]
+};
 
 function getHeaderMeta(tab: DentalSubTab): HeaderMeta {
   switch (tab) {
     case 'dashboard':
-      return { title: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> };
+      return {
+        title: 'Dashboard',
+        description: 'Daily clinical pulse, operatory utilization and practice revenue',
+        icon: <LayoutDashboard className="w-4 h-4" />
+      };
     case 'appointments':
-      return { title: 'Appointments', icon: <CalendarDays className="w-4 h-4" /> };
+      return {
+        title: 'Appointments',
+        description: 'Schedule visits, monitor operatory chairs and manage recalls',
+        icon: <CalendarDays className="w-4 h-4" />
+      };
     case 'patients':
-      return { title: 'Patients', icon: <Users className="w-4 h-4" /> };
+      return {
+        title: 'Patients',
+        description: 'Clinical EMR directory, medical history and treatment records',
+        icon: <Users className="w-4 h-4" />
+      };
     case 'services':
-      return { title: 'Services & Pricing', icon: <Sparkles className="w-4 h-4" /> };
+      return {
+        title: 'Services & Pricing',
+        description: 'Standardized dental procedures, clinical codes and fee schedule',
+        icon: <Sparkles className="w-4 h-4" />
+      };
     case 'odontogram':
-      return { title: 'FDI Odontogram', icon: <Layers className="w-4 h-4" /> };
+      return {
+        title: 'FDI Odontogram',
+        description: 'Interactive tooth charting and multi-visit treatment planning',
+        icon: <Layers className="w-4 h-4" />
+      };
     case 'prescriptions':
-      return { title: 'Rx & Digital Consent', icon: <Pill className="w-4 h-4" /> };
+      return {
+        title: 'Rx & Digital Consent',
+        description: 'Chairside e-prescriptions, dosage templates and patient consent',
+        icon: <Pill className="w-4 h-4" />
+      };
     case 'forms':
-      return { title: 'Rx & Digital Consent', icon: <FileSignature className="w-4 h-4" /> };
+      return {
+        title: 'Rx & Digital Consent',
+        description: 'Chairside e-prescriptions, dosage templates and patient consent',
+        icon: <FileSignature className="w-4 h-4" />
+      };
     case 'pos':
-      return { title: 'Point of Sale', icon: <CreditCard className="w-4 h-4" /> };
+      return {
+        title: 'Point of Sale',
+        description: 'Chairside checkout, split tenders and instant receipt generation',
+        icon: <CreditCard className="w-4 h-4" />
+      };
     case 'invoices':
-      return { title: 'Billing & Finance', icon: <FileText className="w-4 h-4" /> };
+      return {
+        title: 'Billing & Finance',
+        description: 'Patient invoices, installment ledgers, TPA claims and expenses',
+        icon: <FileText className="w-4 h-4" />
+      };
     case 'insurance':
-      return { title: 'Billing & Finance', icon: <ShieldCheck className="w-4 h-4" /> };
+      return {
+        title: 'Billing & Finance',
+        description: 'Patient invoices, installment ledgers, TPA claims and expenses',
+        icon: <ShieldCheck className="w-4 h-4" />
+      };
     case 'expenses':
-      return { title: 'Billing & Finance', icon: <Receipt className="w-4 h-4" /> };
+      return {
+        title: 'Billing & Finance',
+        description: 'Patient invoices, installment ledgers, TPA claims and expenses',
+        icon: <Receipt className="w-4 h-4" />
+      };
     case 'inventory':
-      return { title: 'Inventory', icon: <Package className="w-4 h-4" /> };
+      return {
+        title: 'Inventory',
+        description: 'Clinical consumables, reorder thresholds and branch stock transfers',
+        icon: <Package className="w-4 h-4" />
+      };
     case 'sterilization':
-      return { title: 'Sterilization', icon: <ShieldCheck className="w-4 h-4" /> };
+      return {
+        title: 'Sterilization',
+        description: 'Autoclave cycles, biological spore tests and NABH compliance logs',
+        icon: <ShieldCheck className="w-4 h-4" />
+      };
     case 'staff':
-      return { title: 'Staff & Payroll', icon: <UserCheck className="w-4 h-4" /> };
+      return {
+        title: 'Staff & Payroll',
+        description: 'Doctor roster, shift attendance and associate commission payouts',
+        icon: <UserCheck className="w-4 h-4" />
+      };
     case 'payroll':
-      return { title: 'Staff & Payroll', icon: <Banknote className="w-4 h-4" /> };
+      return {
+        title: 'Staff & Payroll',
+        description: 'Doctor roster, shift attendance and associate commission payouts',
+        icon: <Banknote className="w-4 h-4" />
+      };
     case 'lab_tracker':
-      return { title: 'Dental Lab', icon: <Truck className="w-4 h-4" /> };
+      return {
+        title: 'Dental Lab',
+        description: 'Prosthetic crown, aligner and vendor case dispatch tracking',
+        icon: <Truck className="w-4 h-4" />
+      };
   }
 }
 
@@ -238,6 +382,9 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     branches: contextBranches,
     currentBranch,
     isMultiBranch: ctxMultiBranch,
+    isSuperAdmin,
+    demoPlan,
+    switchBranch,
     staff: contextStaff
   } = useBranch();
   const [selectedBranch, setSelectedBranch] = useState<string>(selectedBranchId || 'branch_calicut');
@@ -258,7 +405,6 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     doctorName?: string;
   } | null>(null);
   const [posPrefill, setPosPrefill] = useState<PosPrefillPayload | null>(null);
-  const [posResetSignal, setPosResetSignal] = useState(0);
   const [labOrderPrefill, setLabOrderPrefill] = useState<DentalLabOrderPrefill | null>(null);
 
   const maskPiiMode =
@@ -324,17 +470,18 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   >([]);
   const [labOrders, setLabOrders] = useState<DentalLabOrder[]>([]);
 
-  const [activeChartPatient, setActiveChartPatient] = useState<{
+  interface ActivePatientContext {
     customerId: string;
     patientName: string;
     patientPhone: string;
     doctorName?: string;
-  }>({
-    customerId: '',
-    patientName: '',
-    patientPhone: '',
-    doctorName: ''
-  });
+  }
+
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
+  const [doctorPatientOverrides, setDoctorPatientOverrides] = useState<
+    Record<string, ActivePatientContext>
+  >({});
+  const [isClinicalContextOpen, setIsClinicalContextOpen] = useState<boolean>(true);
 
   const [fetchedMultiBranch, setFetchedMultiBranch] = useState<boolean | null>(null);
   const [fetchedBranches, setFetchedBranches] = useState<DentalBranch[]>([]);
@@ -344,23 +491,191 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
       ? fetchedBranches
       : (contextBranches as DentalBranch[]) || [];
   const isMultiBranch = fetchedMultiBranch ?? ctxMultiBranch;
+  const effectiveCanSwitchBranches =
+    isSuperAdmin && demoPlan !== 'BASIC' && isMultiBranch && branches.length > 1;
+  const activeBranchSelection =
+    !effectiveCanSwitchBranches && selectedBranch === 'all'
+      ? selectedBranchId || branches[0]?.id || 'branch_calicut'
+      : selectedBranch;
 
-  const activeChartPatientRef = useRef(activeChartPatient);
+  const activeWorkingDoctors = useMemo(() => {
+    const normalizeName = (n?: string) =>
+      (n || '').toLowerCase().replace(/^dr\.?\s*/i, '').trim();
+
+    const branchDocs = getBranchDoctors(contextStaff, activeBranchSelection);
+    const list: Array<{ id: string; name: string; specialization?: string }> = [];
+    const seenNames = new Set<string>();
+
+    for (const member of branchDocs) {
+      if (!isDoctorDutyActive(member)) continue;
+      const docId = member.staffId || member.id;
+      const norm = normalizeName(member.name);
+      if (norm) seenNames.add(norm);
+      list.push({
+        id: docId,
+        name: member.name,
+        specialization: member.designation || member.roleName
+      });
+    }
+
+    const inactiveIds = new Set(
+      branchDocs.filter(m => !isDoctorDutyActive(m)).map(m => m.staffId || m.id)
+    );
+    const inactiveNames = new Set(
+      branchDocs.filter(m => !isDoctorDutyActive(m)).map(m => normalizeName(m.name))
+    );
+
+    for (const d of doctorsActivity) {
+      const norm = normalizeName(d.name);
+      if (d.status === 'unavailable' || d.dutyStatus === 'away' || d.dutyStatus === 'offline') {
+        continue;
+      }
+      if (inactiveIds.has(d.id) || (norm && inactiveNames.has(norm))) continue;
+      if (list.some(x => x.id === d.id) || (norm && seenNames.has(norm))) continue;
+      if (norm) seenNames.add(norm);
+      list.push({ id: d.id, name: d.name, specialization: d.specialization });
+    }
+
+    return list;
+  }, [contextStaff, activeBranchSelection, doctorsActivity]);
+
+  const resolvePatientForDoctor = useCallback(
+    (
+      doc: { id: string; name: string } | null,
+      queueSource: DentalAppointment[],
+      apptsSource: DentalAppointment[],
+      activitySource: DoctorActivity[],
+      overrides: Record<string, ActivePatientContext>
+    ): ActivePatientContext => {
+      if (!doc) {
+        return { customerId: '', patientName: '', patientPhone: '', doctorName: '' };
+      }
+      const override = overrides[doc.id];
+      if (override !== undefined) {
+        return { ...override, doctorName: override.doctorName || doc.name };
+      }
+
+      const normDoc = doc.name.toLowerCase().replace(/^dr\.?\s*/i, '').trim();
+      const matchesDoc = (dId?: string, dName?: string) =>
+        Boolean(
+          (dId && dId === doc.id) ||
+            (dName && normDoc && dName.toLowerCase().includes(normDoc))
+        );
+
+      const combined = [...queueSource, ...apptsSource];
+      const inChairAppt = combined.find(
+        a => a.status === 'in_process' && matchesDoc(a.doctorId, a.doctorName)
+      );
+      if (inChairAppt) {
+        return {
+          customerId: inChairAppt.customerId || '',
+          patientName: inChairAppt.patientName,
+          patientPhone: inChairAppt.patientPhone || '',
+          doctorName: doc.name
+        };
+      }
+
+      const checkedInAppt = combined.find(
+        a => a.status === 'checked_in' && matchesDoc(a.doctorId, a.doctorName)
+      );
+      if (checkedInAppt) {
+        return {
+          customerId: checkedInAppt.customerId || '',
+          patientName: checkedInAppt.patientName,
+          patientPhone: checkedInAppt.patientPhone || '',
+          doctorName: doc.name
+        };
+      }
+
+      const act = activitySource.find(
+        d => d.id === doc.id || (d.name && normDoc && d.name.toLowerCase().includes(normDoc))
+      );
+      if (act?.activePatient?.name) {
+        return {
+          customerId: act.activePatient.customerId || '',
+          patientName: act.activePatient.name,
+          patientPhone: act.activePatient.patientPhone || '',
+          doctorName: doc.name
+        };
+      }
+      if (act?.nextPatient?.name) {
+        return {
+          customerId: act.nextPatient.customerId || '',
+          patientName: act.nextPatient.name,
+          patientPhone: act.nextPatient.patientPhone || '',
+          doctorName: doc.name
+        };
+      }
+
+      return { customerId: '', patientName: '', patientPhone: '', doctorName: doc.name };
+    },
+    []
+  );
+
+  const selectedActiveDoctor = useMemo(() => {
+    if (activeWorkingDoctors.length === 0) return null;
+    if (selectedDoctorId) {
+      const exact = activeWorkingDoctors.find(d => d.id === selectedDoctorId);
+      if (exact) return exact;
+    }
+    const doctorWithActivePatient = activeWorkingDoctors.find(d => {
+      const resolved = resolvePatientForDoctor(
+        d,
+        liveQueue,
+        allAppointments,
+        doctorsActivity,
+        doctorPatientOverrides
+      );
+      return Boolean(resolved.patientName);
+    });
+    return doctorWithActivePatient || activeWorkingDoctors[0];
+  }, [
+    activeWorkingDoctors,
+    selectedDoctorId,
+    liveQueue,
+    allAppointments,
+    doctorsActivity,
+    doctorPatientOverrides,
+    resolvePatientForDoctor
+  ]);
+
+  const activeChartPatient = useMemo(
+    () =>
+      resolvePatientForDoctor(
+        selectedActiveDoctor,
+        liveQueue,
+        allAppointments,
+        doctorsActivity,
+        doctorPatientOverrides
+      ),
+    [
+      selectedActiveDoctor,
+      liveQueue,
+      allAppointments,
+      doctorsActivity,
+      doctorPatientOverrides,
+      resolvePatientForDoctor
+    ]
+  );
+
   const contextStaffRef = useRef(contextStaff);
 
   useEffect(() => {
-    activeChartPatientRef.current = activeChartPatient;
     contextStaffRef.current = contextStaff;
-  }, [activeChartPatient, contextStaff]);
+  }, [contextStaff]);
 
   const handleOpenPosWithPrefill = (payload: PosPrefillPayload) => {
     if (payload.patientName) {
-      setActiveChartPatient({
-        customerId: payload.customerId || '',
-        patientName: payload.patientName,
-        patientPhone: payload.patientPhone || '',
-        doctorName: payload.doctorName
-      });
+      const docKey = selectedActiveDoctor?.id || 'default';
+      setDoctorPatientOverrides(prev => ({
+        ...prev,
+        [docKey]: {
+          customerId: payload.customerId || '',
+          patientName: payload.patientName || '',
+          patientPhone: payload.patientPhone || '',
+          doctorName: payload.doctorName || selectedActiveDoctor?.name
+        }
+      }));
     }
     setPosPrefill(payload);
     handleSetTab('pos');
@@ -389,8 +704,8 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     const branchParam =
-      selectedBranch && selectedBranch !== 'all'
-        ? `branchId=${encodeURIComponent(selectedBranch)}`
+      activeBranchSelection && activeBranchSelection !== 'all'
+        ? `branchId=${encodeURIComponent(activeBranchSelection)}`
         : '';
     const withBranch = (base: string) => (branchParam ? `${base}?${branchParam}` : base);
 
@@ -451,9 +766,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         setInsuranceClaims(claimsSettled.value.claims);
       }
 
-      let loadedPatients: DentalPatientEMR[] = [];
       if (patSettled.status === 'fulfilled' && patSettled.value?.patients) {
-        loadedPatients = patSettled.value.patients;
         setPatients(patSettled.value.patients);
       }
 
@@ -507,51 +820,10 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
       if (invItemsSettled.status === 'fulfilled') {
         setInventoryItems(invItemsSettled.value?.items || []);
       }
-
-      // Fetch Odontogram Records for current active patient
-      const firstQueued = dashRes?.liveQueue?.[0];
-      const firstDirectoryPatient = loadedPatients[0];
-      const currentChartPatient = activeChartPatientRef.current;
-      const targetCustomerId =
-        currentChartPatient.customerId ||
-        firstQueued?.customerId ||
-        firstDirectoryPatient?.customerId;
-
-      if (targetCustomerId) {
-        if (!currentChartPatient.customerId) {
-          if (firstQueued) {
-            setActiveChartPatient({
-              customerId: firstQueued.customerId,
-              patientName: firstQueued.patientName,
-              patientPhone: firstQueued.patientPhone,
-              doctorName: firstQueued.doctorName
-            });
-          } else if (firstDirectoryPatient) {
-            setActiveChartPatient({
-              customerId: firstDirectoryPatient.customerId,
-              patientName: firstDirectoryPatient.name,
-              patientPhone: firstDirectoryPatient.phone,
-              doctorName: resolvedDoctors[0]?.name || ''
-            });
-          }
-        }
-        try {
-          const chartRes = await apiClient(`/api/dental/chart/${targetCustomerId}`);
-          if (chartRes?.records) {
-            const map: Record<number, DentalToothRecord> = {};
-            for (const r of chartRes.records) {
-              map[r.toothNumber] = r;
-            }
-            setToothRecords(map);
-          }
-        } catch (err) {
-          console.warn('Could not load chart data from backend:', err);
-        }
-      }
     } finally {
       setLoading(false);
     }
-  }, [selectedBranch]);
+  }, [activeBranchSelection]);
 
   useEffect(() => {
     void Promise.resolve().then(() => {
@@ -559,24 +831,53 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     });
   }, [fetchDashboardData]);
 
-  const handleSelectChartPatient = async (patient: typeof activeChartPatient) => {
-    setActiveChartPatient(patient);
-    if (!patient.customerId) return;
-    try {
-      const chartRes = await apiClient(`/api/dental/chart/${patient.customerId}`);
-      if (chartRes?.records) {
-        const map: Record<number, DentalToothRecord> = {};
-        for (const r of chartRes.records) {
-          map[r.toothNumber] = r;
-        }
-        setToothRecords(map);
-      } else {
-        setToothRecords({});
+  // Synchronize Odontogram tooth records whenever active doctor/patient changes
+  useEffect(() => {
+    const custId = activeChartPatient.customerId;
+    let active = true;
+
+    const loadPatientToothRecords = async () => {
+      if (!custId) {
+        if (active) setToothRecords({});
+        return;
       }
-    } catch (err) {
-      console.warn('Could not load chart for patient:', err);
-      setToothRecords({});
-    }
+      try {
+        const chartRes = await apiClient(`/api/dental/chart/${custId}`);
+        if (!active) return;
+        if (chartRes?.records) {
+          const map: Record<number, DentalToothRecord> = {};
+          for (const r of chartRes.records) {
+            map[r.toothNumber] = r;
+          }
+          setToothRecords(map);
+        } else {
+          setToothRecords({});
+        }
+      } catch (err) {
+        console.warn('Could not load chart data from backend:', err);
+        if (active) setToothRecords({});
+      }
+    };
+
+    void loadPatientToothRecords();
+    return () => {
+      active = false;
+    };
+  }, [activeChartPatient.customerId]);
+
+  const handleSelectChartPatient = async (patient: ActivePatientContext) => {
+    const docKey = selectedActiveDoctor?.id || 'default';
+    setDoctorPatientOverrides(prev => ({
+      ...prev,
+      [docKey]: {
+        ...patient,
+        doctorName: patient.doctorName || selectedActiveDoctor?.name || ''
+      }
+    }));
+  };
+
+  const handleSelectActiveDoctor = (nextDocId: string) => {
+    setSelectedDoctorId(nextDocId);
   };
 
   // Persist procedure directly into MongoDB Treatment Plans
@@ -592,7 +893,9 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     }
     try {
       const targetBranch =
-        selectedBranch && selectedBranch !== 'all' ? selectedBranch : 'branch_calicut';
+        activeBranchSelection && activeBranchSelection !== 'all'
+          ? activeBranchSelection
+          : 'branch_calicut';
       const existingPlan = treatmentPlans.find(
         p => p.customerId === activeChartPatient.customerId && p.status !== 'completed'
       );
@@ -623,9 +926,12 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             customerId: activeChartPatient.customerId || undefined,
             patientName: activeChartPatient.patientName,
             patientPhone: activeChartPatient.patientPhone || '+91 00000 00000',
-            doctorId: staffDoctors[0]?.id || 'attending_doc',
+            doctorId: selectedActiveDoctor?.id || staffDoctors[0]?.id || 'attending_doc',
             doctorName:
-              activeChartPatient.doctorName || staffDoctors[0]?.name || 'Attending Dentist',
+              activeChartPatient.doctorName ||
+              selectedActiveDoctor?.name ||
+              staffDoctors[0]?.name ||
+              'Attending Dentist',
             items: [itemPayload],
             status: 'proposed'
           })
@@ -728,7 +1034,10 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     try {
       await apiClient(`/api/dental/chart/${custId}/tooth/${toothNumber}`, {
         method: 'PUT',
-        body: JSON.stringify({ ...data, doctorId: staffDoctors[0]?.id || 'attending_doc' })
+        body: JSON.stringify({
+          ...data,
+          doctorId: selectedActiveDoctor?.id || staffDoctors[0]?.id || 'attending_doc'
+        })
       });
     } catch (err) {
       console.warn('Could not sync tooth update to backend:', err);
@@ -776,149 +1085,179 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
   };
 
   const activeBranchObj =
-    branches.find(b => b.id === selectedBranch) || (currentBranch as DentalBranch | null) || null;
+    branches.find(b => b.id === activeBranchSelection) || (currentBranch as DentalBranch | null) || null;
   const currentBranchName =
-    activeBranchObj?.name || (selectedBranch === 'all' ? 'All Branches' : 'Active Branch');
+    activeBranchObj?.name || (activeBranchSelection === 'all' ? 'All Branches' : 'Active Branch');
   const headerMeta = getHeaderMeta(activeSubTab);
+  const contextualShortcuts = SHORTCUTS_BY_TAB[activeSubTab] || [];
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
-        {/* Unified Dental Clinic Action Bar */}
-        <header className="px-4 sm:px-6 py-2.5 bg-white/80 dark:bg-[#121216]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-500/10 border border-teal-200/80 dark:border-teal-500/30 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-              {headerMeta.icon}
+        {/* Fixed Non-Scrolling Upper Section (Header + Collapsible Curved Clinical Context Box) */}
+        <div className="shrink-0 bg-white/85 dark:bg-[#121216]/90 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/10">
+          <header className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-500/10 border border-teal-200/80 dark:border-teal-500/30 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                {headerMeta.icon}
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-semibold text-base sm:text-lg text-slate-900 dark:text-white leading-tight truncate">
+                  {headerMeta.title}
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                  {headerMeta.description}
+                </p>
+              </div>
             </div>
-            <h1 className="font-semibold text-sm text-slate-900 dark:text-white leading-tight truncate">
-              {headerMeta.title}
-            </h1>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isMultiBranch && branches.length > 1 ? (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100/90 dark:bg-[#24242B] border border-slate-200/60 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <select
-                  value={selectedBranch}
-                  onChange={e => setSelectedBranch(e.target.value)}
-                  aria-label="Active clinic branch"
-                  className="bg-transparent font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
-                >
-                  {branches.map(b => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                  <option value="all">All Branches</option>
-                </select>
-              </div>
-            ) : (
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 px-2.5 py-1.5 rounded-xl bg-slate-100/90 dark:bg-[#24242B] border border-slate-200/60 dark:border-white/10 flex items-center gap-1.5">
-                <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span className="font-semibold">{currentBranchName}</span>
-              </div>
-            )}
-
-            {activeSubTab === 'pos' ? (
-              <>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeSubTab !== 'dashboard' && !isClinicalContextOpen && (
                 <button
                   type="button"
-                  onClick={() => handleSetTab('invoices')}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                  onClick={() => setIsClinicalContextOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                  title="Show active doctor and patient bar"
                 >
-                  <FileText className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Invoices</span>
+                  <Stethoscope className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Doctor & Patient</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPosPrefill(null);
-                    setActiveChartPatient({
-                      customerId: '',
-                      patientName: '',
-                      patientPhone: '',
-                      doctorName: ''
-                    });
-                    setPosResetSignal(prev => prev + 1);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                  <span>New Sale</span>
-                </button>
-              </>
-            ) : (
+              )}
+
+              {effectiveCanSwitchBranches ? (
+                <div className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/90 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:border-slate-300 dark:hover:border-white/25 transition-colors">
+                  <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <select
+                    value={activeBranchSelection}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setSelectedBranch(val);
+                      if (val !== 'all') {
+                        void switchBranch(val);
+                      }
+                    }}
+                    aria-label="Active clinic branch"
+                    className="appearance-none bg-transparent pr-5 font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
+                  >
+                    {branches.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                    <option value="all">All Branches</option>
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 pointer-events-none absolute right-2.5" />
+                </div>
+              ) : (
+                <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>{currentBranchName}</span>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={fetchDashboardData}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer"
+                className="w-8 h-8 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
                 title="Refresh Live Data"
+                aria-label="Refresh live data"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
-            )}
-          </div>
-        </header>
+            </div>
+          </header>
 
-        {/* Persistent Active Patient Context Strip (hidden on POS where patient selector sits directly on top) */}
-        {activeChartPatient.patientName && activeSubTab !== 'pos' && (
-          <div className="px-4 sm:px-6 py-2 bg-slate-50/90 dark:bg-[#1C1C22]/90 border-b border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-slate-500 dark:text-zinc-400 font-medium">Active Patient</span>
-              <span className="font-semibold text-slate-900 dark:text-white truncate">
-                {activeChartPatient.patientName}
-              </span>
-              {activeChartPatient.patientPhone && (
-                <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
-                  {activeChartPatient.patientPhone}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {activeSubTab !== 'odontogram' && (
-                <button
-                  type="button"
-                  onClick={() => handleSetTab('odontogram')}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 font-medium cursor-pointer transition"
-                >
-                  Chart
-                </button>
-              )}
-              {activeSubTab !== 'prescriptions' && (
-                <button
-                  type="button"
-                  onClick={() => handleSetTab('prescriptions')}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 font-medium cursor-pointer transition"
-                >
-                  Rx & Consent
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleSetTab('pos')}
-                className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-zinc-200 font-semibold cursor-pointer transition"
+          {/* Curved-Corner Clinical Context Box (Shown on all features except Dashboard; collapsible with X) */}
+          <AnimatePresence initial={false}>
+            {activeSubTab !== 'dashboard' && isClinicalContextOpen && (
+              <motion.div
+                key="clinical-context-bar"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden px-4 sm:px-6"
               >
-                POS Checkout
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveChartPatient({
-                    customerId: '',
-                    patientName: '',
-                    patientPhone: '',
-                    doctorName: ''
-                  })
-                }
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                title="Clear active patient context"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+                <div className="mb-3 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/85 dark:border-white/12 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  {/* Left: Active Doctor Dropdown + Active Patient Name Only */}
+                  <div className="flex flex-wrap items-center gap-3 min-w-0">
+                    <div className="relative flex items-center gap-1.5 shrink-0">
+                      <Stethoscope className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span className="text-slate-500 dark:text-zinc-400 font-medium">
+                        Doctor
+                      </span>
+                      {activeWorkingDoctors.length > 0 ? (
+                        <div className="relative flex items-center">
+                          <select
+                            value={selectedActiveDoctor?.id || ''}
+                            onChange={e => handleSelectActiveDoctor(e.target.value)}
+                            aria-label="Active working doctor"
+                            className="appearance-none bg-transparent pl-1 pr-5 py-0.5 font-semibold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                          >
+                            {activeWorkingDoctors.map(doc => (
+                              <option key={doc.id} value={doc.id}>
+                                {doc.name}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 pointer-events-none absolute right-0.5" />
+                        </div>
+                      ) : (
+                        <span className="font-medium text-slate-400 dark:text-zinc-500 pl-1">
+                          No active doctors
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="h-4 w-px bg-slate-200/90 dark:bg-white/10 hidden sm:block shrink-0" />
+
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-slate-500 dark:text-zinc-400 font-medium shrink-0">
+                        Active Patient
+                      </span>
+                      <span
+                        className={`truncate ${
+                          activeChartPatient.patientName
+                            ? 'font-semibold text-slate-900 dark:text-white'
+                            : 'font-medium text-slate-400 dark:text-zinc-500'
+                        }`}
+                      >
+                        {activeChartPatient.patientName || 'No active patient'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right: Contextual Page Shortcuts + Close Icon */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {contextualShortcuts.map(shortcut => (
+                      <button
+                        key={shortcut.tab}
+                        type="button"
+                        onClick={() => handleSetTab(shortcut.tab)}
+                        className={
+                          shortcut.isPrimary
+                            ? 'px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-zinc-200 font-semibold cursor-pointer transition'
+                            : 'px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 font-medium cursor-pointer transition'
+                        }
+                      >
+                        {shortcut.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setIsClinicalContextOpen(false)}
+                      className="ml-0.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Hide active doctor and patient bar"
+                      aria-label="Hide active doctor and patient bar"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* Main Body Content */}
         {activeSubTab === 'appointments' ? (
@@ -940,9 +1279,11 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               onOpenWhatsApp={handleOpenInAppChat}
               onOpenPos={handleOpenPosWithPrefill}
               loading={loading}
-              selectedBranch={selectedBranch}
+              selectedBranch={activeBranchSelection}
               branches={branches}
-              onBranchChange={setSelectedBranch}
+              onBranchChange={next => {
+                if (effectiveCanSwitchBranches) setSelectedBranch(next);
+              }}
               bookingPrefill={bookingPrefill}
               onClearBookingPrefill={() => setBookingPrefill(null)}
               maskPatientPii={maskPiiMode}
@@ -992,7 +1333,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             {activeSubTab === 'dashboard' && (
               <DentalDashboardView
                 tenant={tenant}
-                selectedBranch={selectedBranch}
+                selectedBranch={activeBranchSelection}
                 branches={branches}
                 metrics={metrics}
                 liveQueue={liveQueue}
@@ -1012,7 +1353,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             {activeSubTab === 'patients' && (
               <PatientDirectoryView
                 patients={patients}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 loading={loading}
                 onRefresh={fetchDashboardData}
                 onSelectPatientChart={p => {
@@ -1057,7 +1398,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 records={toothRecords}
                 onUpdateTooth={handleUpdateTooth}
                 onAddToTreatmentTray={handleAddToTreatmentTray}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 services={dentalServices}
                 treatmentPlans={treatmentPlans}
                 onRefreshTreatmentPlans={fetchDashboardData}
@@ -1084,7 +1425,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 prescriptions={prescriptions}
                 patients={patients}
                 clinicName={tenant?.name || currentBranchName}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 loading={loading}
                 onRefresh={fetchDashboardData}
                 onCreatePrescription={handleCreatePrescription}
@@ -1097,7 +1438,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <DentalDigitalFormsView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 patients={patients}
                 activePatient={activeChartPatient}
                 onOpenWhatsApp={handleOpenInAppChat}
@@ -1106,9 +1447,8 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
 
             {activeSubTab === 'pos' && (
               <PointOfSaleView
-                key={posResetSignal}
                 tenant={tenant}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 patients={patients}
                 services={dentalServices}
                 inventoryItems={inventoryItems}
@@ -1148,7 +1488,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             {activeSubTab === 'invoices' && (
               <BillingInvoicesView
                 tenant={tenant}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 currentBranch={activeBranchObj}
                 invoices={allInvoices}
                 treatmentPlans={treatmentPlans}
@@ -1164,7 +1504,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             {activeSubTab === 'insurance' && (
               <InsuranceClaimTracker
                 claims={insuranceClaims}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 invoices={allInvoices}
                 onUpdateStatus={async (claimId, status, refNo, extras) => {
                   await apiClient(`/api/dental/insurance-claims/${claimId}/status`, {
@@ -1185,13 +1525,13 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <DentalExpensesView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
               />
             )}
 
             {activeSubTab === 'lab_tracker' && (
               <DentalLabTrackerView
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 labOrders={labOrders}
                 vendors={vendors}
                 patients={patients}
@@ -1208,7 +1548,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 tenant={tenant}
                 isDarkMode={isDarkMode}
                 services={dentalServices}
-                selectedBranch={selectedBranch}
+                selectedBranch={activeBranchSelection}
                 onServicesChanged={setDentalServices}
                 onRefresh={fetchDashboardData}
               />
@@ -1218,20 +1558,20 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <DentalInventoryView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
                 branches={branches}
               />
             )}
 
             {activeSubTab === 'sterilization' && (
-              <SterilizationLogView branchId={selectedBranch} branches={branches} />
+              <SterilizationLogView branchId={activeBranchSelection} branches={branches} />
             )}
 
             {activeSubTab === 'staff' && (
               <DentalStaffAttendanceView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
               />
             )}
 
@@ -1239,7 +1579,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <DentalPayrollView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                branchId={selectedBranch}
+                branchId={activeBranchSelection}
               />
             )}
           </div>

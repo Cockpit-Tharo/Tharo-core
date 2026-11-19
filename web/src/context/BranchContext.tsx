@@ -10,6 +10,42 @@ export type PresenceStatus = 'online' | 'inclinic' | 'away' | 'offline';
 export type DemoPlanTier = 'BASIC' | 'PRO' | 'ULTRA';
 export type AppLanguage = 'en' | 'hi';
 
+export function isDentalDoctorStaff(member: {
+  name?: string;
+  roleId?: string;
+  roleName?: string;
+  designation?: string;
+}): boolean {
+  const roleText = `${member.roleId || ''} ${member.roleName || ''} ${member.designation || ''}`.toLowerCase();
+  const nameText = (member.name || '').trim().toLowerCase();
+  return (
+    nameText.startsWith('dr.') ||
+    nameText.startsWith('dr ') ||
+    member.roleId === 'role_dentist' ||
+    /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist|periodontist|medical/.test(roleText)
+  );
+}
+
+export function isDoctorDutyActive(member: {
+  accountStatus?: string;
+  dutyStatus?: string;
+}): boolean {
+  if (member.accountStatus === 'Suspended' || member.accountStatus === 'Deactivated') {
+    return false;
+  }
+  return member.dutyStatus !== 'away' && member.dutyStatus !== 'offline';
+}
+
+export function getBranchDoctors(staffList: DentalStaff[], branchId: string): DentalStaff[] {
+  return staffList.filter(
+    (member) =>
+      isDentalDoctorStaff(member) &&
+      member.accountStatus !== 'Suspended' &&
+      member.accountStatus !== 'Deactivated' &&
+      (branchId === 'all' || member.branchId === 'all' || member.branchId === branchId)
+  );
+}
+
 export interface DemoPersona {
   id: string;
   name: string;
@@ -72,6 +108,8 @@ export interface BranchContextType {
   currentBranch: DentalBranch | null;
   selectedBranchId: string;
   isMultiBranch: boolean;
+  isSuperAdmin: boolean;
+  canSwitchBranches: boolean;
   planTier: 'STARTER' | 'PRO' | 'ENTERPRISE';
   demoPlan: DemoPlanTier;
   setDemoPlan: (plan: DemoPlanTier) => void;
@@ -80,6 +118,7 @@ export interface BranchContextType {
   isLoadingBranches: boolean;
   presenceStatus: PresenceStatus;
   setPresenceStatus: (status: PresenceStatus) => Promise<void>;
+  setDoctorDutyStatus: (staffId: string, status: PresenceStatus) => Promise<void>;
   switchBranch: (branchId: string) => Promise<boolean>;
   refreshBranches: () => Promise<void>;
   createBranch: (data: Partial<DentalBranch>) => Promise<{ success: boolean; branch?: DentalBranch; error?: string; upgradeRequired?: boolean }>;
@@ -171,7 +210,8 @@ function getDefaultStaffForVertical(verticalId: IndustryVerticalId): DentalStaff
     accountStatus: s.accountStatus,
     invitationStatus: s.invitationStatus,
     accountAccess: s.accountAccess,
-    additionalPrivileges: s.additionalPrivileges || []
+    additionalPrivileges: s.additionalPrivileges || [],
+    dutyStatus: 'inclinic'
   }));
 }
 
@@ -251,6 +291,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [presenceStatus, setLocalPresenceStatus] = useState<PresenceStatus>('online');
   const [language, setLanguageState] = useState<AppLanguage>('en');
   const [selectedPersona, setSelectedPersonaState] = useState<DemoPersona>(DEMO_PERSONAS[0]);
+  const [authUserRole, setAuthUserRole] = useState<string | null>(null);
 
   // Switch vertical handler
   const setActiveVertical = useCallback(
@@ -386,6 +427,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           setSelectedPersonaState(parsedPersona);
         }
       }
+
+      const storedRole = localStorage.getItem('tharo_user_role');
+      if (storedRole) {
+        queueMicrotask(() => {
+          setAuthUserRole(storedRole);
+        });
+      }
     } catch {
       // Safe fallback
     }
@@ -516,12 +564,25 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     refreshRoles();
   }, [refreshBranches, refreshStaff, refreshRoles]);
 
+  const isAuthRoleStaff = Boolean(
+    authUserRole && !/super[\s_-]*admin|tenant[\s_-]*admin/i.test(authUserRole)
+  );
+  const isPersonaSuperAdmin =
+    selectedPersona.id === 'super_admin' || /super\s*admin/i.test(selectedPersona.role || '');
+  const isSuperAdmin = isPersonaSuperAdmin && !isAuthRoleStaff;
+  const canSwitchBranches =
+    isSuperAdmin && demoPlan !== 'BASIC' && isMultiBranch && branches.length > 1;
+
   // Current active branch object
   const currentBranch = branches.find((b) => (b.id || b.branchId) === selectedBranchId) || branches[0] || null;
 
   // Switch Branch action
   const switchBranch = useCallback(
     async (branchId: string): Promise<boolean> => {
+      if (!isSuperAdmin) {
+        return false;
+      }
+
       if (demoPlan === 'BASIC' || (!isMultiBranch && branches.length > 0)) {
         const primary = branches.find((b) => b.isPrimary) || branches[0];
         const primaryId = primary.id || primary.branchId;
@@ -546,23 +607,63 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       }
       return true;
     },
-    [branches, isMultiBranch, demoPlan]
+    [branches, isMultiBranch, demoPlan, isSuperAdmin]
   );
 
-  // Set presence status and persist
-  const setPresenceStatus = useCallback(async (newStatus: PresenceStatus) => {
-    setLocalPresenceStatus(newStatus);
-    try {
-      localStorage.setItem('tharo_presence_status', newStatus);
-      window.dispatchEvent(new CustomEvent('tharo:presence_changed', { detail: { status: newStatus } }));
-      await apiClient('/api/agents/status', {
-        method: 'PUT',
-        body: JSON.stringify({ presenceStatus: newStatus })
+  // Set per-doctor duty status & sync to local state + backend
+  const setDoctorDutyStatus = useCallback(
+    async (staffId: string, newStatus: PresenceStatus) => {
+      setStaff((prev) => {
+        const updated = prev.map((s) =>
+          s.id === staffId || s.staffId === staffId ? { ...s, dutyStatus: newStatus } : s
+        );
+        persistStaff(updated);
+        return updated;
       });
-    } catch (err) {
-      console.warn('[BranchContext] Could not sync presence to backend:', err);
-    }
-  }, []);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('tharo:staff_duty_changed', { detail: { staffId, status: newStatus } })
+        );
+        if (activeVertical === 'dental') {
+          await apiClient(`/api/dental/staff/${encodeURIComponent(staffId)}/duty`, {
+            method: 'PATCH',
+            body: JSON.stringify({ dutyStatus: newStatus })
+          });
+        }
+      } catch (err) {
+        console.warn('[BranchContext] Could not sync doctor duty status to backend:', err);
+      }
+    },
+    [activeVertical, persistStaff]
+  );
+
+  // Set presence status and persist (syncs matching signed-in doctor duty status)
+  const setPresenceStatus = useCallback(
+    async (newStatus: PresenceStatus) => {
+      setLocalPresenceStatus(newStatus);
+      const matchingDoctor = staff.find((s) => {
+        const nameMatch =
+          s.name?.trim().toLowerCase() === selectedPersona.name?.trim().toLowerCase();
+        const rootMatch =
+          selectedPersona.id === 'super_admin' && s.roleId === 'role_super_admin';
+        return nameMatch || rootMatch;
+      });
+      if (matchingDoctor) {
+        void setDoctorDutyStatus(matchingDoctor.staffId || matchingDoctor.id, newStatus);
+      }
+      try {
+        localStorage.setItem('tharo_presence_status', newStatus);
+        window.dispatchEvent(new CustomEvent('tharo:presence_changed', { detail: { status: newStatus } }));
+        await apiClient('/api/agents/status', {
+          method: 'PUT',
+          body: JSON.stringify({ presenceStatus: newStatus })
+        });
+      } catch (err) {
+        console.warn('[BranchContext] Could not sync presence to backend:', err);
+      }
+    },
+    [staff, selectedPersona, setDoctorDutyStatus]
+  );
 
   // Create Branch
   const createBranch = useCallback(
@@ -947,6 +1048,8 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         currentBranch,
         selectedBranchId,
         isMultiBranch,
+        isSuperAdmin,
+        canSwitchBranches,
         planTier,
         demoPlan,
         setDemoPlan,
@@ -955,6 +1058,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         isLoadingBranches,
         presenceStatus,
         setPresenceStatus,
+        setDoctorDutyStatus,
         switchBranch,
         refreshBranches,
         createBranch,

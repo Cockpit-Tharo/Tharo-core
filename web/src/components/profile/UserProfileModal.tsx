@@ -3,7 +3,13 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Tenant } from '@/types';
 import { DentalBranch, DentalStaff, DentalRole, StaffStatus } from '@/types/dental';
-import { useBranch, PresenceStatus, DemoPlanTier } from '@/context/BranchContext';
+import {
+  useBranch,
+  PresenceStatus,
+  DemoPlanTier,
+  getBranchDoctors,
+  isDoctorDutyActive
+} from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import {
   X,
@@ -522,6 +528,7 @@ function SectionPersonalProfile({
   currentBranch: DentalBranch | null;
   onEditChange?: () => void;
 }) {
+  const { activeVertical, selectedBranchId, staff, setDoctorDutyStatus, terminology } = useBranch();
   const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState('Dr. Aryan Mehta');
   const [displayName, setDisplayName] = useState('Dr. Aryan');
@@ -768,6 +775,52 @@ function SectionPersonalProfile({
           </div>
         )}
       </div>
+
+      {activeVertical === 'dental' && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 space-y-3">
+          <div>
+            <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Active Doctors on Duty
+            </h5>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Mark working doctors as active so nurses and front-desk staff can select them in the workspace header
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {getBranchDoctors(staff, selectedBranchId)
+              .map((doc) => {
+                const active = isDoctorDutyActive(doc);
+                const docId = doc.staffId || doc.id;
+                return (
+                  <button
+                    key={docId}
+                    type="button"
+                    onClick={() => void setDoctorDutyStatus(docId, active ? 'offline' : 'inclinic')}
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
+                      active
+                        ? 'bg-white dark:bg-[#121216] border-teal-500/45 text-slate-900 dark:text-white'
+                        : 'bg-white/60 dark:bg-[#121216]/60 border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">{doc.name}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                        {doc.designation || doc.roleName}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold shrink-0 ${
+                        active ? 'text-[#008069] dark:text-emerald-400' : 'text-slate-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {active ? terminology.presenceInOfficeLabel : 'Off Duty'}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Profile Appearance Customizer (Section 6B: Photo Upload + Gradient Presets + Emoji) */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-4">

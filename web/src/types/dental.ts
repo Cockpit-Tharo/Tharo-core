@@ -158,14 +158,20 @@ export interface DoctorActivity {
   specialization: string;
   chairId: string;
   status: 'available' | 'in_chair' | 'unavailable';
+  dutyStatus?: 'online' | 'inclinic' | 'away' | 'offline';
   activePatient?: {
+    customerId?: string;
     name: string;
+    patientPhone?: string;
     reason: string;
     chairId: string;
     startTime: string | Date;
   } | null;
   nextPatient?: {
+    customerId?: string;
     name: string;
+    patientPhone?: string;
+    reason?: string;
     time: string | Date;
   } | null;
   completedToday: number;
@@ -234,6 +240,7 @@ export interface DentalStaff {
   accountAccess: boolean;
   permissions?: Record<string, Record<string, boolean>>;
   additionalPrivileges?: string[];
+  dutyStatus?: 'online' | 'inclinic' | 'away' | 'offline';
   lastActive?: string;
 }
 

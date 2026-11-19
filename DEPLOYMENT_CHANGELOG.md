@@ -2933,6 +2933,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 114. Dental Clinic OS: Profile-Synced Active Doctors Bar, Role/Plan Branch Gating, Fixed Header & Contextual POS Controls
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 19 November 2026
+* **What was added / modified**:
+  * **Profile-Synced Active Working Doctors (`kernel-os/src/models/dental/DentalStaff.ts`, `kernel-os/src/core/dental/dentalRouter.ts`, `web/src/types/dental.ts`, `BranchContext.tsx`, `UtilitySidePanels.tsx`, `UserProfileModal.tsx`)**:
+    * Added `dutyStatus` (`'online' | 'inclinic' | 'away' | 'offline'`, default `'inclinic'`) to `DentalStaff` and `DoctorActivity`, plus `PATCH /api/dental/staff/:id/duty` and enriched `GET /api/dental/dashboard` `doctorsActivity` (`dutyStatus`, `customerId`, `patientPhone`).
+    * Added shared doctor helpers (`isDentalDoctorStaff`, `isDoctorDutyActive`, `getBranchDoctors`), `isSuperAdmin`, `canSwitchBranches`, and `setDoctorDutyStatus` in `BranchContext.tsx`, syncing profile presence updates to matching doctor duty status and guarding `switchBranch` for non-Super Admins.
+    * Added `"Active Doctors on Duty"` toggle lists inside both the Profile popover (`UtilitySidePanels.tsx`) and `SectionPersonalProfile` (`UserProfileModal.tsx`), and gated Settings -> `branches` to Super Admins.
+  * **Fixed Dental Header, Role/Plan Branch Gating & Animated Clinical Context Bar (`web/src/components/dental/DentalHubView.tsx`)**:
+    * Fixed the upper header row with feature icon, `18px-20px` title and 1-line description (`getHeaderMeta`), separated from scrollable tab bodies by a subtle hairline divider.
+    * Enforced `effectiveCanSwitchBranches` so branch switching `<select>` renders strictly for **Super Admins** on **Pro / Ultra** (`ENTERPRISE`) multi-branch plans; Basic plan Super Admins and Staff roles see a locked static clinic label.
+    * Added a curved `rounded-2xl` clean surface bar (`bg-white dark:bg-[#1C1C22]`, hidden on `dashboard`, collapsible via `×` with Framer Motion animation and restorable via the `Doctor & Patient` header button):
+      * **Left**: Active Working Doctor selector (`activeWorkingDoctors`).
+      * **Middle**: Dynamic per-doctor `Active Patient` name only (phone/metadata omitted), syncing Odontogram `toothRecords`, Prescriptions, Forms, and POS/treatment attribution (`handleAddToTreatmentTray`, `handleUpdateTooth`).
+      * **Right**: Page-specific contextual shortcuts (`SHORTCUTS_BY_TAB`, max 3 links, zero self-links, at most 1 primary CTA).
+  * **Duplicate Header Cleanup & Contextual POS `New Sale` Control (`DentalDashboardView.tsx`, `AppointmentsSplitView.tsx`, `PointOfSaleView.tsx`, `DentalHubView.tsx`)**:
+    * Removed duplicate below-header titles in `DentalDashboardView.tsx`, `AppointmentsSplitView.tsx`, and `PointOfSaleView.tsx` (`{!hideHeader && (...)}`).
+    * Removed the duplicate `Invoices` button and `New Sale` button from the fixed top header beside the branch selector in `DentalHubView.tsx`, placing `New Sale` (`handleResetForNewSale`) inside the `Bill Items` card header inside `PointOfSaleView.tsx`.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit && npm run build` → exited `0`.
+  * `cd web && npx tsc --noEmit && npx eslint src/components/dental/dashboard/DentalDashboardView.tsx src/components/dental/DentalHubView.tsx src/components/layout/UtilitySidePanels.tsx src/types/dental.ts && npm run build` → exited `0` (Next.js `16.4.6` Turbopack, `7/7` static/dynamic routes built).
+* **Why it was added**:
+  * Multi-doctor dental practices need receptionists and assistants to switch cleanly between active doctors and inspect each clinician's active patient without leaving the page, while keeping branch switching restricted by role and subscription tier and eliminating duplicate titles/buttons across the fixed chrome.
+* **Decision Rationale**:
+  * Tracking per-doctor duty status in `DentalStaff` and resolving active patients per doctor in `DentalHubView` keeps Odontogram, Prescriptions, Forms, and POS synchronized across clinicians; placing `New Sale` inside `Bill Items` keeps the fixed header calm and eliminates duplicate `Invoices` actions.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

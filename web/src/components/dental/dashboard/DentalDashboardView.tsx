@@ -47,7 +47,6 @@ interface DentalDashboardViewProps {
 }
 
 export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
-  tenant,
   selectedBranch,
   branches,
   metrics: fallbackMetrics,
@@ -90,11 +89,6 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
   const currentBranchObj = useMemo(() => {
     return branches.find(b => b.id === selectedBranch);
   }, [branches, selectedBranch]);
-
-  const currentBranchName = useMemo(() => {
-    if (selectedBranch === 'all') return 'All Branches';
-    return currentBranchObj?.name || 'Active Branch';
-  }, [currentBranchObj, selectedBranch]);
 
   // 1. Dynamic timeframe aggregation strictly from real MongoDB invoices & appointments
   const scopeData = useMemo(() => {
@@ -767,66 +761,12 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
     activeClaimsDue
   ]);
 
-  const tenantTitle = tenant?.name?.trim();
-  const headerTitle = tenantTitle
-    ? `Welcome, ${tenantTitle}`
-    : `Welcome, ${currentBranchName}`;
-  const showBranchSubtitle = Boolean(tenantTitle && tenantTitle !== currentBranchName);
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="space-y-6 pb-10">
-        {/* 1. COCKPIT HEADER WITH TOGGLEABLE SCOPE (WEEK, MONTH, QUARTER, YEAR) */}
-        <div className="bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 sm:p-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {headerTitle}
-                </h2>
-                {showBranchSubtitle && (
-                  <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
-                    {currentBranchName}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                {scopeData.scopeSubtitle}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
-                {(['week', 'month', 'quarter', 'year'] as const).map((scope) => {
-                  const active = timeScope === scope;
-                  return (
-                    <button
-                      key={scope}
-                      type="button"
-                      onClick={() => setTimeScope(scope)}
-                      className={`relative px-3 py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
-                        active
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="dental-dashboard-scope-control"
-                          transition={TAB_SPRING}
-                          className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
-                        />
-                      )}
-                      <span className="relative z-10">{scope}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Operational Micro-Telemetry */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-white/10 text-xs tabular-nums">
+        {/* 1. TELEMETRY & TIMEFRAME BAR (No duplicate dashboard heading below main header) */}
+        <div className="bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3.5 sm:px-5 sm:py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6 text-xs tabular-nums">
             <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
               <span>
                 Operatories:{' '}
@@ -858,6 +798,35 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                   {labOrders.length} {labOrders.length === 1 ? 'Case' : 'Cases'} In-Flight
                 </strong>
               </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+              {(['week', 'month', 'quarter', 'year'] as const).map((scope) => {
+                const active = timeScope === scope;
+                return (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => setTimeScope(scope)}
+                    className={`relative px-3 py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
+                      active
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="dental-dashboard-scope-control"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{scope}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

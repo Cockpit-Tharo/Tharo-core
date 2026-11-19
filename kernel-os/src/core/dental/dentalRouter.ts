@@ -1563,12 +1563,13 @@ router.get('/dashboard', async (req: Request, res: Response) => {
           id: doc.staffId || String(doc._id),
           name: doc.name,
           specialization: doc.designation || doc.roleName || 'Dental Surgeon',
-          chairId: `chair_${idx + 1}`
+          chairId: `chair_${idx + 1}`,
+          dutyStatus: (doc as any).dutyStatus || 'inclinic'
         }))
       : [
-          { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1' },
-          { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2' },
-          { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics', chairId: 'chair_3' }
+          { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1', dutyStatus: 'inclinic' },
+          { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2', dutyStatus: 'inclinic' },
+          { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics', chairId: 'chair_3', dutyStatus: 'inclinic' }
         ];
 
     // Also include any scheduled doctor from today's appointments who isn't already in roster
@@ -1580,7 +1581,8 @@ router.get('/dashboard', async (req: Request, res: Response) => {
           id: appt.doctorId,
           name: appt.doctorName || appt.doctorId,
           specialization: 'Attending Dentist',
-          chairId: appt.chairId || 'chair_1'
+          chairId: appt.chairId || 'chair_1',
+          dutyStatus: 'inclinic'
         });
       }
     }
@@ -1597,7 +1599,9 @@ router.get('/dashboard', async (req: Request, res: Response) => {
       const completedToday = appointmentsToday.filter(a => matchesDoc(a) && a.status === 'completed').length;
 
       let status: 'available' | 'in_chair' | 'unavailable' = 'available';
-      if (activeAppt) {
+      if (doc.dutyStatus === 'away' || doc.dutyStatus === 'offline') {
+        status = 'unavailable';
+      } else if (activeAppt) {
         status = 'in_chair';
       }
 
@@ -1605,13 +1609,18 @@ router.get('/dashboard', async (req: Request, res: Response) => {
         ...doc,
         status,
         activePatient: activeAppt ? {
+          customerId: activeAppt.customerId,
           name: activeAppt.patientName,
+          patientPhone: activeAppt.patientPhone,
           reason: activeAppt.reasonForVisit,
           chairId: activeAppt.chairId,
           startTime: activeAppt.chairStartTime || activeAppt.scheduledTime
         } : null,
         nextPatient: nextAppt ? {
+          customerId: nextAppt.customerId,
           name: nextAppt.patientName,
+          patientPhone: nextAppt.patientPhone,
+          reason: nextAppt.reasonForVisit,
           time: nextAppt.scheduledTime
         } : null,
         completedToday
@@ -5460,7 +5469,8 @@ const StaffCreateSchema = z.object({
   accountStatus: z.enum(['Active', 'Pending Invitation', 'Suspended', 'Deactivated']).default('Active'),
   accountAccess: z.boolean().default(true),
   permissions: z.record(z.record(z.boolean())).optional(),
-  additionalPrivileges: z.array(z.string()).optional()
+  additionalPrivileges: z.array(z.string()).optional(),
+  dutyStatus: z.enum(['online', 'inclinic', 'away', 'offline']).optional()
 });
 
 router.post('/staff', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
@@ -5520,6 +5530,47 @@ router.put('/staff/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req:
     await staff.save();
 
     return res.status(200).json({ message: 'Staff member updated successfully.', staff });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17C-2. PATCH /api/dental/staff/:id/duty : Toggle doctor active duty status
+// ─────────────────────────────────────────────────────────────────────────────
+const StaffDutySchema = z.object({
+  dutyStatus: z.enum(['online', 'inclinic', 'away', 'offline'])
+});
+
+router.patch('/staff/:id/duty', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = StaffDutySchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const orClauses: any[] = [{ staffId: req.params.id }];
+    if (mongoose.isValidObjectId(req.params.id)) {
+      orClauses.push({ _id: req.params.id });
+    }
+
+    const staff = await DentalStaff.findOne({
+      tenantId,
+      $or: orClauses
+    });
+
+    if (!staff) {
+      return res.status(404).json({ error: 'Staff member not found.' });
+    }
+
+    staff.dutyStatus = parse.data.dutyStatus;
+    staff.lastActive = new Date();
+    await staff.save();
+
+    return res.status(200).json({ message: 'Duty status updated.', staff });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

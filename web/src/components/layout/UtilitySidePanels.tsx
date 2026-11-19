@@ -26,7 +26,9 @@ import {
   DEMO_PERSONAS,
   PresenceStatus,
   DemoPlanTier,
-  AppLanguage
+  AppLanguage,
+  getBranchDoctors,
+  isDoctorDutyActive
 } from '@/context/BranchContext';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { SettingsSectionId } from '@/components/profile/UserProfileModal';
@@ -71,6 +73,9 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     setSelectedPersona,
     presenceStatus,
     setPresenceStatus,
+    staff,
+    setDoctorDutyStatus,
+    isSuperAdmin,
     branches,
     currentBranch,
     selectedBranchId,
@@ -261,6 +266,37 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   );
                 })}
               </div>
+
+              {activeVertical === 'dental' && (
+                <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mb-2">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                    Active Doctors on Duty
+                  </div>
+                  <div className="space-y-0.5 max-h-36 overflow-y-auto [scrollbar-width:thin]">
+                    {getBranchDoctors(staff, selectedBranchId)
+                      .map((doc) => {
+                        const active = isDoctorDutyActive(doc);
+                        const docId = doc.staffId || doc.id;
+                        return (
+                          <button
+                            key={docId}
+                            type="button"
+                            onClick={() => void setDoctorDutyStatus(docId, active ? 'offline' : 'inclinic')}
+                            className={rowClass(active)}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12px] font-medium truncate">{doc.name}</div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                {active ? terminology.presenceInOfficeLabel : 'Off Duty'}
+                              </div>
+                            </div>
+                            {active && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
 
               <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
                 <button
@@ -471,21 +507,30 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           </span>
                         </div>
 
-                        {demoPlan === 'BASIC' && (
+                        {!isSuperAdmin ? (
+                          <div className="px-2.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/6 text-slate-600 dark:text-zinc-300 text-[11px] leading-snug">
+                            Branch switching is restricted to Super Admin accounts. Showing your assigned clinic location.
+                          </div>
+                        ) : demoPlan === 'BASIC' ? (
                           <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] leading-snug">
                             Basic Plan allows 1 active branch. Upgrade to Pro or Ultra to switch multi-branch locations.
                           </div>
-                        )}
+                        ) : null}
 
                         <div className="overflow-y-auto space-y-1 max-h-64 pr-0.5 [scrollbar-width:thin]">
                           {branches.map((b) => {
                             const branchId = b.id || b.branchId || '';
                             const isSelected = branchId === selectedBranchId;
+                            if (!isSuperAdmin && !isSelected) {
+                              return null;
+                            }
                             return (
                               <button
                                 key={branchId}
                                 type="button"
+                                disabled={!isSuperAdmin}
                                 onClick={async () => {
+                                  if (!isSuperAdmin) return;
                                   if (demoPlan === 'BASIC' && !b.isPrimary) {
                                     handleClose();
                                     openUpgradeModal();
@@ -494,10 +539,12 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                   const ok = await switchBranch(branchId);
                                   if (ok) handleClose();
                                 }}
-                                className={`w-full text-left p-2 rounded-xl flex items-start justify-between gap-2 transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white'
-                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200'
+                                className={`w-full text-left p-2 rounded-xl flex items-start justify-between gap-2 transition-colors ${
+                                  !isSuperAdmin
+                                    ? 'bg-slate-900/5 dark:bg-white/8 text-slate-950 dark:text-white cursor-default'
+                                    : isSelected
+                                    ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white cursor-pointer'
+                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200 cursor-pointer'
                                 }`}
                               >
                                 <div className="min-w-0 flex-1">
@@ -518,7 +565,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 </div>
                                 {isSelected ? (
                                   <Check className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0 mt-0.5" />
-                                ) : demoPlan === 'BASIC' && !b.isPrimary ? (
+                                ) : isSuperAdmin && demoPlan === 'BASIC' && !b.isPrimary ? (
                                   <span className="text-[10.5px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
                                     Upgrade
                                   </span>
@@ -528,18 +575,20 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           })}
                         </div>
 
-                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleClose();
-                              onOpenSettings('clinic');
-                            }}
-                            className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
-                          >
-                            Manage & Add Branches
-                          </button>
-                        </div>
+                        {isSuperAdmin && (
+                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleClose();
+                                onOpenSettings('clinic');
+                              }}
+                              className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
+                            >
+                              Manage & Add Branches
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
