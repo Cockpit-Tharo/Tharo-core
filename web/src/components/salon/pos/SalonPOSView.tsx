@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   CreditCard,
   Plus,
@@ -694,7 +695,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {/* Client Selector UI */}
               {!isWalkIn ? (
                 <div className="space-y-1.5">
-                  <select
+                  <SalonSelect
                     value={selectedClient?._id || ''}
                     onChange={e => {
                       const c = clients.find(item => item._id === e.target.value);
@@ -708,7 +709,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         {c.name} ({c.phone}) — {c.segment}
                       </option>
                     ))}
-                  </select>
+                  </SalonSelect>
 
                   {selectedClient && (
                     <div className="flex items-center justify-between p-2 rounded-xl bg-teal-50/60 dark:bg-teal-950/40 border border-teal-200/60 dark:border-teal-800/60 text-[11px]">
@@ -777,7 +778,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       {/* Staff attribution selector */}
                       <div className="mt-1 flex items-center gap-1 text-[10px]">
                         <span className="text-slate-400">Stylist:</span>
-                        <select
+                        <SalonSelect
                           value={item.staffName || ''}
                           onChange={e => handleUpdateStaff(item.id, e.target.value)}
                           className="bg-transparent font-semibold text-teal-700 dark:text-teal-300 focus:outline-none cursor-pointer"
@@ -787,7 +788,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                               {st.name} ({st.chairNumber})
                             </option>
                           ))}
-                        </select>
+                        </SalonSelect>
                       </div>
                     </div>
 

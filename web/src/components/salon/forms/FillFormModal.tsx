@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   X,
   FileCheck2,
@@ -351,7 +352,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                     )}
 
                     {f.type === 'select' && f.options && (
-                      <select
+                      <SalonSelect
                         value={answers[f.id] || ''}
                         onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
                         className="px-2.5 py-1 text-xs rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white shrink-0 cursor-pointer"
@@ -361,7 +362,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                             {opt}
                           </option>
                         ))}
-                      </select>
+                      </SalonSelect>
                     )}
 
                     {f.type === 'text' && (

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, LayoutGroup, MotionConfig, useDragControls } from 'framer-motion';
 
@@ -2403,7 +2404,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         {/* Collapsible Secondary Filters (< lg) */}
         {isFilterBarOpen && (
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-2 gap-2 animate-in fade-in duration-150">
-            <select
+            <SalonSelect
               value={selectedStockFilter}
               onChange={(e) => setSelectedStockFilter(e.target.value as 'all' | 'critical' | 'low_stock' | 'out_of_stock' | 'in_stock')}
               className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
@@ -2413,9 +2414,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <option value="low_stock">Low Only ({computedStats.lowStockCount})</option>
               <option value="out_of_stock">Out / 0 ({computedStats.outOfStockCount})</option>
               <option value="in_stock">Healthy Stock</option>
-            </select>
+            </SalonSelect>
 
-            <select
+            <SalonSelect
               value={selectedBrand}
               onChange={(e) => setSelectedBrand(e.target.value)}
               className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
@@ -2426,9 +2427,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   {b}
                 </option>
               ))}
-            </select>
+            </SalonSelect>
 
-            <select
+            <SalonSelect
               value={selectedAutoFilter}
               onChange={(e) => setSelectedAutoFilter(e.target.value as 'all' | 'auto' | 'without_auto')}
               className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
@@ -2436,9 +2437,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <option value="all">Automation: All</option>
               <option value="auto">Auto Set Only</option>
               <option value="without_auto">Without Auto (Manual)</option>
-            </select>
+            </SalonSelect>
 
-            <select
+            <SalonSelect
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as InventorySortMode)}
               className="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer font-medium"
@@ -2446,7 +2447,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <option value="name">Sort: Name (A–Z)</option>
               <option value="stock_asc">Sort: Lowest Stock First</option>
               <option value="value_desc">Sort: Highest Stock Value</option>
-            </select>
+            </SalonSelect>
           </div>
         )}
       </div>
@@ -2725,7 +2726,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block px-1">
                       Brand &amp; Sort
                     </span>
-                    <select
+                    <SalonSelect
                       aria-label="Filter by brand"
                       value={selectedBrand}
                       onChange={(e) => setSelectedBrand(e.target.value)}
@@ -2737,9 +2738,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           {b}
                         </option>
                       ))}
-                    </select>
+                    </SalonSelect>
 
-                    <select
+                    <SalonSelect
                       aria-label="Filter by automation"
                       value={selectedAutoFilter}
                       onChange={(e) => setSelectedAutoFilter(e.target.value as 'all' | 'auto' | 'without_auto')}
@@ -2748,9 +2749,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <option value="all">Automation: All</option>
                       <option value="auto">Auto Set Only</option>
                       <option value="without_auto">Without Auto (Manual)</option>
-                    </select>
+                    </SalonSelect>
 
-                    <select
+                    <SalonSelect
                       aria-label="Sort products"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as InventorySortMode)}
@@ -2759,7 +2760,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <option value="name">Sort: Name (A–Z)</option>
                       <option value="stock_asc">Sort: Lowest Stock First</option>
                       <option value="value_desc">Sort: Highest Stock Value</option>
-                    </select>
+                    </SalonSelect>
                   </div>
 
                   {/* 5. Quick Operations Footer Section */}
@@ -4963,7 +4964,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     Channel *
                   </label>
-                  <select
+                  <SalonSelect
                     value={productForm.category}
                     onChange={(e) => {
                       const nextCat = e.target.value as 'Retail' | 'Professional_Supply';
@@ -4978,14 +4979,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   >
                     <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
                     <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
                     Category *
                   </label>
-                  <select
+                  <SalonSelect
                     value={productForm.subCategory}
                     onChange={(e) => {
                       if (e.target.value === '__add_new__') {
@@ -5000,7 +5001,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <option key={c} value={c}>{c}</option>
                     ))}
                     <option value="__add_new__">+ Create New Category...</option>
-                  </select>
+                  </SalonSelect>
                 </div>
               </div>
 
@@ -5278,7 +5279,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       className="w-full h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
                     {productForm.autoRestockDate && (
-                      <select
+                      <SalonSelect
                         value={productForm.autoRestockInterval}
                         onChange={(e) =>
                           setProductForm({
@@ -5292,7 +5293,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         <option value="weekly">Weekly</option>
                         <option value="biweekly">Every 2 weeks</option>
                         <option value="monthly">Monthly</option>
-                      </select>
+                      </SalonSelect>
                     )}
                   </div>
                 </div>
@@ -5436,7 +5437,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <select
+                      <SalonSelect
                         value={adjustTargetProduct._id}
                         onChange={(e) => {
                           const found = products.find((p) => p._id === e.target.value);
@@ -5457,7 +5458,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             {p.name} ({p.sku}) — Current: {p.stockLevel} units
                           </option>
                         ))}
-                      </select>
+                      </SalonSelect>
                     </div>
 
                     {/* 3. Target Product Context & Quick Set Card */}
@@ -5712,7 +5713,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Adjustment Reason
                       </label>
-                      <select
+                      <SalonSelect
                         value={adjustReason}
                         onChange={(e) => setAdjustReason(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
@@ -5723,7 +5724,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         <option value="Expired / Past Shelf Life">Expired / Past Shelf Life</option>
                         <option value="Physical Inventory Audit Correction">Physical Inventory Audit Correction</option>
                         <option value="Client Return / Exchange">Client Return / Exchange</option>
-                      </select>
+                      </SalonSelect>
                     </div>
                   </div>
                 </div>
@@ -5787,7 +5788,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                             Payment Mode
                           </label>
-                          <select
+                          <SalonSelect
                             value={adjustPaymentMethod}
                             onChange={(e) => setAdjustPaymentMethod(e.target.value as any)}
                             className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer font-medium"
@@ -5796,7 +5797,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <option value="upi">UPI</option>
                             <option value="cash">Cash</option>
                             <option value="card">Card</option>
-                          </select>
+                          </SalonSelect>
                         </div>
                         <div className="sm:col-span-3 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800">
                           <span>Total Invoice Amount:</span>
@@ -6055,7 +6056,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 {batchModalDate && (
                   <div>
                     <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval:</span>
-                    <select
+                    <SalonSelect
                       value={batchModalInterval}
                       onChange={(e) => setBatchModalInterval(e.target.value as any)}
                       className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
@@ -6064,7 +6065,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <option value="weekly">Every week</option>
                       <option value="biweekly">Every 2 weeks</option>
                       <option value="monthly">Every month</option>
-                    </select>
+                    </SalonSelect>
                   </div>
                 )}
               </div>

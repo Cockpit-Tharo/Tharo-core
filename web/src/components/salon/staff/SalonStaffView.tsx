@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   Users,
   UserCheck,
@@ -803,7 +804,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             {rec.workingHours ? `${rec.workingHours} hrs` : '8.0 hrs'}
                           </td>
                           <td className="px-4 py-3">
-                            <select
+                            <SalonSelect
                               value={rec.status}
                               onChange={e => handleUpdateAttendanceStatus(rec._id, e.target.value)}
                               className={`text-[10px] font-bold px-2 py-1 rounded-lg border focus:outline-none cursor-pointer ${
@@ -821,7 +822,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <option value="Half_Day">Half Day</option>
                               <option value="Absent">Absent</option>
                               <option value="On_Leave">On Leave</option>
-                            </select>
+                            </SalonSelect>
                           </td>
                           <td className="px-4 py-3 text-right">
                             {rec.checkOutTime ? (
@@ -1052,7 +1053,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Role / Specialization *
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.role}
                     onChange={e => setFormData({ ...formData, role: e.target.value })}
                     className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 text-slate-900 dark:text-white cursor-pointer"
@@ -1062,7 +1063,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         {r}
                       </option>
                     ))}
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 {/* Chair / Station */}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import { Tenant } from '@/types';
 import { SalonService, SalonAppointment } from '@/types/salon';
 import { apiClient } from '@/lib/api';
@@ -896,7 +897,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     Duration: {selectedServiceForBooking.durationMinutes} mins
                   </span>
                 </div>
-                <select
+                <SalonSelect
                   value={selectedServiceForBooking._id}
                   onChange={e => {
                     const foundDemo = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
@@ -932,7 +933,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
 
               {/* FIELD: Stylist (Named stylists only) */}
@@ -945,7 +946,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     Matches service specialty
                   </span>
                 </div>
-                <select
+                <SalonSelect
                   value={directBookForm.stylistName}
                   onChange={e => {
                     setDirectBookForm({
@@ -961,7 +962,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       {s.name} ({s.specialty})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
 
               {/* Row 3: Date & Quick Switchers */}
@@ -1153,7 +1154,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Category *
                 </label>
-                <select
+                <SalonSelect
                   value={formData.category}
                   onChange={e => setFormData({ ...formData, category: e.target.value })}
                   className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
@@ -1163,7 +1164,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       {cat}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
 
               <div>

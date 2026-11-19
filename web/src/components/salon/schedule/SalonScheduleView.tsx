@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 import { Tenant } from '@/types';
 import { SalonAppointment, SalonStaff } from '@/types/salon';
@@ -1418,7 +1419,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Service (Optional)
                 </label>
-                <select
+                <SalonSelect
                   value={quickServiceId}
                   onChange={(e) => setQuickServiceId(e.target.value)}
                   className={selectClass}
@@ -1429,13 +1430,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       {s.name} (₹{s.price})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
               <div>
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Stylist (Optional)
                 </label>
-                <select
+                <SalonSelect
                   value={quickStylistName}
                   onChange={(e) => setQuickStylistName(e.target.value)}
                   className={selectClass}
@@ -1446,7 +1447,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       {s.name}{s.status === 'off_duty' ? ' (Absent)' : ''}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
             </div>
 
@@ -1577,7 +1578,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   {bookingForm.durationMinutes} mins
                 </span>
               </div>
-              <select
+              <SalonSelect
                 value={bookingForm.serviceId}
                 onChange={e => {
                   const srv = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
@@ -1603,7 +1604,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     ))}
                   </optgroup>
                 ))}
-              </select>
+              </SalonSelect>
             </div>
 
             <div>
@@ -1615,7 +1616,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   Matches specialty
                 </span>
               </div>
-              <select
+              <SalonSelect
                 value={bookingForm.stylistName}
                 onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
                 className={selectClass}
@@ -1625,7 +1626,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
                   </option>
                 ))}
-              </select>
+              </SalonSelect>
             </div>
 
             <div>
@@ -1836,7 +1837,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 Change Stylist
               </label>
               <div className="flex items-center gap-2">
-                <select
+                <SalonSelect
                   value={assignStylistVal}
                   onChange={e => setAssignStylistVal(e.target.value)}
                   className={`${selectClass} flex-1 min-w-0`}
@@ -1846,7 +1847,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       {s.name} ({s.specialty})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
                 {assignStylistVal && assignStylistVal !== selectedAppointment.stylistName && (
                   <button
                     type="button"
@@ -2410,7 +2411,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
               {/* Compact Team Filter Dropdown */}
               {calendarScale === 'day' ? (
-                <select
+                <SalonSelect
                   value={stylistCluster}
                   onChange={e => {
                     setStylistCluster(e.target.value as 'all' | 'haircuts' | 'color_spa' | 'skin_nails');
@@ -2425,9 +2426,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <option value="haircuts">Haircuts & Styling</option>
                   <option value="color_spa">Color & Hair Spa</option>
                   <option value="skin_nails">Skin & Nails</option>
-                </select>
+                </SalonSelect>
               ) : (
-                <select
+                <SalonSelect
                   value={stylistFilter}
                   onChange={e => {
                     setStylistFilter(e.target.value);
@@ -2444,7 +2445,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       {s.name}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               )}
 
               {/* Desktop Utility Buttons: Icon-only automatically when any right panel is open */}
@@ -2957,7 +2958,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   return (
                     <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
                       {mobileSelectedStylist === 'all' ? (
-                        <select
+                        <SalonSelect
                           value={targetStylist.name}
                           onChange={e => setMobileStatusTarget(e.target.value)}
                           className="h-7 px-2 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none max-w-[125px] truncate"
@@ -2967,7 +2968,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               {s.name}
                             </option>
                           ))}
-                        </select>
+                        </SalonSelect>
                       ) : (
                         <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate pl-1">
                           {targetStylist.name} Status
@@ -3701,7 +3702,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none font-mono"
               />
 
-              <select
+              <SalonSelect
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value)}
                 className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none"
@@ -3711,7 +3712,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <option value="confirmed">Confirmed</option>
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
-              </select>
+              </SalonSelect>
 
               {(searchTerm || selectedDateFilter || statusFilter !== 'all') && (
                 <button

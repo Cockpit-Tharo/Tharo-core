@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 import { Tenant } from '@/types';
 import { SalonClient, SalonClientTreatment } from '@/types/salon';
@@ -671,7 +672,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                     Segment
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.segment}
                     onChange={(e) =>
                       setFormData((p) => ({
@@ -686,14 +687,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     <option value="VIP">VIP</option>
                     <option value="At-Risk">Follow-Up Due (At-Risk)</option>
                     <option value="Inactive">Inactive</option>
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                     Membership Tier
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.membershipTier}
                     onChange={(e) =>
                       setFormData((p) => ({
@@ -707,7 +708,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     <option value="Silver">Silver</option>
                     <option value="Gold">Gold</option>
                     <option value="Platinum">Platinum</option>
-                  </select>
+                  </SalonSelect>
                 </div>
               </div>
 
@@ -716,7 +717,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                     Gender
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.gender}
                     onChange={(e) =>
                       setFormData((p) => ({
@@ -729,14 +730,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                     <option value="other">Other</option>
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                     Preferred Stylist
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.preferredStylist}
                     onChange={(e) =>
                       setFormData((p) => ({ ...p, preferredStylist: e.target.value }))
@@ -749,7 +750,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         {stylist.name}
                       </option>
                     ))}
-                  </select>
+                  </SalonSelect>
                 </div>
               </div>
 
@@ -1110,7 +1111,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
                           Service Preset
                         </label>
-                        <select
+                        <SalonSelect
                           value={selectedPresetServiceId}
                           onChange={(e) => handlePresetServiceChange(e.target.value)}
                           className="w-full min-h-[38px] md:min-h-[32px] px-2.5 py-1.5 text-[15px] md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
@@ -1124,7 +1125,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                               ))}
                             </optgroup>
                           ))}
-                        </select>
+                        </SalonSelect>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
@@ -1166,7 +1167,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
                           Stylist
                         </label>
-                        <select
+                        <SalonSelect
                           value={treatmentForm.stylistName}
                           onChange={(e) =>
                             setTreatmentForm((p) => ({ ...p, stylistName: e.target.value }))
@@ -1178,7 +1179,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                               {stylist.name}
                             </option>
                           ))}
-                        </select>
+                        </SalonSelect>
                       </div>
 
                       <div>
@@ -1474,7 +1475,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </div>
 
                 {/* Sort Select */}
-                <select
+                <SalonSelect
                   aria-label="Sort clients"
                   value={sortField}
                   onChange={(e) => {
@@ -1489,7 +1490,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       Sort: {opt.label}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
 
                 {/* Grid | List View Switcher */}
                 <div

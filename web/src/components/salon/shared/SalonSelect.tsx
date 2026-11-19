@@ -1,0 +1,509 @@
+'use client';
+
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown } from 'lucide-react';
+
+export interface SalonSelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+  group?: string;
+}
+
+export interface SalonSelectProps {
+  value?: string | number;
+  defaultValue?: string | number;
+  onChange?: (e: { target: { value: string } }) => void;
+  onValueChange?: (value: string) => void;
+  children?: React.ReactNode;
+  className?: string;
+  menuClassName?: string;
+  disabled?: boolean;
+  required?: boolean;
+  title?: string;
+  id?: string;
+  name?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}
+
+function extractText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return '';
+}
+
+function parseOptions(
+  children: React.ReactNode,
+  currentGroup?: string
+): SalonSelectOption[] {
+  const result: SalonSelectOption[] = [];
+
+  React.Children.forEach(children, (child) => {
+    if (!child) return;
+
+    if (Array.isArray(child)) {
+      result.push(...parseOptions(child, currentGroup));
+      return;
+    }
+
+    if (!React.isValidElement<Record<string, unknown>>(child)) return;
+
+    if (child.type === React.Fragment) {
+      result.push(
+        ...parseOptions(child.props.children as React.ReactNode, currentGroup)
+      );
+      return;
+    }
+
+    if (child.type === 'optgroup') {
+      const groupLabel = String(child.props.label || '');
+      result.push(
+        ...parseOptions(child.props.children as React.ReactNode, groupLabel)
+      );
+      return;
+    }
+
+    if (child.type === 'option') {
+      const label = extractText(child.props.children as React.ReactNode).trim();
+      const rawVal =
+        child.props.value !== undefined && child.props.value !== null
+          ? String(child.props.value)
+          : label;
+      result.push({
+        value: rawVal,
+        label: label || rawVal,
+        disabled: Boolean(child.props.disabled),
+        group: currentGroup,
+      });
+    }
+  });
+
+  return result;
+}
+
+function normalizeTriggerClass(cls?: string): string {
+  const base = (cls || '').replace(/\b(md:|sm:|lg:|xl:)?block\b/g, (m, prefix) =>
+    prefix ? `${prefix}flex` : 'flex'
+  );
+  const needsFlex = !/\b(inline-)?flex\b/.test(base);
+  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none ${base}`.trim();
+}
+
+export const SalonSelect: React.FC<SalonSelectProps> = ({
+  value,
+  defaultValue,
+  onChange,
+  onValueChange,
+  children,
+  className = '',
+  menuClassName = '',
+  disabled = false,
+  required = false,
+  title,
+  id,
+  name,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+}) => {
+  const [internalValue, setInternalValue] = useState<string>(
+    defaultValue !== undefined ? String(defaultValue) : ''
+  );
+  const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
+  const [menuPosition, setMenuPosition] = useState<{
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+    minWidth: number;
+    maxHeight: number;
+    openUp: boolean;
+  } | null>(null);
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const typeaheadRef = useRef<{ query: string; timer?: ReturnType<typeof setTimeout> }>({
+    query: '',
+  });
+
+  const options = useMemo(() => parseOptions(children), [children]);
+
+  const controlled = value !== undefined;
+  const activeValue = controlled ? String(value ?? '') : internalValue;
+
+  const selectedIndex = useMemo(() => {
+    const idx = options.findIndex((o) => o.value === activeValue);
+    return idx >= 0 ? idx : options.length > 0 ? 0 : -1;
+  }, [options, activeValue]);
+
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
+
+  const updateMenuPosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn || typeof window === 'undefined') return;
+    const rect = btn.getBoundingClientRect();
+
+    const groupCount = new Set(options.map((o) => o.group).filter(Boolean)).size;
+    const estHeight = Math.min(310, options.length * 32 + groupCount * 28 + 16);
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(160, Math.min(320, openUp ? spaceAbove : spaceBelow));
+
+    const longestLabelLen = options.reduce(
+      (max, o) => Math.max(max, o.label.length),
+      0
+    );
+    const desiredMinWidth = Math.max(
+      rect.width,
+      Math.min(380, Math.max(176, longestLabelLen * 7.2 + 48))
+    );
+
+    const fitsLeft = rect.left + desiredMinWidth <= window.innerWidth - 12;
+
+    setMenuPosition({
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      ...(fitsLeft
+        ? { left: Math.max(12, rect.left) }
+        : { right: Math.max(12, window.innerWidth - rect.right) }),
+      minWidth: desiredMinWidth,
+      maxHeight,
+      openUp,
+    });
+  }, [options]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updateMenuPosition();
+  }, [isOpen, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsOpen(false);
+    };
+
+    const handleScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return;
+      }
+      setIsOpen(false);
+    };
+
+    const handleResize = () => updateMenuPosition();
+
+    document.addEventListener('mousedown', handlePointerDown, true);
+    document.addEventListener('touchstart', handlePointerDown, true);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown, true);
+      document.removeEventListener('touchstart', handlePointerDown, true);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isOpen, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!isOpen || !menuRef.current || highlightedIdx < 0) return;
+    const activeEl = menuRef.current.querySelector(
+      `[data-option-index="${highlightedIdx}"]`
+    ) as HTMLElement | null;
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [isOpen, highlightedIdx]);
+
+  const commitSelection = useCallback(
+    (opt: SalonSelectOption) => {
+      if (opt.disabled) return;
+      if (!controlled) {
+        setInternalValue(opt.value);
+      }
+      onChange?.({ target: { value: opt.value } });
+      onValueChange?.(opt.value);
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    },
+    [controlled, onChange, onValueChange]
+  );
+
+  const openMenu = useCallback(() => {
+    if (disabled || options.length === 0) return;
+    setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : 0);
+    setIsOpen(true);
+  }, [disabled, options.length, selectedIndex]);
+
+  const moveHighlight = useCallback(
+    (delta: number) => {
+      if (options.length === 0) return;
+      let next = highlightedIdx;
+      for (let i = 0; i < options.length; i++) {
+        next = (next + delta + options.length) % options.length;
+        if (!options[next].disabled) {
+          setHighlightedIdx(next);
+          return;
+        }
+      }
+    },
+    [options, highlightedIdx]
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+
+    if (!isOpen) {
+      if (
+        e.key === 'Enter' ||
+        e.key === ' ' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp'
+      ) {
+        e.preventDefault();
+        openMenu();
+      }
+      return;
+    }
+
+    switch (e.key) {
+      case 'Escape':
+      case 'Tab':
+        e.preventDefault();
+        setIsOpen(false);
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        moveHighlight(1);
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        moveHighlight(-1);
+        break;
+      case 'Home': {
+        e.preventDefault();
+        const firstIdx = options.findIndex((o) => !o.disabled);
+        if (firstIdx >= 0) setHighlightedIdx(firstIdx);
+        break;
+      }
+      case 'End': {
+        e.preventDefault();
+        for (let i = options.length - 1; i >= 0; i--) {
+          if (!options[i].disabled) {
+            setHighlightedIdx(i);
+            break;
+          }
+        }
+        break;
+      }
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        if (highlightedIdx >= 0 && options[highlightedIdx]) {
+          commitSelection(options[highlightedIdx]);
+        }
+        break;
+      default:
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (typeaheadRef.current.timer) {
+            clearTimeout(typeaheadRef.current.timer);
+          }
+          typeaheadRef.current.query += e.key.toLowerCase();
+          const q = typeaheadRef.current.query;
+          const matchIdx = options.findIndex(
+            (o) => !o.disabled && o.label.toLowerCase().startsWith(q)
+          );
+          if (matchIdx >= 0) setHighlightedIdx(matchIdx);
+          typeaheadRef.current.timer = setTimeout(() => {
+            typeaheadRef.current.query = '';
+          }, 500);
+        }
+        break;
+    }
+  };
+
+  // Group contiguous options while preserving order
+  const renderedEntries = useMemo(() => {
+    const entries: Array<
+      | { kind: 'group'; label: string; isFirst: boolean; key: string }
+      | { kind: 'option'; option: SalonSelectOption; index: number; key: string }
+    > = [];
+    let lastGroup: string | undefined;
+    let groupSeen = 0;
+
+    options.forEach((opt, index) => {
+      if (opt.group && opt.group !== lastGroup) {
+        entries.push({
+          kind: 'group',
+          label: opt.group,
+          isFirst: groupSeen === 0,
+          key: `grp-${opt.group}-${index}`,
+        });
+        groupSeen += 1;
+        lastGroup = opt.group;
+      } else if (!opt.group) {
+        lastGroup = undefined;
+      }
+      entries.push({
+        kind: 'option',
+        option: opt,
+        index,
+        key: `opt-${opt.value}-${index}`,
+      });
+    });
+
+    return entries;
+  }, [options]);
+
+  const triggerButton = (
+    <button
+      ref={triggerRef}
+      id={id}
+      name={name}
+      type="button"
+      disabled={disabled}
+      title={title}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      aria-haspopup="listbox"
+      aria-expanded={isOpen}
+      onClick={() => (isOpen ? setIsOpen(false) : openMenu())}
+      onKeyDown={handleKeyDown}
+      className={normalizeTriggerClass(className)}
+    >
+      <span className="truncate flex-1 min-w-0 text-left">
+        {selectedOption?.label ?? ''}
+      </span>
+      <ChevronDown
+        className={`w-3.5 h-3.5 shrink-0 opacity-65 transition-transform duration-150 ${
+          isOpen ? 'rotate-180' : ''
+        }`}
+      />
+    </button>
+  );
+
+  const portalMenu =
+    isOpen &&
+    menuPosition &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <div
+        ref={menuRef}
+        role="listbox"
+        aria-label={ariaLabel || title || 'Options'}
+        style={{
+          position: 'fixed',
+          ...(menuPosition.top !== undefined ? { top: `${menuPosition.top}px` } : {}),
+          ...(menuPosition.bottom !== undefined
+            ? { bottom: `${menuPosition.bottom}px` }
+            : {}),
+          ...(menuPosition.left !== undefined ? { left: `${menuPosition.left}px` } : {}),
+          ...(menuPosition.right !== undefined ? { right: `${menuPosition.right}px` } : {}),
+          minWidth: `${menuPosition.minWidth}px`,
+          maxWidth: 'min(calc(100vw - 24px), 400px)',
+          maxHeight: `${menuPosition.maxHeight}px`,
+        }}
+        className={`z-[220] rounded-[14px] p-1.5 overflow-y-auto overscroll-contain bg-[#343438]/95 dark:bg-[#26262b]/96 backdrop-blur-2xl backdrop-saturate-150 text-white border border-white/15 shadow-[0_18px_44px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)] animate-in fade-in duration-100 ${menuClassName}`}
+      >
+        {renderedEntries.map((entry) => {
+          if (entry.kind === 'group') {
+            return (
+              <div
+                key={entry.key}
+                className={`px-2.5 pb-1 text-[11px] font-semibold text-white/55 select-none ${
+                  entry.isFirst
+                    ? 'pt-1'
+                    : 'mt-1 pt-2 border-t border-white/10'
+                }`}
+              >
+                {entry.label}
+              </div>
+            );
+          }
+
+          const { option, index } = entry;
+          const isSelected = option.value === activeValue;
+          const isHighlighted = index === highlightedIdx;
+
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              disabled={option.disabled}
+              data-option-index={index}
+              onMouseEnter={() => {
+                if (!option.disabled) setHighlightedIdx(index);
+              }}
+              onClick={() => commitSelection(option)}
+              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-[9px] text-[13px] md:text-[12.5px] font-medium text-left transition-colors duration-75 select-none ${
+                option.disabled
+                  ? 'opacity-40 cursor-not-allowed text-white/60'
+                  : isHighlighted
+                  ? 'bg-white/18 text-white cursor-pointer'
+                  : 'text-white/90 hover:bg-white/14 cursor-pointer'
+              }`}
+            >
+              <span className="w-4 shrink-0 flex items-center justify-center">
+                {isSelected && (
+                  <Check className="w-3.5 h-3.5 text-white stroke-[2.5]" />
+                )}
+              </span>
+              <span className="truncate flex-1">{option.label}</span>
+            </button>
+          );
+        })}
+      </div>,
+      document.body
+    );
+
+  if (required) {
+    return (
+      <div className="relative w-full">
+        <input
+          tabIndex={-1}
+          aria-hidden="true"
+          required
+          value={activeValue}
+          onChange={() => {}}
+          className="opacity-0 pointer-events-none absolute inset-0 w-full h-full -z-10"
+        />
+        {triggerButton}
+        {portalMenu}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {triggerButton}
+      {portalMenu}
+    </>
+  );
+};
+
+export default SalonSelect;

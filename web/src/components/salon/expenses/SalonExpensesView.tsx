@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
   Receipt,
@@ -558,7 +559,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
 
           {/* Category Dropdown */}
-          <select
+          <SalonSelect
             value={selectedCategory}
             onChange={e => setSelectedCategory(e.target.value)}
             className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -569,10 +570,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 {cat}
               </option>
             ))}
-          </select>
+          </SalonSelect>
 
           {/* Status Dropdown */}
-          <select
+          <SalonSelect
             value={selectedStatus}
             onChange={e => setSelectedStatus(e.target.value)}
             className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -581,10 +582,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <option value="paid">Paid</option>
             <option value="pending">Pending</option>
             <option value="cancelled">Cancelled</option>
-          </select>
+          </SalonSelect>
 
           {/* Payment Method Dropdown */}
-          <select
+          <SalonSelect
             value={selectedPaymentMethod}
             onChange={e => setSelectedPaymentMethod(e.target.value)}
             className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -595,7 +596,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <option value="card">Card Swipe</option>
             <option value="petty_cash">Petty Cash</option>
             <option value="cash">Cash</option>
-          </select>
+          </SalonSelect>
 
           {/* Reset Filters */}
           {(selectedCategory !== 'all' || selectedStatus !== 'all' || selectedPaymentMethod !== 'all' || searchQuery) && (
@@ -1014,7 +1015,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
                     Category *
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.category}
                     onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
                     className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -1024,7 +1025,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         {cat}
                       </option>
                     ))}
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
@@ -1079,7 +1080,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
                     Payment Mode
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.paymentMethod}
                     onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
                     className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -1089,7 +1090,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     <option value="card">Card Swipe</option>
                     <option value="petty_cash">Petty Cash</option>
                     <option value="cash">Cash</option>
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
@@ -1108,7 +1109,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
                     Payment Status
                   </label>
-                  <select
+                  <SalonSelect
                     value={formData.status}
                     onChange={e => setFormData({ ...formData, status: e.target.value as any })}
                     className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer"
@@ -1116,7 +1117,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     <option value="paid">Paid</option>
                     <option value="pending">Pending</option>
                     <option value="cancelled">Cancelled</option>
-                  </select>
+                  </SalonSelect>
                 </div>
               </div>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   FileText,
   Search,
@@ -1125,7 +1126,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <span className="text-[10px] text-slate-400">{billItems.length} items added</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <select
+                  <SalonSelect
                     value={selectedServiceToAdd}
                     onChange={e => {
                       if (e.target.value) handleAddItem(e.target.value);
@@ -1138,7 +1139,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         {srv.name} • ₹{srv.price}
                       </option>
                     ))}
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 {/* Line Items List */}
@@ -1172,7 +1173,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           {/* Stylist Selector */}
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-slate-400">Stylist:</span>
-                            <select
+                            <SalonSelect
                               value={item.staffName || ''}
                               onChange={e => handleUpdateItemStaff(item.id, e.target.value)}
                               className="px-1.5 py-0.5 rounded border border-slate-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-300 focus:outline-none"
@@ -1182,7 +1183,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                                   {s.name}
                                 </option>
                               ))}
-                            </select>
+                            </SalonSelect>
                           </div>
 
                           {/* Quantity Controls & Delete */}

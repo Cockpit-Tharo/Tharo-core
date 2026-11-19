@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   ClipboardList,
   FileCheck2,
@@ -382,7 +383,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
 
             {activeTab === 'submissions' && (
-              <select
+              <SalonSelect
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value as any)}
                 className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
@@ -391,7 +392,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 <option value="signed">Signed & Verified</option>
                 <option value="pending">Pending Client Sign</option>
                 <option value="flagged">Allergy Flagged</option>
-              </select>
+              </SalonSelect>
             )}
           </div>
         </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   Sparkles,
   Award,
@@ -966,7 +967,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Select Membership Tier
                 </label>
-                <select
+                <SalonSelect
                   value={newTier}
                   onChange={e => setNewTier(e.target.value as any)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-bold cursor-pointer"
@@ -975,7 +976,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   <option value="Gold">🌟 Gold Tier (Priority bookings, 15% discount, free blowout)</option>
                   <option value="Silver">✨ Silver Tier (10% discount on retail products)</option>
                   <option value="None">Standard / Non-member</option>
-                </select>
+                </SalonSelect>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1035,7 +1036,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Category
                   </label>
-                  <select
+                  <SalonSelect
                     value={templateForm.category}
                     onChange={e => setTemplateForm({ ...templateForm, category: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
@@ -1044,7 +1045,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     <option value="Bridal & Wellness">Bridal & Wellness</option>
                     <option value="Men's Grooming">Men's Grooming</option>
                     <option value="Spa & Aesthetics">Spa & Aesthetics</option>
-                  </select>
+                  </SalonSelect>
                 </div>
 
                 <div>
@@ -1182,7 +1183,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Select Client *
                 </label>
-                <select
+                <SalonSelect
                   required
                   value={sellForm.clientId}
                   onChange={e => setSellForm({ ...sellForm, clientId: e.target.value })}
@@ -1194,14 +1195,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       {m.name} ({m.phone}) - {m.membershipTier} Tier
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Select Package Template *
                 </label>
-                <select
+                <SalonSelect
                   required
                   value={sellForm.templateId}
                   onChange={e => setSellForm({ ...sellForm, templateId: e.target.value })}
@@ -1213,7 +1214,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       {t.name} (₹{t.price.toLocaleString()} • {t.sessionsCount} Sessions • {t.validityDays}d)
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
