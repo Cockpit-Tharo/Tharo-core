@@ -2899,6 +2899,40 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 113. Salon OS: Apple Liquid Glass Popovers & Pickers, Tahoe Layer-4 Segmented Controls, Calm Unified Toolbars, Services Filter Rail & Stationary Client KPI/Toolbar
+* **Author / Contributor**: Khush J. & Antigravity Core AI Team
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 19 November 2026
+* **What was added / modified**:
+  * **Apple-Style Translucent `SalonSelect` & Liquid Glass `SalonDatePicker` (`web/src/components/salon/shared/SalonSelect.tsx`, `SalonDatePicker.tsx`, `globals.css`)**:
+    * Replaced native browser `<select>` elements across all Salon Operations modules (`SalonClientsView`, `SalonExpensesView`, `SalonFormsView`, `SalonInventoryView`, `SalonInvoicesView`, `SalonLoyaltyView`, `SalonPOSView`, `SalonScheduleView`, `SalonServicesView`, `SalonStaffView`, `SalonWaitlistView`, `FillFormModal`) with `SalonSelect` translucent pop-up menus aligned flush with trigger width and edge.
+    * Built `SalonDatePicker` (`.salon-liquid-glass` Regular optical Liquid Glass calendar popover with `DD-MM-YYYY` display, inline Month/Year switcher, and `lucide-react` chevron controls) replacing native `type="date"` inputs across Salon views and `SalonPublicBookingPage`.
+    * Normalized keyboard focus rings in `globals.css` (`:focus-visible` neutral slate outline, zero green `#008069` focus rings across Salon forms and inputs) and unified `SalonHubView` header date display (`DD-MM-YYYY`).
+  * **macOS 26 Tahoe Layer-4 `SalonSegmentedControl` (`web/src/components/salon/shared/SalonSegmentedControl.tsx`, `globals.css`)**:
+    * Standardized the Notification Center Tahoe frosted capsule track (`.salon-tahoe-track`) and spring-gliding thumb (`.salon-tahoe-thumb`, `TAB_SPRING`, `MotionConfig reducedMotion="user"`) into `SalonSegmentedControl` with accessible active contrast (`#0f766e` light / `teal-300` dark) and `w-fit self-start` non-stretched sizing across all Salon modules (`SalonHubView`, `SalonInventoryView`, `SalonScheduleView`, `SalonStaffView`, `SalonClientsView`, `SalonFormsView`, `SalonInvoicesView`, `SalonPOSView`, `SalonLoyaltyView`, `SalonWaitlistView`).
+  * **Unified Calm Toolbars & Shared Primitives (`web/src/components/salon/shared/SalonToolbarPrimitives.tsx`)**:
+    * Created `SalonToolbarBar`, `SalonToolbarSearch` (`/` shortcut + inline clear), `SalonToolbarIconButton` (borderless icons revealing full labels on hover), `SalonFilterPopover` (Tahoe translucent multi-filter popover), and `SalonToolbarPrimaryButton`.
+    * Unified toolbars and cleaned KPI typography (`tabular-nums`, Title Case headers, removed legacy pill strips, decorative status pills, and pulsing dots) across `SalonInvoicesView`, `SalonExpensesView`, `SalonStaffView`, `SalonWaitlistView`, `SalonLoyaltyView`, `SalonFormsView`, `SalonPOSView`, and `SalonScheduleView`.
+  * **Salon Services Collapsible Filters & Operations Rail (`web/src/components/salon/services/SalonServicesView.tsx`, `SalonHubView.tsx`, `SalonSplitInspector.tsx`)**:
+    * Added full-height Add/Edit Service inspector layout (`commits a23213e`, `9c48eb7`, `ac5534d`) and replaced the horizontal category pill bar with a Salon Inventory–style collapsible `Filters & Operations` left rail (`Duration` switcher, vertical `Categories` list with tabular counts, `Sort` dropdown, full-width Search & CTA) that auto-tucks when the right inspector opens, paired with a pinned slim top bar (`Filters` toggle) and scrollable grid.
+  * **Stationary Client KPI Strip & Toolbar Above Split + Split-Inspector Responsiveness (`web/src/components/salon/clients/SalonClientsView.tsx`, `SalonHubView.tsx`)**:
+    * Moved the 4 Client KPI cards and `SalonToolbarBar` (`w-fit` segment switcher, search, sort, compact icon `[Grid | List]` toggle, Refresh, `Add Client`) full-width and stationary above the desktop bottom split workspace (`lg:h-full lg:min-h-0`), so opening the right inspector drawer, toggling Grid/List, or scrolling never resizes or shifts header controls.
+  * **Schedule One-View Calendar & Pinned Command Bar (`web/src/components/salon/schedule/SalonScheduleView.tsx`, `SalonHubView.tsx`)**:
+    * Pinned the top Schedule bar while scrolling (`commits 72ade6c`, `b8acb93`, `8573301`), implemented true one-view Month/Week grids, upgraded desktop utility buttons to hover-reveal `SalonToolbarIconButton`s, and aligned `SalonSplitInspector` sizing.
+  * **Clean Merge Reconciliation with `origin/develop`**:
+    * Merged `origin/develop` (`commit f2f8fd8`) into `salon` ahead of pushing to `develop`, keeping all Dental Clinic OS changes (`kernel-os`, `dental/`, shared layout/widgets, `@media print` in `globals.css`, and Changelog Entry #112) intact with zero conflicts (`0` modifications outside Salon scope and shared CSS additive sections).
+* **Verification**:
+  * `cd kernel-os && npm run build` (`tsc`) → **exited `0`**.
+  * `cd web && npx tsc --noEmit` → **exited `0`**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack) → **Compiled cleanly (`7/7` static/dynamic routes generated, exit `0`)**.
+  * Confirmed `git diff origin/develop -- kernel-os web/src/components/dental web/src/components/layout web/src/components/widgets web/src/config web/src/types` returned empty (`0` unintended diffs to teammate files).
+* **Why it was added**:
+  * Eliminate modal congestion, browser-native date/select inconsistencies, wrapping toolbars when right-side inspectors open, scrolling displacement of KPI/search bars in Client CRM, and bulky horizontal category pill bars in Salon Services, while enforcing Apple HIG and `.agents/rules/ui-design-rules.md`.
+* **Decision Rationale**:
+  * Sharing composable Salon primitives (`SalonSegmentedControl`, `SalonDatePicker`, `SalonSelect`, `SalonToolbarPrimitives`, `SalonSplitInspector`) keeps every Salon workspace consistent while keeping Tahoe optical blur strictly scoped to floating overlays and capsules. Merging `origin/develop` before updating `DEPLOYMENT_CHANGELOG.md` guarantees teammates fast-forward cleanly on `git pull` with zero conflicts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
