@@ -29,6 +29,7 @@ import {
   Shield,
   ShieldCheck,
   Trash2,
+  Package,
 } from 'lucide-react';
 import type { AppNotification } from '@/hooks/useNotificationManager';
 import {
@@ -102,6 +103,13 @@ function getChannelVisuals(
       displayName: 'Suggestions',
       solidSquircleClass: 'bg-amber-500 text-white shadow-[0_2px_6px_rgba(245,158,11,0.28)]',
       Icon: Sparkles,
+    };
+  }
+  if (sourceApp === 'salon_inventory') {
+    return {
+      displayName: 'Salon System · Inventory',
+      solidSquircleClass: 'bg-amber-500 text-white shadow-[0_2px_6px_rgba(245,158,11,0.28)]',
+      Icon: Package,
     };
   }
   switch (type) {
@@ -953,7 +961,9 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
 }: SingleNotificationCardProps) {
   const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp);
   const isUnread = isStackSummary ? stackUnreadCount > 0 : !notif.read;
-  const isUrgent = notif.priority === 'urgent' || (isStackSummary && hasUrgentInStack);
+  const isUrgent =
+    notif.sourceApp !== 'salon_inventory' &&
+    (notif.priority === 'urgent' || (isStackSummary && hasUrgentInStack));
   const formattedTime = formatNotificationTimestamp(notif.timestamp, now, sectionKey);
   const canOpenChat =
     !isStackSummary && Boolean(notif.phone || notif.customerId || notif.actionTab);

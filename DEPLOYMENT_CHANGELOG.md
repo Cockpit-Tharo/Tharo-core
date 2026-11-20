@@ -2279,7 +2279,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 88. Salon Next.js 16.4.6 Zero-Vulnerability Security Audit & Workspace Hardening
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2299,7 +2299,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 89. Salon Schedule Holiday Cross-Line Refinement & Dedicated Shaded Holiday Surfaces
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2324,7 +2324,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 90. Preserve Stylist Name & Time Axis Highlighting on Holiday Day View (Regular Liquid Glass Functional Layer)
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2346,7 +2346,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 91. Salon Schedule Right-Side Split Inspector Drawer, Adaptive Icon Toolbar & Centered Modal Backup
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2370,7 +2370,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 92. Apple HIG Mobile Sheet Ergonomics & Desktop Inspector Scroll/Viewport Alignment
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2391,7 +2391,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 93. Eliminated Double Side Scrollbars Across Salon Schedule & Inspector/Bottom Sheets
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2410,7 +2410,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 94. Toggle-to-Close Behavior on Trigger Buttons & Floating Mic Clearance
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2429,7 +2429,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 95. Unified Top-Bar Date Navigator & Horizontal Overflow Elimination on Open Side Inspector
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2450,7 +2450,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 96. Executive Monochrome Redesign, Grid/List Switcher & Unified Split Inspector for Salon Clients
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2474,7 +2474,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 97. Right Split Inspector & Apple HIG Swipe-to-Dismiss Bottom Sheets for Salon Inventory
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2689,7 +2689,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 104. Unified Right Split Inspector & Apple HIG Mobile Sheets Across All Remaining Salon Operations
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2716,7 +2716,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 105. Standardized KPI-First Header Hierarchy Across Salon Inventory, Clients, Invoices & Expenses
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2732,7 +2732,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 106. Collapsible Vertical Left Operation Panel & Slim Table Toolbar for Salon Inventory
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2754,7 +2754,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 107. Restored Stationary "Scroll for more" Overflow Control in Desktop Operations Sidebar
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2771,7 +2771,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 108. Salon Inventory Toolbar Streamlining, Typography Feature Backup/Removal, Staff Action Repositioning & Standardized Primary Add Buttons
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2795,7 +2795,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 109. Cross-OS Windows / macOS Visual Density, Typography Smoothing, Surface Softness & Scrollbar Normalization
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2819,7 +2819,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 110. In-Place New POS Bill Split Drawer in Salon Invoices
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: `develop`, Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2837,7 +2837,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 111. Salon Inventory Locked-Viewport Scrolling, Auto-Closing Filter Rail & Full-Height Product Inspector Alignment
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Antigravity Core AI Team
 * **Target Environment**: `develop`, Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2900,7 +2900,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 113. Salon OS: Apple Liquid Glass Popovers & Pickers, Tahoe Layer-4 Segmented Controls, Calm Unified Toolbars, Services Filter Rail & Stationary Client KPI/Toolbar
-* **Author / Contributor**: Khush
+* **Author / Contributor**: Khush J. & Antigravity Core AI Team
 * **Target Environment**: `develop` Branch, Staging & Production
 * **Date**: 19 November 2026
 * **What was added / modified**:

@@ -621,3 +621,108 @@ select:focus-visible,
     z-index: 9999 !important;
   }
 }
+
+
+@keyframes salon-text-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.salon-active-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    #64748b 0%,
+    #64748b 38%,
+    #0f172a 50%,
+    #64748b 62%,
+    #64748b 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: salon-text-shimmer 2.4s linear infinite;
+}
+
+.dark .salon-active-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    #a1a1aa 0%,
+    #a1a1aa 38%,
+    #ffffff 50%,
+    #a1a1aa 62%,
+    #a1a1aa 100%
+  );
+}
+
+.salon-active-shimmer-teal {
+  background-image: linear-gradient(
+    90deg,
+    #0f766e 0%,
+    #0f766e 38%,
+    #14b8a6 50%,
+    #0f766e 62%,
+    #0f766e 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: salon-text-shimmer 2.4s linear infinite;
+}
+
+.dark .salon-active-shimmer-teal {
+  background-image: linear-gradient(
+    90deg,
+    #5eead4 0%,
+    #5eead4 38%,
+    #ffffff 50%,
+    #5eead4 62%,
+    #5eead4 100%
+  );
+}
+
+.salon-active-shimmer-amber {
+  background-image: linear-gradient(
+    90deg,
+    #b45309 0%,
+    #b45309 38%,
+    #f59e0b 50%,
+    #b45309 62%,
+    #b45309 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: salon-text-shimmer 2.4s linear infinite;
+}
+
+.dark .salon-active-shimmer-amber {
+  background-image: linear-gradient(
+    90deg,
+    #fcd34d 0%,
+    #fcd34d 38%,
+    #ffffff 50%,
+    #fcd34d 62%,
+    #fcd34d 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .salon-active-shimmer,
+  .salon-active-shimmer-teal,
+  .salon-active-shimmer-amber {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: inherit;
+  }
+}

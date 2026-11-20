@@ -14,6 +14,7 @@ export interface AppNotification {
   phone?: string;
   actionUrl?: string;
   actionTab?: string;
+  actionSubTab?: string;
   actionCustomer?: {
     _id?: string;
     name?: string;
@@ -353,6 +354,56 @@ export function useNotificationManager() {
     });
   }, []);
 
+  const syncSalonInventoryAlert = useCallback(
+    (
+      items: Array<{
+        _id: string;
+        name: string;
+        sku: string;
+        stockLevel: number;
+        lowStockThreshold: number;
+      }>
+    ) => {
+      setNotifications((prev) => {
+        const nonSalonInv = prev.filter((n) => n.sourceApp !== 'salon_inventory');
+        if (!items || items.length === 0) {
+          return nonSalonInv.length === prev.length ? prev : nonSalonInv;
+        }
+        const existingMap = new Map(
+          prev
+            .filter((n) => n.sourceApp === 'salon_inventory')
+            .map((n) => [n.id, n])
+        );
+        const baseNow = Date.now();
+        const stackedAlerts: AppNotification[] = items.map((item, idx) => {
+          const id = `notif_salon_inv_${item._id || item.sku}`;
+          const prevItem = existingMap.get(id);
+          const isOut = Number(item.stockLevel ?? 0) <= 0;
+          const statusText = isOut
+            ? 'Out of stock (0)'
+            : `${item.stockLevel} left (Min ${item.lowStockThreshold})`;
+          return {
+            id,
+            type: 'system',
+            sourceApp: 'salon_inventory',
+            groupKey: 'salon_inventory_alerts',
+            category: 'Salon System · Inventory',
+            title: item.name,
+            body: `${item.sku} · ${statusText}`,
+            timestamp: prevItem?.timestamp || new Date(baseNow - idx * 1000),
+            read: prevItem?.read ?? false,
+            actionTab: 'salon',
+            actionSubTab: 'inventory',
+            priority: 'high',
+            persist: false,
+          };
+        });
+        return [...stackedAlerts, ...nonSalonInv];
+      });
+    },
+    []
+  );
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return {
@@ -370,6 +421,7 @@ export function useNotificationManager() {
     clearAll,
     dismissNotification,
     dismissNotifications,
+    syncSalonInventoryAlert,
     playChime: playSyntheticChime
   };
 }

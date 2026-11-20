@@ -5,11 +5,19 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
-  SalonFilterPopover,
+  SalonAdaptiveFilterDrawer,
+  SalonFilterDisclosureSection,
+  SalonFiltersToggleButton,
+  SalonListPagination,
   SalonToolbarBar,
   SalonToolbarIconButton,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
+  SalonViewMode,
+  SalonViewModeToggle,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
+  useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
   Receipt,
@@ -35,7 +43,8 @@ import {
   ArrowUpDown,
   Sparkles,
   ShieldCheck,
-  Check
+  Check,
+  PanelLeftClose
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
@@ -117,6 +126,8 @@ const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
   'Miscellaneous'
 ];
 
+const EXPENSES_LEFT_RAIL_STORAGE_KEY = 'salon_expenses_left_rail_open';
+
 export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   tenant,
   isDarkMode,
@@ -128,12 +139,45 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
+  const [expenseSort, setExpenseSort] = useState<'date_desc' | 'amount_desc' | 'amount_asc' | 'title_asc'>('date_desc');
+  const [openFilterSections, setOpenFilterSections] = useState({
+    category: true,
+    status: true,
+    payment: true,
+    operations: true,
+  });
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<SalonExpense | null>(null);
+
+  const filterController = useSalonFilterController(
+    EXPENSES_LEFT_RAIL_STORAGE_KEY,
+    true,
+    isModalOpen
+  );
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isModalOpen,
+    hasKpiRow: true,
+    extraTopOffset: 68,
+    tableRowHeight: 60,
+    gridCardHeight: 195,
+    maxGridCols: 3,
+  });
+
+  const handleCloseExpenseDrawer = () => {
+    if (filterController.mode === 'docked') {
+      filterController.toggleFilters();
+    } else {
+      filterController.closeOverlay();
+    }
+  };
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -195,9 +239,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     return () => window.removeEventListener('salon-inventory-updated', handleInventorySync);
   }, [tenant]);
 
-  // Filtered List
+  // Filtered & Sorted List
   const filteredExpenses = useMemo(() => {
-    return expenses.filter(exp => {
+    const list = expenses.filter(exp => {
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -225,7 +269,51 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
       return true;
     });
-  }, [expenses, searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod]);
+
+    const sorted = [...list];
+    if (expenseSort === 'amount_desc') {
+      sorted.sort((a, b) => (b.amount || 0) - (a.amount || 0));
+    } else if (expenseSort === 'amount_asc') {
+      sorted.sort((a, b) => (a.amount || 0) - (b.amount || 0));
+    } else if (expenseSort === 'title_asc') {
+      sorted.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.expenseDate || b.createdAt || 0).getTime() -
+          new Date(a.expenseDate || a.createdAt || 0).getTime()
+      );
+    }
+    return sorted;
+  }, [expenses, searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod, expenseSort]);
+
+  const expenseFacetCounts = useMemo(() => {
+    const categories: Record<string, number> = { all: expenses.length };
+    const statuses: Record<string, number> = { all: expenses.length, paid: 0, pending: 0, cancelled: 0 };
+    const payments: Record<string, number> = {
+      all: expenses.length,
+      upi: 0,
+      bank_transfer: 0,
+      card: 0,
+      petty_cash: 0,
+      cash: 0,
+    };
+    expenses.forEach(exp => {
+      categories[exp.category] = (categories[exp.category] || 0) + 1;
+      statuses[exp.status] = (statuses[exp.status] || 0) + 1;
+      payments[exp.paymentMethod] = (payments[exp.paymentMethod] || 0) + 1;
+    });
+    return { categories, statuses, payments };
+  }, [expenses]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod, expenseSort]);
+
+  const { pagedItems: paginatedExpenses } = useMemo(
+    () => paginateSalonItems(filteredExpenses, currentPage, dynamicPageSize),
+    [filteredExpenses, currentPage, dynamicPageSize]
+  );
 
   // Modal Open Handlers (toggle-to-close)
   const handleOpenAddModal = () => {
@@ -430,8 +518,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     (selectedStatus !== 'all' ? 1 : 0) +
     (selectedPaymentMethod !== 'all' ? 1 : 0);
 
+  const handleResetExpenseFilters = () => {
+    setSelectedCategory('all');
+    setSelectedStatus('all');
+    setSelectedPaymentMethod('all');
+    setExpenseSort('date_desc');
+    setSearchQuery('');
+  };
+
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="space-y-5 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 bg-teal-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -441,11 +537,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       )}
 
       {/* Split Layout: Expenses Ledger (Left) + Right Split Inspector / Mobile Sheet */}
-      <div className="flex items-start min-w-0">
-      <div className="flex-1 min-w-0 space-y-5">
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
 
       {/* ── 4 KPI PULSE CARDS ── */}
-      <div className={`grid gap-4 ${isModalOpen ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'}`}>
+      <div className="grid gap-3.5 grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-4 shrink-0">
         {/* Card 1: Monthly Total Expenses */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
@@ -507,133 +603,294 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         </div>
       </div>
 
-      {/* ── TOP ACTION BAR & CONTROLS ── */}
-      <SalonToolbarBar>
-        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
-          <SalonFilterPopover
-            activeCount={activeExpenseFilterCount}
-            onReset={() => {
-              setSelectedCategory('all');
-              setSelectedStatus('all');
-              setSelectedPaymentMethod('all');
-            }}
-          >
-            <div className="space-y-1">
-              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                Category
-              </label>
-              <SalonSelect
-                aria-label="Filter expenses by category"
-                value={selectedCategory}
-                onChange={e => setSelectedCategory(e.target.value)}
-                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
-              >
-                <option value="all">All Categories</option>
-                {EXPENSE_CATEGORIES.map(cat => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </SalonSelect>
-            </div>
+      {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN EXPENSE LEDGER ── */}
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <SalonAdaptiveFilterDrawer
+          mode={filterController.mode}
+          isDockedOpen={filterController.isDockedOpen}
+          isOverlayOpen={filterController.isOverlayOpen}
+          onCloseOverlay={filterController.closeOverlay}
+          ariaLabel="Expense Filters and Operations"
+        >
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                  {/* Pinned Header + Primary Action + Search */}
+                  <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                        Filters &amp; Operations
+                      </h3>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {(activeExpenseFilterCount > 0 || expenseSort !== 'date_desc' || searchQuery.trim() !== '') && (
+                          <button
+                            type="button"
+                            onClick={handleResetExpenseFilters}
+                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleCloseExpenseDrawer}
+                          title="Close Filters Sidebar"
+                          aria-label="Close Filters Sidebar"
+                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                        >
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-            <div className="space-y-1">
-              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                Status
-              </label>
-              <SalonSelect
-                aria-label="Filter expenses by status"
-                value={selectedStatus}
-                onChange={e => setSelectedStatus(e.target.value)}
-                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
-              >
-                <option value="all">All Statuses</option>
-                <option value="paid">Paid</option>
-                <option value="pending">Pending</option>
-                <option value="cancelled">Cancelled</option>
-              </SalonSelect>
-            </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenAddModal}
+                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Log Expense</span>
+                    </button>
 
-            <div className="space-y-1">
-              <label className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                Payment Mode
-              </label>
-              <SalonSelect
-                aria-label="Filter expenses by payment method"
-                value={selectedPaymentMethod}
-                onChange={e => setSelectedPaymentMethod(e.target.value)}
-                className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 cursor-pointer"
-              >
-                <option value="all">All Payment Modes</option>
-                <option value="upi">UPI / QR</option>
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="card">Card Swipe</option>
-                <option value="petty_cash">Petty Cash</option>
-                <option value="cash">Cash</option>
-              </SalonSelect>
-            </div>
-          </SalonFilterPopover>
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      placeholder="Search expense, vendor, bill #..."
+                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
+                      className="w-full"
+                    />
+                  </div>
 
-          <SalonToolbarSearch
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search expense, vendor, bill #..."
-            className={isModalOpen ? 'flex-1 min-w-[160px]' : 'w-full sm:w-56 xl:w-64'}
-          />
+                  {/* Scrollable Disclosure Sections (all ON by default) */}
+                  <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    <SalonFilterDisclosureSection
+                      title="Status"
+                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
+                      isOpen={openFilterSections.status}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Statuses', count: expenseFacetCounts.statuses.all },
+                          { value: 'paid', label: 'Paid', count: expenseFacetCounts.statuses.paid },
+                          { value: 'pending', label: 'Pending', count: expenseFacetCounts.statuses.pending },
+                          { value: 'cancelled', label: 'Cancelled', count: expenseFacetCounts.statuses.cancelled },
+                        ].map(item => {
+                          const active = selectedStatus === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedStatus(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
 
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-            {filteredExpenses.length} {filteredExpenses.length === 1 ? 'expense' : 'expenses'}
-          </span>
+                    <SalonFilterDisclosureSection
+                      title="Category"
+                      summary={!openFilterSections.category && selectedCategory !== 'all' ? selectedCategory : undefined}
+                      isOpen={openFilterSections.category}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, category: !prev.category }))}
+                    >
+                      <div className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCategory('all')}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            selectedCategory === 'all'
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">All Categories</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{expenseFacetCounts.categories.all}</span>
+                        </button>
+                        {EXPENSE_CATEGORIES.map(cat => {
+                          const active = selectedCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setSelectedCategory(cat)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{cat}</span>
+                              <span className="text-[11px] tabular-nums opacity-70 shrink-0">
+                                {expenseFacetCounts.categories[cat] || 0}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
 
-          {(activeExpenseFilterCount > 0 || searchQuery.trim() !== '') && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory('all');
-                setSelectedStatus('all');
-                setSelectedPaymentMethod('all');
-                setSearchQuery('');
-              }}
-              className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-            >
-              Clear
-            </button>
-          )}
-        </div>
+                    <SalonFilterDisclosureSection
+                      title="Payment Mode"
+                      summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (PAYMENT_METHOD_LABELS[selectedPaymentMethod]?.label || selectedPaymentMethod) : undefined}
+                      isOpen={openFilterSections.payment}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, payment: !prev.payment }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Payment Modes', count: expenseFacetCounts.payments.all },
+                          { value: 'upi', label: 'UPI / QR', count: expenseFacetCounts.payments.upi },
+                          { value: 'bank_transfer', label: 'Bank Transfer', count: expenseFacetCounts.payments.bank_transfer },
+                          { value: 'card', label: 'Card Swipe', count: expenseFacetCounts.payments.card },
+                          { value: 'petty_cash', label: 'Petty Cash', count: expenseFacetCounts.payments.petty_cash },
+                          { value: 'cash', label: 'Cash', count: expenseFacetCounts.payments.cash },
+                        ].map(item => {
+                          const active = selectedPaymentMethod === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedPaymentMethod(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <SalonToolbarIconButton
-            icon={
-              <RefreshCw
-                className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    {/* Sort always visible */}
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="px-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-400">
+                        Sort
+                      </div>
+                      <SalonSelect
+                        aria-label="Sort expenses"
+                        value={expenseSort}
+                        onChange={e => setExpenseSort(e.target.value as 'date_desc' | 'amount_desc' | 'amount_asc' | 'title_asc')}
+                        className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200 cursor-pointer"
+                      >
+                        <option value="date_desc">Sort: Newest First</option>
+                        <option value="amount_desc">Sort: Amount High to Low</option>
+                        <option value="amount_asc">Sort: Amount Low to High</option>
+                        <option value="title_asc">Sort: Title A to Z</option>
+                      </SalonSelect>
+                    </div>
+
+                    <SalonFilterDisclosureSection
+                      title="Quick Operations"
+                      isOpen={openFilterSections.operations}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
+                    >
+                      <button
+                        type="button"
+                        onClick={handleExportCSV}
+                        className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <span>Export Expense CSV</span>
+                      </button>
+                    </SalonFilterDisclosureSection>
+                  </div>
+          </div>
+        </SalonAdaptiveFilterDrawer>
+
+        <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          {/* Unified Responsive Top Bar */}
+          <SalonToolbarBar className="shrink-0 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <SalonFiltersToggleButton
+                isOpen={filterController.isFilterVisible}
+                onClick={filterController.toggleFilters}
+                activeCount={activeExpenseFilterCount}
               />
-            }
-            label="Refresh"
-            title="Refresh Expenses"
-            onClick={fetchData}
-          />
-          <SalonToolbarIconButton
-            icon={<Download className="w-4 h-4 shrink-0" />}
-            label="Export CSV"
-            title="Export Expenses CSV"
-            onClick={handleExportCSV}
-          />
-          <SalonToolbarPrimaryButton
-            icon={<Plus className="w-3.5 h-3.5" />}
-            label="Log Expense"
-            onClick={handleOpenAddModal}
-            isActive={isModalOpen && !editingExpense}
-          />
-        </div>
-      </SalonToolbarBar>
+
+              {!filterController.isInlineDocked && (
+                <SalonToolbarSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder="Search expense, vendor, bill #..."
+                  enableSlashShortcut={false}
+                  className="w-36 @[560px]:w-52 @[760px]:w-64 max-w-full shrink-0"
+                />
+              )}
+
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                {filteredExpenses.length} {filteredExpenses.length === 1 ? 'expense' : 'expenses'}
+              </span>
+
+              {(activeExpenseFilterCount > 0 || expenseSort !== 'date_desc' || searchQuery.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={handleResetExpenseFilters}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <SalonListPagination
+                totalItems={filteredExpenses.length}
+                currentPage={currentPage}
+                pageSize={dynamicPageSize}
+                onPageChange={setCurrentPage}
+              />
+              <SalonViewModeToggle
+                layoutId="salon-expenses-view-mode"
+                value={viewMode}
+                onChange={setViewMode}
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                  />
+                }
+                label="Refresh"
+                title="Refresh Expenses"
+                onClick={fetchData}
+              />
+              {!filterController.isInlineDocked && (
+                <>
+                  <SalonToolbarIconButton
+                    icon={<Download className="w-4 h-4 shrink-0" />}
+                    label="Export CSV"
+                    title="Export Expenses CSV"
+                    onClick={handleExportCSV}
+                  />
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Log Expense"
+                    mobileLabel="Log"
+                    onClick={handleOpenAddModal}
+                    isActive={isModalOpen && !editingExpense}
+                  />
+                </>
+              )}
+            </div>
+          </SalonToolbarBar>
 
       {/* ── CATEGORY DISTRIBUTION PROGRESS BAR ── */}
       {stats && stats.categoryBreakdown && Object.keys(stats.categoryBreakdown).length > 0 && (
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3 shrink-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <PieChart className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white">
                 Salon Outflow Distribution by Category
               </h3>
             </div>
@@ -676,9 +933,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300'
                   }`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${color.dot}`} />
+                  <span className={`w-2 h-2 rounded-xs ${color.dot}`} />
                   <span>{cat}</span>
-                  <span className="font-mono text-slate-400 dark:text-slate-500">₹{amt.toLocaleString('en-IN')}</span>
+                  <span className="tabular-nums text-slate-400 dark:text-slate-500">₹{amt.toLocaleString('en-IN')}</span>
                   <span className="text-[10px] text-slate-400">({pct}%)</span>
                 </button>
               );
@@ -688,12 +945,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       )}
 
       {/* ── EXPENSES DATA TABLE ── */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Expense Ledger Records</h3>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold font-mono">
-              {filteredExpenses.length}
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
+              ({filteredExpenses.length})
             </span>
           </div>
           <span className="text-[11px] text-slate-400">Tax & operational outgoings ledger</span>
@@ -702,7 +959,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         {isLoading ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
-            <span className="text-xs">Loading operational expenses ledger...</span>
+            <span className="text-xs salon-active-shimmer">Loading operational expenses ledger...</span>
           </div>
         ) : filteredExpenses.length === 0 ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
@@ -712,25 +969,123 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               Try adjusting your search criteria or log a new operational cost using the button above.
             </p>
           </div>
+        ) : viewMode === 'grid' ? (
+          <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            {paginatedExpenses.map(expense => {
+              const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
+              const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
+                label: expense.paymentMethod,
+                badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              };
+
+              return (
+                <div
+                  key={`grid_exp_${expense._id}`}
+                  className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 truncate">
+                          {expense.category}
+                        </div>
+                        <div className="font-bold text-xs text-slate-900 dark:text-white truncate mt-0.5">
+                          {expense.title}
+                        </div>
+                        {expense.invoiceRefNumber && (
+                          <div className="text-[10.5px] tabular-nums text-slate-400 mt-0.5">
+                            Ref #{expense.invoiceRefNumber}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(expense)}
+                        title="Click to toggle Paid/Pending"
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
+                          expense.status === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
+                            : expense.status === 'pending'
+                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200'
+                        }`}
+                      >
+                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5" />}
+                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5" />}
+                        <span className="capitalize">{expense.status}</span>
+                      </button>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-slate-400 text-[10px] block">Paid To</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">
+                          {expense.paidTo || 'Internal Store'}
+                        </span>
+                      </div>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}>
+                        {methodStyle.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div className="tabular-nums">
+                      <div className="text-[10.5px] text-slate-400">
+                        {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric'
+                        })}
+                      </div>
+                      <div className="text-sm font-bold text-slate-950 dark:text-white">
+                        ₹{expense.amount.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(expense)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3 text-teal-600" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpense(expense)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                        title="Delete expense"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <>
             {/* Desktop / Tablet Table View */}
-            <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/75 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-slate-800">
-                <tr>
-                  <th className="py-3 px-4">Expense & Bill Ref</th>
+            <div className="hidden sm:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                <tr className="bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                  <th className="py-3 px-4">Expense &amp; Ref</th>
                   <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Vendor / Paid To</th>
-                  <th className="py-3 px-4">Payment Mode</th>
-                  <th className="py-3 px-4">Expense Date</th>
-                  <th className="py-3 px-4 text-right">Amount (₹)</th>
+                  <th className="py-3 px-4">Vendor</th>
+                  <th className="py-3 px-4">Payment</th>
+                  <th className="py-3 px-4">Date</th>
+                  <th className="py-3 px-4 text-right">Amount</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredExpenses.map(expense => {
+                {paginatedExpenses.map(expense => {
                   const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
                   const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                     label: expense.paymentMethod,
@@ -748,17 +1103,17 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           {expense.title}
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="font-mono text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
+                          <span className="tabular-nums text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
                             {expense.expenseId}
                           </span>
                           {expense.invoiceRefNumber && (
-                            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                            <span className="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">
                               Ref: {expense.invoiceRefNumber}
                             </span>
                           )}
                         </div>
                         {expense.notes && (
-                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 line-clamp-1 italic">
+                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 line-clamp-1">
                             {expense.notes}
                           </div>
                         )}
@@ -767,9 +1122,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       {/* Category */}
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${catStyle.dot}`} />
                           {expense.category}
                         </span>
                       </td>
@@ -777,14 +1131,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       {/* Vendor / Paid To */}
                       <td className="py-3 px-4">
                         <span className="text-slate-700 dark:text-slate-300 font-medium">
-                          {expense.paidTo || '—'}
+                          {expense.paidTo || 'Internal Store'}
                         </span>
                       </td>
 
                       {/* Payment Mode */}
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wider ${methodStyle.badge}`}
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${methodStyle.badge}`}
                         >
                           {methodStyle.label}
                         </span>
@@ -801,7 +1155,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       {/* Amount */}
                       <td className="py-3 px-4 text-right">
-                        <span className="font-mono font-black text-slate-900 dark:text-white text-sm">
+                        <span className="tabular-nums font-bold text-slate-900 dark:text-white text-sm">
                           ₹{expense.amount.toLocaleString('en-IN')}
                         </span>
                       </td>
@@ -812,7 +1166,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           type="button"
                           onClick={() => handleToggleStatus(expense)}
                           title="Click to toggle Paid/Pending"
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
                             expense.status === 'paid'
                               ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-100'
                               : expense.status === 'pending'
@@ -856,7 +1210,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
           {/* Mobile Touch-Friendly Card View */}
           <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
-            {filteredExpenses.map(expense => {
+            {paginatedExpenses.map(expense => {
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
@@ -876,14 +1230,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2 mt-1">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${catStyle.dot}`} />
                           <span>{expense.category}</span>
                         </span>
 
                         {expense.invoiceRefNumber && (
-                          <span className="text-[10px] font-mono text-slate-400">
+                          <span className="text-[10px] tabular-nums text-slate-400">
                             #{expense.invoiceRefNumber}
                           </span>
                         )}
@@ -893,7 +1246,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(expense)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border transition cursor-pointer shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
                         expense.status === 'paid'
                           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
                           : expense.status === 'pending'
@@ -929,14 +1282,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   {/* Footer Row: Date, Amount & Actions */}
                   <div className="flex items-center justify-between pt-0.5 text-xs">
                     <div>
-                      <div className="text-[10px] text-slate-400 font-mono">
+                      <div className="text-[10px] text-slate-400 tabular-nums">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
                           day: '2-digit',
                           month: 'short',
                           year: 'numeric'
                         })}
                       </div>
-                      <div className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                      <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
                         ₹{expense.amount.toLocaleString('en-IN')}
                       </div>
                     </div>
@@ -967,6 +1320,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
         </>
       )}
+      </div>
+      </div>
       </div>
 
       {/* Close Left Expenses Ledger */}
@@ -1007,7 +1362,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
               {/* Title */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Expense Title / Purpose *
                 </label>
                 <input
@@ -1023,7 +1378,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               {/* Category & Amount */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Category *
                   </label>
                   <SalonSelect
@@ -1040,7 +1395,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Amount (₹) *
                   </label>
                   <input
@@ -1051,7 +1406,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     value={formData.amount}
                     onChange={e => setFormData({ ...formData, amount: e.target.value })}
                     placeholder="e.g. 18500"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
@@ -1059,7 +1414,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               {/* Vendor & Bill Ref */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Paid To / Vendor Name
                   </label>
                   <input
@@ -1072,7 +1427,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Invoice / Receipt Ref #
                   </label>
                   <input
@@ -1080,7 +1435,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     value={formData.invoiceRefNumber}
                     onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
                     placeholder="e.g. LOR-DIST-7721"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
               </div>
@@ -1088,7 +1443,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               {/* Payment Method, Date & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Payment Mode
                   </label>
                   <SalonSelect
@@ -1105,7 +1460,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Expense Date
                   </label>
                   <SalonDatePicker
@@ -1116,7 +1471,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Payment Status
                   </label>
                   <SalonSelect
@@ -1133,7 +1488,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
               {/* Notes */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Notes / Audit Remarks
                 </label>
                 <textarea

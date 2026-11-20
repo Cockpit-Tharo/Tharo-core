@@ -4,10 +4,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
+  SalonAdaptiveFilterDrawer,
+  SalonFilterDisclosureSection,
+  SalonFiltersToggleButton,
+  SalonListPagination,
   SalonToolbarBar,
   SalonToolbarIconButton,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
+  useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 import { Tenant } from '@/types';
@@ -31,6 +38,7 @@ import {
   List,
   Mail,
   MessageSquare,
+  PanelLeftClose,
   Phone,
   Plus,
   RotateCw,
@@ -113,6 +121,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 }) => {
   const [clients, setClients] = useState<SalonClient[]>([]);
   const [selectedSegment, setSelectedSegment] = useState<string>('All');
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [sortField, setSortField] = useState<SortField>('lastVisit');
@@ -565,6 +574,46 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   }, [clients, selectedSegment, searchQuery, sortField, sortDirection]);
 
   const isAnyPanelOpen = panelMode !== null;
+  const [isSegmentDisclosureOpen, setIsSegmentDisclosureOpen] = useState<boolean>(true);
+  const filterController = useSalonFilterController(
+    'tharo_salon_clients_rail_open',
+    false,
+    isAnyPanelOpen
+  );
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: viewMode === 'list' ? 'table' : 'grid',
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isAnyPanelOpen,
+    hasKpiRow: true,
+    tableRowHeight: 62,
+    gridCardHeight: 210,
+    maxGridCols: 4,
+  });
+
+  const { pagedItems: pagedClients, safePage: safeClientPage } = paginateSalonItems(
+    visibleClients,
+    currentPage,
+    dynamicPageSize
+  );
+
+  const activeClientFilterCount =
+    (selectedSegment !== 'All' ? 1 : 0) +
+    (sortField !== 'lastVisit' || sortDirection !== 'desc' ? 1 : 0);
+
+  const handleCloseClientDrawer = () => {
+    if (filterController.mode === 'docked') {
+      filterController.toggleFilters();
+    } else {
+      filterController.closeOverlay();
+    }
+  };
+
+  const handleResetClientFilters = () => {
+    setSelectedSegment('All');
+    setSortField('lastVisit');
+    setSortDirection('desc');
+    setSearchQuery('');
+  };
 
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) {
@@ -1326,7 +1375,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:gap-3.5">
+      <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden lg:gap-3.5">
         {/* Status Toast Feedback */}
         <AnimatePresence>
           {toastMessage && (
@@ -1409,19 +1458,133 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           </div>
         </div>
 
-        {/* ── UNIFIED FULL-WIDTH CONTROLS TOOLBAR (Pinned & Never Shifts) ── */}
-        <SalonToolbarBar className="shrink-0">
-          {/* Segment Filter Track */}
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <SalonSegmentedControl
-              layoutId="salon-clients-segment-filter"
-              ariaLabel="Filter clients by segment"
-              equalWidth={false}
-              className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
-              value={selectedSegment}
-              onChange={setSelectedSegment}
-              prefixNode={
-                onBack ? (
+        {/* ── WORKSPACE BELOW KPIS: ADAPTIVE LEFT FILTER DRAWER + TOOLBAR/LIST + RIGHT INSPECTOR ── */}
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          <SalonAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Client Filters and Operations"
+          >
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
+              {/* Pinned Header + Primary Action + Search */}
+              <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                    Filters &amp; Operations
+                  </h3>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(activeClientFilterCount > 0 || searchQuery.trim() !== '') && (
+                      <button
+                        type="button"
+                        onClick={handleResetClientFilters}
+                        className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCloseClientDrawer}
+                      title="Close Filters Sidebar"
+                      aria-label="Close Filters Sidebar"
+                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add Client</span>
+                </button>
+
+                <SalonToolbarSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder="Search name, phone, formula..."
+                  enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
+                  className="w-full"
+                />
+              </div>
+
+              {/* Scrollable Filter Sections */}
+              <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonFilterDisclosureSection
+                  title="Client Segment"
+                  summary={!isSegmentDisclosureOpen && selectedSegment !== 'All' ? (selectedSegment === 'At-Risk' ? 'Follow-Up' : selectedSegment) : undefined}
+                  isOpen={isSegmentDisclosureOpen}
+                  onToggle={() => setIsSegmentDisclosureOpen((prev) => !prev)}
+                >
+                  <div className="space-y-0.5">
+                    {SEGMENT_FILTERS.map((segment) => {
+                      const count =
+                        segment === 'All'
+                          ? clients.length
+                          : segment === 'At-Risk'
+                            ? clients.filter(
+                                (c) => c.segment === 'At-Risk' || c.segment === 'Inactive'
+                              ).length
+                            : clients.filter((c) => c.segment === segment).length;
+                      const label = segment === 'At-Risk' ? 'Follow-Up' : segment === 'All' ? 'All Clients' : segment;
+                      const active = selectedSegment === segment;
+                      return (
+                        <button
+                          key={segment}
+                          type="button"
+                          onClick={() => setSelectedSegment(segment)}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{label}</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SalonFilterDisclosureSection>
+
+                {/* Sort Always Visible */}
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="px-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-400">
+                    Sort
+                  </div>
+                  <SalonSelect
+                    aria-label="Sort clients"
+                    value={sortField}
+                    onChange={(e) => {
+                      const nextField = e.target.value as SortField;
+                      setSortField(nextField);
+                      setSortDirection(nextField === 'name' ? 'asc' : 'desc');
+                    }}
+                    className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200 cursor-pointer"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        Sort: {opt.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
+              </div>
+            </div>
+          </SalonAdaptiveFilterDrawer>
+
+          {/* Main Catalog Column (Toolbar + List/Grid) */}
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+            {/* Unified Full-Width Controls Toolbar (Pinned & Never Shifts) */}
+            <SalonToolbarBar className="shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                {onBack && (
                   <button
                     type="button"
                     onClick={onBack}
@@ -1430,104 +1593,104 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </button>
-                ) : undefined
-              }
-              options={SEGMENT_FILTERS.map((segment) => {
-                const count =
-                  segment === 'All'
-                    ? clients.length
-                    : segment === 'At-Risk'
-                      ? clients.filter(
-                          (c) => c.segment === 'At-Risk' || c.segment === 'Inactive'
-                        ).length
-                      : clients.filter((c) => c.segment === segment).length;
-                const label = segment === 'At-Risk' ? 'Follow-Up' : segment;
-                return {
-                  value: segment,
-                  label: `${label} (${count})`,
-                };
-              })}
-            />
-          </div>
+                )}
 
-          {/* Search, Sort, View Switcher & Primary Action */}
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap min-w-0 ml-auto">
-            <SalonToolbarSearch
-              value={searchQuery}
-              onChange={setSearchQuery}
-              placeholder="Search name, phone, formula..."
-              className="w-full sm:w-48 xl:w-56"
-            />
-
-            {/* Sort Select */}
-            <SalonSelect
-              aria-label="Sort clients"
-              value={sortField}
-              onChange={(e) => {
-                const nextField = e.target.value as SortField;
-                setSortField(nextField);
-                setSortDirection(nextField === 'name' ? 'asc' : 'desc');
-              }}
-              className="shrink-0 h-8 px-2.5 text-xs rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-zinc-200 font-medium focus:outline-none cursor-pointer"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  Sort: {opt.label}
-                </option>
-              ))}
-            </SalonSelect>
-
-            {/* Grid | List View Switcher */}
-            <SalonSegmentedControl
-              layoutId="salon-clients-view-mode"
-              ariaLabel="View layout"
-              equalWidth={false}
-              className="w-fit self-start shrink-0"
-              buttonClassName="w-8 px-0"
-              value={viewMode}
-              onChange={setViewMode}
-              options={[
-                {
-                  value: 'grid',
-                  title: 'Grid View',
-                  ariaLabel: 'Grid View',
-                  label: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
-                },
-                {
-                  value: 'list',
-                  title: 'List View',
-                  ariaLabel: 'List View',
-                  label: <List className="w-3.5 h-3.5 shrink-0" />,
-                },
-              ]}
-            />
-
-            <SalonToolbarIconButton
-              icon={
-                <RotateCw
-                  className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeClientFilterCount}
                 />
-              }
-              label="Refresh"
-              title="Refresh client records"
-              onClick={fetchClients}
-            />
 
-            <SalonToolbarPrimaryButton
-              icon={<Plus className="w-3.5 h-3.5" />}
-              label="Add Client"
-              mobileLabel="Add"
-              onClick={handleOpenAdd}
-              isActive={panelMode === 'form' && !editingClient}
-              title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
-            />
-          </div>
-        </SalonToolbarBar>
+                {!filterController.isInlineDocked && (
+                  <SalonToolbarSearch
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Search name, phone, formula..."
+                    enableSlashShortcut={false}
+                    className="w-36 @[560px]:w-48 @[760px]:w-56 max-w-full shrink-0"
+                  />
+                )}
 
-        {/* Bottom Split Workspace (Scrollable Clients Grid/Table + Right Inspector on lg+) */}
-        <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 min-w-0">
+                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  {visibleClients.length} {visibleClients.length === 1 ? 'client' : 'clients'}
+                </span>
+
+                {(activeClientFilterCount > 0 || searchQuery.trim() !== '') && (
+                  <button
+                    type="button"
+                    onClick={handleResetClientFilters}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                {/* Grid | List View Switcher */}
+                <SalonSegmentedControl
+                  layoutId="salon-clients-view-mode"
+                  ariaLabel="View layout"
+                  equalWidth={false}
+                  className="w-fit self-start shrink-0"
+                  buttonClassName="w-8 px-0"
+                  value={viewMode}
+                  onChange={setViewMode}
+                  options={[
+                    {
+                      value: 'grid',
+                      title: 'Grid View',
+                      ariaLabel: 'Grid View',
+                      label: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                    },
+                    {
+                      value: 'list',
+                      title: 'List View',
+                      ariaLabel: 'List View',
+                      label: <List className="w-3.5 h-3.5 shrink-0" />,
+                    },
+                  ]}
+                />
+
+                <SalonListPagination
+                  totalItems={visibleClients.length}
+                  currentPage={safeClientPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <SalonToolbarIconButton
+                  icon={
+                    <RotateCw
+                      className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    />
+                  }
+                  label="Refresh"
+                  title="Refresh client records"
+                  onClick={fetchClients}
+                />
+
+                {!filterController.isInlineDocked && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Add Client"
+                    mobileLabel="Add"
+                    onClick={handleOpenAdd}
+                    isActive={panelMode === 'form' && !editingClient}
+                    title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
+                  />
+                )}
+              </div>
+            </SalonToolbarBar>
+
           {/* Main Scrollable Client List / Cards Container */}
-          <div className="flex-1 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2">
+          <div
+            className={`flex-1 min-w-0 lg:min-h-0 pb-2 @container ${
+              viewMode === 'list' && pagedClients.length > 0
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+            }`}
+          >
 
             {/* ── EMPTY STATE ── */}
             {visibleClients.length === 0 ? (
@@ -1570,14 +1733,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               </div>
             ) : viewMode === 'grid' ? (
               /* ── GRID VIEW (Calm Monochrome Clickable Cards) ── */
-              <div
-                className={`grid gap-3 ${
-                  isAnyPanelOpen
-                    ? 'grid-cols-1 md:grid-cols-2'
-                    : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
-                }`}
-              >
-                {visibleClients.map((client) => {
+              <div className="grid gap-3 grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3">
+                {pagedClients.map((client) => {
                   const isSelected = selectedClient?._id === client._id && panelMode !== null;
                   const activePasses = (client.packages || []).filter(
                     (p) => p.isActive && p.remainingSessions > 0
@@ -1703,11 +1860,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               </div>
             ) : (
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
-              <div className="rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+              <div className="h-fit max-h-full flex flex-col rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">
                 {/* Desktop Sortable Table */}
-                <div className="hidden md:block overflow-x-auto scrollbar-none">
+                <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
-                    <thead>
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-xs font-semibold text-slate-600 dark:text-zinc-400">
                         <th className="py-2.5 px-4">
                           <button
@@ -1756,7 +1913,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
-                      {visibleClients.map((client) => {
+                      {pagedClients.map((client) => {
                         const isSelected =
                           selectedClient?._id === client._id && panelMode !== null;
 
@@ -1843,8 +2000,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </div>
 
                 {/* Mobile Stacked List Rows (Zero Horizontal Overflow) */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
-                  {visibleClients.map((client) => {
+                <div className="md:hidden min-h-0 overflow-y-auto scrollbar-none divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  {pagedClients.map((client) => {
                     const isSelected =
                       selectedClient?._id === client._id && panelMode !== null;
 
@@ -1916,7 +2073,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   animate={{ x: 0, opacity: 1 }}
                   exit={{ x: 28, opacity: 0 }}
                   transition={INSPECTOR_SPRING}
-                  className="w-[356px] xl:w-[396px] flex-1 min-h-0 h-full flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+                  className="w-[356px] xl:w-[396px] max-w-[46vw] flex-1 min-h-0 h-full flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -1934,6 +2091,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               </motion.aside>
             )}
           </AnimatePresence>
+          </div>
         </div>
 
         {/* ── MOBILE / TABLET BOTTOM SHEET PRESENTATION (< lg viewports, Apple HIG grabber + swipe-to-dismiss) ── */}

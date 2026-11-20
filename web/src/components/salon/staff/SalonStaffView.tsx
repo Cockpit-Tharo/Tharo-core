@@ -1,14 +1,24 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
+  SalonAdaptiveFilterDrawer,
+  SalonFilterDisclosureSection,
+  SalonFiltersToggleButton,
+  SalonListPagination,
   SalonToolbarBar,
   SalonToolbarIconButton,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
+  SalonViewMode,
+  SalonViewModeToggle,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
+  useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
   Users,
@@ -32,7 +42,8 @@ import {
   X,
   RefreshCw,
   Download,
-  Award
+  Award,
+  PanelLeftClose
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonStaff, SalonAttendance, SalonCommissionReport } from '@/types/salon';
@@ -57,6 +68,8 @@ const ROLE_OPTIONS = [
   'Salon Manager'
 ];
 
+const STAFF_LEFT_RAIL_STORAGE_KEY = 'salon_staff_left_rail_open';
+
 export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   tenant,
   isDarkMode,
@@ -72,6 +85,22 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [selectedRole, setSelectedRole] = useState('All');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('grid');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [attendancePage, setAttendancePage] = useState<number>(1);
+  const [commissionPage, setCommissionPage] = useState<number>(1);
+  const [openFilterSections, setOpenFilterSections] = useState({
+    role: true,
+    date: true,
+    month: true,
+    operations: true,
+  });
+
+  useEffect(() => {
+    setCurrentPage(1);
+    setAttendancePage(1);
+    setCommissionPage(1);
+  }, [searchQuery, selectedRole, selectedDate, selectedMonth]);
 
   // Modal State
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
@@ -330,6 +359,30 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     });
   }, [staffList, searchQuery, selectedRole]);
 
+  const filteredAttendance = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return attendanceRecords;
+    return attendanceRecords.filter(
+      rec =>
+        rec.staffName.toLowerCase().includes(q) ||
+        (rec.staffRole || '').toLowerCase().includes(q) ||
+        (rec.status || '').toLowerCase().includes(q) ||
+        (rec.notes || '').toLowerCase().includes(q)
+    );
+  }, [attendanceRecords, searchQuery]);
+
+  const commissionItems = useMemo(() => {
+    const base = commissionReport?.items || [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      item =>
+        item.staffName.toLowerCase().includes(q) ||
+        item.role.toLowerCase().includes(q) ||
+        (item.chairNumber || '').toLowerCase().includes(q)
+    );
+  }, [commissionReport?.items, searchQuery]);
+
   // Attendance metrics
   const attendanceSummary = useMemo(() => {
     const present = attendanceRecords.filter(r => r.status === 'Present').length;
@@ -339,6 +392,61 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     return { present, late, halfDay, absent, total: attendanceRecords.length };
   }, [attendanceRecords]);
 
+  const staffRoleCounts = useMemo(() => {
+    const map: Record<string, number> = { All: staffList.length };
+    staffList.forEach(st => {
+      map[st.role] = (map[st.role] || 0) + 1;
+    });
+    return map;
+  }, [staffList]);
+
+  const activeStaffFilterCount =
+    activeTab === 'roster' ? (selectedRole !== 'All' ? 1 : 0) : 0;
+
+  const filterController = useSalonFilterController(
+    STAFF_LEFT_RAIL_STORAGE_KEY,
+    false,
+    isStaffModalOpen
+  );
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: activeTab === 'roster' ? rosterViewMode : 'table',
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isStaffModalOpen,
+    hasKpiRow: true,
+    tableRowHeight: 58,
+    gridCardHeight: 210,
+    maxGridCols: 3,
+  });
+
+  const { pagedItems: paginatedStaff } = useMemo(
+    () => paginateSalonItems(filteredStaff, currentPage, dynamicPageSize),
+    [filteredStaff, currentPage, dynamicPageSize]
+  );
+
+  const { pagedItems: paginatedAttendance } = useMemo(
+    () => paginateSalonItems(filteredAttendance, attendancePage, dynamicPageSize),
+    [filteredAttendance, attendancePage, dynamicPageSize]
+  );
+
+  const { pagedItems: paginatedCommissions } = useMemo(
+    () => paginateSalonItems(commissionItems, commissionPage, dynamicPageSize),
+    [commissionItems, commissionPage, dynamicPageSize]
+  );
+
+  const handleCloseStaffDrawer = () => {
+    if (filterController.mode === 'docked') {
+      filterController.toggleFilters();
+    } else {
+      filterController.closeOverlay();
+    }
+  };
+
+  const handleResetStaffFilters = () => {
+    setSelectedRole('All');
+    setSearchQuery('');
+    setSelectedDate(new Date().toISOString().slice(0, 10));
+  };
+
   // Overall KPI metrics
   const totalStaffCount = staffList.length;
   const onDutyCount = staffList.filter(s => s.status === 'available' || s.status === 'in_chair').length;
@@ -346,7 +454,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const avgUtilization = totalStaffCount > 0 ? Math.round((onDutyCount / totalStaffCount) * 100) : 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -356,11 +464,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       )}
 
       {/* Split Layout: Staff Workspace (Left) + Right Split Inspector / Mobile Bottom Sheet */}
-      <div className="flex items-start min-w-0">
-      <div className="flex-1 min-w-0 space-y-4">
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
 
-      {/* Symmetrical KPI Cards Row (Grid 2 on mobile, 4 on desktop) */}
-      <div className={`grid gap-3 ${isStaffModalOpen ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-2 lg:grid-cols-4'}`}>
+      {/* Symmetrical KPI Cards Row (2 cols in narrow pane, 4 cols in wide pane) */}
+      <div className="grid gap-3 grid-cols-2 @[640px]:grid-cols-4 shrink-0">
         <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
             <span className="text-xs font-medium">Total Team</span>
@@ -423,127 +531,446 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         </div>
       </div>
 
-      {/* Unified Staff Toolbar */}
-      <SalonToolbarBar>
-        <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
-          <SalonSegmentedControl
-            layoutId="salon-staff-view-tabs"
-            ariaLabel="Staff workspace views"
-            equalWidth={false}
-            className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
-            value={activeTab}
-            onChange={setActiveTab}
-            options={[
-              { value: 'roster', label: 'Roster' },
-              { value: 'attendance', label: 'Attendance' },
-              { value: 'commissions', label: 'Commissions' },
-            ]}
-          />
+      {/* ── ADAPTIVE LEFT FILTERS DRAWER + STAFF WORKSPACE ── */}
+      <MotionConfig reducedMotion="user">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          <SalonAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Staff Filters and Operations"
+          >
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                  {/* Pinned Header + Primary Action + Search */}
+                  <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                        Filters &amp; Operations
+                      </h3>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {(activeStaffFilterCount > 0 || searchQuery.trim() !== '') && (
+                          <button
+                            type="button"
+                            onClick={handleResetStaffFilters}
+                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleCloseStaffDrawer}
+                          title="Close Filters Sidebar"
+                          aria-label="Close Filters Sidebar"
+                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                        >
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-          {activeTab === 'roster' && (
-            <>
-              <SalonSelect
-                aria-label="Filter stylists by role"
-                value={selectedRole}
-                onChange={e => setSelectedRole(e.target.value)}
-                className="h-8 px-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-800 dark:text-slate-200 font-medium cursor-pointer shrink-0"
-              >
-                {ROLE_OPTIONS.map(role => (
-                  <option key={role} value={role}>
-                    {role === 'All' ? 'All Roles' : role}
-                  </option>
-                ))}
-              </SalonSelect>
+                    <button
+                      type="button"
+                      onClick={handleOpenAdd}
+                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Add Stylist</span>
+                    </button>
 
-              <SalonToolbarSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search stylists, chair..."
-                className={isStaffModalOpen ? 'flex-1 min-w-[150px]' : 'w-full sm:w-48 xl:w-56'}
-              />
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      placeholder={
+                        activeTab === 'roster'
+                          ? 'Search stylists, chair...'
+                          : activeTab === 'attendance'
+                          ? 'Search attendance...'
+                          : 'Search commissions...'
+                      }
+                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
+                      className="w-full"
+                    />
+                  </div>
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                {filteredStaff.length} staff
-              </span>
-            </>
-          )}
+                  {/* Scrollable Disclosure Sections (all ON by default) */}
+                  <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    {activeTab === 'roster' && (
+                      <SalonFilterDisclosureSection
+                        title="Role & Specialization"
+                        summary={!openFilterSections.role && selectedRole !== 'All' ? selectedRole : undefined}
+                        isOpen={openFilterSections.role}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, role: !prev.role }))}
+                      >
+                        <div className="space-y-0.5">
+                          {ROLE_OPTIONS.map(role => {
+                            const active = selectedRole === role;
+                            return (
+                              <button
+                                key={role}
+                                type="button"
+                                onClick={() => setSelectedRole(role)}
+                                className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12.5px] transition cursor-pointer ${
+                                  active
+                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="truncate">{role === 'All' ? 'All Roles' : role}</span>
+                                <span className="text-[11px] tabular-nums opacity-70 shrink-0">
+                                  {staffRoleCounts[role] || 0}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </SalonFilterDisclosureSection>
+                    )}
 
-          {activeTab === 'attendance' && (
-            <div className="flex items-center gap-2 shrink-0">
-              <SalonDatePicker
-                value={selectedDate}
-                onChange={e => setSelectedDate(e.target.value)}
-                showIcon={false}
-                align="right"
-                leadingIcon={
-                  <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
-                }
-                className="h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer"
-              />
-              {selectedDate !== new Date().toISOString().slice(0, 10) && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
-                  className="text-xs font-medium text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
-                >
-                  Today
-                </button>
-              )}
+                    {activeTab === 'attendance' && (
+                      <SalonFilterDisclosureSection
+                        title="Shift Date"
+                        summary={!openFilterSections.date ? selectedDate : undefined}
+                        isOpen={openFilterSections.date}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, date: !prev.date }))}
+                      >
+                        <div className="space-y-1.5">
+                          <SalonDatePicker
+                            value={selectedDate}
+                            onChange={e => setSelectedDate(e.target.value)}
+                            showIcon={false}
+                            align="left"
+                            leadingIcon={
+                              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
+                            }
+                            className="w-full h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer"
+                          />
+                          {selectedDate !== new Date().toISOString().slice(0, 10) && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
+                              className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1 cursor-pointer"
+                            >
+                              Jump to Today
+                            </button>
+                          )}
+                        </div>
+                      </SalonFilterDisclosureSection>
+                    )}
+
+                    {activeTab === 'commissions' && (
+                      <>
+                        <SalonFilterDisclosureSection
+                          title="Commission Month"
+                          summary={!openFilterSections.month ? selectedMonth : undefined}
+                          isOpen={openFilterSections.month}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, month: !prev.month }))}
+                        >
+                          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-xs font-medium tabular-nums">
+                            <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                            <input
+                              type="month"
+                              aria-label="Select commission month"
+                              value={selectedMonth}
+                              onChange={e => setSelectedMonth(e.target.value)}
+                              className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums w-full"
+                            />
+                          </div>
+                        </SalonFilterDisclosureSection>
+
+                        <SalonFilterDisclosureSection
+                          title="Quick Operations"
+                          isOpen={openFilterSections.operations}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => showNotification('Exporting monthly payroll summary PDF...')}
+                            className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                            <span>Export Monthly Payroll</span>
+                          </button>
+                        </SalonFilterDisclosureSection>
+                      </>
+                    )}
+                  </div>
             </div>
-          )}
+          </SalonAdaptiveFilterDrawer>
 
-          {activeTab === 'commissions' && (
-            <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums shrink-0">
-              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-              <input
-                type="month"
-                aria-label="Select commission month"
-                value={selectedMonth}
-                onChange={e => setSelectedMonth(e.target.value)}
-                className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
-              />
-            </div>
-          )}
-        </div>
+          <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+            {/* Unified Responsive Staff Toolbar */}
+            <SalonToolbarBar className="shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeStaffFilterCount}
+                />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <SalonToolbarIconButton
-            icon={
-              <RefreshCw
-                className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-              />
-            }
-            label="Refresh"
-            title="Refresh Staff Data"
-            onClick={loadAllData}
-          />
-          <SalonToolbarPrimaryButton
-            icon={<Plus className="w-3.5 h-3.5" />}
-            label="Add Stylist"
-            onClick={handleOpenAdd}
-            isActive={isStaffModalOpen}
-          />
-        </div>
-      </SalonToolbarBar>
+                <SalonSegmentedControl
+                  layoutId="salon-staff-view-tabs"
+                  ariaLabel="Staff workspace views"
+                  equalWidth={false}
+                  className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+                  value={activeTab}
+                  onChange={setActiveTab}
+                  options={[
+                    { value: 'roster', label: 'Roster' },
+                    { value: 'attendance', label: 'Attendance' },
+                    { value: 'commissions', label: 'Commissions' },
+                  ]}
+                />
+
+                {!filterController.isInlineDocked && (
+                  <SalonToolbarSearch
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder={
+                      activeTab === 'roster'
+                        ? 'Search stylists, chair...'
+                        : activeTab === 'attendance'
+                        ? 'Search attendance...'
+                        : 'Search commissions...'
+                    }
+                    enableSlashShortcut={false}
+                    className="w-36 @[560px]:w-52 @[760px]:w-56 max-w-full shrink-0"
+                  />
+                )}
+
+                {activeTab === 'roster' && (
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                    {filteredStaff.length} staff
+                  </span>
+                )}
+
+                {!filterController.isInlineDocked && activeTab === 'attendance' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <SalonDatePicker
+                      value={selectedDate}
+                      onChange={e => setSelectedDate(e.target.value)}
+                      showIcon={false}
+                      align="right"
+                      leadingIcon={
+                        <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
+                      }
+                      className="h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer"
+                    />
+                  </div>
+                )}
+
+                {!filterController.isInlineDocked && activeTab === 'commissions' && (
+                  <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs font-medium tabular-nums shrink-0">
+                    <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <input
+                      type="month"
+                      aria-label="Select commission month inline"
+                      value={selectedMonth}
+                      onChange={e => setSelectedMonth(e.target.value)}
+                      className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <SalonListPagination
+                  totalItems={
+                    activeTab === 'roster'
+                      ? filteredStaff.length
+                      : activeTab === 'attendance'
+                      ? filteredAttendance.length
+                      : commissionItems.length
+                  }
+                  currentPage={
+                    activeTab === 'roster'
+                      ? currentPage
+                      : activeTab === 'attendance'
+                      ? attendancePage
+                      : commissionPage
+                  }
+                  pageSize={dynamicPageSize}
+                  onPageChange={(next) => {
+                    if (activeTab === 'roster') setCurrentPage(next);
+                    else if (activeTab === 'attendance') setAttendancePage(next);
+                    else setCommissionPage(next);
+                  }}
+                />
+                {activeTab === 'roster' && (
+                  <SalonViewModeToggle
+                    layoutId="salon-staff-roster-view-mode"
+                    value={rosterViewMode}
+                    onChange={setRosterViewMode}
+                  />
+                )}
+                <SalonToolbarIconButton
+                  icon={
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    />
+                  }
+                  label="Refresh"
+                  title="Refresh Staff Data"
+                  onClick={loadAllData}
+                />
+                {!filterController.isInlineDocked && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Add Stylist"
+                    mobileLabel="Add"
+                    onClick={handleOpenAdd}
+                    isActive={isStaffModalOpen}
+                  />
+                )}
+              </div>
+            </SalonToolbarBar>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           TAB 1: STAFF DIRECTORY & ROSTER GRID
           ───────────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'roster' && (
-        <div className="space-y-3.5">
+        <div className="space-y-3.5 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
 
-          {/* Stylist Cards Grid - Symmetrical & Responsive */}
+          {/* Stylist Cards Grid or Table View */}
           {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-400">Loading staff roster...</div>
+            <div className="p-12 text-center text-xs text-slate-400">
+              <span className="salon-active-shimmer">Loading staff roster...</span>
+            </div>
           ) : filteredStaff.length === 0 ? (
             <div className="p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800">
               <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">No stylists found</p>
               <p className="text-[11px] text-slate-400 mt-0.5">Try adjusting your search query or role filter.</p>
             </div>
+          ) : rosterViewMode === 'table' ? (
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                    <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px] whitespace-nowrap">
+                      <th className="px-4 py-3">Stylist</th>
+                      <th className="px-4 py-3">Role &amp; Specialties</th>
+                      <th className="px-4 py-3">Assigned Chair</th>
+                      <th className="px-4 py-3">Shift Timing</th>
+                      <th className="px-4 py-3">Commission</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {paginatedStaff.map(st => {
+                      const isPresent = st.status === 'available' || st.status === 'in_chair';
+                      const avatarBg =
+                        st.avatarColor === 'rose'
+                          ? 'bg-rose-500'
+                          : st.avatarColor === 'indigo'
+                          ? 'bg-indigo-500'
+                          : st.avatarColor === 'amber'
+                          ? 'bg-amber-500'
+                          : st.avatarColor === 'emerald'
+                          ? 'bg-emerald-500'
+                          : st.avatarColor === 'purple'
+                          ? 'bg-purple-500'
+                          : 'bg-teal-600';
+
+                      return (
+                        <tr key={`tbl_${st._id}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-2.5">
+                              <div
+                                className={`w-8 h-8 rounded-lg ${avatarBg} text-white font-bold text-[11px] flex items-center justify-center shrink-0`}
+                              >
+                                {st.name
+                                  .split(' ')
+                                  .map(p => p[0])
+                                  .join('')
+                                  .slice(0, 2)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 dark:text-white">{st.name}</div>
+                                <div className="text-[11px] text-slate-400 tabular-nums">{st.phone}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-teal-700 dark:text-teal-400">{st.role}</div>
+                            {st.specialties && st.specialties.length > 0 && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[220px]">
+                                {st.specialties.slice(0, 3).join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                            {st.chairNumber}
+                          </td>
+                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {st.shiftHours?.start || '09:30'} - {st.shiftHours?.end || '19:30'}
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-teal-700 dark:text-teal-300 tabular-nums whitespace-nowrap">
+                            {st.commissionRate}%
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg border ${
+                                st.status === 'in_chair'
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80'
+                                  : st.status === 'available'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {st.status === 'in_chair' ? (
+                                <span className="salon-active-shimmer-amber">On Chair</span>
+                              ) : st.status === 'available' ? (
+                                'Available'
+                              ) : st.status === 'break' ? (
+                                'Break'
+                              ) : (
+                                'Absent'
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isPresent ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockOut(st._id, st.name)}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60 hover:bg-rose-100 transition cursor-pointer"
+                                >
+                                  Clock Out
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockIn(st._id, st.name)}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60 hover:bg-emerald-100 transition cursor-pointer"
+                                >
+                                  Clock In
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(st)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                title="Edit stylist profile"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-              {filteredStaff.map(st => {
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5">
+              {paginatedStaff.map(st => {
                 const isPresent = st.status === 'available' || st.status === 'in_chair';
                 const avatarBg =
                   st.avatarColor === 'rose'
@@ -588,7 +1015,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                         {/* Status Badge */}
                         <span
-                          className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${
                             st.status === 'in_chair'
                               ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80'
                               : st.status === 'available'
@@ -596,27 +1023,29 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
                           }`}
                         >
-                          {st.status === 'in_chair'
-                            ? 'On Chair'
-                            : st.status === 'available'
-                            ? 'Available'
-                            : st.status === 'break'
-                            ? 'Break'
-                            : 'Absent'}
+                          {st.status === 'in_chair' ? (
+                            <span className="salon-active-shimmer-amber">On Chair</span>
+                          ) : st.status === 'available' ? (
+                            'Available'
+                          ) : st.status === 'break' ? (
+                            'Break'
+                          ) : (
+                            'Absent'
+                          )}
                         </span>
                       </div>
 
                       {/* Station, Phone & Shift */}
                       <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] bg-slate-50/70 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800">
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">Assigned Chair</span>
+                          <span className="text-slate-400 block text-[10.5px] font-semibold">Assigned Chair</span>
                           <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">
                             {st.chairNumber}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">Shift Timing</span>
-                          <span className="font-mono text-slate-700 dark:text-slate-300 text-[10.5px]">
+                          <span className="text-slate-400 block text-[10.5px] font-semibold">Shift Timing</span>
+                          <span className="tabular-nums text-slate-700 dark:text-slate-300 text-[10.5px]">
                             {st.shiftHours?.start || '09:30'} - {st.shiftHours?.end || '19:30'}
                           </span>
                         </div>
@@ -683,8 +1112,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       </div>
                     </div>
                   </div>
-                );
-              })}
+              );
+            })}
+            </div>
             </div>
           )}
         </div>
@@ -694,9 +1124,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           TAB 2: LIVE ATTENDANCE & SHIFTS BOARD
           ───────────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'attendance' && (
-        <div className="space-y-4">
+        <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden lg:gap-4">
           {/* Quick Punch Clock Widget for Managers */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                 <Clock className="w-5 h-5" />
@@ -727,11 +1157,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           </div>
 
           {/* Attendance Table */}
-          <div className="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 text-slate-400 uppercase text-[10px] font-bold">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold whitespace-nowrap">
                     <th className="px-4 py-3">Stylist / Staff</th>
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Check-In</th>
@@ -742,17 +1172,17 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
-                  {attendanceRecords.length === 0 ? (
+                  {filteredAttendance.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-400">
-                        No attendance records for {selectedDate}.
+                        No matching attendance records for {selectedDate}
                       </td>
                     </tr>
                   ) : (
-                    attendanceRecords.map(rec => {
+                    paginatedAttendance.map(rec => {
                       const checkInFormatted = rec.checkInTime
                         ? new Date(rec.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                        : '—';
+                        : '-';
 
                       const checkOutFormatted = rec.checkOutTime
                         ? new Date(rec.checkOutTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -766,13 +1196,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
                             {rec.staffRole || 'Stylist'}
                           </td>
-                          <td className="px-4 py-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkInFormatted}
                           </td>
-                          <td className="px-4 py-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkOutFormatted}
                           </td>
-                          <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300 font-semibold">
+                          <td className="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-300 font-semibold">
                             {rec.workingHours ? `${rec.workingHours} hrs` : '8.0 hrs'}
                           </td>
                           <td className="px-4 py-3">
@@ -824,30 +1254,30 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           TAB 3: COMMISSION & PAYROLL LEDGER
           ───────────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'commissions' && (
-        <div className="space-y-4">
+        <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden lg:gap-4">
           {/* Commission KPI Banner */}
-          <div className="p-4 rounded-2xl bg-linear-to-r from-teal-900 via-slate-900 to-indigo-950 text-white shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border border-teal-800/40">
+          <div className="p-4 rounded-2xl bg-slate-900 dark:bg-[#121318] text-white shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border border-slate-800 shrink-0">
             <div>
-              <div className="flex items-center gap-2 text-teal-300 text-xs font-bold uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-teal-300 text-xs font-semibold">
                 <Award className="w-4 h-4" />
                 <span>Monthly Stylist Earnings & Commission Report ({selectedMonth})</span>
               </div>
               <p className="text-xs text-slate-300 mt-1 max-w-xl">
-                Dynamic tiered revenue commission splits calculated automatically from completed treatment appointments.
+                Dynamic tiered revenue commission splits calculated automatically from completed treatment appointments
               </p>
             </div>
 
             <div className="flex items-center gap-4 border-t md:border-t-0 md:border-l border-white/10 pt-3 md:pt-0 md:pl-5">
               <div>
-                <span className="text-[10px] uppercase text-teal-200 font-bold block">Gross Sales Billed</span>
-                <span className="text-lg font-bold font-mono text-white">
+                <span className="text-[11px] text-teal-200 font-semibold block">Gross Sales Billed</span>
+                <span className="text-lg font-bold tabular-nums text-white">
                   ₹{(commissionReport?.totalGrossRevenue || 257400).toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase text-amber-200 font-bold block">Total Payable Pool</span>
-                <span className="text-lg font-bold font-mono text-amber-300">
+                <span className="text-[11px] text-amber-200 font-semibold block">Total Payable Pool</span>
+                <span className="text-lg font-bold tabular-nums text-amber-300">
                   ₹{(commissionReport?.totalPayoutPool || 189850).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -855,8 +1285,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           </div>
 
           {/* Detailed Commission Table */}
-          <div className="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white">Stylist Earnings Breakdown</h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -874,49 +1304,49 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 text-slate-400 uppercase text-[10px] font-bold">
+            <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold whitespace-nowrap">
                     <th className="px-4 py-3">Stylist</th>
                     <th className="px-4 py-3">Station</th>
-                    <th className="px-4 py-3 text-center">Commission %</th>
+                    <th className="px-4 py-3 text-center">Commission</th>
                     <th className="px-4 py-3 text-center">Services</th>
-                    <th className="px-4 py-3 text-right">Service Sales (₹)</th>
-                    <th className="px-4 py-3 text-right">Commission Earned (₹)</th>
-                    <th className="px-4 py-3 text-right">Base Salary (₹)</th>
-                    <th className="px-4 py-3 text-right">Net Payout (₹)</th>
+                    <th className="px-4 py-3 text-right">Service Sales</th>
+                    <th className="px-4 py-3 text-right">Commission Earned</th>
+                    <th className="px-4 py-3 text-right">Base Salary</th>
+                    <th className="px-4 py-3 text-right">Net Payout</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
-                  {commissionReport?.items && commissionReport.items.length > 0 ? (
-                    commissionReport.items.map(item => (
+                  {commissionItems.length > 0 ? (
+                    paginatedCommissions.map(item => (
                       <tr key={item.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
                         <td className="px-4 py-3">
                           <div className="font-bold text-slate-900 dark:text-white">{item.staffName}</div>
                           <div className="text-[10px] text-slate-400">{item.role}</div>
                         </td>
-                        <td className="px-4 py-3 text-slate-500 font-mono text-[11px]">
+                        <td className="px-4 py-3 text-slate-500 tabular-nums text-[11px]">
                           {item.chairNumber}
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className="font-bold text-teal-700 dark:text-teal-300 font-mono">
+                          <span className="font-bold text-teal-700 dark:text-teal-300 tabular-nums">
                             {item.commissionRate}%
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-center font-mono font-semibold">
+                        <td className="px-4 py-3 text-center tabular-nums font-semibold">
                           {item.totalServices}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-medium text-slate-900 dark:text-white">
+                        <td className="px-4 py-3 text-right tabular-nums font-medium text-slate-900 dark:text-white">
                           ₹{item.totalRevenue.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-teal-600 dark:text-teal-400">
+                        <td className="px-4 py-3 text-right tabular-nums font-bold text-teal-600 dark:text-teal-400">
                           ₹{item.commissionEarned.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-500">
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-500">
                           ₹{item.salaryBase.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                        <td className="px-4 py-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">
                           ₹{item.totalPayout.toLocaleString('en-IN')}
                         </td>
                       </tr>
@@ -924,7 +1354,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   ) : (
                     <tr>
                       <td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-400">
-                        Loading commission calculations...
+                        <span className="salon-active-shimmer">Loading commission calculations...</span>
                       </td>
                     </tr>
                   )}
@@ -934,6 +1364,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           </div>
         </div>
       )}
+      </div>
+      </div>
+      </MotionConfig>
 
       {/* Close Left Staff Workspace */}
       </div>
@@ -1065,7 +1498,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     required
                     value={formData.commissionRate}
                     onChange={e => setFormData({ ...formData, commissionRate: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
 
@@ -1080,7 +1513,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     step="1000"
                     value={formData.salaryBase}
                     onChange={e => setFormData({ ...formData, salaryBase: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
 
@@ -1092,7 +1525,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       type="time"
                       value={formData.shiftStart}
                       onChange={e => setFormData({ ...formData, shiftStart: e.target.value })}
-                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200"
+                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
                     />
                   </div>
                   <div>
@@ -1101,7 +1534,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       type="time"
                       value={formData.shiftEnd}
                       onChange={e => setFormData({ ...formData, shiftEnd: e.target.value })}
-                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200"
+                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
                     />
                   </div>
                 </div>

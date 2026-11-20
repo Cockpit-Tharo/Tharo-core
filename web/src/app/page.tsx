@@ -307,6 +307,46 @@ function HomeContent() {
   const notificationManager = useNotificationManager();
   useMobileKeyboardViewport();
 
+  const { syncSalonInventoryAlert } = notificationManager;
+  useEffect(() => {
+    if (!tenant?.id || activeVertical !== 'salon') return;
+    let isCancelled = false;
+    const syncCriticalInventory = async () => {
+      try {
+        const res = await apiClient<{
+          success?: boolean;
+          products?: Array<{
+            _id: string;
+            name: string;
+            sku: string;
+            stockLevel: number;
+            lowStockThreshold: number;
+          }>;
+        }>('/api/salon/products');
+        if (isCancelled || !res?.products) return;
+        const critical = res.products
+          .filter((p) => Number(p.stockLevel ?? 0) <= Number(p.lowStockThreshold ?? 5))
+          .sort((a, b) => Number(a.stockLevel ?? 0) - Number(b.stockLevel ?? 0))
+          .map((p) => ({
+            _id: p._id,
+            name: p.name,
+            sku: p.sku,
+            stockLevel: Number(p.stockLevel ?? 0),
+            lowStockThreshold: Number(p.lowStockThreshold ?? 5),
+          }));
+        syncSalonInventoryAlert(critical);
+      } catch {
+        // Ignore background inventory alert fetch errors
+      }
+    };
+    syncCriticalInventory();
+    window.addEventListener('salon-inventory-updated', syncCriticalInventory);
+    return () => {
+      isCancelled = true;
+      window.removeEventListener('salon-inventory-updated', syncCriticalInventory);
+    };
+  }, [tenant?.id, activeVertical, syncSalonInventoryAlert]);
+
   // Hydrate theme and active vertical, tab, and subtabs on mount
   useEffect(() => {
     try {
@@ -1053,6 +1093,17 @@ function HomeContent() {
         onDismissNotification={notificationManager.dismissNotification}
         onDismissStack={notificationManager.dismissNotifications}
         onNotificationClick={(notif) => {
+          if (notif.sourceApp === 'salon_inventory' || notif.actionSubTab === 'inventory') {
+            try {
+              sessionStorage.setItem('tharo_salon_open_inventory_alerts', 'true');
+            } catch {}
+            handleNavigateSalonSubTab('inventory');
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('tharo-open-salon-inventory-alerts'));
+            }, 60);
+            setIsNotificationOpen(false);
+            return;
+          }
           if (notif.actionTab) {
             if (notif.actionCustomer) {
               setActiveCustomer({

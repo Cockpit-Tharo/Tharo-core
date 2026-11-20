@@ -461,7 +461,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                         </div>
                       </div>
                       {page.badge && (
-                        <span className="text-[0.6875rem] font-medium text-slate-500 dark:text-zinc-400 shrink-0 tabular-nums">
+                        <span
+                          className={`text-[0.6875rem] font-medium shrink-0 tabular-nums ${
+                            page.badge === 'Active'
+                              ? 'salon-active-shimmer'
+                              : 'text-slate-500 dark:text-zinc-400'
+                          }`}
+                        >
                           {page.badge}
                         </span>
                       )}
@@ -583,7 +589,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     <span className="text-[13px] truncate">{page.label}</span>
                   </div>
                   {page.badge && (
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                    <span
+                      className={`text-[11px] font-medium shrink-0 ${
+                        page.badge === 'Active'
+                          ? 'salon-active-shimmer'
+                          : 'text-slate-500 dark:text-zinc-400'
+                      }`}
+                    >
                       {page.badge}
                     </span>
                   )}

@@ -319,6 +319,9 @@ function getTenantId(req: Request): string {
   return (req.headers['x-tenant-id'] as string) || (req as any).tenantId || 'tharo-demo';
 }
 
+const escapeRegex = (val: string): string =>
+  String(val).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SERVICES / TREATMENT MENU ROUTES (MODULE 1)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -341,10 +344,11 @@ router.get('/services', async (req: Request, res: Response) => {
     }
 
     if (search && typeof search === 'string' && search.trim()) {
+      const safe = escapeRegex(search);
       query.$or = [
-        { name: { $regex: search.trim(), $options: 'i' } },
-        { category: { $regex: search.trim(), $options: 'i' } },
-        { description: { $regex: search.trim(), $options: 'i' } }
+        { name: { $regex: safe, $options: 'i' } },
+        { category: { $regex: safe, $options: 'i' } },
+        { description: { $regex: safe, $options: 'i' } }
       ];
     }
 
@@ -455,10 +459,11 @@ router.get('/clients', async (req: Request, res: Response) => {
     }
 
     if (search && typeof search === 'string' && search.trim()) {
+      const safe = escapeRegex(search);
       query.$or = [
-        { name: { $regex: search.trim(), $options: 'i' } },
-        { phone: { $regex: search.trim(), $options: 'i' } },
-        { email: { $regex: search.trim(), $options: 'i' } }
+        { name: { $regex: safe, $options: 'i' } },
+        { phone: { $regex: safe, $options: 'i' } },
+        { email: { $regex: safe, $options: 'i' } }
       ];
     }
 
@@ -2141,13 +2146,22 @@ router.get('/staff', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedStaffIfEmpty(tenantId);
 
-    const { role, status } = req.query;
+    const { role, status, search } = req.query;
     const filter: any = { tenantId };
-    if (role && role !== 'all') {
+    if (role && role !== 'all' && role !== 'All') {
       filter.role = role;
     }
     if (status && status !== 'all') {
       filter.status = status;
+    }
+    if (search && String(search).trim()) {
+      const safe = escapeRegex(String(search));
+      filter.$or = [
+        { name: { $regex: safe, $options: 'i' } },
+        { phone: { $regex: safe, $options: 'i' } },
+        { chairNumber: { $regex: safe, $options: 'i' } },
+        { role: { $regex: safe, $options: 'i' } }
+      ];
     }
 
     const allStaff = await SalonStaff.find({ tenantId });
@@ -2315,13 +2329,24 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedStaffIfEmpty(tenantId);
     const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
 
     const staffList = await SalonStaff.find({ tenantId, isActive: true });
 
-    const appointments = await SalonAppointment.find({
+    const apptQuery: any = {
       tenantId,
       status: { $in: ['completed', 'confirmed', 'in_chair'] }
-    });
+    };
+    if (/^\d{4}-\d{2}$/.test(month)) {
+      const [yearStr, monStr] = month.split('-');
+      const year = Number(yearStr);
+      const monIdx = Number(monStr) - 1;
+      const startOfMonth = new Date(year, monIdx, 1, 0, 0, 0, 0);
+      const endOfMonth = new Date(year, monIdx + 1, 0, 23, 59, 59, 999);
+      apptQuery.scheduledTime = { $gte: startOfMonth, $lte: endOfMonth };
+    }
+
+    const appointments = await SalonAppointment.find(apptQuery);
 
     const benchmarkData: Record<string, { services: number; revenue: number }> = {
       'Rahul M.': { services: 42, revenue: 38500 },
@@ -2370,13 +2395,22 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
       };
     });
 
+    const filteredItems = search
+      ? items.filter(
+          item =>
+            item.staffName.toLowerCase().includes(search) ||
+            (item.role || '').toLowerCase().includes(search) ||
+            (item.chairNumber || '').toLowerCase().includes(search)
+        )
+      : items;
+
     const report = {
       month,
       totalGrossRevenue,
       totalCommissionsPayable,
       totalSalariesBase,
       totalPayoutPool: totalSalariesBase + totalCommissionsPayable,
-      items
+      items: filteredItems
     };
 
     return res.status(200).json({ success: true, report });
@@ -2404,7 +2438,16 @@ router.get('/attendance', async (req: Request, res: Response) => {
 
     await seedAttendanceIfEmpty(tenantId, dateStr);
 
-    const records = await SalonAttendance.find({ tenantId, date: dateStr }).sort({ staffName: 1 });
+    const attendanceFilter: any = { tenantId, date: dateStr };
+    if (req.query.search && String(req.query.search).trim()) {
+      const safe = escapeRegex(String(req.query.search));
+      attendanceFilter.$or = [
+        { staffName: { $regex: safe, $options: 'i' } },
+        { staffRole: { $regex: safe, $options: 'i' } }
+      ];
+    }
+
+    const records = await SalonAttendance.find(attendanceFilter).sort({ staffName: 1 });
     return res.status(200).json({ success: true, date: dateStr, records });
   } catch (err: any) {
     console.error('[SalonRouter] GET /attendance error:', err);
@@ -2541,7 +2584,7 @@ router.get('/products', async (req: Request, res: Response) => {
     }
 
     if (search) {
-      const q = String(search).trim();
+      const q = escapeRegex(String(search));
       filter.$or = [
         { name: { $regex: q, $options: 'i' } },
         { sku: { $regex: q, $options: 'i' } },
@@ -3141,23 +3184,45 @@ router.get('/invoices', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedInvoicesIfEmpty(tenantId);
 
-    const { status, search } = req.query;
+    const { status, search, paymentMethod, startDate, endDate, sort } = req.query;
     const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
 
     if (status && status !== 'all') {
       filter.status = status;
     }
 
+    if (paymentMethod && paymentMethod !== 'all') {
+      filter.paymentMethod = paymentMethod;
+    }
+
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) {
+        filter.createdAt.$gte = new Date(startDate as string);
+      }
+      if (endDate) {
+        const end = new Date(endDate as string);
+        end.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = end;
+      }
+    }
+
     if (search) {
-      const q = String(search).trim();
+      const q = escapeRegex(String(search));
       filter.$or = [
         { clientName: { $regex: q, $options: 'i' } },
         { clientPhone: { $regex: q, $options: 'i' } },
-        { invoiceId: { $regex: q, $options: 'i' } }
+        { invoiceId: { $regex: q, $options: 'i' } },
+        { 'lineItems.name': { $regex: q, $options: 'i' } }
       ];
     }
 
-    const invoices = await SalonInvoice.find(filter).sort({ createdAt: -1 });
+    let sortStage: Record<string, 1 | -1> = { createdAt: -1 };
+    if (sort === 'amount_desc') sortStage = { totalAmount: -1, createdAt: -1 };
+    else if (sort === 'amount_asc') sortStage = { totalAmount: 1, createdAt: -1 };
+    else if (sort === 'client_asc') sortStage = { clientName: 1, createdAt: -1 };
+
+    const invoices = await SalonInvoice.find(filter).sort(sortStage);
     return res.status(200).json({ success: true, invoices });
   } catch (err: any) {
     console.error('[SalonRouter] GET /invoices error:', err);
@@ -3382,7 +3447,7 @@ router.get('/expenses', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedExpensesIfEmpty(tenantId);
 
-    const { category, status, paymentMethod, search, startDate, endDate } = req.query;
+    const { category, status, paymentMethod, search, startDate, endDate, sort } = req.query;
     const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
 
     if (category && category !== 'all') {
@@ -3410,7 +3475,7 @@ router.get('/expenses', async (req: Request, res: Response) => {
     }
 
     if (search) {
-      const q = String(search).trim();
+      const q = escapeRegex(String(search));
       filter.$or = [
         { title: { $regex: q, $options: 'i' } },
         { expenseId: { $regex: q, $options: 'i' } },
@@ -3419,7 +3484,12 @@ router.get('/expenses', async (req: Request, res: Response) => {
       ];
     }
 
-    const expenses = await SalonExpense.find(filter).sort({ expenseDate: -1, createdAt: -1 });
+    let sortStage: Record<string, 1 | -1> = { expenseDate: -1, createdAt: -1 };
+    if (sort === 'amount_desc') sortStage = { amount: -1, expenseDate: -1 };
+    else if (sort === 'amount_asc') sortStage = { amount: 1, expenseDate: -1 };
+    else if (sort === 'title_asc') sortStage = { title: 1, expenseDate: -1 };
+
+    const expenses = await SalonExpense.find(filter).sort(sortStage);
     return res.status(200).json({ success: true, count: expenses.length, expenses });
   } catch (err: any) {
     console.error('[SalonRouter] GET /expenses error:', err);
@@ -3710,8 +3780,8 @@ router.get('/waitlist', async (req: Request, res: Response) => {
     if (date) {
       filter.requestedDate = date;
     }
-    if (search) {
-      const searchRegex = new RegExp(String(search), 'i');
+    if (search && String(search).trim()) {
+      const searchRegex = new RegExp(escapeRegex(String(search)), 'i');
       filter.$or = [
         { clientName: searchRegex },
         { clientPhone: searchRegex },
@@ -4081,8 +4151,8 @@ router.get('/loyalty/members', async (req: Request, res: Response) => {
     if (tier && tier !== 'all') {
       filter.membershipTier = tier;
     }
-    if (search) {
-      const searchRegex = new RegExp(String(search), 'i');
+    if (search && String(search).trim()) {
+      const searchRegex = new RegExp(escapeRegex(String(search)), 'i');
       filter.$or = [
         { name: searchRegex },
         { phone: searchRegex },
@@ -4212,9 +4282,21 @@ router.get('/packages/templates', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     await seedPackagesIfEmpty(tenantId);
 
-    const templates = await SalonPackageTemplate.find({
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
-    }).sort({ price: -1 });
+    const { category, search } = req.query;
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    if (category && category !== 'all') {
+      filter.category = category;
+    }
+    if (search && String(search).trim()) {
+      const safe = escapeRegex(String(search));
+      filter.$or = [
+        { name: { $regex: safe, $options: 'i' } },
+        { category: { $regex: safe, $options: 'i' } },
+        { description: { $regex: safe, $options: 'i' } }
+      ];
+    }
+
+    const templates = await SalonPackageTemplate.find(filter).sort({ price: -1 });
 
     return res.status(200).json({ success: true, templates });
   } catch (err: any) {
@@ -4325,7 +4407,25 @@ router.get('/packages/active', async (req: Request, res: Response) => {
       }
     });
 
-    return res.status(200).json({ success: true, activePackages: activeList });
+    const searchQuery = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
+    const statusFilter = req.query.status ? String(req.query.status) : 'all';
+
+    let filteredActiveList = activeList;
+    if (statusFilter === 'active') {
+      filteredActiveList = filteredActiveList.filter(p => p.remainingSessions > 0);
+    } else if (statusFilter === 'exhausted') {
+      filteredActiveList = filteredActiveList.filter(p => p.remainingSessions <= 0);
+    }
+    if (searchQuery) {
+      filteredActiveList = filteredActiveList.filter(
+        p =>
+          (p.clientName || '').toLowerCase().includes(searchQuery) ||
+          (p.clientPhone || '').toLowerCase().includes(searchQuery) ||
+          (p.packageName || '').toLowerCase().includes(searchQuery)
+      );
+    }
+
+    return res.status(200).json({ success: true, activePackages: filteredActiveList });
   } catch (err: any) {
     console.error('[SalonRouter] GET /packages/active error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -4847,10 +4947,23 @@ async function ensureSalonTemplates(tenantId: string) {
  */
 router.get('/forms/templates', async (req: Request, res: Response) => {
   try {
-    const tenantId = (req.query.tenantId as string) || 'default';
+    const tenantId = (req.query.tenantId as string) || getTenantId(req);
     await ensureSalonTemplates(tenantId);
 
-    const templates = await SalonFormTemplate.find({ tenantId }).sort({ isPopular: -1, createdAt: 1 }).lean();
+    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo', 'default'] } };
+    if (req.query.category && req.query.category !== 'all') {
+      filter.category = req.query.category;
+    }
+    if (req.query.search && String(req.query.search).trim()) {
+      const safe = escapeRegex(String(req.query.search));
+      filter.$or = [
+        { title: { $regex: safe, $options: 'i' } },
+        { category: { $regex: safe, $options: 'i' } },
+        { description: { $regex: safe, $options: 'i' } }
+      ];
+    }
+
+    const templates = await SalonFormTemplate.find(filter).sort({ isPopular: -1, createdAt: 1 }).lean();
     return res.status(200).json({ success: true, templates });
   } catch (err: any) {
     console.error('[SalonRouter] GET /forms/templates error:', err);
@@ -4864,18 +4977,18 @@ router.get('/forms/templates', async (req: Request, res: Response) => {
  */
 router.get('/forms/submissions', async (req: Request, res: Response) => {
   try {
-    const tenantId = (req.query.tenantId as string) || 'default';
+    const tenantId = (req.query.tenantId as string) || getTenantId(req);
     await ensureSalonTemplates(tenantId);
 
-    const query: any = { tenantId };
+    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo', 'default'] } };
     if (req.query.status && req.query.status !== 'all') {
       query.status = req.query.status;
     }
     if (req.query.category && req.query.category !== 'all') {
       query.category = req.query.category;
     }
-    if (req.query.search) {
-      const s = String(req.query.search).trim();
+    if (req.query.search && String(req.query.search).trim()) {
+      const s = escapeRegex(String(req.query.search));
       query.$or = [
         { clientName: { $regex: s, $options: 'i' } },
         { clientPhone: { $regex: s, $options: 'i' } },
@@ -4887,12 +5000,16 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
     const submissions = await SalonFormSubmission.find(query).sort({ submittedAt: -1, createdAt: -1 }).lean();
 
     // Summary stats
-    const allSubs = await SalonFormSubmission.find({ tenantId }).lean();
+    const allSubs = await SalonFormSubmission.find({
+      tenantId: { $in: [tenantId, 'tharo-demo', 'default'] }
+    }).lean();
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
     const stats = {
-      totalTemplates: await SalonFormTemplate.countDocuments({ tenantId }),
+      totalTemplates: await SalonFormTemplate.countDocuments({
+        tenantId: { $in: [tenantId, 'tharo-demo', 'default'] }
+      }),
       totalSubmissions: allSubs.length,
       signedToday: allSubs.filter(s => s.status === 'signed' && new Date(s.submittedAt || s.createdAt) >= startOfToday).length,
       pendingSignature: allSubs.filter(s => s.status === 'pending').length,
@@ -4912,7 +5029,7 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
  */
 router.post('/forms/submit', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.body.tenantId || (req.query.tenantId as string) || 'default';
+    const tenantId = req.body.tenantId || (req.query.tenantId as string) || getTenantId(req);
     const {
       templateId,
       formTitle,
@@ -4989,7 +5106,7 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
  */
 router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.body.tenantId || (req.query.tenantId as string) || 'default';
+    const tenantId = req.body.tenantId || (req.query.tenantId as string) || getTenantId(req);
     const { clientName, clientPhone, formTitle, templateId, stylistName } = req.body;
 
     if (!clientPhone || !clientName) {

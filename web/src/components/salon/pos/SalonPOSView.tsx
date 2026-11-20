@@ -4,9 +4,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
+  SalonListPagination,
   SalonToolbarBar,
   SalonToolbarIconButton,
   SalonToolbarSearch,
+  SalonViewMode,
+  SalonViewModeToggle,
+  paginateSalonItems,
 } from '../shared/SalonToolbarPrimitives';
 import {
   CreditCard,
@@ -32,6 +36,7 @@ import {
   ShieldCheck,
   Send,
   AlertCircle,
+  ArrowLeft,
   ArrowRight
 } from 'lucide-react';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
@@ -70,6 +75,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 }) => {
   // State
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('all');
+  const [catalogViewMode, setCatalogViewMode] = useState<SalonViewMode>('grid');
+  const [catalogPage, setCatalogPage] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState<SalonService[]>([]);
   const [products, setProducts] = useState<SalonProduct[]>([]);
@@ -182,6 +189,23 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           (p.brand && p.brand.toLowerCase().includes(searchQuery.toLowerCase())))
     );
   }, [products, catalogTab, searchQuery]);
+
+  type PosCatalogEntry =
+    | { kind: 'service'; item: SalonService }
+    | { kind: 'product'; item: SalonProduct };
+
+  const combinedCatalogItems = useMemo<PosCatalogEntry[]>(
+    () => [
+      ...filteredServices.map((item) => ({ kind: 'service' as const, item })),
+      ...filteredProducts.map((item) => ({ kind: 'product' as const, item })),
+    ],
+    [filteredServices, filteredProducts]
+  );
+
+  const { pagedItems: paginatedCatalogItems } = useMemo(
+    () => paginateSalonItems(combinedCatalogItems, catalogPage),
+    [combinedCatalogItems, catalogPage]
+  );
 
   // Cart Operations
   const handleAddToCart = (
@@ -420,8 +444,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   };
 
   return (
-    <div className="flex items-start min-w-0">
-      <div className="flex-1 min-w-0 space-y-4">
+    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -434,7 +458,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       <SalonSegmentedControl
         layoutId="salon-pos-mobile-tabs"
         ariaLabel="POS mobile view"
-        className={`${isPosInspectorOpen ? '2xl:hidden' : 'lg:hidden'} w-full`}
+        className="@[820px]:hidden w-full"
         buttonClassName="h-[34px]"
         value={mobilePosTab}
         onChange={setMobilePosTab}
@@ -466,11 +490,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       />
 
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
-      <div className={`grid grid-cols-1 ${isPosInspectorOpen ? '2xl:grid-cols-12' : 'lg:grid-cols-12'} gap-4 items-start`}>
+      <div className="grid grid-cols-1 @[820px]:grid-cols-12 gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden">
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} ${isPosInspectorOpen ? '2xl:block 2xl:col-span-7' : 'lg:block lg:col-span-7'} space-y-3.5`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} @[820px]:block @[820px]:flex @[820px]:flex-col @[820px]:min-h-0 @[820px]:overflow-hidden @[820px]:col-span-7 space-y-3.5 @container`}>
           {/* Search & Category Filter Bar */}
-          <SalonToolbarBar>
+          <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
               <SalonToolbarSearch
                 value={searchQuery}
@@ -499,6 +523,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <SalonListPagination
+                totalItems={combinedCatalogItems.length}
+                currentPage={catalogPage}
+                onPageChange={setCatalogPage}
+              />
+              <SalonViewModeToggle
+                layoutId="salon-pos-view-mode"
+                value={catalogViewMode}
+                onChange={setCatalogViewMode}
+              />
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -512,55 +546,156 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </div>
           </SalonToolbarBar>
 
-          {/* Catalog Grid */}
+          {/* Catalog Grid or Table */}
           {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-400">Loading salon catalog...</div>
+            <div className="p-12 text-center text-xs text-slate-400">
+              <span className="salon-active-shimmer">Loading salon catalog...</span>
+            </div>
+          ) : catalogViewMode === 'table' ? (
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                    <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px] whitespace-nowrap">
+                      <th className="py-2.5 px-3.5">Item &amp; Category</th>
+                      <th className="py-2.5 px-3.5">Details</th>
+                      <th className="py-2.5 px-3.5 text-right">Price</th>
+                      <th className="py-2.5 px-3.5 text-right">Cart</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {paginatedCatalogItems.map(entry => {
+                      if (entry.kind === 'service') {
+                        const srv = entry.item;
+                        const inCart = cartItems.find(ci => ci.itemId === srv._id && ci.itemType === 'service');
+                        return (
+                          <tr
+                            key={`tbl_srv_${srv._id}`}
+                            onClick={() => handleAddToCart(srv, 'service')}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                          >
+                            <td className="py-2.5 px-3.5">
+                              <div className="font-bold text-slate-900 dark:text-white">{srv.name}</div>
+                              <div className="text-[11px] text-teal-700 dark:text-teal-400">{srv.category}</div>
+                            </td>
+                            <td className="py-2.5 px-3.5 text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                              Service · {srv.durationMinutes}m
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                              ₹{srv.price.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                              {inCart ? (
+                                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-600 text-white tabular-nums">
+                                  {inCart.quantity} in cart
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+                                  + Add
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      }
+                      const prod = entry.item;
+                      const inCart = cartItems.find(ci => ci.itemId === prod._id && ci.itemType === 'product');
+                      const isOutOfStock = prod.stockLevel <= 0;
+                      return (
+                        <tr
+                          key={`tbl_prod_${prod._id}`}
+                          onClick={() => !isOutOfStock && handleAddToCart(prod, 'product')}
+                          className={`transition ${
+                            isOutOfStock
+                              ? 'opacity-55 cursor-not-allowed'
+                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40 cursor-pointer'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3.5">
+                            <div className="font-bold text-slate-900 dark:text-white">{prod.name}</div>
+                            <div className="text-[11px] text-indigo-700 dark:text-indigo-400">
+                              Retail · {prod.brand}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3.5 tabular-nums whitespace-nowrap">
+                            <span
+                              className={
+                                prod.stockLevel <= prod.lowStockThreshold
+                                  ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }
+                            >
+                              {prod.stockLevel} left
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                            ₹{prod.price.toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                            {inCart ? (
+                              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-indigo-600 text-white tabular-nums">
+                                {inCart.quantity} in cart
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                + Add
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-              {/* Render Services */}
-              {filteredServices.map(srv => {
-                const inCart = cartItems.find(ci => ci.itemId === srv._id && ci.itemType === 'service');
-                return (
-                  <div
-                    key={`srv_${srv._id}`}
-                    onClick={() => handleAddToCart(srv, 'service')}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                        <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60 truncate max-w-[130px]">
-                          {srv.category}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          {srv.durationMinutes}m
-                        </span>
+            <div className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <div className="grid grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3">
+              {paginatedCatalogItems.map(entry => {
+                if (entry.kind === 'service') {
+                  const srv = entry.item;
+                  const inCart = cartItems.find(ci => ci.itemId === srv._id && ci.itemType === 'service');
+                  return (
+                    <div
+                      key={`srv_${srv._id}`}
+                      onClick={() => handleAddToCart(srv, 'service')}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                          <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60 truncate max-w-[130px]">
+                            {srv.category}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            {srv.durationMinutes}m
+                          </span>
+                        </div>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">
+                          {srv.name}
+                        </h4>
                       </div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">
-                        {srv.name}
-                      </h4>
-                    </div>
 
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-                      <span className="text-xs font-bold font-mono text-slate-900 dark:text-white">
-                        ₹{srv.price.toLocaleString('en-IN')}
-                      </span>
-
-                      {inCart ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-600 text-white">
-                          {inCart.quantity} in cart
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                        <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                          ₹{srv.price.toLocaleString('en-IN')}
                         </span>
-                      ) : (
-                        <span className="text-[10px] font-semibold text-teal-600 dark:text-teal-400 group-hover:underline">
-                          + Add
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
 
-              {/* Render Products */}
-              {filteredProducts.map(prod => {
+                        {inCart ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-600 text-white">
+                            {inCart.quantity} in cart
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-teal-600 dark:text-teal-400 group-hover:underline">
+                            + Add
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const prod = entry.item;
                 const inCart = cartItems.find(ci => ci.itemId === prod._id && ci.itemType === 'product');
                 const isOutOfStock = prod.stockLevel <= 0;
                 return (
@@ -576,7 +711,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div>
                       <div className="flex items-center justify-between gap-1.5 mb-1.5">
                         <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 truncate max-w-[130px]">
-                          Retail • {prod.brand}
+                          Retail · {prod.brand}
                         </span>
                         <span
                           className={`text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md ${
@@ -594,12 +729,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     </div>
 
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-                      <span className="text-xs font-bold font-mono text-slate-900 dark:text-white">
+                      <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
                         ₹{prod.price.toLocaleString('en-IN')}
                       </span>
 
                       {inCart ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-600 text-white">
                           {inCart.quantity} in cart
                         </span>
                       ) : (
@@ -612,19 +747,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 );
               })}
             </div>
+            </div>
           )}
         </div>
 
         {/* ── RIGHT PANEL: BILLING CART & CASHIER (5 Cols) ─────────────────────────── */}
-        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} ${isPosInspectorOpen ? '2xl:block 2xl:col-span-5' : 'lg:block lg:col-span-5'} space-y-3.5`}>
+        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} @[820px]:block @[820px]:max-h-full @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none @[820px]:col-span-5 space-y-3.5`}>
           {/* Mobile Back to Catalog Button */}
           <button
             type="button"
             onClick={() => setMobilePosTab('catalog')}
-            className={`${isPosInspectorOpen ? '2xl:hidden' : 'lg:hidden'} w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]`}
+            className="@[820px]:hidden w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
           >
-            <Scissors className="w-3.5 h-3.5" />
-            <span>← Back to Catalog (Add Treatments/Retail)</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Catalog</span>
           </button>
 
           <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
@@ -634,7 +770,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <ShoppingBag className="w-3.5 h-3.5 text-teal-600" />
                   <span>Billing Cart</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+                  <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
                     {cartItems.reduce((sum, item) => sum + item.quantity, 0)} items
                   </span>
                 </span>
@@ -720,7 +856,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     value={walkInPhone}
                     onChange={e => setWalkInPhone(e.target.value)}
                     placeholder="Mobile (+91)"
-                    className="px-2.5 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200"
+                    className="px-2.5 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
                   />
                 </div>
               )}
@@ -778,7 +914,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         >
                           <Minus className="w-2.5 h-2.5" />
                         </button>
-                        <span className="text-xs font-bold font-mono px-1">{item.quantity}</span>
+                        <span className="text-xs font-bold tabular-nums px-1">{item.quantity}</span>
                         <button
                           type="button"
                           onClick={() => handleUpdateQty(item.id, 1)}
@@ -788,7 +924,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         </button>
                       </div>
 
-                      <span className="text-xs font-mono font-bold text-slate-900 dark:text-white min-w-[50px] text-right">
+                      <span className="text-xs tabular-nums font-bold text-slate-900 dark:text-white min-w-[50px] text-right">
                         ₹{item.totalPrice.toLocaleString('en-IN')}
                       </span>
 
@@ -812,7 +948,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 placeholder="Promo code (e.g. WELCOME10, VIP20)"
                 value={couponInput}
                 onChange={e => setCouponInput(e.target.value)}
-                className="flex-1 px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 uppercase font-mono placeholder:normal-case focus:outline-none"
+                className="flex-1 px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums focus:outline-none"
               />
               <button
                 type="submit"
@@ -842,7 +978,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
               <div className="flex items-center justify-between">
                 <span>Subtotal</span>
-                <span className="font-mono font-medium text-slate-900 dark:text-white">
+                <span className="tabular-nums font-medium text-slate-900 dark:text-white">
                   ₹{subtotal.toLocaleString('en-IN')}
                 </span>
               </div>
@@ -850,20 +986,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {discountAmount > 0 && (
                 <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-medium">
                   <span>Discount</span>
-                  <span className="font-mono">-₹{discountAmount.toLocaleString('en-IN')}</span>
+                  <span className="tabular-nums">-₹{discountAmount.toLocaleString('en-IN')}</span>
                 </div>
               )}
 
               <div className="flex items-center justify-between text-[11px]">
                 <span>CGST (9%) + SGST (9%)</span>
-                <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
+                <span className="tabular-nums font-medium text-slate-700 dark:text-slate-300">
                   ₹{(cgstAmount + sgstAmount).toFixed(2)}
                 </span>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80 text-sm font-bold text-slate-900 dark:text-white">
                 <span>Grand Total</span>
-                <span className="text-base font-mono text-teal-700 dark:text-teal-300">
+                <span className="text-base tabular-nums text-teal-700 dark:text-teal-300">
                   ₹{totalAmount.toLocaleString('en-IN')}
                 </span>
               </div>
@@ -871,7 +1007,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
             {/* Payment Method Selector */}
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-semibold text-slate-500 block">
                 Payment Method
               </span>
               <div className="grid grid-cols-5 gap-1">
@@ -944,7 +1080,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <div className="text-[10px] text-teal-100 font-normal">Tap to review cart & checkout</div>
               </div>
             </div>
-            <div className="flex items-center gap-2 font-mono shrink-0">
+            <div className="flex items-center gap-2 tabular-nums shrink-0">
               <span className="text-sm font-black">₹{totalAmount.toLocaleString('en-IN')}</span>
               <ArrowRight className="w-4 h-4" />
             </div>
@@ -974,8 +1110,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
                   Sale Completed Successfully
                 </h3>
-                <p className="text-[10px] font-mono text-slate-500 truncate">
-                  {completedInvoice.invoiceId} • {completedInvoice.paymentMethod.toUpperCase()}
+                <p className="text-[10px] tabular-nums text-slate-500 truncate">
+                  {completedInvoice.invoiceId} • <span className="capitalize">{completedInvoice.paymentMethod}</span>
                 </p>
               </div>
             </div>
@@ -989,9 +1125,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </div>
 
           {/* Receipt Body */}
-          <div className="p-4 space-y-3 font-mono text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
+          <div className="p-4 space-y-3 tabular-nums text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="text-center pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">THARO SALON & SPA</h4>
+                <h4 className="font-bold text-sm text-slate-900 dark:text-white">Tharo Salon &amp; Spa</h4>
                 <p className="text-[10px] text-slate-500 font-sans">
                   GSTIN: 27AABCT1234F1Z0 • Mumbai Flagship
                 </p>
@@ -1098,7 +1234,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           <div className="p-5 flex-1 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
             <div className="w-48 h-48 mx-auto bg-white p-3 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
               <QrCode className="w-36 h-36 text-slate-900" />
-              <span className="text-[10px] font-mono font-bold text-teal-700 mt-1">
+              <span className="text-[10px] tabular-nums font-bold text-teal-700 mt-1">
                 Amount: ₹{totalAmount.toLocaleString('en-IN')}
               </span>
             </div>
