@@ -36,10 +36,14 @@ import { apiClient } from '@/lib/api';
 import { generateUpiUri, generateQrMatrix } from '@/lib/qrCode';
 import {
   SHEET_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
   downloadCsvFile,
   useEscapeKey,
   printDentalDocument
 } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 
@@ -924,15 +928,15 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
     );
   };
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   const milestoneSum = installmentDrafts.reduce((sum, r) => sum + Number(r.amount || 0), 0);
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Local Notice fallback */}
           <AnimatePresence>
             {localNotice && (
@@ -967,8 +971,8 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           </AnimatePresence>
 
           {/* Top Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col @[640px]:flex-row @[640px]:items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="font-bold text-sm text-slate-900 dark:text-white">
                 Dental Clinical Invoicing and Ledger
               </h3>
@@ -977,20 +981,34 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="hidden @[820px]:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Invoices CSV</span>
               </button>
 
+              <div className="@[820px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="More billing tools"
+                  items={[
+                    {
+                      id: 'export-invoices-csv',
+                      label: 'Export Invoices CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportCsv
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={onNavigateToPos}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <CreditCard className="w-3.5 h-3.5" />
                 <span>New Bill in POS</span>
@@ -999,16 +1017,16 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           </div>
 
           {/* Search & Filters Toolbar */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[180px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search invoice #, patient, phone, doctor, or procedure"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className={`${DENTAL_INPUT_CLASS} pl-9`}
                 />
               </div>
 
@@ -1018,13 +1036,13 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                   value={dateFilter}
                   onChange={e => setDateFilter(e.target.value)}
                   aria-label="Filter invoices by month"
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-xs text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-teal-500"
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
                 />
                 {dateFilter && (
                   <button
                     type="button"
                     onClick={() => setDateFilter('')}
-                    className="px-2 py-1.5 rounded-xl text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="px-2 py-1.5 rounded-xl text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Clear
                   </button>
@@ -1032,8 +1050,8 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl">
+            <div className="flex items-center justify-between @[920px]:justify-end gap-2 min-w-0 max-w-full">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none">
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -1046,7 +1064,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setStatusFilter(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                       statusFilter === tab.id
                         ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs font-semibold'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1060,7 +1078,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
               <button
                 type="button"
                 onClick={onRefresh}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title="Refresh Invoices"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1108,7 +1126,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     transition={{ duration: 0.16 }}
                     className="overflow-hidden"
                   >
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[940px]:grid-cols-3 gap-3">
                       {treatmentPlans.map(plan => {
                         const isBusy = planBusyId === plan._id;
                         return (
@@ -1182,7 +1200,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleCheckoutPlanInPos(plan)}
-                                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                               >
                                 <CreditCard className="w-3 h-3" />
                                 <span>Checkout in POS</span>
@@ -1210,7 +1228,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                 <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
                   {selectedInvoiceIds.length} Selected
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
                   {selectedInvoiceIds.length} of {filteredInvoices.length} shown
                 </span>
                 <button
@@ -1243,12 +1261,12 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           )}
 
           {/* Desktop Invoices Table */}
-          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                    <th className="py-3 pl-4 pr-1 w-10">
+                    <th className="py-3 pl-4 pr-1 w-9">
                       <input
                         type="checkbox"
                         checked={isAllSelected}
@@ -1256,19 +1274,19 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           if (el) el.indeterminate = isSomeSelected;
                         }}
                         onChange={toggleSelectAll}
-                        className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        className={DENTAL_CHECKBOX_CLASS}
                         title={isAllSelected ? 'Deselect all' : 'Select all'}
                       />
                     </th>
-                    <th className="py-3 px-4">Invoice #</th>
-                    <th className="py-3 px-4">Patient</th>
-                    <th className="py-3 px-4">Doctor</th>
-                    <th className="py-3 px-4">Procedure Details</th>
-                    <th className="py-3 px-4 text-right">Fee (₹)</th>
-                    <th className="py-3 px-4 text-right">Paid (₹)</th>
-                    <th className="py-3 px-4 text-right">Due (₹)</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">Invoice #</th>
+                    <th className="py-3 px-3 @[840px]:px-4">Patient</th>
+                    <th className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4 whitespace-nowrap">Doctor</th>
+                    <th className="hidden @[920px]:table-cell py-3 px-3 @[840px]:px-4">Procedure Details</th>
+                    <th className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">Fee (₹)</th>
+                    <th className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">Paid (₹)</th>
+                    <th className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">Due (₹)</th>
+                    <th className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -1296,15 +1314,15 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                               : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50'
                           }`}
                         >
-                          <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 pl-4 pr-1 w-9" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectInvoice(inv._id)}
-                              className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              className={DENTAL_CHECKBOX_CLASS}
                             />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
                             <div className="tabular-nums font-bold text-slate-900 dark:text-white">
                               {inv.invoiceNumber}
                             </div>
@@ -1312,18 +1330,19 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                               {formatDisplayDate(inv.date)}
                             </div>
                           </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900 dark:text-white">
+                          <td className="py-3 px-3 @[840px]:px-4 max-w-[180px]">
+                            <div className="font-semibold text-slate-900 dark:text-white truncate">
                               {inv.patientName}
                             </div>
-                            <div className="text-[11px] text-slate-400 tabular-nums">
-                              {inv.patientPhone}
+                            <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                              <span>{inv.patientPhone}</span>
+                              <span className="@[840px]:hidden"> · {inv.doctorName}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                          <td className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                             {inv.doctorName}
                           </td>
-                          <td className="py-3 px-4 max-w-[200px]">
+                          <td className="hidden @[920px]:table-cell py-3 px-3 @[840px]:px-4 max-w-[200px]">
                             <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
                               {inv.lineItems?.[0]?.description || 'Consultation'}
                             </div>
@@ -1333,16 +1352,23 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right tabular-nums font-bold text-slate-900 dark:text-white">
-                            ₹{inv.grandTotal.toLocaleString('en-IN')}
+                          <td className="py-3 px-3 @[840px]:px-4 text-right tabular-nums whitespace-nowrap">
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              ₹{inv.grandTotal.toLocaleString('en-IN')}
+                            </div>
+                            {inv.pendingDue > 0 && (
+                              <div className="@[760px]:hidden text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                Due ₹{inv.pendingDue.toLocaleString('en-IN')}
+                              </div>
+                            )}
                           </td>
-                          <td className="py-3 px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <td className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
                             ₹{inv.paidAmount.toLocaleString('en-IN')}
                           </td>
-                          <td className="py-3 px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400">
+                          <td className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                             ₹{inv.pendingDue.toLocaleString('en-IN')}
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
                             <div className="space-y-0.5">
                               {renderStatusText(inv.status)}
                               {instCount > 0 && (
@@ -1352,13 +1378,13 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                               )}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {inv.pendingDue > 0 ? (
                                 <button
                                   type="button"
                                   onClick={() => openInspector(inv, 'collect')}
-                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer transition"
+                                  className={DENTAL_ROW_CTA_CLASS}
                                 >
                                   Collect
                                 </button>
@@ -1366,7 +1392,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => openInspector(inv, 'details')}
-                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] cursor-pointer transition"
+                                  className={DENTAL_ROW_CTA_CLASS}
                                 >
                                   Receipt
                                 </button>
@@ -1388,7 +1414,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           </div>
 
           {/* Mobile Invoices Cards */}
-          <div className="md:hidden space-y-2.5">
+          <div className="@[560px]:hidden space-y-2.5">
             {filteredInvoices.length === 0 ? (
               <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
                 No invoices match the current filter
@@ -1402,7 +1428,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     onClick={() => openInspector(inv, 'details')}
                     className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer ${
                       isSelected
-                        ? 'border-teal-500/60 bg-teal-50/40 dark:bg-teal-950/20'
+                        ? 'border-slate-400 dark:border-white/30 bg-teal-50/40 dark:bg-teal-950/20'
                         : 'border-slate-200/80 dark:border-white/10'
                     }`}
                   >
@@ -1413,7 +1439,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           checked={isSelected}
                           onClick={e => e.stopPropagation()}
                           onChange={() => toggleSelectInvoice(inv._id)}
-                          className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 cursor-pointer"
+                          className={`mt-0.5 ${DENTAL_CHECKBOX_CLASS}`}
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 text-xs">
@@ -1425,7 +1451,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           <div className="font-semibold text-xs text-slate-800 dark:text-zinc-200 truncate mt-0.5">
                             {inv.patientName}
                           </div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
+                          <div className="text-[11px] text-slate-400 tabular-nums truncate">
                             {formatDisplayDate(inv.date)} · {inv.doctorName}
                           </div>
                         </div>
@@ -1455,7 +1481,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openInspector(inv, 'collect')}
-                            className="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold text-[11px] cursor-pointer"
+                            className={DENTAL_ROW_CTA_CLASS}
                           >
                             Collect
                           </button>
@@ -1463,7 +1489,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openInspector(inv, 'details')}
-                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] cursor-pointer"
+                            className={DENTAL_ROW_CTA_CLASS}
                           >
                             Receipt
                           </button>
@@ -1478,6 +1504,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                 );
               })
             )}
+          </div>
           </div>
         </div>
 
@@ -1545,11 +1572,11 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           {inspectorInvoice && (
             <div className="space-y-4 text-xs">
               {/* Mode Switcher */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#24242B]">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => setInspectorMode('details')}
-                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     inspectorMode === 'details'
                       ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 dark:text-zinc-400'
@@ -1564,7 +1591,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                       setCollectAmount(inspectorInvoice.pendingDue);
                       setInspectorMode('collect');
                     }}
-                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                       inspectorMode === 'collect'
                         ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs'
                         : 'text-slate-500 dark:text-zinc-400'
@@ -1579,7 +1606,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     initInstallmentDrafts(inspectorInvoice);
                     setInspectorMode('installments');
                   }}
-                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     inspectorMode === 'installments'
                       ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 dark:text-zinc-400'
@@ -1725,18 +1752,21 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       Payment Mode
                     </label>
-                    <select
+                    <DentalSelect
                       value={collectMode}
-                      onChange={e =>
-                        setCollectMode(e.target.value as 'upi' | 'cash' | 'card' | 'insurance')
+                      onChange={val =>
+                        setCollectMode(val as 'upi' | 'cash' | 'card' | 'insurance')
                       }
-                      className={`${inputClass} cursor-pointer`}
-                    >
-                      <option value="upi">NPCI Dynamic UPI</option>
-                      <option value="cash">Cash at Reception</option>
-                      <option value="card">Card POS Terminal</option>
-                      <option value="insurance">TPA / Corporate Insurance</option>
-                    </select>
+                      ariaLabel="Payment mode"
+                      searchable={false}
+                      className="w-full"
+                      options={[
+                        { value: 'upi', label: 'NPCI Dynamic UPI' },
+                        { value: 'cash', label: 'Cash at Reception' },
+                        { value: 'card', label: 'Card POS Terminal' },
+                        { value: 'insurance', label: 'TPA / Corporate Insurance' }
+                      ]}
+                    />
                   </div>
 
                   {collectMode === 'upi' && (
@@ -1834,7 +1864,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                           key={n}
                           type="button"
                           onClick={() => handlePresetInstallments(n)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-500 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#24242B] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/25 cursor-pointer"
                         >
                           {n}x
                         </button>
@@ -1883,7 +1913,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                 )
                               }
                               placeholder="Milestone title"
-                              className="col-span-5 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px]"
+                              className="col-span-12 sm:col-span-5 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px]"
                             />
                             <input
                               type="number"
@@ -1897,7 +1927,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                   )
                                 )
                               }
-                              className="col-span-3 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
+                              className="col-span-5 sm:col-span-3 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
                             />
                             <input
                               type="date"
@@ -1910,7 +1940,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                   )
                                 )
                               }
-                              className="col-span-3 px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
+                              className="col-span-6 sm:col-span-3 px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
                             />
                             <div className="col-span-1 flex justify-end">
                               {installmentDrafts.length > 1 && inst.status !== 'paid' && (

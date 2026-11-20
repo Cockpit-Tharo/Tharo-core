@@ -45,7 +45,12 @@ import {
 import { generateUpiUri, generateQrMatrix } from '@/lib/qrCode';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
-import { SHEET_SPRING, printDentalDocument } from '@/components/dental/shared/DentalMotionAndUI';
+import {
+  SHEET_SPRING,
+  DENTAL_CHECKBOX_CLASS,
+  printDentalDocument
+} from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 
 interface PointOfSaleViewProps {
   tenant: Tenant | null;
@@ -1418,7 +1423,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
     return (
       <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-2xs space-y-2.5">
         {hasSelectedPatient ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-col @[460px]:flex-row @[460px]:items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
                 <User className="w-3.5 h-3.5" />
@@ -1461,31 +1466,32 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-[11px] text-slate-400 dark:text-zinc-500">Doctor</span>
               {doctors.length > 0 ? (
-                <select
+                <DentalSelect
                   value={doctorId}
-                  onChange={e => {
-                    setDoctorId(e.target.value);
-                    const doc = doctors.find(d => (d.staffId || d.id) === e.target.value);
+                  onChange={val => {
+                    setDoctorId(val);
+                    const doc = doctors.find(d => (d.staffId || d.id) === val);
                     if (doc) setDoctorName(doc.name);
                   }}
-                  className="max-w-[180px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white text-xs font-medium outline-none focus:border-teal-500 cursor-pointer"
-                >
-                  {doctors.map(doc => {
-                    const key = doc.staffId || doc.id;
-                    return (
-                      <option key={key} value={key}>
-                        {doc.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                  ariaLabel="Treating doctor"
+                  searchable={doctors.length > 5}
+                  searchPlaceholder="Search doctor"
+                  size="sm"
+                  align="right"
+                  triggerClassName="max-w-[180px] bg-slate-50 dark:bg-[#121216] border-slate-200/90 dark:border-white/12"
+                  options={doctors.map(doc => ({
+                    value: doc.staffId || doc.id,
+                    label: doc.name,
+                    sublabel: doc.designation || doc.roleName || undefined
+                  }))}
+                />
               ) : (
                 <input
                   type="text"
                   value={doctorName}
                   onChange={e => setDoctorName(e.target.value)}
                   placeholder="Doctor name"
-                  className="w-36 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white text-xs font-medium outline-none focus:border-teal-500"
+                  className="w-36 px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white text-xs font-medium focus:outline-none"
                 />
               )}
             </div>
@@ -1509,20 +1515,20 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             </div>
 
             {/* Patient Autocomplete Search */}
-            <div className="relative">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs">
+            <div className="relative min-w-0">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/90 dark:border-white/12 text-xs">
                 <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <input
                   type="text"
                   placeholder="Search patient by name or phone..."
                   value={patientSearch}
                   onChange={e => setPatientSearch(e.target.value)}
-                  className="bg-transparent flex-1 outline-none text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
+                  className="bg-transparent flex-1 min-w-0 focus:outline-none text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                 />
               </div>
 
               {patientSearch.trim().length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-xl shadow-lg z-20 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
                   {filteredPatients.length === 0 ? (
                     <div className="p-3 text-slate-400 text-center">No registered patients match search</div>
                   ) : (
@@ -1531,13 +1537,13 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                         key={p._id}
                         type="button"
                         onClick={() => handleSelectPatient(p)}
-                        className="w-full text-left p-2.5 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer flex items-center justify-between"
+                        className="w-full text-left p-2.5 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer flex items-center justify-between gap-2"
                       >
-                        <div>
-                          <div className="font-semibold text-slate-900 dark:text-white">{p.name}</div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 dark:text-white truncate">{p.name}</div>
                           <div className="text-[11px] text-slate-400 tabular-nums">{p.phone}</div>
                         </div>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-slate-400 shrink-0">
                           {p.age ? `${p.age}y` : ''} {p.gender || ''}
                         </span>
                       </button>
@@ -1547,7 +1553,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div className="grid grid-cols-1 @[460px]:grid-cols-3 gap-2 text-xs">
               <input
                 type="text"
                 value={patientName}
@@ -1555,7 +1561,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   if (lastAutoFilledKeyRef.current === '__cleared__') lastAutoFilledKeyRef.current = '';
                   setPatientName(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white font-medium outline-none focus:border-teal-500"
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white font-medium focus:outline-none"
                 placeholder="Walk-in Patient Name"
               />
               <input
@@ -1565,35 +1571,36 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   if (lastAutoFilledKeyRef.current === '__cleared__') lastAutoFilledKeyRef.current = '';
                   setPatientPhone(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white tabular-nums font-medium outline-none focus:border-teal-500"
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white tabular-nums font-medium focus:outline-none"
                 placeholder="WhatsApp Phone"
               />
               {doctors.length > 0 ? (
-                <select
+                <DentalSelect
                   value={doctorId}
-                  onChange={e => {
-                    setDoctorId(e.target.value);
-                    const doc = doctors.find(d => (d.staffId || d.id) === e.target.value);
+                  onChange={val => {
+                    setDoctorId(val);
+                    const doc = doctors.find(d => (d.staffId || d.id) === val);
                     if (doc) setDoctorName(doc.name);
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white font-medium outline-none focus:border-teal-500 cursor-pointer"
-                >
-                  {doctors.map(doc => {
-                    const key = doc.staffId || doc.id;
-                    return (
-                      <option key={key} value={key}>
-                        {doc.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                  ariaLabel="Treating doctor"
+                  searchable={doctors.length > 5}
+                  searchPlaceholder="Search doctor"
+                  size="sm"
+                  className="w-full"
+                  triggerClassName="bg-slate-50 dark:bg-[#121216] border-slate-200/90 dark:border-white/12"
+                  options={doctors.map(doc => ({
+                    value: doc.staffId || doc.id,
+                    label: doc.name,
+                    sublabel: doc.designation || doc.roleName || undefined
+                  }))}
+                />
               ) : (
                 <input
                   type="text"
                   value={doctorName}
                   onChange={e => setDoctorName(e.target.value)}
                   placeholder="Treating Doctor"
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white font-medium outline-none focus:border-teal-500"
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-white font-medium focus:outline-none"
                 />
               )}
             </div>
@@ -1656,15 +1663,15 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
           Catalog <span className="font-normal text-slate-400">({services.length})</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <div className="relative">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={serviceSearch}
               onChange={e => setServiceSearch(e.target.value)}
               placeholder={selectedCategory === 'Products' ? 'Search products...' : 'Search procedures...'}
-              className="pl-7 pr-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-[11px] text-slate-800 dark:text-zinc-200 outline-none w-36"
+              className="pl-7 pr-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-[11px] text-slate-800 dark:text-zinc-200 focus:outline-none w-32 @[440px]:w-40 max-w-full"
             />
           </div>
           <input
@@ -1672,16 +1679,16 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             value={customToothNum}
             onChange={e => setCustomToothNum(e.target.value)}
             placeholder="FDI #"
-            className="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-[11px] tabular-nums text-slate-800 dark:text-zinc-200 outline-none"
+            className="w-16 px-2 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-[11px] tabular-nums text-slate-800 dark:text-zinc-200 focus:outline-none"
             title="Optional FDI tooth numbers applied to added procedures"
           />
           <button
             type="button"
             onClick={() => setShowCustomItemRow(prev => !prev)}
-            className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+            className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
               showCustomItemRow
-                ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
-                : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#24242B]'
+                ? 'border-teal-600 dark:border-teal-400 bg-teal-50/70 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
+                : 'border-slate-200/90 dark:border-white/12 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#24242B]'
             }`}
           >
             + Custom
@@ -1691,20 +1698,20 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
 
       {/* Collapsible Custom Item Inset */}
       {showCustomItemRow && (
-        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 flex items-center gap-2">
+        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 flex flex-wrap @[460px]:flex-nowrap items-center gap-2">
           <input
             type="text"
             placeholder="Custom procedure or fee description..."
             value={customProcedureName}
             onChange={e => setCustomProcedureName(e.target.value)}
-            className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white outline-none"
+            className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none"
           />
           <input
             type="number"
             placeholder="₹ Fee"
             value={customProcedurePrice || ''}
             onChange={e => setCustomProcedurePrice(Number(e.target.value))}
-            className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs tabular-nums text-slate-900 dark:text-white outline-none"
+            className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none"
           />
           <button
             type="button"
@@ -1712,7 +1719,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               handleAddCustomProcedure();
               setShowCustomItemRow(false);
             }}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:bg-black dark:hover:bg-zinc-200 transition cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:bg-black dark:hover:bg-zinc-200 transition cursor-pointer whitespace-nowrap shrink-0"
           >
             Add
           </button>
@@ -1720,14 +1727,14 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
       )}
 
       {/* Category Switcher */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1 max-w-full overflow-x-auto scrollbar-none pb-0.5">
           {categories.map(cat => (
             <button
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 selectedCategory === cat
                   ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold shadow-2xs'
                   : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#24242B]'
@@ -1744,9 +1751,9 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               type="checkbox"
               checked={showAllRetailStock}
               onChange={e => setShowAllRetailStock(e.target.checked)}
-              className="w-3.5 h-3.5 rounded text-teal-600"
+              className={`${DENTAL_CHECKBOX_CLASS} w-3.5 h-3.5`}
             />
-            <span>All stock</span>
+            <span className="whitespace-nowrap">All stock</span>
           </label>
         )}
       </div>
@@ -1758,7 +1765,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             No retail products available. Mark items sellable in Inventory or enable All stock
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-0.5">
+          <div className="grid grid-cols-1 @[400px]:grid-cols-2 @[640px]:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-0.5">
             {visibleProducts.map(prod => {
               const displayPrice = prod.sellingPrice && prod.sellingPrice > 0 ? prod.sellingPrice : prod.costPerUnit;
               return (
@@ -1767,7 +1774,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   type="button"
                   onClick={() => handleAddProductItem(prod)}
                   disabled={(prod.currentStock || 0) <= 0}
-                  className="p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#121216] hover:border-teal-500 dark:hover:border-teal-400 hover:bg-teal-50/30 dark:hover:bg-[#24242B] text-left transition cursor-pointer group flex flex-col justify-between disabled:opacity-45"
+                  className="p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#121216] hover:border-slate-300 dark:hover:border-white/25 hover:bg-slate-100/70 dark:hover:bg-[#24242B] text-left transition cursor-pointer group flex flex-col justify-between disabled:opacity-45"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-tight">
                     {prod.name}
@@ -1790,13 +1797,13 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
           {loadingCatalog ? 'Loading procedures...' : 'No procedures match filter'}
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 @[400px]:grid-cols-2 @[640px]:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-0.5">
           {visibleServices.map(item => (
             <button
               key={item._id}
               type="button"
               onClick={() => handleAddServiceItem(item)}
-              className="p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#121216] hover:border-teal-500 dark:hover:border-teal-400 hover:bg-teal-50/30 dark:hover:bg-[#24242B] text-left transition cursor-pointer group flex flex-col justify-between"
+              className="p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#121216] hover:border-slate-300 dark:hover:border-white/25 hover:bg-slate-100/70 dark:hover:bg-[#24242B] text-left transition cursor-pointer group flex flex-col justify-between"
             >
               <div className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-tight group-hover:text-teal-700 dark:group-hover:text-teal-300">
                 {item.name}
@@ -1873,7 +1880,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
             <button
               type="button"
               onClick={handleResetForNewSale}
-              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
               title="Reset bill and start a new sale"
             >
               <RotateCcw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
@@ -1963,7 +1970,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                         transition={{ duration: 0.14 }}
                         className="overflow-hidden"
                       >
-                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 grid grid-cols-2 @[440px]:grid-cols-4 gap-2 text-[11px]">
                           <div>
                             <label className="text-slate-500 dark:text-zinc-400 block mb-0.5">
                               Fee (₹)
@@ -1973,7 +1980,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                               min={0}
                               value={item.unitPrice}
                               onChange={e => handleUpdateItemPrice(item.id, Number(e.target.value))}
-                              className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                              className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white focus:outline-none"
                             />
                           </div>
 
@@ -1981,7 +1988,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                             <label className="text-slate-500 dark:text-zinc-400 block mb-0.5">
                               Qty
                             </label>
-                            <div className="flex items-center justify-between border border-slate-200 dark:border-white/10 rounded-lg bg-white dark:bg-[#1C1C22] px-1 py-0.5">
+                            <div className="flex items-center justify-between border border-slate-200/90 dark:border-white/12 rounded-lg bg-white dark:bg-[#1C1C22] px-1 py-0.5">
                               <button
                                 type="button"
                                 onClick={() => handleUpdateItemQuantity(item.id, item.quantity - 1)}
@@ -2011,7 +2018,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                               min={0}
                               value={item.discount || 0}
                               onChange={e => handleUpdateItemDiscount(item.id, Number(e.target.value))}
-                              className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                              className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white focus:outline-none"
                             />
                           </div>
 
@@ -2025,12 +2032,12 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                                 min={0}
                                 value={item.labCost || 0}
                                 onChange={e => handleUpdateItemLabCost(item.id, Number(e.target.value))}
-                                className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                                className="w-full px-2 py-1 text-right tabular-nums rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white focus:outline-none"
                               />
                             </div>
                           )}
 
-                          <div className={!item.inventoryItemId ? 'col-span-2 sm:col-span-4' : 'col-span-1'}>
+                          <div className={!item.inventoryItemId ? 'col-span-2 @[440px]:col-span-4' : 'col-span-1'}>
                             <label className="text-slate-500 dark:text-zinc-400 block mb-0.5">
                               FDI Tooth Numbers (11 to 85, comma separated)
                             </label>
@@ -2039,7 +2046,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                               value={toothDraft}
                               onChange={e => handleUpdateItemTeeth(item.id, e.target.value)}
                               placeholder="e.g. 16, 21, 36"
-                              className="w-full px-2 py-1 tabular-nums rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                              className="w-full px-2 py-1 tabular-nums rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white focus:outline-none"
                             />
                           </div>
                         </div>
@@ -2071,7 +2078,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 value={clinicalNotes}
                 onChange={e => setClinicalNotes(e.target.value)}
                 disabled={isCollectionMode || Boolean(createdInvoice)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500 resize-none disabled:opacity-60"
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white focus:outline-none resize-none disabled:opacity-60"
               />
             </motion.div>
           )}
@@ -2239,7 +2246,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                     const val = e.target.value === '' ? 0 : Number(e.target.value);
                     setCollectNowAmount(Math.min(grandTotal, Math.max(0, Number.isFinite(val) ? val : 0)));
                   }}
-                  className="w-28 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-right tabular-nums font-bold text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                  className="w-28 px-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-right tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
             </div>
@@ -2349,19 +2356,19 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   value={inst.title}
                   onChange={e => handleUpdateInstallment(idx, 'title', e.target.value)}
                   placeholder={`Part ${idx + 1}`}
-                  className="col-span-5 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px]"
+                  className="col-span-12 @[440px]:col-span-5 px-2 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px]"
                 />
                 <input
                   type="number"
                   value={inst.amount}
                   onChange={e => handleUpdateInstallment(idx, 'amount', Number(e.target.value) || 0)}
-                  className="col-span-3 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
+                  className="col-span-5 @[440px]:col-span-3 px-2 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
                 />
                 <input
                   type="date"
                   value={inst.dueDate}
                   onChange={e => handleUpdateInstallment(idx, 'dueDate', e.target.value)}
-                  className="col-span-3 px-1 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
+                  className="col-span-6 @[440px]:col-span-3 px-1 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
                 />
                 <button
                   type="button"
@@ -2415,22 +2422,28 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               placeholder="Claim ₹"
               className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
             />
-            <div className="flex gap-1">
+            <div className="flex gap-1.5 min-w-0">
               <input
                 type="number"
                 value={patientCoPay || 0}
                 onChange={e => setPatientCoPay(Math.max(0, Number(e.target.value) || 0))}
                 placeholder="Copay"
-                className="w-16 px-1.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
+                className="w-16 shrink-0 px-1.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums focus:outline-none"
               />
-              <select
+              <DentalSelect
                 value={claimStatus}
-                onChange={e => setClaimStatus(e.target.value as 'submitted' | 'pre_authorized')}
-                className="flex-1 px-1 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px]"
-              >
-                <option value="submitted">Submitted</option>
-                <option value="pre_authorized">Preauthorized</option>
-              </select>
+                onChange={val => setClaimStatus(val as 'submitted' | 'pre_authorized')}
+                ariaLabel="Insurance claim status"
+                searchable={false}
+                size="sm"
+                align="right"
+                className="flex-1 min-w-0"
+                triggerClassName="bg-white dark:bg-[#1C1C22] border-slate-200/90 dark:border-white/12 rounded-lg py-1 px-2 text-[11px]"
+                options={[
+                  { value: 'submitted', label: 'Submitted' },
+                  { value: 'pre_authorized', label: 'Preauthorized' }
+                ]}
+              />
             </div>
           </div>
         )}
@@ -2470,15 +2483,21 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 <label className="text-slate-500 dark:text-zinc-400 block mb-0.5">
                   Secondary Mode
                 </label>
-                <select
+                <DentalSelect
                   value={secondaryMode}
-                  onChange={e => setSecondaryMode(e.target.value as 'upi' | 'cash' | 'card')}
-                  className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none cursor-pointer"
-                >
-                  <option value="cash">Cash (₹{secondaryCollectAmount.toLocaleString('en-IN')})</option>
-                  <option value="upi">UPI (₹{secondaryCollectAmount.toLocaleString('en-IN')})</option>
-                  <option value="card">Card (₹{secondaryCollectAmount.toLocaleString('en-IN')})</option>
-                </select>
+                  onChange={val => setSecondaryMode(val as 'upi' | 'cash' | 'card')}
+                  ariaLabel="Secondary payment mode"
+                  searchable={false}
+                  size="sm"
+                  align="right"
+                  className="w-full"
+                  triggerClassName="bg-white dark:bg-[#1C1C22] border-slate-200/90 dark:border-white/12 rounded-lg py-1 px-2 text-[11px]"
+                  options={[
+                    { value: 'cash', label: `Cash (₹${secondaryCollectAmount.toLocaleString('en-IN')})` },
+                    { value: 'upi', label: `UPI (₹${secondaryCollectAmount.toLocaleString('en-IN')})` },
+                    { value: 'card', label: `Card (₹${secondaryCollectAmount.toLocaleString('en-IN')})` }
+                  ]}
+                />
               </div>
             </div>
 
@@ -2520,7 +2539,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setPaymentMode(tab.id as typeof paymentMode)}
-                    className={`py-1.5 text-[11px] font-semibold rounded-lg transition cursor-pointer ${
+                    className={`py-1.5 px-1 text-[11px] font-semibold rounded-lg transition cursor-pointer whitespace-nowrap truncate ${
                       paymentMode === tab.id
                         ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs font-bold'
                         : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
@@ -2541,7 +2560,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                       value={upiVpa}
                       onChange={e => setUpiVpaOverride(e.target.value)}
                       placeholder="Enter clinic VPA (e.g. clinic@icici)"
-                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none"
                     />
                   </div>
 
@@ -2839,13 +2858,13 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-1 @[340px]:grid-cols-2 gap-2 text-xs">
               <button
                 type="button"
                 onClick={printDentalDocument}
-                className="py-2 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold hover:bg-black dark:hover:bg-zinc-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+                className="py-2 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold hover:bg-black dark:hover:bg-zinc-200 transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>Print A4 Receipt</span>
               </button>
 
@@ -2853,14 +2872,14 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 type="button"
                 onClick={handleSendWhatsAppInvoice}
                 disabled={isSendingWhatsApp}
-                className="py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white font-semibold transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white font-semibold transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5 shrink-0" />
                 <span>{isSendingWhatsApp ? 'Sending...' : 'Send WhatsApp Receipt'}</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-1 @[340px]:grid-cols-2 gap-2 text-xs">
               {onBookFollowUp && (
                 <button
                   type="button"
@@ -3163,7 +3182,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
+      <div className="@container w-full min-w-0 flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
         {/* POS Header (omitted when mounted inside DentalHubView to avoid duplicate title) */}
         {!hideHeader && (
           <div className="pb-3 shrink-0 flex items-center justify-between gap-3 border-b border-slate-200/60 dark:border-white/10">
@@ -3232,45 +3251,45 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
         )}
 
         {/* RESPONSIVE CHECKOUT TERMINAL */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="hidden lg:grid lg:grid-cols-12 gap-4 max-w-7xl mx-auto items-start">
-            <div className="lg:col-span-7 space-y-3.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+          <div className="hidden @[840px]:grid @[840px]:grid-cols-12 gap-4 max-w-7xl mx-auto items-start">
+            <div className="@[840px]:col-span-7 space-y-3.5 min-w-0">
               {renderPatientSection()}
               {renderCatalogSection()}
             </div>
 
-            <div className="lg:col-span-5 lg:sticky lg:top-4 space-y-3.5">
+            <div className="@[840px]:col-span-5 @[840px]:sticky @[840px]:top-4 space-y-3.5 min-w-0">
               {renderCartSection()}
               {renderPaymentAndVerificationSection()}
               {renderInvoiceReceiptSection()}
             </div>
           </div>
 
-          {/* MOBILE POS */}
-          <div className="lg:hidden flex flex-col space-y-3.5 max-w-lg mx-auto pb-24 pt-3">
-            <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md p-1 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs flex items-center gap-1.5">
+          {/* COMPACT / 2-STEP POS WORKFLOW (< 840px container width) */}
+          <div className="@[840px]:hidden flex flex-col space-y-3.5 w-full max-w-2xl mx-auto pb-6 pt-1">
+            <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md p-1 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs flex items-center gap-1.5 max-w-full overflow-x-auto scrollbar-none">
               <button
                 type="button"
                 onClick={() => setMobileStep('cart')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   mobileStep === 'cart'
                     ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
                     : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                 <span>1. Catalog & Cart ({cartItems.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileStep('pay')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   mobileStep === 'pay'
                     ? 'bg-teal-600 text-white shadow-2xs'
                     : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'
                 }`}
               >
-                <CreditCard className="w-3.5 h-3.5" />
+                <CreditCard className="w-3.5 h-3.5 shrink-0" />
                 <span className="tabular-nums">2. Collect (₹{grandTotal.toLocaleString('en-IN')})</span>
               </button>
             </div>
@@ -3281,9 +3300,9 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 {renderCatalogSection()}
                 {renderCartSection()}
 
-                <div className="fixed bottom-16 inset-x-3 z-30 lg:hidden bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200/90 dark:border-white/10 shadow-2xl flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
+                <div className="sticky bottom-2 z-20 @[840px]:hidden bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200/90 dark:border-white/10 shadow-lg flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
                       Total Due ({cartItems.length} {cartItems.length === 1 ? 'item' : 'items'})
                     </div>
                     <div className="text-base font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
@@ -3293,7 +3312,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setMobileStep('pay')}
-                    className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>Proceed to Pay</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -3308,12 +3327,12 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setMobileStep('cart')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer shadow-2xs"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Back to Cart ({cartItems.length})</span>
                   </button>
-                  <span className="text-xs tabular-nums font-bold text-teal-600 dark:text-teal-400">
+                  <span className="text-xs tabular-nums font-bold text-teal-600 dark:text-teal-400 whitespace-nowrap">
                     {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'}
                   </span>
                 </div>

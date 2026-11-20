@@ -9,10 +9,14 @@ import { apiClient } from '@/lib/api';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
 import {
   TAB_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
   downloadCsvFile
 } from '../shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
+import { DentalSelect } from '../shared/DentalSelect';
 import {
   Plus,
   Search,
@@ -691,8 +695,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
     return matchesCat && matchesSearch;
   });
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   const inspectorTitle =
     inspectorMode === 'transfer'
@@ -713,7 +716,8 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -748,7 +752,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
           </AnimatePresence>
 
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
                 Total Inventory SKUs
@@ -789,10 +793,10 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
           </div>
 
           {/* Context-Aware View Switcher & Primary Toolbar */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-col @[700px]:flex-row @[700px]:items-center gap-2.5 flex-1 min-w-0">
               {/* Animated Segmented Mode Control */}
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08]">
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] max-w-full overflow-x-auto scrollbar-none shrink-0 self-start @[700px]:self-auto">
                 {(
                   [
                     { id: 'stock', label: 'Stock Inventory' },
@@ -805,7 +809,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveView(tab.id)}
-                      className={`relative px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`relative px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         active
                           ? 'text-teal-700 dark:text-teal-300'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
@@ -825,41 +829,42 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
               </div>
 
               {activeView === 'stock' && (
-                <>
-                  <div className="relative flex-1 min-w-[200px] max-w-xs">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="flex flex-col @[460px]:flex-row @[460px]:items-center gap-2 flex-1 min-w-0">
+                  <div className="relative flex-1 min-w-[160px] @[700px]:max-w-xs">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
                       placeholder="Search item, SKU, batch, or vendor"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
                     />
                   </div>
 
-                  <select
+                  <DentalSelect
                     value={selectedCategory}
-                    onChange={e => setSelectedCategory(e.target.value)}
-                    className="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
-                  >
-                    {INVENTORY_CATEGORIES.map(c => (
-                      <option key={c} value={c}>
-                        {formatCategoryLabel(c)}
-                      </option>
-                    ))}
-                  </select>
-                </>
+                    onChange={setSelectedCategory}
+                    ariaLabel="Filter inventory by category"
+                    searchable={false}
+                    minMenuWidth={180}
+                    className="w-full @[460px]:w-auto min-w-[140px]"
+                    options={INVENTORY_CATEGORIES.map(c => ({
+                      value: c,
+                      label: formatCategoryLabel(c)
+                    }))}
+                  />
+                </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   if (activeView === 'stock') fetchInventory();
                   else fetchTransfers();
                 }}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title={activeView === 'stock' ? 'Refresh Inventory' : 'Refresh Transfers'}
               >
                 <RefreshCw
@@ -873,7 +878,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                     type="button"
                     onClick={handleExportStockCsv}
                     disabled={items.length === 0}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                    className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                     <span>Export Stock CSV</span>
@@ -882,18 +887,40 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsImportModalOpen(true)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                     <span>Import CSV</span>
                   </button>
 
+                  <div className="@[840px]:hidden shrink-0">
+                    <DentalActionMenu
+                      ariaLabel="Inventory tools"
+                      buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                      items={[
+                        {
+                          id: 'import-csv',
+                          label: 'Import CSV',
+                          icon: <Upload className="w-3.5 h-3.5" />,
+                          onClick: () => setIsImportModalOpen(true)
+                        },
+                        {
+                          id: 'export-stock-csv',
+                          label: 'Export Stock CSV',
+                          icon: <Download className="w-3.5 h-3.5" />,
+                          disabled: items.length === 0,
+                          onClick: handleExportStockCsv
+                        }
+                      ]}
+                    />
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleOpenAddInspector}
-                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 shrink-0" />
                     <span>Add Stock Item</span>
                   </button>
                 </>
@@ -903,18 +930,34 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                     type="button"
                     onClick={handleExportTransfersCsv}
                     disabled={transfers.length === 0}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                    className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                     <span>Export Transfers CSV</span>
                   </button>
 
+                  <div className="@[840px]:hidden shrink-0">
+                    <DentalActionMenu
+                      ariaLabel="Transfer tools"
+                      buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                      items={[
+                        {
+                          id: 'export-transfers-csv',
+                          label: 'Export Transfers CSV',
+                          icon: <Download className="w-3.5 h-3.5" />,
+                          disabled: transfers.length === 0,
+                          onClick: handleExportTransfersCsv
+                        }
+                      ]}
+                    />
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleOpenTransferInspector}
-                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Truck className="w-4 h-4" />
+                    <Truck className="w-4 h-4 shrink-0" />
                     <span>Request Transfer</span>
                   </button>
                 </>
@@ -922,370 +965,701 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
             </div>
           </div>
 
-          {/* View 1: Stock Inventory Table */}
+          {/* View 1: Stock Inventory Table & Mobile Cards */}
           {activeView === 'stock' && (
-            <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                    <tr>
-                      <th className="py-3 px-4 font-semibold">Item & SKU</th>
-                      <th className="py-3 px-4 font-semibold">Category</th>
-                      <th className="py-3 px-4 font-semibold">Current Stock</th>
-                      <th className="py-3 px-4 font-semibold">Unit Cost & POS</th>
-                      <th className="py-3 px-4 font-semibold">Batch & Expiry</th>
-                      <th className="py-3 px-4 font-semibold">Storage Location</th>
-                      <th className="py-3 px-4 text-right font-semibold">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                    {loading ? (
-                      Array.from({ length: 4 }).map((_, i) => (
-                        <tr key={i} className="animate-pulse">
-                          <td className="py-3 px-4">
-                            <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
-                            <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-24" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-14" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-28" />
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
-                          </td>
-                        </tr>
-                      ))
-                    ) : filteredItems.length === 0 ? (
+            <>
+              <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+                <div className="overflow-x-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                       <tr>
-                        <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                          No inventory records found for {getBranchName(activeBranchId)}
-                        </td>
+                        <th className="py-3 px-3 @[840px]:px-4 font-semibold">Item & SKU</th>
+                        <th className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4 font-semibold">Category</th>
+                        <th className="py-3 px-3 @[840px]:px-4 font-semibold whitespace-nowrap">Current Stock</th>
+                        <th className="py-3 px-3 @[840px]:px-4 font-semibold whitespace-nowrap">Unit Cost & POS</th>
+                        <th className="hidden @[920px]:table-cell py-3 px-3 @[1020px]:px-4 font-semibold">Batch & Expiry</th>
+                        <th className="hidden @[1020px]:table-cell py-3 px-4 font-semibold">Storage Location</th>
+                        <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
                       </tr>
-                    ) : (
-                      filteredItems.map(item => {
-                        const isLow = item.currentStock <= item.minAlertThreshold;
-                        const isExpSoon = Boolean(
-                          item.expiryDate &&
-                            new Date(item.expiryDate).getTime() <= thirtyDaysAheadMs
-                        );
-                        const isRowSelected =
-                          (inspectorMode === 'item' && editingItem?._id === item._id) ||
-                          (inspectorMode === 'adjust' && adjustItem?._id === item._id);
-
-                        return (
-                          <tr
-                            key={item._id}
-                            className={`transition ${
-                              isRowSelected
-                                ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
-                            }`}
-                          >
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2 flex-wrap">
-                                <span>{item.name}</span>
-                                {isLow && (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                                    <AlertTriangle className="w-3 h-3" />
-                                    <span>Low Stock</span>
-                                  </span>
-                                )}
-                              </div>
-                              {(item.sku || item.supplierName) && (
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                                  {[item.sku, item.supplierName].filter(Boolean).join(' · ')}
-                                </div>
-                              )}
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                      {loading ? (
+                        Array.from({ length: 4 }).map((_, i) => (
+                          <tr key={i} className="animate-pulse">
+                            <td className="py-3 px-3 @[840px]:px-4">
+                              <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
+                              <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-24" />
                             </td>
-
-                            <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">
-                              {formatCategoryLabel(item.category)}
+                            <td className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4">
+                              <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                             </td>
-
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickStockAdjust(item, -1)}
-                                  className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 transition cursor-pointer"
-                                  title="Decrement 1"
-                                  aria-label={`Decrease stock for ${item.name}`}
-                                >
-                                  <MinusCircle className="w-4 h-4" />
-                                </button>
-
-                                <span
-                                  className={`tabular-nums font-semibold text-xs ${
-                                    isLow
-                                      ? 'text-rose-600 dark:text-rose-400'
-                                      : 'text-slate-900 dark:text-zinc-100'
-                                  }`}
-                                >
-                                  {item.currentStock} {item.unit}
-                                </span>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickStockAdjust(item, 1)}
-                                  className="text-teal-600 dark:text-teal-400 hover:text-teal-700 transition cursor-pointer"
-                                  title="Restock +1"
-                                  aria-label={`Increase stock for ${item.name}`}
-                                >
-                                  <PlusCircle className="w-4 h-4" />
-                                </button>
-                              </div>
+                            <td className="py-3 px-3 @[840px]:px-4">
+                              <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                             </td>
-
-                            <td className="py-3 px-4 tabular-nums">
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                                ₹{item.costPerUnit.toLocaleString('en-IN')}
-                              </div>
-                              {item.isSellable && item.sellingPrice !== undefined && (
-                                <div className="text-[11px] font-medium text-teal-600 dark:text-teal-400 mt-0.5">
-                                  POS ₹{Number(item.sellingPrice).toLocaleString('en-IN')}
-                                </div>
-                              )}
+                            <td className="py-3 px-3 @[840px]:px-4">
+                              <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-14" />
                             </td>
-
-                            <td className="py-3 px-4">
-                              {item.batchNumber && (
-                                <div className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
-                                  Batch {item.batchNumber}
-                                </div>
-                              )}
-                              <div className="tabular-nums text-[11px] text-slate-600 dark:text-zinc-400">
-                                {item.expiryDate
-                                  ? new Date(item.expiryDate).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric'
-                                    })
-                                  : 'No expiry'}
-                              </div>
-                              {isExpSoon && (
-                                <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5">
-                                  <Clock className="w-3 h-3" />
-                                  <span>Expiring soon</span>
-                                </span>
-                              )}
+                            <td className="hidden @[920px]:table-cell py-3 px-3 @[1020px]:px-4">
+                              <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                             </td>
-
-                            <td className="py-3 px-4 text-slate-500 dark:text-zinc-400">
-                              <div className="flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                                <span className="truncate">{item.location || 'Not assigned'}</span>
-                              </div>
+                            <td className="hidden @[1020px]:table-cell py-3 px-4">
+                              <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-28" />
                             </td>
-
-                            <td className="py-3 px-4 text-right">
-                              <div className="inline-flex justify-end">
-                                <DentalActionMenu
-                                  ariaLabel={`Actions for ${item.name}`}
-                                  items={[
-                                    {
-                                      id: 'edit',
-                                      label: 'Edit Item',
-                                      icon: <Edit2 className="w-3.5 h-3.5" />,
-                                      onClick: () => handleOpenEditInspector(item)
-                                    },
-                                    {
-                                      id: 'adjust',
-                                      label: 'Adjust Batch Stock',
-                                      icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
-                                      onClick: () => handleOpenAdjustInspector(item)
-                                    },
-                                    {
-                                      id: 'delete',
-                                      label: 'Delete Item',
-                                      icon: <Trash2 className="w-3.5 h-3.5" />,
-                                      variant: 'danger',
-                                      requireConfirm: true,
-                                      confirmLabel: 'Confirm Delete',
-                                      onClick: () => handleDeleteItem(item)
-                                    }
-                                  ]}
-                                />
-                              </div>
+                            <td className="py-3 pr-4 pl-2 text-right">
+                              <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                        ))
+                      ) : filteredItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-zinc-400">
+                            No inventory records found for {getBranchName(activeBranchId)}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredItems.map(item => {
+                          const isLow = item.currentStock <= item.minAlertThreshold;
+                          const isExpSoon = Boolean(
+                            item.expiryDate &&
+                              new Date(item.expiryDate).getTime() <= thirtyDaysAheadMs
+                          );
+                          const isRowSelected =
+                            (inspectorMode === 'item' && editingItem?._id === item._id) ||
+                            (inspectorMode === 'adjust' && adjustItem?._id === item._id);
+                          const expiryLabel = item.expiryDate
+                            ? new Date(item.expiryDate).toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric'
+                              })
+                            : '';
+
+                          return (
+                            <tr
+                              key={item._id}
+                              className={`transition ${
+                                isRowSelected
+                                  ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                                  : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                              }`}
+                            >
+                              <td className="py-3 px-3 @[840px]:px-4 min-w-0 max-w-[200px] @[920px]:max-w-none">
+                                <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2 flex-wrap">
+                                  <span className="truncate">{item.name}</span>
+                                  {isLow && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 shrink-0">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      <span>Low Stock</span>
+                                    </span>
+                                  )}
+                                </div>
+                                {(item.sku || item.supplierName) && (
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums truncate">
+                                    {[item.sku, item.supplierName].filter(Boolean).join(' · ')}
+                                  </div>
+                                )}
+                                <div className="@[840px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                  {[
+                                    formatCategoryLabel(item.category),
+                                    item.batchNumber ? `Batch ${item.batchNumber}` : '',
+                                    expiryLabel ? `Exp ${expiryLabel}` : '',
+                                    isExpSoon ? 'Expiring soon' : ''
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                                <div className="hidden @[840px]:block @[920px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                  {[
+                                    item.batchNumber ? `Batch ${item.batchNumber}` : '',
+                                    expiryLabel ? `Exp ${expiryLabel}` : 'No expiry',
+                                    isExpSoon ? 'Expiring soon' : '',
+                                    item.location || ''
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                                {item.location && (
+                                  <div className="hidden @[920px]:block @[1020px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                    {item.location}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                {formatCategoryLabel(item.category)}
+                              </td>
+
+                              <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickStockAdjust(item, -1)}
+                                    className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 transition cursor-pointer"
+                                    title="Decrement 1"
+                                    aria-label={`Decrease stock for ${item.name}`}
+                                  >
+                                    <MinusCircle className="w-4 h-4" />
+                                  </button>
+
+                                  <span
+                                    className={`tabular-nums font-semibold text-xs ${
+                                      isLow
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-slate-900 dark:text-zinc-100'
+                                    }`}
+                                  >
+                                    {item.currentStock} {item.unit}
+                                  </span>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickStockAdjust(item, 1)}
+                                    className="text-teal-600 dark:text-teal-400 hover:text-teal-700 transition cursor-pointer"
+                                    title="Restock +1"
+                                    aria-label={`Increase stock for ${item.name}`}
+                                  >
+                                    <PlusCircle className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+
+                              <td className="py-3 px-3 @[840px]:px-4 tabular-nums whitespace-nowrap">
+                                <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                                  ₹{item.costPerUnit.toLocaleString('en-IN')}
+                                </div>
+                                {item.isSellable && item.sellingPrice !== undefined && (
+                                  <div className="text-[11px] font-medium text-teal-600 dark:text-teal-400 mt-0.5">
+                                    POS ₹{Number(item.sellingPrice).toLocaleString('en-IN')}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="hidden @[920px]:table-cell py-3 px-3 @[1020px]:px-4">
+                                {item.batchNumber && (
+                                  <div className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
+                                    Batch {item.batchNumber}
+                                  </div>
+                                )}
+                                <div className="tabular-nums text-[11px] text-slate-600 dark:text-zinc-400">
+                                  {expiryLabel || 'No expiry'}
+                                </div>
+                                {isExpSoon && (
+                                  <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5">
+                                    <Clock className="w-3 h-3" />
+                                    <span>Expiring soon</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="hidden @[1020px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400">
+                                <div className="flex items-center gap-1">
+                                  <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span className="truncate">{item.location || 'Not assigned'}</span>
+                                </div>
+                              </td>
+
+                              <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+                                <div className="inline-flex justify-end">
+                                  <DentalActionMenu
+                                    ariaLabel={`Actions for ${item.name}`}
+                                    items={[
+                                      {
+                                        id: 'edit',
+                                        label: 'Edit Item',
+                                        icon: <Edit2 className="w-3.5 h-3.5" />,
+                                        onClick: () => handleOpenEditInspector(item)
+                                      },
+                                      {
+                                        id: 'adjust',
+                                        label: 'Adjust Batch Stock',
+                                        icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                                        onClick: () => handleOpenAdjustInspector(item)
+                                      },
+                                      {
+                                        id: 'delete',
+                                        label: 'Delete Item',
+                                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                                        variant: 'danger',
+                                        requireConfirm: true,
+                                        confirmLabel: 'Confirm Delete',
+                                        onClick: () => handleDeleteItem(item)
+                                      }
+                                    ]}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+
+              {/* Mobile Stock Cards */}
+              <div className="@[560px]:hidden space-y-2.5">
+                {loading ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5 animate-pulse"
+                    >
+                      <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-2/3" />
+                      <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/2" />
+                      <div className="h-6 bg-slate-100 dark:bg-[#24242B] rounded w-full" />
+                    </div>
+                  ))
+                ) : filteredItems.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                    No inventory records found for {getBranchName(activeBranchId)}
+                  </div>
+                ) : (
+                  filteredItems.map(item => {
+                    const isLow = item.currentStock <= item.minAlertThreshold;
+                    const isExpSoon = Boolean(
+                      item.expiryDate &&
+                        new Date(item.expiryDate).getTime() <= thirtyDaysAheadMs
+                    );
+                    const isRowSelected =
+                      (inspectorMode === 'item' && editingItem?._id === item._id) ||
+                      (inspectorMode === 'adjust' && adjustItem?._id === item._id);
+                    const expiryLabel = item.expiryDate
+                      ? new Date(item.expiryDate).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric'
+                        })
+                      : '';
+
+                    return (
+                      <div
+                        key={item._id}
+                        className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 ${
+                          isRowSelected
+                            ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                            : 'border-slate-200/80 dark:border-white/[0.08]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-xs text-slate-900 dark:text-zinc-100">
+                                {item.name}
+                              </span>
+                              {isLow && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>Low Stock</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate tabular-nums">
+                              {[formatCategoryLabel(item.category), item.sku, item.supplierName]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          </div>
+
+                          <DentalActionMenu
+                            ariaLabel={`Actions for ${item.name}`}
+                            items={[
+                              {
+                                id: 'edit',
+                                label: 'Edit Item',
+                                icon: <Edit2 className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenEditInspector(item)
+                              },
+                              {
+                                id: 'adjust',
+                                label: 'Adjust Batch Stock',
+                                icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenAdjustInspector(item)
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Delete Item',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                requireConfirm: true,
+                                confirmLabel: 'Confirm Delete',
+                                onClick: () => handleDeleteItem(item)
+                              }
+                            ]}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockAdjust(item, -1)}
+                              className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 transition cursor-pointer"
+                              aria-label={`Decrease stock for ${item.name}`}
+                            >
+                              <MinusCircle className="w-4 h-4" />
+                            </button>
+                            <span
+                              className={`tabular-nums font-semibold text-xs ${
+                                isLow
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-900 dark:text-zinc-100'
+                              }`}
+                            >
+                              {item.currentStock} {item.unit}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStockAdjust(item, 1)}
+                              className="text-teal-600 dark:text-teal-400 hover:text-teal-700 transition cursor-pointer"
+                              aria-label={`Increase stock for ${item.name}`}
+                            >
+                              <PlusCircle className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="text-right tabular-nums">
+                            <span className="font-semibold text-xs text-slate-900 dark:text-zinc-100">
+                              ₹{item.costPerUnit.toLocaleString('en-IN')}
+                            </span>
+                            {item.isSellable && item.sellingPrice !== undefined && (
+                              <span className="ml-2 text-[11px] font-medium text-teal-600 dark:text-teal-400">
+                                POS ₹{Number(item.sellingPrice).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {(item.batchNumber || expiryLabel || item.location || isExpSoon) && (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
+                            <span className="truncate">
+                              {[
+                                item.batchNumber ? `Batch ${item.batchNumber}` : '',
+                                expiryLabel ? `Exp ${expiryLabel}` : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                              {isExpSoon && (
+                                <span className="text-amber-600 dark:text-amber-400 font-medium ml-1.5">
+                                  Expiring soon
+                                </span>
+                              )}
+                            </span>
+                            {item.location && (
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{item.location}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
           )}
 
           {/* View 2: Inter-Branch Stock Transfers */}
           {activeView === 'transfers' && (
-            <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                    <tr>
-                      <th className="py-3 px-4 font-semibold">Transfer Route</th>
-                      <th className="py-3 px-4 font-semibold">Items Manifest</th>
-                      <th className="py-3 px-4 font-semibold">Notes</th>
-                      <th className="py-3 px-4 font-semibold">Status</th>
-                      <th className="py-3 px-4 text-right font-semibold">Logistics Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                    {loadingTransfers ? (
-                      Array.from({ length: 4 }).map((_, i) => (
-                        <tr key={i} className="animate-pulse">
-                          <td className="py-3 px-4">
-                            <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-44 mb-1" />
-                            <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-24" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-24 ml-auto" />
-                          </td>
-                        </tr>
-                      ))
-                    ) : transfers.length === 0 ? (
+            <>
+              <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+                <div className="overflow-x-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                       <tr>
-                        <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                          No inter-branch stock transfers logged for {getBranchName(activeBranchId)}
-                        </td>
+                        <th className="py-3 px-3 @[860px]:px-4 font-semibold">Transfer Route</th>
+                        <th className="py-3 px-3 @[860px]:px-4 font-semibold">Items Manifest</th>
+                        <th className="hidden @[860px]:table-cell py-3 px-4 font-semibold">Notes</th>
+                        <th className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold">Status</th>
+                        <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
                       </tr>
-                    ) : (
-                      transfers.map(tr => {
-                        const isBusy = updatingTransferId === tr._id;
-
-                        return (
-                          <tr
-                            key={tr._id}
-                            className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60 transition"
-                          >
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 flex-wrap">
-                                <span>{getBranchName(tr.fromBranchId)}</span>
-                                <ArrowRight className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                <span>{getBranchName(tr.toBranchId)}</span>
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                                {tr.transferNumber || tr._id.slice(-8)}
-                                {tr.createdAt
-                                  ? ` · ${new Date(tr.createdAt).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric'
-                                    })}`
-                                  : ''}
-                              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                      {loadingTransfers ? (
+                        Array.from({ length: 4 }).map((_, i) => (
+                          <tr key={i} className="animate-pulse">
+                            <td className="py-3 px-3 @[860px]:px-4">
+                              <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-44 mb-1" />
+                              <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-24" />
                             </td>
-
-                            <td className="py-3 px-4">
-                              <div className="space-y-1">
-                                {(tr.items || []).map((line, idx) => (
-                                  <div key={`${tr._id}-${idx}`} className="text-xs">
-                                    <span className="font-medium text-slate-800 dark:text-zinc-100">
-                                      {line.itemName}
-                                    </span>
-                                    <span className="text-slate-500 dark:text-zinc-400 tabular-nums ml-1.5">
-                                      × {line.quantity} {line.unit || 'units'}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
+                            <td className="py-3 px-3 @[860px]:px-4">
+                              <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36" />
                             </td>
-
-                            <td className="py-3 px-4 text-slate-500 dark:text-zinc-400 max-w-xs truncate">
-                              {tr.notes || 'No notes'}
+                            <td className="hidden @[860px]:table-cell py-3 px-4">
+                              <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
                             </td>
-
-                            <td className="py-3 px-4">
-                              <span
-                                className={`text-xs font-semibold ${
-                                  tr.status === 'received'
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : tr.status === 'in_transit'
-                                    ? 'text-sky-600 dark:text-sky-400'
-                                    : tr.status === 'cancelled'
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-amber-600 dark:text-amber-400'
-                                }`}
-                              >
-                                {formatTransferStatusLabel(tr.status)}
-                              </span>
+                            <td className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4">
+                              <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                             </td>
-
-                            <td className="py-3 px-4 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {(tr.status === 'requested' || tr.status === 'pending') && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleUpdateTransferStatus(tr._id, 'in_transit')}
-                                    className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Send className="w-3 h-3" />
-                                    <span>Dispatch</span>
-                                  </button>
-                                )}
-
-                                {tr.status === 'in_transit' && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleUpdateTransferStatus(tr._id, 'received')}
-                                    className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                  >
-                                    <PackageCheck className="w-3 h-3" />
-                                    <span>Receive</span>
-                                  </button>
-                                )}
-
-                                {tr.status !== 'received' && tr.status !== 'cancelled' && (
-                                  <DentalActionMenu
-                                    ariaLabel="Transfer actions"
-                                    items={[
-                                      {
-                                        id: 'cancel',
-                                        label: 'Cancel Transfer',
-                                        icon: <X className="w-3.5 h-3.5" />,
-                                        variant: 'danger',
-                                        requireConfirm: true,
-                                        confirmLabel: 'Confirm Cancel',
-                                        disabled: isBusy,
-                                        onClick: () => handleUpdateTransferStatus(tr._id, 'cancelled')
-                                      }
-                                    ]}
-                                  />
-                                )}
-                              </div>
+                            <td className="py-3 pr-4 pl-2 text-right">
+                              <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-20 ml-auto" />
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                        ))
+                      ) : transfers.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-zinc-400">
+                            No inter-branch stock transfers logged for {getBranchName(activeBranchId)}
+                          </td>
+                        </tr>
+                      ) : (
+                        transfers.map(tr => {
+                          const isBusy = updatingTransferId === tr._id;
+                          const createdLabel = tr.createdAt
+                            ? new Date(tr.createdAt).toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric'
+                              })
+                            : '';
+
+                          return (
+                            <tr
+                              key={tr._id}
+                              className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60 transition"
+                            >
+                              <td className="py-3 px-3 @[860px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
+                                <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 flex-wrap">
+                                  <span className="truncate">{getBranchName(tr.fromBranchId)}</span>
+                                  <ArrowRight className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                  <span className="truncate">{getBranchName(tr.toBranchId)}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums truncate">
+                                  {tr.transferNumber || tr._id.slice(-8)}
+                                  {createdLabel ? ` · ${createdLabel}` : ''}
+                                  <span className="@[720px]:hidden">
+                                    {' '}
+                                    · {formatTransferStatusLabel(tr.status)}
+                                  </span>
+                                </div>
+                                {tr.notes && (
+                                  <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                    {tr.notes}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-3 @[860px]:px-4">
+                                <div className="space-y-1">
+                                  {(tr.items || []).map((line, idx) => (
+                                    <div key={`${tr._id}-${idx}`} className="text-xs">
+                                      <span className="font-medium text-slate-800 dark:text-zinc-100">
+                                        {line.itemName}
+                                      </span>
+                                      <span className="text-slate-500 dark:text-zinc-400 tabular-nums ml-1.5">
+                                        × {line.quantity} {line.unit || 'units'}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+
+                              <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 max-w-xs truncate">
+                                {tr.notes || 'No notes'}
+                              </td>
+
+                              <td className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4 whitespace-nowrap">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    tr.status === 'received'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : tr.status === 'in_transit'
+                                      ? 'text-sky-600 dark:text-sky-400'
+                                      : tr.status === 'cancelled'
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {formatTransferStatusLabel(tr.status)}
+                                </span>
+                              </td>
+
+                              <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {(tr.status === 'requested' || tr.status === 'pending') && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleUpdateTransferStatus(tr._id, 'in_transit')}
+                                      className={`${DENTAL_ROW_CTA_CLASS} disabled:opacity-50`}
+                                    >
+                                      <Send className="w-3 h-3 shrink-0" />
+                                      <span>Dispatch</span>
+                                    </button>
+                                  )}
+
+                                  {tr.status === 'in_transit' && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleUpdateTransferStatus(tr._id, 'received')}
+                                      className={`${DENTAL_ROW_CTA_CLASS} disabled:opacity-50`}
+                                    >
+                                      <PackageCheck className="w-3 h-3 shrink-0" />
+                                      <span>Receive</span>
+                                    </button>
+                                  )}
+
+                                  {tr.status !== 'received' && tr.status !== 'cancelled' && (
+                                    <DentalActionMenu
+                                      ariaLabel="Transfer actions"
+                                      items={[
+                                        {
+                                          id: 'cancel',
+                                          label: 'Cancel Transfer',
+                                          icon: <X className="w-3.5 h-3.5" />,
+                                          variant: 'danger',
+                                          requireConfirm: true,
+                                          confirmLabel: 'Confirm Cancel',
+                                          disabled: isBusy,
+                                          onClick: () => handleUpdateTransferStatus(tr._id, 'cancelled')
+                                        }
+                                      ]}
+                                    />
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+
+              {/* Mobile Transfers Cards */}
+              <div className="@[560px]:hidden space-y-2.5">
+                {loadingTransfers ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                    >
+                      <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-2/3" />
+                      <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/2" />
+                    </div>
+                  ))
+                ) : transfers.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                    No inter-branch stock transfers logged for {getBranchName(activeBranchId)}
+                  </div>
+                ) : (
+                  transfers.map(tr => {
+                    const isBusy = updatingTransferId === tr._id;
+                    const createdLabel = tr.createdAt
+                      ? new Date(tr.createdAt).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric'
+                        })
+                      : '';
+
+                    return (
+                      <div
+                        key={tr._id}
+                        className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 flex-wrap">
+                              <span>{getBranchName(tr.fromBranchId)}</span>
+                              <ArrowRight className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                              <span>{getBranchName(tr.toBranchId)}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                              {tr.transferNumber || tr._id.slice(-8)}
+                              {createdLabel ? ` · ${createdLabel}` : ''}
+                            </div>
+                          </div>
+
+                          <span
+                            className={`text-xs font-semibold shrink-0 ${
+                              tr.status === 'received'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : tr.status === 'in_transit'
+                                ? 'text-sky-600 dark:text-sky-400'
+                                : tr.status === 'cancelled'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {formatTransferStatusLabel(tr.status)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-0.5">
+                          {(tr.items || []).map((line, idx) => (
+                            <div key={`${tr._id}-${idx}`} className="text-xs text-slate-700 dark:text-zinc-300">
+                              <span className="font-medium text-slate-800 dark:text-zinc-100">
+                                {line.itemName}
+                              </span>
+                              <span className="text-slate-500 dark:text-zinc-400 tabular-nums ml-1.5">
+                                × {line.quantity} {line.unit || 'units'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {tr.notes && (
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                            {tr.notes}
+                          </div>
+                        )}
+
+                        {tr.status !== 'received' && tr.status !== 'cancelled' && (
+                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                            {(tr.status === 'requested' || tr.status === 'pending') && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleUpdateTransferStatus(tr._id, 'in_transit')}
+                                className={`${DENTAL_ROW_CTA_CLASS} disabled:opacity-50`}
+                              >
+                                <Send className="w-3 h-3 shrink-0" />
+                                <span>Dispatch</span>
+                              </button>
+                            )}
+
+                            {tr.status === 'in_transit' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleUpdateTransferStatus(tr._id, 'received')}
+                                className={`${DENTAL_ROW_CTA_CLASS} disabled:opacity-50`}
+                              >
+                                <PackageCheck className="w-3 h-3 shrink-0" />
+                                <span>Receive</span>
+                              </button>
+                            )}
+
+                            <DentalActionMenu
+                              ariaLabel="Transfer actions"
+                              items={[
+                                {
+                                  id: 'cancel',
+                                  label: 'Cancel Transfer',
+                                  icon: <X className="w-3.5 h-3.5" />,
+                                  variant: 'danger',
+                                  requireConfirm: true,
+                                  confirmLabel: 'Confirm Cancel',
+                                  disabled: isBusy,
+                                  onClick: () => handleUpdateTransferStatus(tr._id, 'cancelled')
+                                }
+                              ]}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
           )}
+          </div>
         </div>
 
         {/* Non-blocking Split Inspector for Add/Edit Item, Adjust Batch Stock, and New Transfer */}
@@ -1397,22 +1771,21 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                   <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Category *
                   </label>
-                  <select
+                  <DentalSelect
                     value={formData.category}
-                    onChange={e =>
+                    onChange={val =>
                       setFormData({
                         ...formData,
-                        category: e.target.value as DentalInventoryItem['category']
+                        category: val as DentalInventoryItem['category']
                       })
                     }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    {INVENTORY_CATEGORIES.filter(c => c !== 'All').map(c => (
-                      <option key={c} value={c}>
-                        {formatCategoryLabel(c)}
-                      </option>
-                    ))}
-                  </select>
+                    searchable={false}
+                    className="w-full"
+                    options={INVENTORY_CATEGORIES.filter(c => c !== 'All').map(c => ({
+                      value: c,
+                      label: formatCategoryLabel(c)
+                    }))}
+                  />
                 </div>
 
                 <div>
@@ -1549,7 +1922,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                             : formData.sellingPrice
                       });
                     }}
-                    className="w-4 h-4 rounded accent-teal-600"
+                    className={DENTAL_CHECKBOX_CLASS}
                   />
                   <span>Sellable at POS (Retail / Pharmacy)</span>
                 </label>
@@ -1704,11 +2077,9 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                   <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Source Branch *
                   </label>
-                  <select
-                    required
+                  <DentalSelect
                     value={transferForm.fromBranchId}
-                    onChange={e => {
-                      const nextFromBranch = e.target.value;
+                    onChange={nextFromBranch => {
                       setTransferForm({
                         ...transferForm,
                         fromBranchId: nextFromBranch,
@@ -1718,42 +2089,31 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                       setPickerQty(1);
                       fetchSourceBranchInventory(nextFromBranch);
                     }}
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="">Select source branch</option>
-                    {availableBranches.map((b: InventoryBranchOption) => {
+                    searchable={availableBranches.length > 5}
+                    placeholder="Select source branch"
+                    className="w-full"
+                    options={availableBranches.map((b: InventoryBranchOption) => {
                       const id = getBranchId(b);
-                      return (
-                        <option key={id} value={id}>
-                          {b.name || id}
-                        </option>
-                      );
+                      return { value: id, label: b.name || id };
                     })}
-                  </select>
+                  />
                 </div>
 
                 <div>
                   <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Destination Branch *
                   </label>
-                  <select
-                    required
+                  <DentalSelect
                     value={transferForm.toBranchId}
-                    onChange={e =>
-                      setTransferForm({ ...transferForm, toBranchId: e.target.value })
-                    }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="">Select destination branch</option>
-                    {availableBranches.map((b: InventoryBranchOption) => {
+                    onChange={val => setTransferForm({ ...transferForm, toBranchId: val })}
+                    searchable={availableBranches.length > 5}
+                    placeholder="Select destination branch"
+                    className="w-full"
+                    options={availableBranches.map((b: InventoryBranchOption) => {
                       const id = getBranchId(b);
-                      return (
-                        <option key={id} value={id}>
-                          {b.name || id}
-                        </option>
-                      );
+                      return { value: id, label: b.name || id };
                     })}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -1769,32 +2129,32 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <select
+                  <DentalSelect
                     value={pickerItemId}
                     disabled={loadingSourceItems}
-                    onChange={e => {
-                      setPickerItemId(e.target.value);
+                    onChange={val => {
+                      setPickerItemId(val);
                       setPickerQty(1);
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500 cursor-pointer disabled:opacity-60"
-                  >
-                    <option value="">
-                      {loadingSourceItems
+                    searchable
+                    searchPlaceholder="Search consumable or SKU"
+                    placeholder={
+                      loadingSourceItems
                         ? 'Loading source branch inventory...'
                         : sourceBranchItems.length === 0
                         ? 'No items found in source branch'
-                        : 'Select stock consumable'}
-                    </option>
-                    {sourceBranchItems.map(item => (
-                      <option
-                        key={item._id}
-                        value={item._id}
-                        disabled={item.currentStock <= 0}
-                      >
-                        {item.name} ({item.currentStock} {item.unit})
-                      </option>
-                    ))}
-                  </select>
+                        : 'Select stock consumable'
+                    }
+                    emptyText="No consumables available"
+                    className="w-full"
+                    triggerClassName="bg-white dark:bg-[#24242B]"
+                    options={sourceBranchItems.map(item => ({
+                      value: item._id,
+                      label: item.name,
+                      sublabel: `${item.currentStock} ${item.unit}`,
+                      disabled: item.currentStock <= 0
+                    }))}
+                  />
 
                   <div className="flex items-center gap-2">
                     <input
@@ -1810,7 +2170,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                             : rawVal
                         );
                       }}
-                      className="w-24 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                      className="w-24 px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 focus:outline-none transition-[border-color,box-shadow]"
                       title="Quantity to transfer"
                     />
                     <button

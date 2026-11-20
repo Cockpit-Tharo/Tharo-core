@@ -843,10 +843,10 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-6 pb-10">
+      <div className="@container w-full min-w-0 space-y-6 pb-10">
         {/* 1. TELEMETRY & TIMEFRAME BAR (No duplicate dashboard heading below main header) */}
-        <div className="bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3.5 sm:px-5 sm:py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6 text-xs tabular-nums">
+        <div className="bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3.5 @[560px]:px-5 @[560px]:py-3.5 flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3">
+          <div className="grid grid-cols-1 @[460px]:grid-cols-2 @[760px]:grid-cols-4 gap-3 @[760px]:gap-6 text-xs tabular-nums min-w-0">
             <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
               <span>
                 Operatories:{' '}
@@ -881,8 +881,8 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold max-w-full overflow-x-auto scrollbar-none">
               {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => {
                 const active = timeScope === scope;
                 return (
@@ -890,7 +890,7 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
                     key={scope}
                     type="button"
                     onClick={() => setTimeScope(scope)}
-                    className={`relative px-3 py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
+                    className={`relative px-3 py-1.5 rounded-lg capitalize transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'text-slate-900 dark:text-white'
                         : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
@@ -912,19 +912,21 @@ export const DentalDashboardView: React.FC<DentalDashboardViewProps> = ({
         </div>
 
         {/* 2. 100% MODULAR MACOS TAHOE WIDGET ENGINE */}
-        <DashboardWidgetGrid
-          vertical="dental"
-          isSuperAdmin={isSuperAdmin}
-          branchId={selectedBranch}
-          isMultiBranch={branches.length > 1}
-          timeScope={timeScope}
-          liveData={dentalLiveWidgetData}
-          handlers={{
-            onNavigateSubTab: onNavigateToTab,
-            onSelectDentalChartPatient: onSelectChartPatient,
-            onOpenInAppChat
-          }}
-        />
+        <div className="min-w-0 w-full">
+          <DashboardWidgetGrid
+            vertical="dental"
+            isSuperAdmin={isSuperAdmin}
+            branchId={selectedBranch}
+            isMultiBranch={branches.length > 1}
+            timeScope={timeScope}
+            liveData={dentalLiveWidgetData}
+            handlers={{
+              onNavigateSubTab: onNavigateToTab,
+              onSelectDentalChartPatient: onSelectChartPatient,
+              onOpenInAppChat
+            }}
+          />
+        </div>
       </div>
     </MotionConfig>
   );

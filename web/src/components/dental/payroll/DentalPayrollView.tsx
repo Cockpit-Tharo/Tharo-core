@@ -8,11 +8,13 @@ import { DentalPayrollRecord } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import {
+  DENTAL_INPUT_CLASS,
   downloadCsvFile,
   printDentalDocument
 } from '../shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
+import { DentalSelect } from '../shared/DentalSelect';
 import {
   Search,
   Calendar,
@@ -343,8 +345,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
     );
   });
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   const activePrintNetPayout =
     inspectedPayslip?.status === 'paid' ? inspectedPayslip.netPayout : computedNetPayout;
@@ -352,7 +353,8 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -387,7 +389,7 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
           </AnimatePresence>
 
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
                 Total Net Salary Outflow
@@ -426,21 +428,21 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
           </div>
 
           {/* Month, Search & Export Toolbar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex flex-col @[840px]:flex-row @[840px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="relative flex-1 min-w-[160px] @[840px]:max-w-md">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search by doctor or staff name"
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs">
-                <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            <div className="flex items-center justify-between @[840px]:justify-end gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs">
+                <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <input
                   type="month"
                   value={selectedMonth}
@@ -449,71 +451,89 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={handleExportPayrollCsv}
-                disabled={payrollRecords.length === 0}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                <span>Export Payroll CSV</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportPayrollCsv}
+                  disabled={payrollRecords.length === 0}
+                  className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                  <span>Export Payroll CSV</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={fetchPayroll}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
-                title="Refresh Payroll"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
+                <button
+                  type="button"
+                  onClick={fetchPayroll}
+                  className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
+                  title="Refresh Payroll"
+                >
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                </button>
+
+                <div className="@[840px]:hidden shrink-0">
+                  <DentalActionMenu
+                    ariaLabel="Payroll tools"
+                    buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                    items={[
+                      {
+                        id: 'export-payroll',
+                        label: 'Export Payroll CSV',
+                        icon: <Download className="w-3.5 h-3.5" />,
+                        disabled: payrollRecords.length === 0,
+                        onClick: handleExportPayrollCsv
+                      }
+                    ]}
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Payroll Table */}
-          <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-auto">
+          {/* Desktop Payroll Table */}
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                   <tr>
-                    <th className="py-3 px-4 font-semibold">Staff or Doctor</th>
-                    <th className="py-3 px-4 font-semibold">Base Salary</th>
-                    <th className="py-3 px-4 font-semibold">Procedure Commissions</th>
-                    <th className="py-3 px-4 font-semibold">Bonus or Incentive</th>
-                    <th className="py-3 px-4 font-semibold">Deductions</th>
-                    <th className="py-3 px-4 font-semibold">Net Payout</th>
-                    <th className="py-3 px-4 font-semibold">Payout Status</th>
-                    <th className="py-3 px-4 text-right font-semibold">Actions</th>
+                    <th className="py-3 px-3 @[820px]:px-4 font-semibold">Staff or Doctor</th>
+                    <th className="hidden @[820px]:table-cell py-3 px-3 @[1040px]:px-4 font-semibold whitespace-nowrap">Base Salary</th>
+                    <th className="hidden @[940px]:table-cell py-3 px-3 @[1040px]:px-4 font-semibold whitespace-nowrap">Procedure Commissions</th>
+                    <th className="hidden @[1040px]:table-cell py-3 px-4 font-semibold whitespace-nowrap">Bonus or Incentive</th>
+                    <th className="hidden @[1040px]:table-cell py-3 px-4 font-semibold whitespace-nowrap">Deductions</th>
+                    <th className="py-3 px-3 @[820px]:px-4 font-semibold whitespace-nowrap">Net Payout</th>
+                    <th className="py-3 px-3 @[820px]:px-4 font-semibold whitespace-nowrap">Payout Status</th>
+                    <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
                   {loading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <tr key={i} className="animate-pulse">
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[820px]:px-4">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
                           <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[820px]:table-cell py-3 px-3 @[1040px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[940px]:table-cell py-3 px-3 @[1040px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[1040px]:table-cell py-3 px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[1040px]:table-cell py-3 px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[820px]:px-4">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[820px]:px-4">
                           <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-16 ml-auto" />
+                        <td className="py-3 pr-4 pl-2 text-right">
+                          <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-10 ml-auto" />
                         </td>
                       </tr>
                     ))
@@ -537,37 +557,56 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                               : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                           }`}
                         >
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[820px]:px-4 min-w-0 max-w-[200px] @[940px]:max-w-none">
                             <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
                               <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span>{rec.staffName}</span>
+                              <span className="truncate">{rec.staffName}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                               {rec.role}
+                            </div>
+                            <div className="@[940px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                              <span className="@[820px]:hidden">
+                                Base ₹{rec.baseSalary.toLocaleString('en-IN')} ·{' '}
+                              </span>
+                              <span>
+                                Comm ₹{rec.procedureCommissions.toLocaleString('en-IN')}
+                              </span>
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200">
+                          <td className="hidden @[820px]:table-cell py-3 px-3 @[1040px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
                             ₹{rec.baseSalary.toLocaleString('en-IN')}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-teal-700 dark:text-teal-300 font-semibold">
+                          <td className="hidden @[940px]:table-cell py-3 px-3 @[1040px]:px-4 tabular-nums text-teal-700 dark:text-teal-300 font-semibold whitespace-nowrap">
                             ₹{rec.procedureCommissions.toLocaleString('en-IN')}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-slate-600 dark:text-zinc-400">
+                          <td className="hidden @[1040px]:table-cell py-3 px-4 tabular-nums text-slate-600 dark:text-zinc-400 whitespace-nowrap">
                             ₹{rec.bonus.toLocaleString('en-IN')}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-rose-600 dark:text-rose-400">
+                          <td className="hidden @[1040px]:table-cell py-3 px-4 tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
                             -₹{rec.deductions.toLocaleString('en-IN')}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums font-semibold text-slate-900 dark:text-zinc-100 text-sm">
-                            ₹{rec.netPayout.toLocaleString('en-IN')}
+                          <td className="py-3 px-3 @[820px]:px-4 tabular-nums whitespace-nowrap">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100 text-sm">
+                              ₹{rec.netPayout.toLocaleString('en-IN')}
+                            </div>
+                            {(rec.bonus > 0 || rec.deductions > 0) && (
+                              <div className="@[1040px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                {rec.bonus > 0 ? `+₹${rec.bonus.toLocaleString('en-IN')}` : ''}
+                                {rec.bonus > 0 && rec.deductions > 0 ? ' / ' : ''}
+                                {rec.deductions > 0
+                                  ? `-₹${rec.deductions.toLocaleString('en-IN')}`
+                                  : ''}
+                              </div>
+                            )}
                           </td>
 
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[820px]:px-4 whitespace-nowrap">
                             <span
                               className={`text-xs font-semibold ${
                                 rec.status === 'paid'
@@ -586,7 +625,10 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-right">
+                          <td
+                            className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                            onClick={e => e.stopPropagation()}
+                          >
                             <div className="inline-flex justify-end">
                               <DentalActionMenu
                                 ariaLabel={`Payroll actions for ${rec.staffName}`}
@@ -614,6 +656,132 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* Mobile Payroll Cards */}
+          <div className="@[560px]:hidden space-y-2.5">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                >
+                  <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
+                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-2/3" />
+                </div>
+              ))
+            ) : filteredPayroll.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                No payroll records generated for {selectedMonth}
+              </div>
+            ) : (
+              filteredPayroll.map(rec => {
+                const isSelected = inspectedPayslip?._id === rec._id;
+
+                return (
+                  <div
+                    key={rec._id || rec.staffId}
+                    onClick={() => syncInspectorFromRecord(rec)}
+                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer ${
+                      isSelected
+                        ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                        : 'border-slate-200/80 dark:border-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span className="truncate">{rec.staffName}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                          {rec.role}
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex items-center gap-2 shrink-0"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <span
+                          className={`text-xs font-semibold ${
+                            rec.status === 'paid'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : rec.status === 'pending_approval'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {formatPayrollStatus(rec.status)}
+                        </span>
+
+                        <DentalActionMenu
+                          ariaLabel={`Payroll actions for ${rec.staffName}`}
+                          items={[
+                            {
+                              id: 'inspect',
+                              label: 'Payslip & Edit Adjustments',
+                              icon: <FileText className="w-3.5 h-3.5" />,
+                              onClick: () => syncInspectorFromRecord(rec)
+                            },
+                            {
+                              id: 'print',
+                              label: 'Print Salary Slip',
+                              icon: <Printer className="w-3.5 h-3.5" />,
+                              onClick: () => handlePrintRecord(rec)
+                            }
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2 pt-0.5">
+                      <div>
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
+                          Net Payout
+                        </span>
+                        <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
+                          ₹{rec.netPayout.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      {rec.paymentMode && (
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                          {formatPaymentModeLabel(rec.paymentMode)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] tabular-nums pt-1 border-t border-slate-100 dark:border-white/[0.06]">
+                      <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+                        <span>Base</span>
+                        <span className="font-medium text-slate-800 dark:text-zinc-200">
+                          ₹{rec.baseSalary.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+                        <span>Comm</span>
+                        <span className="font-semibold text-teal-700 dark:text-teal-300">
+                          ₹{rec.procedureCommissions.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+                        <span>Bonus</span>
+                        <span className="font-medium text-slate-700 dark:text-zinc-300">
+                          +₹{rec.bonus.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+                        <span>Deductions</span>
+                        <span className="font-medium text-rose-600 dark:text-rose-400">
+                          -₹{rec.deductions.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
           </div>
         </div>
 
@@ -821,21 +989,23 @@ export const DentalPayrollView: React.FC<DentalPayrollViewProps> = ({
                     <label className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
                       Payment Mode
                     </label>
-                    <select
+                    <DentalSelect
                       value={editForm.paymentMode}
-                      onChange={e =>
+                      onChange={val =>
                         setEditForm({
                           ...editForm,
-                          paymentMode: e.target.value as PayrollPaymentMode
+                          paymentMode: val as PayrollPaymentMode
                         })
                       }
-                      className={`${inputClass} cursor-pointer`}
-                    >
-                      <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>
-                      <option value="upi">UPI Transfer</option>
-                      <option value="cheque">Bank Cheque</option>
-                      <option value="cash">Cash Voucher</option>
-                    </select>
+                      searchable={false}
+                      className="w-full"
+                      options={[
+                        { value: 'bank_transfer', label: 'Bank Transfer (NEFT / IMPS)' },
+                        { value: 'upi', label: 'UPI Transfer' },
+                        { value: 'cheque', label: 'Bank Cheque' },
+                        { value: 'cash', label: 'Cash Voucher' }
+                      ]}
+                    />
                   </div>
 
                   <div>

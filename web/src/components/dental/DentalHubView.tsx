@@ -40,6 +40,7 @@ import { SterilizationLogView } from './sterilization/SterilizationLogView';
 import { BillingInvoicesView } from './billing/BillingInvoicesView';
 import { DentalLabTrackerView, DentalLabOrderPrefill } from './lab/DentalLabTrackerView';
 import { SHEET_SPRING, TAB_SPRING } from './shared/DentalMotionAndUI';
+import { DentalSelect } from './shared/DentalSelect';
 import {
   Building,
   CalendarDays,
@@ -62,8 +63,7 @@ import {
   UserCheck,
   FileSignature,
   ExternalLink,
-  Stethoscope,
-  ChevronDown
+  Stethoscope
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -134,7 +134,7 @@ function SegmentedSubNav<T extends string>({
   onChange
 }: SegmentedSubNavProps<T>) {
   return (
-    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
+    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 max-w-full overflow-x-auto scrollbar-none">
       {options.map(tab => {
         const isActive = value === tab.id;
         return (
@@ -142,7 +142,7 @@ function SegmentedSubNav<T extends string>({
             key={tab.id}
             type="button"
             onClick={() => onChange(tab.id)}
-            className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isActive
                 ? 'text-slate-900 dark:text-white'
                 : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
@@ -155,7 +155,7 @@ function SegmentedSubNav<T extends string>({
                 className="absolute inset-0 rounded-lg bg-white dark:bg-[#24242B] shadow-2xs"
               />
             )}
-            <span className="relative z-10">{tab.label}</span>
+            <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
           </button>
         );
       })}
@@ -1093,7 +1093,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
+      <div className="dental-os-root relative flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
         {/* Fixed Non-Scrolling Upper Section (Header + Collapsible Curved Clinical Context Box) */}
         <div className="shrink-0 bg-white/85 dark:bg-[#121216]/90 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/10">
           <header className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1116,42 +1116,39 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsClinicalContextOpen(true)}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                   title="Show active doctor and patient bar"
                 >
-                  <Stethoscope className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <Stethoscope className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                   <span>Doctor & Patient</span>
                 </button>
               )}
 
               {effectiveCanSwitchBranches ? (
-                <div className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/90 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:border-slate-300 dark:hover:border-white/25 transition-colors">
-                  <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                  <select
-                    value={activeBranchSelection}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setSelectedBranch(val);
-                      if (val !== 'all') {
-                        void switchBranch(val);
-                      }
-                    }}
-                    aria-label="Active clinic branch"
-                    className="appearance-none bg-transparent pr-5 font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
-                  >
-                    {branches.map(b => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                    <option value="all">All Branches</option>
-                  </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 pointer-events-none absolute right-2.5" />
-                </div>
+                <DentalSelect
+                  value={activeBranchSelection}
+                  onChange={val => {
+                    setSelectedBranch(val);
+                    if (val !== 'all') {
+                      void switchBranch(val);
+                    }
+                  }}
+                  ariaLabel="Active clinic branch"
+                  size="sm"
+                  align="right"
+                  searchable={false}
+                  minMenuWidth={200}
+                  icon={<Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
+                  triggerClassName="bg-white dark:bg-[#1C1C22] border-slate-200/90 dark:border-white/12 font-semibold max-w-[200px]"
+                  options={[
+                    ...branches.map(b => ({ value: b.id, label: b.name })),
+                    { value: 'all', label: 'All Branches' }
+                  ]}
+                />
               ) : (
-                <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
+                <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5 whitespace-nowrap">
                   <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                  <span>{currentBranchName}</span>
+                  <span className="truncate max-w-[180px]">{currentBranchName}</span>
                 </div>
               )}
 
@@ -1187,21 +1184,20 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                         Doctor
                       </span>
                       {activeWorkingDoctors.length > 0 ? (
-                        <div className="relative flex items-center">
-                          <select
-                            value={selectedActiveDoctor?.id || ''}
-                            onChange={e => handleSelectActiveDoctor(e.target.value)}
-                            aria-label="Active working doctor"
-                            className="appearance-none bg-transparent pl-1 pr-5 py-0.5 font-semibold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                          >
-                            {activeWorkingDoctors.map(doc => (
-                              <option key={doc.id} value={doc.id}>
-                                {doc.name}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 pointer-events-none absolute right-0.5" />
-                        </div>
+                        <DentalSelect
+                          value={selectedActiveDoctor?.id || ''}
+                          onChange={handleSelectActiveDoctor}
+                          ariaLabel="Active working doctor"
+                          size="sm"
+                          align="left"
+                          searchable={activeWorkingDoctors.length > 6}
+                          minMenuWidth={190}
+                          triggerClassName="bg-slate-50/90 dark:bg-[#24242B] border-slate-200/80 dark:border-white/10 font-semibold max-w-[200px] py-1"
+                          options={activeWorkingDoctors.map(doc => ({
+                            value: doc.id,
+                            label: doc.name
+                          }))}
+                        />
                       ) : (
                         <span className="font-medium text-slate-400 dark:text-zinc-500 pl-1">
                           No active doctors
@@ -1236,8 +1232,8 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                         onClick={() => handleSetTab(shortcut.tab)}
                         className={
                           shortcut.isPrimary
-                            ? 'px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-zinc-200 font-semibold cursor-pointer transition'
-                            : 'px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 font-medium cursor-pointer transition'
+                            ? 'px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-black dark:hover:bg-zinc-200 font-semibold cursor-pointer transition whitespace-nowrap shrink-0'
+                            : 'px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121216] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-zinc-200 font-medium cursor-pointer transition whitespace-nowrap shrink-0'
                         }
                       >
                         {shortcut.label}
@@ -1246,7 +1242,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsClinicalContextOpen(false)}
-                      className="ml-0.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
+                      className="ml-0.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                       title="Hide active doctor and patient bar"
                       aria-label="Hide active doctor and patient bar"
                     >
@@ -1260,6 +1256,10 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
         </div>
 
         {/* Main Body Content */}
+        <div
+          id="dental-os-workspace"
+          className="@container relative flex-1 min-h-0 flex flex-col overflow-hidden"
+        >
         {activeSubTab === 'appointments' ? (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <AppointmentsSplitView
@@ -1290,7 +1290,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             />
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
             {(activeSubTab === 'prescriptions' || activeSubTab === 'forms') && (
               <SegmentedSubNav
                 layoutId="dental-subtab-clinical"
@@ -1584,6 +1584,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             )}
           </div>
         )}
+        </div>
 
         {/* Floating Notice Toast */}
         <AnimatePresence>

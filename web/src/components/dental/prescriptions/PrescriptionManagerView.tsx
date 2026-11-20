@@ -7,10 +7,14 @@ import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import {
   SHEET_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
   downloadCsvFile,
   useEscapeKey,
   printDentalDocument
 } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import {
   DentalActionMenu,
@@ -808,7 +812,8 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start gap-4">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Dispatch / Status Banner */}
           <AnimatePresence>
             {banner && (
@@ -854,12 +859,12 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
           </AnimatePresence>
 
           {/* Header Strip */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                <Pill className="w-4 h-4 text-teal-600" />
-                <span>Dental Electronic Prescriptions & Clinical Rx</span>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                <Pill className="w-4 h-4 text-teal-600 shrink-0" />
+                <span className="truncate">Dental Electronic Prescriptions & Clinical Rx</span>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   ({filteredPrescriptions.length})
                 </span>
               </h3>
@@ -868,26 +873,26 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap @[920px]:flex-nowrap items-center gap-2 min-w-0 shrink-0">
               {onRefresh && (
                 <button
                   type="button"
                   onClick={onRefresh}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                  className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer shrink-0"
                   title="Refresh Prescriptions"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                 </button>
               )}
 
-              <div className="relative">
+              <div className="relative flex-1 min-w-[160px] @[920px]:flex-none @[920px]:w-60">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search Rx by patient or diagnosis"
-                  className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 w-52 sm:w-60"
+                  className={`${DENTAL_INPUT_CLASS} pl-8 pr-3 py-1.5 bg-white dark:bg-[#1C1C22]`}
                 />
               </div>
 
@@ -895,16 +900,32 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                 type="button"
                 onClick={handleExportRxCsv}
                 disabled={filteredPrescriptions.length === 0}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] disabled:opacity-45 text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[820px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] disabled:opacity-45 text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Rx CSV</span>
               </button>
 
+              <div className="@[820px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="Prescription utilities"
+                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                  items={[
+                    {
+                      id: 'export-rx-csv',
+                      label: 'Export Rx CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: filteredPrescriptions.length === 0,
+                      onClick: handleExportRxCsv
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenBlankComposer}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Write New Rx</span>
@@ -919,7 +940,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                 <span className="text-xs font-semibold text-teal-600 dark:text-teal-400 tabular-nums">
                   {selectedRxIds.length} Selected
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
                   {selectedRxIds.length} of {filteredPrescriptions.length} prescriptions
                 </span>
                 <button
@@ -953,8 +974,8 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             </div>
           )}
 
-          {/* Mobile Cards List (md:hidden) */}
-          <div className="md:hidden space-y-2.5">
+          {/* Mobile Cards List (@[560px]:hidden) */}
+          <div className="@[560px]:hidden space-y-2.5">
             {loading ? (
               Array.from({ length: 3 }).map((_, idx) => (
                 <div
@@ -993,7 +1014,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                           disabled={!rxId}
                           checked={isSelected}
                           onChange={() => rxId && toggleSelectRx(rxId)}
-                          className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer disabled:opacity-30 shrink-0"
+                          className={`${DENTAL_CHECKBOX_CLASS} mt-0.5 disabled:opacity-30 shrink-0`}
                         />
                         <div className="min-w-0">
                           <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
@@ -1049,13 +1070,13 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             )}
           </div>
 
-          {/* Prescriptions Desktop Table (hidden md:block) */}
-          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <div className="overflow-x-auto">
+          {/* Prescriptions Desktop Table (hidden @[560px]:block) */}
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-[#121216] text-xs font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                    <th className="py-3 pl-4 pr-1 w-10">
+                    <th className="py-3 pl-4 pr-1 w-9">
                       <input
                         type="checkbox"
                         checked={isAllRxSelected}
@@ -1063,40 +1084,40 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                           if (el) el.indeterminate = isSomeRxSelected;
                         }}
                         onChange={toggleSelectAllRx}
-                        className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        className={DENTAL_CHECKBOX_CLASS}
                         title={isAllRxSelected ? 'Deselect all' : 'Select all'}
                       />
                     </th>
-                    <th className="py-3 px-3 font-semibold">Date</th>
+                    <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold whitespace-nowrap">Date</th>
                     <th className="py-3 px-3 font-semibold">Patient & Phone</th>
-                    <th className="py-3 px-3 font-semibold">Consultant Doctor</th>
+                    <th className="hidden @[820px]:table-cell py-3 px-3 font-semibold">Consultant Doctor</th>
                     <th className="py-3 px-3 font-semibold">Diagnosis & Findings</th>
-                    <th className="py-3 px-3 font-semibold">Prescribed Medicines</th>
-                    <th className="py-3 px-3 text-right font-semibold">Actions</th>
+                    <th className="hidden @[820px]:table-cell py-3 px-3 font-semibold">Prescribed Medicines</th>
+                    <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                   {loading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <tr key={i} className="animate-pulse">
-                        <td className="py-3 pl-4 pr-1 w-10">
+                        <td className="py-3 pl-4 pr-1 w-9">
                           <div className="w-4 h-4 bg-slate-200 dark:bg-[#24242B] rounded" />
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="hidden @[720px]:table-cell py-3 px-3">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                         </td>
                         <td className="py-3 px-3">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
                           <div className="h-2.5 bg-slate-100 dark:bg-[#24242B]/70 rounded w-20" />
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="hidden @[820px]:table-cell py-3 px-3">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-24 mb-1" />
                           <div className="h-2.5 bg-slate-100 dark:bg-[#24242B]/70 rounded w-16" />
                         </td>
                         <td className="py-3 px-3">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="hidden @[820px]:table-cell py-3 px-3">
                           <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-36" />
                         </td>
                         <td className="py-3 px-3 text-right">
@@ -1117,6 +1138,11 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                       const isActive = Boolean(
                         viewingRx && viewingRx._id && viewingRx._id === rx._id
                       );
+                      const dateLabel = new Date(rx.date).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric'
+                      });
                       return (
                         <tr
                           key={rxId || `${rx.customerId}-${rx.date}`}
@@ -1128,31 +1154,28 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                               : 'hover:bg-slate-50/70 dark:hover:bg-[#24242B]/50'
                           }`}
                         >
-                          <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 pl-4 pr-1 w-9" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               disabled={!rxId}
                               checked={isSelected}
                               onChange={() => rxId && toggleSelectRx(rxId)}
-                              className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer disabled:opacity-30"
+                              className={`${DENTAL_CHECKBOX_CLASS} disabled:opacity-30`}
                             />
                           </td>
-                          <td className="py-3 px-3 text-slate-500 dark:text-slate-400 text-[11px] tabular-nums whitespace-nowrap">
-                            {new Date(rx.date).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric'
-                            })}
+                          <td className="hidden @[720px]:table-cell py-3 px-3 text-slate-500 dark:text-slate-400 text-[11px] tabular-nums whitespace-nowrap">
+                            {dateLabel}
                           </td>
-                          <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-900 dark:text-white">
+                          <td className="py-3 px-3 min-w-0 max-w-[180px]">
+                            <div className="font-semibold text-slate-900 dark:text-white truncate">
                               {rx.patientName}
                             </div>
-                            <div className="text-[11px] text-slate-400 tabular-nums">
+                            <div className="text-[11px] text-slate-400 tabular-nums truncate">
                               {rx.patientPhone}
+                              <span className="@[720px]:hidden"> · {dateLabel}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="hidden @[820px]:table-cell py-3 px-3">
                             <div className="font-medium text-slate-800 dark:text-slate-200">
                               {rx.doctorName}
                             </div>
@@ -1160,17 +1183,20 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                               Reg: {rx.doctorRegNo}
                             </div>
                           </td>
-                          <td className="py-3 px-3">
-                            <div className="font-medium text-slate-900 dark:text-white">
+                          <td className="py-3 px-3 min-w-0 max-w-[240px]">
+                            <div className="font-medium text-slate-900 dark:text-white truncate">
                               {rx.diagnosis}
                             </div>
                             {rx.clinicalFindings && (
-                              <div className="text-[11px] text-slate-400 truncate max-w-xs">
+                              <div className="text-[11px] text-slate-400 truncate">
                                 {rx.clinicalFindings}
                               </div>
                             )}
+                            <div className="@[820px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                              {rx.doctorName} · {rx.items.map(i => i.medicineName.split(' ')[0]).join(', ')}
+                            </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="hidden @[820px]:table-cell py-3 px-3">
                             <div className="text-[11px] text-slate-700 dark:text-slate-300 space-y-0.5">
                               {rx.items.map((item, idx) => (
                                 <div key={idx}>
@@ -1179,7 +1205,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                               ))}
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
@@ -1187,7 +1213,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                                   setIsComposerOpen(false);
                                   setViewingRx(rx);
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/10 dark:hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 font-semibold text-[11px] border border-teal-200 dark:border-teal-500/30 flex items-center gap-1 cursor-pointer"
+                                className={DENTAL_ROW_CTA_CLASS}
                               >
                                 <Eye className="w-3 h-3" />
                                 <span>View</span>
@@ -1205,6 +1231,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                 </tbody>
               </table>
             </div>
+          </div>
           </div>
         </div>
 
@@ -1241,49 +1268,51 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Select Patient
                   </label>
-                  <select
+                  <DentalSelect
                     value={selectedCustomerId}
-                    onChange={e => setSelectedCustomerId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                  >
-                    <option value="">
-                      {composerPatients.length === 0
+                    onChange={setSelectedCustomerId}
+                    searchable
+                    searchPlaceholder="Search patient by name or phone"
+                    placeholder={
+                      composerPatients.length === 0
                         ? 'No registered patients available'
-                        : 'Select a registered patient'}
-                    </option>
-                    {composerPatients.map(p => (
-                      <option key={p.customerId} value={p.customerId}>
-                        {p.name} ({p.phone})
-                        {p.medicalAlerts.length > 0
-                          ? ` · Alert: ${p.medicalAlerts.join(', ')}`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
+                        : 'Select a registered patient'
+                    }
+                    ariaLabel="Select registered patient"
+                    disabled={composerPatients.length === 0}
+                    triggerClassName="w-full bg-white dark:bg-[#24242B]"
+                    options={composerPatients.map(p => ({
+                      value: p.customerId,
+                      label: p.name,
+                      sublabel: p.phone || 'No phone',
+                      badgeText:
+                        p.medicalAlerts.length > 0 ? `Alert: ${p.medicalAlerts[0]}` : undefined
+                    }))}
+                  />
                 </div>
 
                 <div>
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Consultant Dentist
                   </label>
-                  <select
+                  <DentalSelect
                     value={selectedDoctor.id}
-                    onChange={e => {
-                      const found = doctors.find(d => d.id === e.target.value);
+                    onChange={val => {
+                      const found = doctors.find(d => d.id === val);
                       if (found) setSelectedDoctor(found);
                     }}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                  >
-                    {doctors.length === 0 ? (
-                      <option value="">No active staff configured</option>
-                    ) : (
-                      doctors.map(doc => (
-                        <option key={doc.id} value={doc.id}>
-                          {doc.name} {doc.regNo ? `(Reg: ${doc.regNo})` : ''}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    searchable={doctors.length > 5}
+                    searchPlaceholder="Search doctors"
+                    placeholder="No active staff configured"
+                    ariaLabel="Consultant dentist"
+                    disabled={doctors.length === 0}
+                    triggerClassName="w-full bg-white dark:bg-[#24242B]"
+                    options={doctors.map(doc => ({
+                      value: doc.id,
+                      label: doc.name,
+                      sublabel: doc.regNo ? `Reg: ${doc.regNo}` : undefined
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -1316,7 +1345,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     value={diagnosis}
                     onChange={e => setDiagnosis(e.target.value)}
                     placeholder="e.g. Acute Irreversible Pulpitis #36"
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                    className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
                   />
                 </div>
 
@@ -1329,7 +1358,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     value={clinicalFindings}
                     onChange={e => setClinicalFindings(e.target.value)}
                     placeholder="e.g. Tenderness on percussion, disto-occlusal cavity"
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                    className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
                   />
                 </div>
               </div>
@@ -1366,21 +1395,24 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   </button>
                 </div>
 
-                <select
+                <DentalSelect
                   value=""
-                  onChange={e => {
-                    const preset = DENTAL_DRUG_PRESETS.find(p => p.label === e.target.value);
+                  onChange={val => {
+                    const preset = DENTAL_DRUG_PRESETS.find(p => p.label === val);
                     if (preset) handleAddPreset(preset);
                   }}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-[11px] focus:outline-none focus:border-teal-500 cursor-pointer"
-                >
-                  <option value="">Add another formulary medication</option>
-                  {DENTAL_DRUG_PRESETS.map(preset => (
-                    <option key={preset.label} value={preset.label}>
-                      {preset.label} ({preset.item.dosage} · {preset.item.duration})
-                    </option>
-                  ))}
-                </select>
+                  searchable
+                  searchPlaceholder="Search formulary medications"
+                  placeholder="Add another formulary medication"
+                  ariaLabel="Add formulary medication"
+                  size="sm"
+                  triggerClassName="w-full bg-white dark:bg-[#24242B]"
+                  options={DENTAL_DRUG_PRESETS.map(preset => ({
+                    value: preset.label,
+                    label: preset.label,
+                    sublabel: `${preset.item.dosage} · ${preset.item.duration}`
+                  }))}
+                />
               </div>
 
               {/* Custom Medication Builder */}
@@ -1394,21 +1426,21 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     value={customMed.medicineName}
                     onChange={e => setCustomMed({ ...customMed, medicineName: e.target.value })}
                     placeholder="Medicine name"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white"
+                    className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#24242B]`}
                   />
                   <input
                     type="text"
                     value={customMed.dosage}
                     onChange={e => setCustomMed({ ...customMed, dosage: e.target.value })}
                     placeholder="Dosage (e.g. 1 Tab BID)"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white"
+                    className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#24242B]`}
                   />
                   <input
                     type="text"
                     value={customMed.duration}
                     onChange={e => setCustomMed({ ...customMed, duration: e.target.value })}
                     placeholder="Duration"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white"
+                    className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#24242B]`}
                   />
                   <button
                     type="button"
@@ -1505,7 +1537,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                       type="checkbox"
                       checked={overrideAllergy}
                       onChange={e => setOverrideAllergy(e.target.checked)}
-                      className="rounded text-rose-600 focus:ring-rose-500"
+                      className={DENTAL_CHECKBOX_CLASS}
                     />
                     <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-200">
                       I acknowledge the allergy risk and authorize clinical override under my registration

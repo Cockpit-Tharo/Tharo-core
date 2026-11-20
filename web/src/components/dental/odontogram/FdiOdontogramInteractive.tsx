@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import {
   DentalToothRecord,
@@ -18,8 +18,10 @@ import { apiClient } from '@/lib/api';
 import {
   SHEET_SPRING,
   TAB_SPRING,
+  DENTAL_INPUT_CLASS,
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect, DentalSelectOption } from '@/components/dental/shared/DentalSelect';
 import {
   DentalActionMenu,
   DentalActionMenuItem
@@ -27,7 +29,6 @@ import {
 import {
   Stethoscope,
   Info,
-  ChevronDown,
   ChevronUp,
   ZoomIn,
   X,
@@ -41,8 +42,7 @@ import {
   Plus,
   ExternalLink,
   CalendarDays,
-  CreditCard,
-  Search
+  CreditCard
 } from 'lucide-react';
 
 export interface OdontogramPatient {
@@ -344,13 +344,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
   const [activeSurfaceMode, setActiveSurfaceMode] = useState<ToothSurfaceState>('caries');
   const [editingNotes, setEditingNotes] = useState<string>('');
   const [inspectorTab, setInspectorTab] = useState<ToothInspectorTab>('chart');
-  const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
-  const [patientSearchQuery, setPatientSearchQuery] = useState('');
   const [traySuccessMsg, setTraySuccessMsg] = useState<string | null>(null);
   const [isMobileInspectorOpen, setIsMobileInspectorOpen] = useState(false);
-
-  const mobilePatientMenuRef = useRef<HTMLDivElement>(null);
-  const desktopPatientMenuRef = useRef<HTMLDivElement>(null);
 
   const activeCustomerId = activePatient?.customerId || '';
 
@@ -469,46 +464,36 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     return result;
   }, [queuedPatients, propPatients, activePatient]);
 
-  const filteredSwitchPatients = useMemo(() => {
-    const q = patientSearchQuery.toLowerCase().trim();
-    if (!q) return mergedPatients;
-    return mergedPatients.filter(
-      p =>
-        p.patientName.toLowerCase().includes(q) ||
-        (p.patientPhone || '').toLowerCase().includes(q)
-    );
-  }, [mergedPatients, patientSearchQuery]);
+  const patientSelectOptions: DentalSelectOption[] = useMemo(
+    () =>
+      mergedPatients.map(p => {
+        const isActive =
+          Boolean(activePatient?.customerId) && activePatient?.customerId === p.customerId;
+        return {
+          value: p.customerId,
+          label: p.patientName,
+          sublabel: p.patientPhone || 'No phone',
+          badgeText: isActive ? 'Active' : p.isQueued ? 'Queued' : undefined
+        };
+      }),
+    [mergedPatients, activePatient?.customerId]
+  );
+
+  const handleSelectPatientOption = useCallback(
+    (customerId: string) => {
+      const found = mergedPatients.find(p => p.customerId === customerId);
+      if (found) onSelectPatient?.(found);
+    },
+    [mergedPatients, onSelectPatient]
+  );
 
   // Escape key closes topmost active overlay cleanly
   useEscapeKey(() => setLightboxMedia(null), Boolean(lightboxMedia));
   useEscapeKey(() => setIsZoomModalOpen(false), Boolean(!lightboxMedia && isZoomModalOpen));
   useEscapeKey(
-    () => {
-      setIsPatientDropdownOpen(false);
-      setPatientSearchQuery('');
-    },
-    Boolean(!lightboxMedia && !isZoomModalOpen && isPatientDropdownOpen)
-  );
-  useEscapeKey(
     () => setIsMobileInspectorOpen(false),
-    Boolean(!lightboxMedia && !isZoomModalOpen && !isPatientDropdownOpen && isMobileInspectorOpen)
+    Boolean(!lightboxMedia && !isZoomModalOpen && isMobileInspectorOpen)
   );
-
-  // Close patient switcher dropdown on outside click
-  useEffect(() => {
-    if (!isPatientDropdownOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const insideMobile = mobilePatientMenuRef.current?.contains(target);
-      const insideDesktop = desktopPatientMenuRef.current?.contains(target);
-      if (!insideMobile && !insideDesktop) {
-        setIsPatientDropdownOpen(false);
-        setPatientSearchQuery('');
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isPatientDropdownOpen]);
 
   useEffect(() => {
     if (propServices && propServices.length > 0) return;
@@ -938,68 +923,6 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     });
   };
 
-  const renderPatientSwitcherDropdown = (alignRight: boolean = false) => (
-    <div
-      className={`absolute ${alignRight ? 'right-0' : 'left-0'} mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#1E1E24] border border-slate-200 dark:border-white/12 shadow-xl p-2 z-50 space-y-2`}
-      onClick={e => e.stopPropagation()}
-    >
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          autoFocus
-          value={patientSearchQuery}
-          onChange={e => setPatientSearchQuery(e.target.value)}
-          placeholder="Search registered patients"
-          className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-        />
-      </div>
-
-      <div className="max-h-60 overflow-y-auto space-y-0.5">
-        {mergedPatients.length === 0 ? (
-          <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-zinc-400">
-            No registered clinic patients found yet. Add a patient in the Patient Directory to chart them here
-          </div>
-        ) : filteredSwitchPatients.length === 0 ? (
-          <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-zinc-400">
-            No patients match that search
-          </div>
-        ) : (
-          filteredSwitchPatients.map(p => {
-            const isActive =
-              Boolean(activePatient?.customerId) && activePatient?.customerId === p.customerId;
-            return (
-              <button
-                key={`${p.customerId}-${p.patientPhone}`}
-                type="button"
-                onClick={() => {
-                  onSelectPatient?.(p);
-                  setIsPatientDropdownOpen(false);
-                  setPatientSearchQuery('');
-                }}
-                className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
-                  isActive
-                    ? 'font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50'
-                    : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{p.patientName}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-zinc-400 tabular-nums truncate">
-                    {p.patientPhone || 'No phone'}
-                  </div>
-                </div>
-                <span className="text-[11px] font-medium shrink-0 text-teal-600 dark:text-teal-400">
-                  {isActive ? 'Active' : p.isQueued ? 'Queued' : ''}
-                </span>
-              </button>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-
   const renderToothImagingSection = () => (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -1076,7 +999,8 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
   const renderTreatmentPlanSection = () => {
     const chosenService =
-      liveServices.find(s => (s._id || s.code) === selectedServiceId) || liveServices[0];
+      liveServices.find(s => (s._id || s.code || s.name || '') === selectedServiceId) ||
+      liveServices[0];
 
     const toothSpecificPlans = treatmentPlans.flatMap(plan =>
       (plan.items || [])
@@ -1112,17 +1036,19 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </div>
         ) : (
           <div className="space-y-2.5">
-            <select
-              value={chosenService ? chosenService._id || chosenService.code : ''}
-              onChange={e => setSelectedServiceId(e.target.value)}
-              className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-            >
-              {liveServices.map(s => (
-                <option key={s._id || s.code} value={s._id || s.code}>
-                  {s.name} · ₹{Number(s.price || 0).toLocaleString('en-IN')}
-                </option>
-              ))}
-            </select>
+            <DentalSelect
+              value={chosenService ? chosenService._id || chosenService.code || chosenService.name || '' : ''}
+              onChange={setSelectedServiceId}
+              searchable
+              searchPlaceholder="Search dental procedures"
+              ariaLabel="Select procedure for tooth"
+              triggerClassName="w-full bg-white dark:bg-[#24242B]"
+              options={liveServices.map(s => ({
+                value: s._id || s.code || s.name || '',
+                label: s.name,
+                badgeText: `₹${Number(s.price || 0).toLocaleString('en-IN')}`
+              }))}
+            />
 
             <div className="flex items-center gap-1.5">
               <input
@@ -1131,7 +1057,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 value={itemDiscount}
                 onChange={e => setItemDiscount(e.target.value)}
                 placeholder="Discount ₹"
-                className="w-24 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white text-xs tabular-nums focus:outline-none focus:border-teal-500"
+                className="w-24 px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white text-xs tabular-nums focus:outline-none"
               />
               <button
                 type="button"
@@ -1229,7 +1155,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         className={`w-full min-w-0 p-2 rounded-xl flex flex-col items-center justify-between text-center transition cursor-pointer select-none min-h-[96px] ${
           isSelected
             ? 'bg-teal-50 dark:bg-teal-950/60 border-2 border-teal-600 dark:border-teal-400 shadow-sm'
-            : 'bg-white dark:bg-[#24242B] border border-slate-200/90 dark:border-white/10 hover:border-teal-400'
+            : 'bg-white dark:bg-[#24242B] border border-slate-200/90 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'
         }`}
       >
         <div className="w-full flex items-center justify-between gap-1">
@@ -1707,7 +1633,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         key={surfaceKey}
         type="button"
         onClick={() => handleSurfaceClick(surfaceKey)}
-        className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] flex items-center justify-between hover:border-teal-500 transition cursor-pointer text-left"
+        className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] flex items-center justify-between hover:border-slate-300 dark:hover:border-white/25 transition cursor-pointer text-left"
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
@@ -1757,21 +1683,21 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         key={toothNum}
         onClick={() => handleToothSelect(toothNum, true)}
         title={`#${toothNum} ${getToothFdiName(toothNum)} · ${condLabel}`}
-        className={`w-full min-w-0 flex flex-col items-center justify-between rounded-xl cursor-pointer transition-all duration-150 select-none p-1 xl:p-1.5 ${
+        className={`w-full min-w-0 flex flex-col items-center justify-between rounded-xl cursor-pointer transition-all duration-150 select-none p-0.5 @[860px]:p-1 @[1100px]:p-1.5 ${
           isSelected
             ? 'bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-600 dark:border-teal-400 shadow-sm z-10'
             : 'hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/60 dark:border-white/10'
         }`}
       >
         <span
-          className={`text-[11px] font-bold tabular-nums leading-none ${
+          className={`text-[10px] @[800px]:text-[11px] font-bold tabular-nums leading-none ${
             isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           {toothNum}
         </span>
 
-        <div className="relative w-5 h-5 md:w-6 md:h-6 xl:w-7 xl:h-7 my-1 flex items-center justify-center shrink-0">
+        <div className="relative w-5 h-5 @[800px]:w-6 @[800px]:h-6 @[1100px]:w-7 @[1100px]:h-7 my-1 flex items-center justify-center shrink-0">
           <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible">
             {cond === 'crown' && (
               <circle
@@ -1861,7 +1787,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
     ];
 
     return (
-      <div className="grid grid-cols-3 p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B]">
+      <div className="grid grid-cols-3 p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
         {tabs.map(tab => {
           const isActive = inspectorTab === tab.id;
           return (
@@ -1869,7 +1795,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               key={tab.id}
               type="button"
               onClick={() => setInspectorTab(tab.id)}
-              className={`relative py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`relative py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'text-teal-700 dark:text-teal-300'
                   : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
@@ -2020,7 +1946,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             }}
             placeholder="Deep caries involving pulp, single-visit RCT advised"
             rows={2}
-            className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-[#24242B] focus:outline-none focus:border-teal-500 resize-none text-slate-800 dark:text-slate-200"
+            className={`${DENTAL_INPUT_CLASS} resize-none`}
           />
         </div>
       </div>
@@ -2029,14 +1955,14 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="w-full space-y-4">
+      <div className="@container w-full min-w-0 space-y-4">
         {/* ========================================================================= */}
-        {/* 1. MOBILE PHONE LAYOUT (lg:hidden)                                        */}
+        {/* 1. COMPACT QUADRANT ARCH LAYOUT (@[680px]:hidden)                         */}
         {/* ========================================================================= */}
-        <div className="lg:hidden space-y-3 pb-8">
+        <div className="@[680px]:hidden space-y-3 pb-8">
           {/* Mobile Header Card */}
           <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-3.5 shadow-2xs space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Stethoscope className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
@@ -2044,11 +1970,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 </h3>
               </div>
 
-              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl shrink-0">
+              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl shrink-0 max-w-full overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => setArchMode('permanent')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition cursor-pointer ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                     archMode === 'permanent'
                       ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400'
@@ -2059,7 +1985,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <button
                   type="button"
                   onClick={() => setArchMode('pediatric')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition cursor-pointer ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                     archMode === 'pediatric'
                       ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400'
@@ -2070,26 +1996,22 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               </div>
             </div>
 
-            {/* Registered Patient Switcher (Mobile) */}
+            {/* Registered Patient Switcher (Compact) */}
             {(activePatient || onSelectPatient) && (
-              <div
-                ref={mobilePatientMenuRef}
-                className="relative pt-1.5 border-t border-slate-100 dark:border-white/10"
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsPatientDropdownOpen(prev => !prev)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between cursor-pointer hover:border-teal-500 transition"
-                >
-                  <span className="truncate">
-                    {activePatient?.patientName
-                      ? `Patient: ${activePatient.patientName}`
-                      : 'Select Registered Patient'}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </button>
-
-                {isPatientDropdownOpen && renderPatientSwitcherDropdown(false)}
+              <div className="pt-1.5 border-t border-slate-100 dark:border-white/10">
+                <DentalSelect
+                  value={activePatient?.customerId || ''}
+                  onChange={handleSelectPatientOption}
+                  options={patientSelectOptions}
+                  searchable
+                  searchPlaceholder="Search registered patients"
+                  placeholder="Select Registered Patient"
+                  emptyText="No registered clinic patients found"
+                  ariaLabel="Select registered patient"
+                  align="right"
+                  minMenuWidth={260}
+                  triggerClassName="w-full"
+                />
               </div>
             )}
 
@@ -2118,11 +2040,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 </span>
               </div>
 
-              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-lg shrink-0">
+              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-lg shrink-0 max-w-full overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => setMobileViewMode('spacious')}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition cursor-pointer whitespace-nowrap shrink-0 ${
                     mobileViewMode === 'spacious'
                       ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -2133,7 +2055,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 <button
                   type="button"
                   onClick={() => setMobileViewMode('compact')}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition cursor-pointer whitespace-nowrap shrink-0 ${
                     mobileViewMode === 'compact'
                       ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -2146,11 +2068,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </div>
 
           {/* Mobile Arch Switcher Tabs */}
-          <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-[#24242B] rounded-xl text-xs font-semibold">
+          <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-[#24242B] rounded-xl text-xs font-semibold max-w-full overflow-x-auto scrollbar-none">
             <button
               type="button"
               onClick={() => setMobileArchTab('upper')}
-              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 mobileArchTab === 'upper'
                   ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -2164,7 +2086,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
             <button
               type="button"
               onClick={() => setMobileArchTab('lower')}
-              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 mobileArchTab === 'lower'
                   ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -2379,7 +2301,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
                 onClick={() => setIsMobileInspectorOpen(false)}
-                className="lg:hidden fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-end justify-center"
+                className="@[680px]:hidden fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-end justify-center"
               >
                 <motion.div
                   initial={{ y: '100%' }}
@@ -2457,7 +2379,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
 
           {/* Sticky Bottom Trigger on Mobile when Sheet is Closed */}
           {!isMobileInspectorOpen && selectedTooth && (
-            <div className="lg:hidden fixed bottom-4 inset-x-3 z-40">
+            <div className="@[680px]:hidden fixed bottom-4 inset-x-3 z-40">
               <button
                 type="button"
                 onClick={() => setIsMobileInspectorOpen(true)}
@@ -2484,11 +2406,11 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
         </div>
 
         {/* ========================================================================= */}
-        {/* 2. DESKTOP & TABLET LAYOUT (hidden lg:flex)                               */}
+        {/* 2. DESKTOP & TABLET LAYOUT (hidden @[680px]:flex)                         */}
         {/* ========================================================================= */}
-        <div className="hidden lg:flex flex-col xl:flex-row gap-4 h-full min-w-0">
+        <div className="hidden @[680px]:flex flex-col @[960px]:flex-row gap-4 h-full min-w-0">
           {/* Left Column: Interactive Dental Arch Chart */}
-          <div className="flex-1 min-w-0 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 flex flex-col justify-between overflow-y-auto overflow-x-auto">
+          <div className="flex-1 min-w-0 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 flex flex-col justify-between overflow-y-auto overflow-x-hidden">
             <div>
               {/* Odontogram Header & Arch Switcher */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-white/10">
@@ -2504,30 +2426,29 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                   {(activePatient || onSelectPatient) && (
-                    <div ref={desktopPatientMenuRef} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setIsPatientDropdownOpen(prev => !prev)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2 cursor-pointer hover:border-teal-500 transition"
-                      >
-                        <span className="truncate max-w-[170px]">
-                          {activePatient?.patientName
-                            ? `Chart: ${activePatient.patientName}`
-                            : 'Select Patient'}
-                        </span>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      </button>
-                      {isPatientDropdownOpen && renderPatientSwitcherDropdown(true)}
-                    </div>
+                    <DentalSelect
+                      value={activePatient?.customerId || ''}
+                      onChange={handleSelectPatientOption}
+                      options={patientSelectOptions}
+                      searchable
+                      searchPlaceholder="Search registered patients"
+                      placeholder="Select Patient"
+                      emptyText="No registered clinic patients found"
+                      ariaLabel="Select registered patient"
+                      align="right"
+                      size="sm"
+                      minMenuWidth={280}
+                      triggerClassName="max-w-[200px]"
+                    />
                   )}
 
-                  <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl">
+                  <div className="flex items-center p-0.5 bg-slate-100 dark:bg-[#24242B] rounded-xl max-w-full overflow-x-auto scrollbar-none">
                     <button
                       type="button"
                       onClick={() => setArchMode('permanent')}
-                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                         archMode === 'permanent'
                           ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -2538,7 +2459,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                     <button
                       type="button"
                       onClick={() => setArchMode('pediatric')}
-                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer whitespace-nowrap shrink-0 ${
                         archMode === 'pediatric'
                           ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -2657,7 +2578,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
           </div>
 
           {/* Right Column: Selected Tooth Progressive Disclosure Inspector */}
-          <div className="w-full xl:w-80 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 flex flex-col shrink-0 min-w-0">
+          <div className="w-full @[960px]:w-80 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 flex flex-col shrink-0 min-w-0">
             {selectedTooth ? (
               <div className="space-y-3.5">
                 <div className="space-y-2.5 pb-3 border-b border-slate-100 dark:border-white/10">
@@ -2838,7 +2759,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                         </div>
 
                         {/* Segmented Phase Control */}
-                        <div className="inline-flex flex-wrap items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-[#24242B]">
+                        <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
                           {PHASE_STEPS.map(step => {
                             const isActivePhase = plan.status === step.id;
                             return (
@@ -2847,7 +2768,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleTransitionPhase(plan._id, step.id)}
-                                className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                className={`relative px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
                                   isActivePhase
                                     ? 'text-teal-700 dark:text-teal-300'
                                     : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
@@ -2929,7 +2850,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                             onClick={() => handleConvertPlanToInvoice(plan._id)}
                             className={`px-3.5 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition ${
                               onSendPlanToPos
-                                ? 'border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-zinc-200'
+                                ? 'border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-slate-300 dark:hover:border-white/25 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200'
                                 : 'bg-teal-600 hover:bg-teal-700 text-white'
                             }`}
                           >

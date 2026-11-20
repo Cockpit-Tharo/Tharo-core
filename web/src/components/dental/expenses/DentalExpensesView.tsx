@@ -6,7 +6,12 @@ import { Tenant } from '@/types';
 import { DentalExpenseRecord } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
-import { downloadCsvFile } from '@/components/dental/shared/DentalMotionAndUI';
+import {
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  downloadCsvFile
+} from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 import { BulkCsvImporterModal } from '@/components/dental/migration/BulkCsvImporterModal';
@@ -394,13 +399,13 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     }
   ];
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -435,7 +440,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
           </AnimatePresence>
 
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[760px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
                 {selectedMonth ? `Outflow (${selectedMonth})` : 'Total Outflow'}
@@ -524,32 +529,30 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
           )}
 
           {/* Action & Filter Bar */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[180px] max-w-sm">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search vendor, reference, notes, or title"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className={`${DENTAL_INPUT_CLASS} pl-9`}
                 />
               </div>
 
-              <select
+              <DentalSelect
                 value={selectedCategory}
-                onChange={e =>
-                  setSelectedCategory(e.target.value as 'All' | ExpenseCategoryKey)
-                }
-                className="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
-              >
-                {EXPENSE_CATEGORIES.map(c => (
-                  <option key={c} value={c}>
-                    {formatLabel(c)}
-                  </option>
-                ))}
-              </select>
+                onChange={val => setSelectedCategory(val as 'All' | ExpenseCategoryKey)}
+                ariaLabel="Filter by expense category"
+                searchable={false}
+                minMenuWidth={200}
+                options={EXPENSE_CATEGORIES.map(c => ({
+                  value: c,
+                  label: formatLabel(c)
+                }))}
+              />
 
               <div className="flex items-center gap-1">
                 <input
@@ -557,13 +560,13 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   value={selectedMonth}
                   onChange={e => setSelectedMonth(e.target.value)}
                   aria-label="Filter expenses by month"
-                  className="px-2.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
+                  className="px-2.5 py-2 rounded-xl text-xs font-medium border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
                 />
                 {selectedMonth && (
                   <button
                     type="button"
                     onClick={() => setSelectedMonth('')}
-                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
                     All Months
                   </button>
@@ -571,11 +574,11 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center justify-end gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[820px]:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Expenses CSV</span>
@@ -584,7 +587,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(true)}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[820px]:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Import Expenses CSV</span>
@@ -593,16 +596,36 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
               <button
                 type="button"
                 onClick={fetchExpenses}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title="Refresh Expenses"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
 
+              <div className="@[820px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="More expense tools"
+                  items={[
+                    {
+                      id: 'export-expenses-csv',
+                      label: 'Export Expenses CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportCsv
+                    },
+                    {
+                      id: 'import-expenses-csv',
+                      label: 'Import Expenses CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true)
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenCreate}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Record Expense</span>
@@ -611,18 +634,18 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
           </div>
 
           {/* Desktop Expenses Table */}
-          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-[11px] font-semibold">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Expense and Vendor</th>
-                    <th className="py-3 px-4 font-semibold">Category</th>
-                    <th className="py-3 px-4 font-semibold">Date</th>
-                    <th className="py-3 px-4 font-semibold text-right">Amount</th>
-                    <th className="py-3 px-4 font-semibold">Payment Mode</th>
-                    <th className="py-3 px-4 font-semibold">Invoice Ref</th>
-                    <th className="py-3 px-4 text-right font-semibold">Actions</th>
+                    <th className="hidden @[800px]:table-cell py-3 px-4 font-semibold">Category</th>
+                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Date</th>
+                    <th className="py-3 px-3 @[760px]:px-4 font-semibold text-right">Amount</th>
+                    <th className="hidden @[880px]:table-cell py-3 px-4 font-semibold">Payment Mode</th>
+                    <th className="hidden @[960px]:table-cell py-3 px-4 font-semibold">Invoice Ref</th>
+                    <th className="py-3 px-3 @[760px]:px-4 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
@@ -633,22 +656,22 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
                           <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-20" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[800px]:table-cell py-3 px-4">
                           <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[760px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[760px]:px-4">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-16 ml-auto" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[880px]:table-cell py-3 px-4">
                           <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[960px]:table-cell py-3 px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-3 @[760px]:px-4 text-right">
                           <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
                         </td>
                       </tr>
@@ -672,25 +695,30 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                               : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                           }`}
                         >
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
-                              <span>{exp.title}</span>
+                          <td className="py-3 px-4 max-w-[240px]">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2 min-w-0">
+                              <span className="truncate">{exp.title}</span>
                               {exp.isRecurring && (
-                                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 shrink-0">
                                   Recurring
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                              {exp.vendorName || 'General Clinic Overhead'}
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                              <span>{exp.vendorName || 'General Clinic Overhead'}</span>
+                              <span className="@[800px]:hidden"> · {formatLabel(exp.category)}</span>
+                              <span className="@[880px]:hidden"> · {formatLabel(exp.paymentMode)}</span>
+                              {exp.invoiceRef && (
+                                <span className="@[960px]:hidden tabular-nums"> · {exp.invoiceRef}</span>
+                              )}
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">
+                          <td className="hidden @[800px]:table-cell py-3 px-4 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
                             {formatLabel(exp.category)}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400">
+                          <td className="py-3 px-3 @[760px]:px-4 tabular-nums text-slate-500 dark:text-zinc-400 whitespace-nowrap">
                             {new Date(exp.date).toLocaleDateString('en-IN', {
                               day: '2-digit',
                               month: 'short',
@@ -698,19 +726,19 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                             })}
                           </td>
 
-                          <td className="py-3 px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
+                          <td className="py-3 px-3 @[760px]:px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
                             ₹{exp.amount.toLocaleString('en-IN')}
                           </td>
 
-                          <td className="py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300">
+                          <td className="hidden @[880px]:table-cell py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300 whitespace-nowrap">
                             {formatLabel(exp.paymentMode)}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px]">
+                          <td className="hidden @[960px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
                             {exp.invoiceRef || 'Not recorded'}
                           </td>
 
-                          <td className="py-3 px-4 text-right" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end">
                               <DentalActionMenu
                                 items={renderExpenseMenu(exp)}
@@ -728,47 +756,78 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
           </div>
 
           {/* Mobile Expenses Cards */}
-          <div className="md:hidden space-y-2.5">
-            {filteredExpenses.length === 0 ? (
+          <div className="@[560px]:hidden space-y-2.5">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1.5">
+                      <div className="h-3.5 w-36 bg-slate-200 dark:bg-[#24242B] rounded" />
+                      <div className="h-2.5 w-28 bg-slate-100 dark:bg-[#24242B] rounded" />
+                    </div>
+                    <div className="h-3.5 w-16 bg-slate-200 dark:bg-[#24242B] rounded" />
+                  </div>
+                </div>
+              ))
+            ) : filteredExpenses.length === 0 ? (
               <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
                 No expense records found
               </div>
             ) : (
-              filteredExpenses.map(exp => (
-                <div
-                  key={exp._id}
-                  onClick={() => handleOpenView(exp)}
-                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-1.5 cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                        {exp.title}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        {exp.vendorName || 'General Overhead'} · {formatLabel(exp.category)}
-                      </div>
-                    </div>
-                    <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white shrink-0">
-                      ₹{exp.amount.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-
+              filteredExpenses.map(exp => {
+                const isInspecting = activeExpense?._id === exp._id;
+                return (
                   <div
-                    className="flex items-center justify-between text-[11px] text-slate-400 pt-1"
-                    onClick={e => e.stopPropagation()}
+                    key={exp._id}
+                    onClick={() => handleOpenView(exp)}
+                    className={`p-3.5 rounded-2xl border space-y-1.5 cursor-pointer transition ${
+                      isInspecting
+                        ? 'bg-teal-50/70 dark:bg-teal-950/30 border-slate-300 dark:border-white/20'
+                        : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/[0.08]'
+                    }`}
                   >
-                    <span className="tabular-nums">
-                      {formatIsoDate(exp.date)} · {formatLabel(exp.paymentMode)}
-                    </span>
-                    <DentalActionMenu
-                      items={renderExpenseMenu(exp)}
-                      ariaLabel={`Actions for ${exp.title}`}
-                    />
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                            {exp.title}
+                          </span>
+                          {exp.isRecurring && (
+                            <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 shrink-0">
+                              Recurring
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                          {exp.vendorName || 'General Overhead'} · {formatLabel(exp.category)}
+                        </div>
+                      </div>
+                      <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white shrink-0">
+                        ₹{exp.amount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-1"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <span className="tabular-nums truncate">
+                        {formatIsoDate(exp.date)} · {formatLabel(exp.paymentMode)}
+                        {exp.invoiceRef ? ` · ${exp.invoiceRef}` : ''}
+                      </span>
+                      <DentalActionMenu
+                        items={renderExpenseMenu(exp)}
+                        ariaLabel={`Actions for ${exp.title}`}
+                      />
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
+          </div>
           </div>
         </div>
 
@@ -923,22 +982,22 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Category *
                   </label>
-                  <select
+                  <DentalSelect
                     value={formData.category}
-                    onChange={e =>
+                    onChange={val =>
                       setFormData({
                         ...formData,
-                        category: e.target.value as ExpenseCategoryKey
+                        category: val as ExpenseCategoryKey
                       })
                     }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    {EXPENSE_CATEGORIES.filter(c => c !== 'All').map(c => (
-                      <option key={c} value={c}>
-                        {formatLabel(c)}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Expense category"
+                    searchable={false}
+                    className="w-full"
+                    options={EXPENSE_CATEGORIES.filter(c => c !== 'All').map(c => ({
+                      value: c,
+                      label: formatLabel(c)
+                    }))}
+                  />
                 </div>
 
                 <div>
@@ -990,21 +1049,24 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Payment Mode
                   </label>
-                  <select
+                  <DentalSelect
                     value={formData.paymentMode}
-                    onChange={e =>
+                    onChange={val =>
                       setFormData({
                         ...formData,
-                        paymentMode: e.target.value as DentalExpenseRecord['paymentMode']
+                        paymentMode: val as DentalExpenseRecord['paymentMode']
                       })
                     }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="upi">UPI (GPay / PhonePe)</option>
-                    <option value="bank_transfer">Bank Transfer (NEFT / IMPS)</option>
-                    <option value="card">Credit / Debit Card</option>
-                    <option value="cash">Petty Cash</option>
-                  </select>
+                    ariaLabel="Payment mode"
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'upi', label: 'UPI (GPay / PhonePe)' },
+                      { value: 'bank_transfer', label: 'Bank Transfer (NEFT / IMPS)' },
+                      { value: 'card', label: 'Credit / Debit Card' },
+                      { value: 'cash', label: 'Petty Cash' }
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -1052,7 +1114,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   type="checkbox"
                   checked={formData.isRecurring}
                   onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
-                  className="w-4 h-4 rounded accent-teal-600"
+                  className={DENTAL_CHECKBOX_CLASS}
                 />
                 <span>Mark as monthly recurring expense</span>
               </label>

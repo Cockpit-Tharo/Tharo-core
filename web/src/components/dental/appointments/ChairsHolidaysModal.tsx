@@ -13,7 +13,13 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import { SHEET_SPRING, useEscapeKey } from '@/components/dental/shared/DentalMotionAndUI';
+import {
+  SHEET_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  useEscapeKey
+} from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import {
   DentalChair,
   DentalChairStatus,
@@ -402,20 +408,20 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
               </div>
 
               {/* Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216]">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] max-w-full overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('chairs');
                     setConfirmDeleteHolidayId(null);
                   }}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'chairs'
                       ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <Armchair className="w-3.5 h-3.5 text-teal-600" />
+                  <Armchair className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                   <span>Operatory Chairs ({chairs.length})</span>
                 </button>
                 <button
@@ -424,13 +430,13 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                     setActiveTab('holidays');
                     setConfirmDeleteChairId(null);
                   }}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTab === 'holidays'
                       ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <CalendarOff className="w-3.5 h-3.5 text-teal-600" />
+                  <CalendarOff className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                   <span>Holidays & Leaves ({holidays.length})</span>
                 </button>
               </div>
@@ -469,7 +475,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         placeholder="Chair Name (e.g. Operatory 4 - Ortho)"
                         value={chairForm.name}
                         onChange={e => setChairForm({ ...chairForm, name: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#1C1C22]`}
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <input
@@ -480,45 +486,51 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                           onChange={e =>
                             setChairForm({ ...chairForm, operatoryNumber: Number(e.target.value) || 1 })
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+                          className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#1C1C22] tabular-nums`}
                         />
-                        <select
+                        <DentalSelect
                           value={chairForm.chairType}
-                          onChange={e =>
-                            setChairForm({ ...chairForm, chairType: e.target.value as DentalChairType })
+                          onChange={val =>
+                            setChairForm({ ...chairForm, chairType: val as DentalChairType })
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                        >
-                          {CHAIR_TYPES.map(ct => (
-                            <option key={ct.value} value={ct.value}>
-                              {ct.label}
-                            </option>
-                          ))}
-                        </select>
+                          ariaLabel="Chair specialty type"
+                          searchable={false}
+                          triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                          options={CHAIR_TYPES.map(ct => ({
+                            value: ct.value,
+                            label: ct.label
+                          }))}
+                        />
                       </div>
-                      <select
+                      <DentalSelect
                         value={chairForm.assignedDoctorId}
-                        onChange={e => setChairForm({ ...chairForm, assignedDoctorId: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="">Any Attending Doctor</option>
-                        {doctors.map(d => (
-                          <option key={d.id} value={d.id}>
-                            Primary: {d.name}
-                          </option>
-                        ))}
-                      </select>
-                      <select
+                        onChange={val => setChairForm({ ...chairForm, assignedDoctorId: val })}
+                        ariaLabel="Assigned primary doctor"
+                        searchable={doctors.length > 6}
+                        searchPlaceholder="Search doctors"
+                        triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                        options={[
+                          { value: '', label: 'Any Attending Doctor' },
+                          ...doctors.map(d => ({
+                            value: d.id,
+                            label: `Primary: ${d.name}`
+                          }))
+                        ]}
+                      />
+                      <DentalSelect
                         value={chairForm.status}
-                        onChange={e =>
-                          setChairForm({ ...chairForm, status: e.target.value as DentalChairStatus })
+                        onChange={val =>
+                          setChairForm({ ...chairForm, status: val as DentalChairStatus })
                         }
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="active">Active (Bookable Online & In-Clinic)</option>
-                        <option value="maintenance">Under Maintenance (Blocked)</option>
-                        <option value="inactive">Inactive / Retired</option>
-                      </select>
+                        ariaLabel="Chair booking status"
+                        searchable={false}
+                        triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                        options={[
+                          { value: 'active', label: 'Active (Bookable Online & In-Clinic)' },
+                          { value: 'maintenance', label: 'Under Maintenance (Blocked)' },
+                          { value: 'inactive', label: 'Inactive / Retired' }
+                        ]}
+                      />
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       {editingChairId && (
@@ -694,39 +706,43 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         type="date"
                         value={holidayForm.date}
                         onChange={e => setHolidayForm({ ...holidayForm, date: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#1C1C22] tabular-nums`}
                       />
                       <input
                         type="text"
                         placeholder="Title (e.g. Diwali Closure / Autoclave Service)"
                         value={holidayForm.name}
                         onChange={e => setHolidayForm({ ...holidayForm, name: e.target.value })}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#1C1C22]`}
                       />
-                      <select
+                      <DentalSelect
                         value={holidayForm.type}
-                        onChange={e =>
-                          setHolidayForm({ ...holidayForm, type: e.target.value as DentalHolidayType })
+                        onChange={val =>
+                          setHolidayForm({ ...holidayForm, type: val as DentalHolidayType })
                         }
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="clinic_holiday">Full Clinic Holiday (Closed)</option>
-                        <option value="emergency_closure">Maintenance / Emergency Closure</option>
-                        <option value="doctor_leave">Single Doctor Leave (Clinic Open)</option>
-                      </select>
+                        ariaLabel="Closure or holiday type"
+                        searchable={false}
+                        triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                        options={[
+                          { value: 'clinic_holiday', label: 'Full Clinic Holiday (Closed)' },
+                          { value: 'emergency_closure', label: 'Maintenance / Emergency Closure' },
+                          { value: 'doctor_leave', label: 'Single Doctor Leave (Clinic Open)' }
+                        ]}
+                      />
                       {holidayForm.type === 'doctor_leave' ? (
-                        <select
+                        <DentalSelect
                           value={holidayForm.doctorId}
-                          onChange={e => setHolidayForm({ ...holidayForm, doctorId: e.target.value })}
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                        >
-                          <option value="">Select Doctor on Leave</option>
-                          {doctors.map(d => (
-                            <option key={d.id} value={d.id}>
-                              {d.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={val => setHolidayForm({ ...holidayForm, doctorId: val })}
+                          ariaLabel="Doctor on leave"
+                          placeholder="Select Doctor on Leave"
+                          searchable={doctors.length > 6}
+                          searchPlaceholder="Search doctors"
+                          triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                          options={[
+                            { value: '', label: 'Select Doctor on Leave' },
+                            ...doctors.map(d => ({ value: d.id, label: d.name }))
+                          ]}
+                        />
                       ) : (
                         <label className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                           <input
@@ -735,7 +751,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                             onChange={e =>
                               setHolidayForm({ ...holidayForm, isRecurringAnnual: e.target.checked })
                             }
-                            className="rounded text-teal-600"
+                            className={DENTAL_CHECKBOX_CLASS}
                           />
                           <span>Repeat annually on this date</span>
                         </label>

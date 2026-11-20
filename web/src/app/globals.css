@@ -622,7 +622,6 @@ select:focus-visible,
   }
 }
 
-
 @keyframes salon-text-shimmer {
   0% {
     background-position: 100% 0;
@@ -724,5 +723,51 @@ select:focus-visible,
     background: none;
     -webkit-text-fill-color: currentColor;
     color: inherit;
+  }
+}
+
+/* ── CLINIC OS SCOPED MACOS 26 TAHOE FOCUS & CONTAINER SYSTEM ── */
+.dental-os-root {
+  container-type: inline-size;
+  container-name: dental;
+}
+
+.dental-os-root :where(input, textarea, select, [role="combobox"], [role="button"], button):focus {
+  outline: none;
+}
+
+.dental-os-root :where(button, a, [role="menuitem"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid rgba(15, 23, 42, 0.28);
+  outline-offset: 1px;
+  border-radius: 8px;
+}
+
+.dark .dental-os-root :where(button, a, [role="menuitem"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.34);
+}
+
+.dental-os-root :where(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]):focus,
+.dental-os-root :where(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]):focus-visible {
+  outline: none !important;
+  border-color: rgba(15, 23, 42, 0.34) !important;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+.dark .dental-os-root :where(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]):focus,
+.dark .dental-os-root :where(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]):focus-visible {
+  outline: none !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07) !important;
+}
+
+@container dental (max-width: 960px) {
+  .dental-os-root .grid.lg\:grid-cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container dental (max-width: 560px) {
+  .dental-os-root .grid.sm\:grid-cols-2 {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }

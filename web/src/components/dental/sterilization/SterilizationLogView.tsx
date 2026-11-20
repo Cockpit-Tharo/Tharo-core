@@ -6,11 +6,14 @@ import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import {
   TAB_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
   downloadCsvFile,
   printDentalDocument
 } from '../shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
+import { DentalSelect } from '../shared/DentalSelect';
 import {
   Plus,
   Search,
@@ -395,13 +398,13 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
     [formData.cassetteInput]
   );
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -436,7 +439,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
           </AnimatePresence>
 
           {/* Metrics Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print:hidden">
+          <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3 print:hidden">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
                 Logged Autoclave Cycles
@@ -476,20 +479,20 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
           </div>
 
           {/* Action & Filter Toolbar */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] print:hidden">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] print:hidden">
+            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center gap-2.5 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[160px] @[640px]:max-w-sm">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search cycle number, autoclave, cassette, or operator"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
                 />
               </div>
 
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08]">
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] max-w-full overflow-x-auto scrollbar-none shrink-0 self-start @[640px]:self-auto">
                 {(['all', 'pending', 'pass', 'fail'] as const).map(status => {
                   const active = sporeFilter === status;
                   return (
@@ -497,7 +500,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                       key={status}
                       type="button"
                       onClick={() => setSporeFilter(status)}
-                      className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         active
                           ? 'text-teal-700 dark:text-teal-300'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
@@ -519,12 +522,12 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleExportNABHLog}
                 disabled={cycles.length === 0}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-medium items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
@@ -533,7 +536,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               <button
                 type="button"
                 onClick={() => printDentalDocument()}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-medium items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print SOP Log</span>
@@ -542,18 +545,40 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               <button
                 type="button"
                 onClick={fetchCycles}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title="Refresh Sterilization Cycles"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
 
+              <div className="@[840px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="Sterilization log tools"
+                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                  items={[
+                    {
+                      id: 'print-sop',
+                      label: 'Print SOP Log',
+                      icon: <Printer className="w-3.5 h-3.5" />,
+                      onClick: () => printDentalDocument()
+                    },
+                    {
+                      id: 'export-csv',
+                      label: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: cycles.length === 0,
+                      onClick: handleExportNABHLog
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenLogInspector}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Log Sterilization Cycle</span>
               </button>
             </div>
@@ -570,45 +595,45 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               </p>
             </div>
 
-            {/* Sterilization Cycles Table */}
-            <div className="bg-white dark:bg-[#1C1C22] print:bg-white rounded-2xl border border-slate-200/80 dark:border-white/[0.08] print:border-slate-300 overflow-hidden">
-              <div className="overflow-x-auto">
+            {/* Sterilization Cycles Desktop Table (Always shown in Print) */}
+            <div className="hidden @[560px]:block print:block bg-white dark:bg-[#1C1C22] print:bg-white rounded-2xl border border-slate-200/80 dark:border-white/[0.08] print:border-slate-300 overflow-hidden">
+              <div className="overflow-x-hidden print:overflow-visible">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-[#24242B] print:bg-slate-100 border-b border-slate-100 dark:border-white/[0.06] print:border-slate-300 text-slate-500 dark:text-zinc-400 print:text-slate-700 text-xs font-semibold">
                     <tr>
-                      <th className="py-3 px-4 font-semibold">Cycle & Autoclave Unit</th>
-                      <th className="py-3 px-4 font-semibold">Instrument Cassettes</th>
-                      <th className="py-3 px-4 font-semibold">Cycle Parameters</th>
-                      <th className="py-3 px-4 font-semibold">Chemical Indicator</th>
-                      <th className="py-3 px-4 font-semibold">Spore Test</th>
-                      <th className="py-3 px-4 font-semibold">Operator</th>
-                      <th className="py-3 px-4 text-right font-semibold print:hidden">Actions</th>
+                      <th className="py-3 px-3 @[860px]:px-4 font-semibold">Cycle & Autoclave Unit</th>
+                      <th className="hidden @[860px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 font-semibold">Instrument Cassettes</th>
+                      <th className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">Cycle Parameters</th>
+                      <th className="py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">Chemical Indicator</th>
+                      <th className="py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">Spore Test</th>
+                      <th className="hidden @[960px]:table-cell print:table-cell py-3 px-4 font-semibold whitespace-nowrap">Operator</th>
+                      <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap print:hidden">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] print:divide-slate-200 text-slate-700 dark:text-zinc-300 print:text-slate-800">
                     {loading ? (
                       Array.from({ length: 4 }).map((_, i) => (
                         <tr key={i} className="animate-pulse">
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[860px]:px-4">
                             <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-36 mb-1" />
                             <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-24" />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="hidden @[860px]:table-cell py-3 px-3 @[960px]:px-4">
                             <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="hidden @[760px]:table-cell py-3 px-3 @[960px]:px-4">
                             <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[860px]:px-4">
                             <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-14" />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[860px]:px-4">
                             <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="hidden @[960px]:table-cell py-3 px-4">
                             <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
                           </td>
-                          <td className="py-3 px-4 text-right print:hidden">
+                          <td className="py-3 pr-4 pl-2 text-right print:hidden">
                             <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
                           </td>
                         </tr>
@@ -623,6 +648,10 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                       filteredCycles.map(cycle => {
                         const timestamp = cycle.signedOffAt || cycle.loggedAt || cycle.createdAt;
                         const isSelected = isInspectorOpen && editingCycle?._id === cycle._id;
+                        const cassettesLabel =
+                          (cycle.cassetteIds || []).length > 0
+                            ? cycle.cassetteIds.join(', ')
+                            : 'General instrument load';
 
                         return (
                           <tr
@@ -634,11 +663,11 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                 : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                             }`}
                           >
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100 print:text-slate-900 tabular-nums">
+                            <td className="py-3 px-3 @[860px]:px-4 min-w-0 max-w-[220px] @[960px]:max-w-none">
+                              <div className="font-semibold text-slate-900 dark:text-zinc-100 print:text-slate-900 tabular-nums truncate">
                                 {cycle.cycleNumber}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 mt-0.5">
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 mt-0.5 truncate">
                                 {cycle.autoclaveUnit}
                                 {timestamp
                                   ? ` · ${new Date(timestamp).toLocaleDateString('en-IN', {
@@ -649,13 +678,19 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                     })}`
                                   : ''}
                               </div>
+                              <div className="@[960px]:hidden print:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                <span className="@[760px]:hidden">
+                                  {cycle.temperatureCelsius}°C · {cycle.pressurePsi} PSI ·{' '}
+                                  {cycle.durationMinutes}m ·{' '}
+                                </span>
+                                <span className="@[860px]:hidden">{cassettesLabel} · </span>
+                                <span>{cycle.operatorName || 'Clinical Staff'}</span>
+                              </div>
                             </td>
 
-                            <td className="py-3 px-4 max-w-xs">
+                            <td className="hidden @[860px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 max-w-xs">
                               <div className="text-xs text-slate-800 dark:text-zinc-200 print:text-slate-900">
-                                {(cycle.cassetteIds || []).length > 0
-                                  ? cycle.cassetteIds.join(', ')
-                                  : 'General instrument load'}
+                                {cassettesLabel}
                               </div>
                               {cycle.notes && (
                                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 truncate mt-0.5">
@@ -664,7 +699,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                               )}
                             </td>
 
-                            <td className="py-3 px-4 tabular-nums">
+                            <td className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 tabular-nums whitespace-nowrap">
                               <div className="flex items-center gap-2 text-slate-800 dark:text-zinc-200 print:text-slate-900 font-medium">
                                 <span className="inline-flex items-center gap-1">
                                   <Thermometer className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -680,7 +715,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                               </div>
                             </td>
 
-                            <td className="py-3 px-4">
+                            <td className="py-3 px-3 @[860px]:px-4 whitespace-nowrap">
                               {cycle.chemicalIndicatorResult === 'pass' ? (
                                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -694,43 +729,48 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                               )}
                             </td>
 
-                            <td className="py-3 px-4" onClick={e => e.stopPropagation()}>
+                            <td className="py-3 px-3 @[860px]:px-4 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                               <span className="hidden print:inline font-semibold text-slate-900">
                                 {formatResultLabel(cycle.sporeTestResult)}
                               </span>
-                              <div className="flex items-center gap-2 print:hidden">
-                                <select
-                                  value={cycle.sporeTestResult}
+                              <div className="flex items-center gap-1.5 print:hidden">
+                                <DentalSelect
+                                  size="sm"
+                                  searchable={false}
+                                  minMenuWidth={130}
                                   disabled={updatingSporeId === cycle._id}
-                                  onChange={e =>
+                                  value={cycle.sporeTestResult}
+                                  ariaLabel={`Spore test status for cycle ${cycle.cycleNumber}`}
+                                  onChange={val =>
                                     handleUpdateSporeResult(
                                       cycle._id,
-                                      e.target.value as 'pass' | 'fail' | 'pending'
+                                      val as 'pass' | 'fail' | 'pending'
                                     )
                                   }
-                                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer focus:outline-none ${
+                                  triggerClassName={`font-semibold ${
                                     cycle.sporeTestResult === 'pass'
                                       ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
                                       : cycle.sporeTestResult === 'fail'
                                       ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
                                       : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
                                   }`}
-                                >
-                                  <option value="pending">Pending</option>
-                                  <option value="pass">Pass</option>
-                                  <option value="fail">Fail</option>
-                                </select>
+                                  options={[
+                                    { value: 'pending', label: 'Pending' },
+                                    { value: 'pass', label: 'Pass' },
+                                    { value: 'fail', label: 'Fail' }
+                                  ]}
+                                />
                                 {cycle.sporeTestResult === 'pending' && (
                                   <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                                 )}
                               </div>
                             </td>
 
-                            <td className="py-3 px-4 font-medium text-slate-800 dark:text-zinc-200 print:text-slate-900">
+                            <td className="hidden @[960px]:table-cell print:table-cell py-3 px-4 font-medium text-slate-800 dark:text-zinc-200 print:text-slate-900">
                               {cycle.operatorName || 'Clinical Staff'}
                             </td>
 
-                            <td className="py-3 px-4 text-right print:hidden">
+                            <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap print:hidden">
                               <div className="inline-flex justify-end">
                                 <DentalActionMenu
                                   ariaLabel={`Actions for cycle ${cycle.cycleNumber}`}
@@ -776,6 +816,176 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                 </table>
               </div>
             </div>
+
+            {/* Mobile Sterilization Cards */}
+            <div className="@[560px]:hidden print:hidden space-y-2.5">
+              {loading ? (
+                Array.from({ length: 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                  >
+                    <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-2/3" />
+                    <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/2" />
+                  </div>
+                ))
+              ) : filteredCycles.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No autoclave sterilization cycles recorded for {activeBranchName}
+                </div>
+              ) : (
+                filteredCycles.map(cycle => {
+                  const timestamp = cycle.signedOffAt || cycle.loggedAt || cycle.createdAt;
+                  const isSelected = isInspectorOpen && editingCycle?._id === cycle._id;
+                  const cassettesLabel =
+                    (cycle.cassetteIds || []).length > 0
+                      ? cycle.cassetteIds.join(', ')
+                      : 'General instrument load';
+
+                  return (
+                    <div
+                      key={cycle._id}
+                      onClick={() => handleOpenEditInspector(cycle)}
+                      className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer ${
+                        isSelected
+                          ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                          : 'border-slate-200/80 dark:border-white/[0.08]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 tabular-nums truncate">
+                            {cycle.cycleNumber}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                            {cycle.autoclaveUnit}
+                            {timestamp
+                              ? ` · ${new Date(timestamp).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit'
+                                })}`
+                              : ''}
+                          </div>
+                        </div>
+
+                        <div onClick={e => e.stopPropagation()}>
+                          <DentalActionMenu
+                            ariaLabel={`Actions for cycle ${cycle.cycleNumber}`}
+                            items={[
+                              {
+                                id: 'edit',
+                                label: 'Edit Cycle',
+                                icon: <Edit2 className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenEditInspector(cycle)
+                              },
+                              {
+                                id: 'mark_pass',
+                                label: 'Mark Spore Pass',
+                                icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                hidden: cycle.sporeTestResult === 'pass',
+                                onClick: () => handleUpdateSporeResult(cycle._id, 'pass')
+                              },
+                              {
+                                id: 'mark_fail',
+                                label: 'Mark Spore Fail',
+                                icon: <XCircle className="w-3.5 h-3.5" />,
+                                hidden: cycle.sporeTestResult === 'fail',
+                                onClick: () => handleUpdateSporeResult(cycle._id, 'fail')
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Delete Cycle',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                requireConfirm: true,
+                                confirmLabel: 'Confirm Delete',
+                                onClick: () => handleDeleteCycle(cycle)
+                              }
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-slate-700 dark:text-zinc-200">
+                        {cassettesLabel}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1">
+                            <Thermometer className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+                            {cycle.temperatureCelsius}°C
+                          </span>
+                          <span>{cycle.pressurePsi} PSI</span>
+                          <span>{cycle.durationMinutes} min</span>
+                        </span>
+                        <span className="font-medium text-slate-700 dark:text-zinc-300">
+                          {cycle.operatorName || 'Clinical Staff'}
+                        </span>
+                      </div>
+
+                      <div
+                        className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-white/[0.06]"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            Chemical:
+                          </span>
+                          {cycle.chemicalIndicatorResult === 'pass' ? (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Pass</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-400">
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Fail</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            Spore:
+                          </span>
+                          <DentalSelect
+                            size="sm"
+                            searchable={false}
+                            minMenuWidth={130}
+                            align="right"
+                            disabled={updatingSporeId === cycle._id}
+                            value={cycle.sporeTestResult}
+                            ariaLabel={`Spore test status for cycle ${cycle.cycleNumber}`}
+                            onChange={val =>
+                              handleUpdateSporeResult(
+                                cycle._id,
+                                val as 'pass' | 'fail' | 'pending'
+                              )
+                            }
+                            triggerClassName={`font-semibold ${
+                              cycle.sporeTestResult === 'pass'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                                : cycle.sporeTestResult === 'fail'
+                                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
+                            }`}
+                            options={[
+                              { value: 'pending', label: 'Pending' },
+                              { value: 'pass', label: 'Pass' },
+                              { value: 'fail', label: 'Fail' }
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
           </div>
         </div>
 
@@ -869,7 +1079,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                         type="checkbox"
                         checked={checked}
                         onChange={() => handleTogglePresetCassette(label)}
-                        className="w-4 h-4 rounded accent-teal-600 shrink-0"
+                        className={`${DENTAL_CHECKBOX_CLASS} shrink-0`}
                       />
                       <span className="truncate">{label}</span>
                     </label>
@@ -936,39 +1146,43 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                 <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                   Chemical Indicator
                 </label>
-                <select
+                <DentalSelect
                   value={formData.chemicalIndicatorResult}
-                  onChange={e =>
+                  onChange={val =>
                     setFormData({
                       ...formData,
-                      chemicalIndicatorResult: e.target.value as 'pass' | 'fail'
+                      chemicalIndicatorResult: val as 'pass' | 'fail'
                     })
                   }
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="pass">Pass (Verified)</option>
-                  <option value="fail">Fail (Quarantine)</option>
-                </select>
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'pass', label: 'Pass (Verified)' },
+                    { value: 'fail', label: 'Fail (Quarantine)' }
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                   Biological Spore Test
                 </label>
-                <select
+                <DentalSelect
                   value={formData.sporeTestResult}
-                  onChange={e =>
+                  onChange={val =>
                     setFormData({
                       ...formData,
-                      sporeTestResult: e.target.value as 'pass' | 'fail' | 'pending'
+                      sporeTestResult: val as 'pass' | 'fail' | 'pending'
                     })
                   }
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="pending">Pending Incubation</option>
-                  <option value="pass">Pass (Negative Growth)</option>
-                  <option value="fail">Fail (Action Required)</option>
-                </select>
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'pending', label: 'Pending Incubation' },
+                    { value: 'pass', label: 'Pass (Negative Growth)' },
+                    { value: 'fail', label: 'Fail (Action Required)' }
+                  ]}
+                />
               </div>
             </div>
 
@@ -976,10 +1190,9 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block">
                 Operator / Dental Nurse *
               </label>
-              <select
+              <DentalSelect
                 value={useCustomOperator ? '__custom__' : formData.operatorName}
-                onChange={e => {
-                  const val = e.target.value;
+                onChange={val => {
                   if (val === '__custom__') {
                     setUseCustomOperator(true);
                     setFormData({ ...formData, operatorName: '' });
@@ -988,16 +1201,19 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                     setFormData({ ...formData, operatorName: val });
                   }
                 }}
-                className={`${inputClass} cursor-pointer`}
-              >
-                {operatorChoices.map(member => (
-                  <option key={member.id || member.staffId} value={member.name}>
-                    {member.name}
-                    {member.designation ? ` (${member.designation})` : ''}
-                  </option>
-                ))}
-                <option value="__custom__">Other / Custom Operator</option>
-              </select>
+                searchable
+                searchPlaceholder="Search clinic operator"
+                placeholder="Select operator"
+                className="w-full"
+                options={[
+                  ...operatorChoices.map(member => ({
+                    value: member.name,
+                    label: member.name,
+                    sublabel: member.designation || undefined
+                  })),
+                  { value: '__custom__', label: 'Other / Custom Operator' }
+                ]}
+              />
 
               {useCustomOperator && (
                 <input

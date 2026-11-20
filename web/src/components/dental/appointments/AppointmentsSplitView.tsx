@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import {
   DentalAppointment,
@@ -18,9 +19,13 @@ import { ChairsHolidaysModal } from './ChairsHolidaysModal';
 import {
   SHEET_SPRING,
   POPOVER_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
   downloadCsvFile,
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import {
   DentalActionMenu,
@@ -857,6 +862,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   // Send Booking Link Popover State (Single Unified Trigger)
   const [isBookingLinkPopoverOpen, setIsBookingLinkPopoverOpen] = useState(false);
+  const [isPopoverDark, setIsPopoverDark] = useState(false);
+  const [bookingPopoverPos, setBookingPopoverPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const [quickPatientName, setQuickPatientName] = useState('');
   const [quickPatientPhone, setQuickPatientPhone] = useState('');
   const [isSendingLink, setIsSendingLink] = useState(false);
@@ -867,6 +878,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tharo.in';
     return `${origin}/book/${clinicSlug}`;
   }, [clinicSlug]);
+
+  const computeBookingPopoverPos = useCallback(() => {
+    const rect = bookingLinkTriggerRef.current?.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+    const width = Math.min(320, window.innerWidth - 24);
+    const rawLeft = rect.right - width;
+    const left = Math.max(12, Math.min(rawLeft, window.innerWidth - width - 12));
+    return {
+      top: rect.bottom + 4,
+      left,
+      width
+    };
+  }, []);
 
   useEscapeKey(() => setIsBookingLinkPopoverOpen(false), isBookingLinkPopoverOpen);
 
@@ -883,9 +907,30 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         setIsBookingLinkPopoverOpen(false);
       }
     };
+    const handleReposition = (e: Event) => {
+      if (
+        e.type === 'scroll' &&
+        bookingLinkPopoverRef.current &&
+        bookingLinkPopoverRef.current.contains(e.target as Node)
+      ) {
+        return;
+      }
+      const next = computeBookingPopoverPos();
+      if (!next) {
+        setIsBookingLinkPopoverOpen(false);
+      } else {
+        setBookingPopoverPos(next);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isBookingLinkPopoverOpen]);
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
+    };
+  }, [isBookingLinkPopoverOpen, computeBookingPopoverPos]);
 
   const handleCopyBookingLink = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -1661,7 +1706,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         <button
           type="button"
           onClick={() => handleOpenAssignSlot(appt)}
-          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Assign Slot
         </button>
@@ -1673,7 +1718,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         <button
           type="button"
           onClick={() => handleConfirmBooking(appt)}
-          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Confirm
         </button>
@@ -1685,7 +1730,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         <button
           type="button"
           onClick={() => handleCheckInAppointment(appt)}
-          className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Check In
         </button>
@@ -1697,7 +1742,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         <button
           type="button"
           onClick={() => handleOpenCompleteVisit(appt)}
-          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Complete
         </button>
@@ -1720,7 +1765,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           onClick={() => openDetailsInspector(appt)}
           className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition cursor-pointer ${
             isSelected
-              ? 'border-teal-500 bg-teal-50/60 dark:bg-teal-950/30 ring-1 ring-teal-500'
+              ? 'border-slate-400 dark:border-white/35 bg-slate-100/80 dark:bg-white/[0.08]'
               : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/10'
           }`}
         >
@@ -1730,7 +1775,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 type="checkbox"
                 checked={isSelected}
                 onChange={() => toggleSelectAppt(appt._id)}
-                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                className={DENTAL_CHECKBOX_CLASS}
               />
             </div>
             <div className="min-w-0 flex-1">
@@ -1767,7 +1812,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         onClick={() => openDetailsInspector(appt)}
         className={`rounded-2xl border p-3.5 space-y-2.5 transition cursor-pointer ${
           isSelected
-            ? 'border-teal-500 bg-teal-50/60 dark:bg-teal-950/30 ring-1 ring-teal-500'
+            ? 'border-slate-400 dark:border-white/35 bg-slate-100/80 dark:bg-white/[0.08]'
             : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/10'
         }`}
       >
@@ -1778,7 +1823,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 type="checkbox"
                 checked={isSelected}
                 onChange={() => toggleSelectAppt(appt._id)}
-                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                className={DENTAL_CHECKBOX_CLASS}
               />
             </div>
             <div className="min-w-0">
@@ -2059,7 +2104,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               placeholder={isEdit ? undefined : 'e.g. Ayesha Khan'}
               value={formState.patientName}
               onChange={e => updateFields({ patientName: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+              className={DENTAL_INPUT_CLASS}
             />
           </div>
 
@@ -2073,7 +2118,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               placeholder={isEdit ? undefined : '+91 97693 74464'}
               value={formState.patientPhone}
               onChange={e => updateFields({ patientPhone: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+              className={`${DENTAL_INPUT_CLASS} tabular-nums`}
             />
           </div>
         </div>
@@ -2115,7 +2160,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             placeholder="Or enter custom service"
             value={formState.service}
             onChange={e => updateFields({ service: e.target.value })}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+            className={DENTAL_INPUT_CLASS}
           />
         </div>
 
@@ -2127,7 +2172,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               required
               value={formState.date}
               onChange={e => updateFields({ date: e.target.value })}
-              className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums text-xs focus:outline-none focus:border-teal-500"
+              className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
             />
           </div>
 
@@ -2138,7 +2183,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               required
               value={formState.time}
               onChange={e => updateFields({ time: e.target.value })}
-              className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums text-xs focus:outline-none focus:border-teal-500"
+              className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
             />
           </div>
 
@@ -2146,17 +2191,20 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Duration
             </label>
-            <select
-              value={formState.durationMinutes}
-              onChange={e => updateFields({ durationMinutes: Number(e.target.value) })}
-              className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-            >
-              <option value={15}>15 mins</option>
-              <option value={30}>30 mins</option>
-              <option value={45}>45 mins</option>
-              <option value={60}>60 mins</option>
-              <option value={90}>90 mins</option>
-            </select>
+            <DentalSelect
+              value={String(formState.durationMinutes)}
+              onChange={val => updateFields({ durationMinutes: Number(val) })}
+              searchable={false}
+              ariaLabel="Appointment duration"
+              triggerClassName="w-full"
+              options={[
+                { value: '15', label: '15 mins' },
+                { value: '30', label: '30 mins' },
+                { value: '45', label: '45 mins' },
+                { value: '60', label: '60 mins' },
+                { value: '90', label: '90 mins' }
+              ]}
+            />
           </div>
         </div>
 
@@ -2166,24 +2214,27 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Status
               </label>
-              <select
+              <DentalSelect
                 value={editForm.status}
-                onChange={e =>
+                onChange={val =>
                   setEditForm(prev => ({
                     ...prev,
-                    status: e.target.value as DentalAppointmentStatus
+                    status: val as DentalAppointmentStatus
                   }))
                 }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-              >
-                <option value="requested">Slot Requested</option>
-                <option value="pending">Booked (Pending)</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="checked_in">Checked In (Lobby)</option>
-                <option value="in_process">In Chair (Active Treatment)</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
+                searchable={false}
+                ariaLabel="Appointment status"
+                triggerClassName="w-full"
+                options={[
+                  { value: 'requested', label: 'Slot Requested' },
+                  { value: 'pending', label: 'Booked (Pending)' },
+                  { value: 'confirmed', label: 'Confirmed' },
+                  { value: 'checked_in', label: 'Checked In (Lobby)' },
+                  { value: 'in_process', label: 'In Chair (Active Treatment)' },
+                  { value: 'completed', label: 'Completed' },
+                  { value: 'cancelled', label: 'Cancelled' }
+                ]}
+              />
             </div>
           )}
 
@@ -2191,27 +2242,29 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Attending Doctor
             </label>
-            <select
+            <DentalSelect
               value={formState.doctorId}
-              onChange={e => {
-                const doc = liveDoctors.find(d => d.id === e.target.value);
+              onChange={val => {
+                const doc = liveDoctors.find(d => d.id === val);
                 updateFields({
-                  doctorId: e.target.value,
+                  doctorId: val,
                   doctorName: doc?.name || formState.doctorName
                 });
               }}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-            >
-              {liveDoctors.length === 0 ? (
-                <option value={defaultDoctor.id}>{defaultDoctor.name}</option>
-              ) : (
-                liveDoctors.map(doc => (
-                  <option key={doc.id} value={doc.id}>
-                    {doc.name} ({doc.specialty})
-                  </option>
-                ))
-              )}
-            </select>
+              searchable={liveDoctors.length > 5}
+              searchPlaceholder="Search doctors"
+              ariaLabel="Attending doctor"
+              triggerClassName="w-full"
+              options={
+                liveDoctors.length === 0
+                  ? [{ value: defaultDoctor.id, label: defaultDoctor.name }]
+                  : liveDoctors.map(doc => ({
+                      value: doc.id,
+                      label: doc.name,
+                      sublabel: doc.specialty
+                    }))
+              }
+            />
           </div>
         </div>
 
@@ -2246,7 +2299,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     }
                     className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                       isSelected
-                        ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/40 ring-1 ring-teal-500'
+                        ? 'border-slate-900/40 dark:border-white/40 bg-slate-100/90 dark:bg-white/[0.08]'
                         : 'border-slate-200 dark:border-white/15 bg-slate-50/40 dark:bg-[#24242B]/40 hover:border-slate-300'
                     }`}
                   >
@@ -2284,7 +2337,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 ? 'Patient requests local anesthesia, allergies, or prep notes'
                 : 'Chief complaint or prep instructions'
             }
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
+            className={DENTAL_INPUT_CLASS}
           />
         </div>
       </form>
@@ -2453,7 +2506,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] gap-1">
+                <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] gap-1 max-w-full overflow-x-auto scrollbar-none">
                   {(
                     [
                       { id: '1m', label: '1 Month' },
@@ -2465,7 +2518,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => handleSelectFollowUpPreset(preset.id)}
-                      className={`py-1 px-2 rounded-lg text-xs font-semibold transition cursor-pointer text-center ${
+                      className={`py-1 px-2 rounded-lg text-xs font-semibold transition cursor-pointer text-center whitespace-nowrap shrink-0 ${
                         followUpPreset === preset.id
                           ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                           : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -2485,7 +2538,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       type="date"
                       value={followUpDate}
                       onChange={e => handleCustomFollowUpDateChange(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-xs tabular-nums focus:outline-none focus:border-teal-500"
+                      className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C22] tabular-nums`}
                     />
                   </div>
 
@@ -2497,7 +2550,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       type="time"
                       value={followUpTime}
                       onChange={e => handleFollowUpTimeChange(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-xs tabular-nums focus:outline-none focus:border-teal-500"
+                      className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C22] tabular-nums`}
                     />
                   </div>
 
@@ -2505,10 +2558,9 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       Reason / Procedure
                     </label>
-                    <select
+                    <DentalSelect
                       value={isCustomReason ? '__custom__' : followUpReason}
-                      onChange={e => {
-                        const val = e.target.value;
+                      onChange={val => {
                         if (val === '__custom__') {
                           setIsCustomReason(true);
                           handleFollowUpReasonChange('');
@@ -2517,22 +2569,26 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           handleFollowUpReasonChange(val);
                         }
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500 cursor-pointer"
-                    >
-                      {completingAppointment.reasonForVisit && (
-                        <option value={`Follow-up: ${completingAppointment.reasonForVisit}`}>
-                          Follow-up: {completingAppointment.reasonForVisit}
-                        </option>
-                      )}
-                      {DENTAL_FOLLOWUP_REASONS.filter(
-                        r => r !== `Follow-up: ${completingAppointment.reasonForVisit}`
-                      ).map(reason => (
-                        <option key={reason} value={reason}>
-                          {reason}
-                        </option>
-                      ))}
-                      <option value="__custom__">Other (Enter custom reason)</option>
-                    </select>
+                      searchable
+                      searchPlaceholder="Search follow-up reason"
+                      ariaLabel="Follow-up reason"
+                      size="sm"
+                      triggerClassName="w-full bg-white dark:bg-[#1C1C22]"
+                      options={[
+                        ...(completingAppointment.reasonForVisit
+                          ? [
+                              {
+                                value: `Follow-up: ${completingAppointment.reasonForVisit}`,
+                                label: `Follow-up: ${completingAppointment.reasonForVisit}`
+                              }
+                            ]
+                          : []),
+                        ...DENTAL_FOLLOWUP_REASONS.filter(
+                          r => r !== `Follow-up: ${completingAppointment.reasonForVisit}`
+                        ).map(reason => ({ value: reason, label: reason })),
+                        { value: '__custom__', label: 'Other (Enter custom reason)' }
+                      ]}
+                    />
 
                     {isCustomReason && (
                       <input
@@ -2540,7 +2596,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         value={followUpReason}
                         onChange={e => handleFollowUpReasonChange(e.target.value)}
                         placeholder="Type custom follow-up procedure"
-                        className="w-full mt-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} mt-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C22]`}
                         autoFocus
                       />
                     )}
@@ -2562,7 +2618,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   rows={3}
                   value={customCompletionMessage}
                   onChange={e => setCustomCompletionMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-500 leading-relaxed resize-none"
+                  className={`${DENTAL_INPUT_CLASS} leading-relaxed resize-none`}
                 />
               </div>
             )}
@@ -2665,7 +2721,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     required
                     value={assignSlotForm.date}
                     onChange={e => setAssignSlotForm({ ...assignSlotForm, date: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums text-xs focus:outline-none focus:border-teal-500"
+                    className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
                   />
                 </div>
 
@@ -2678,7 +2734,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     required
                     value={assignSlotForm.time}
                     onChange={e => setAssignSlotForm({ ...assignSlotForm, time: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums text-xs focus:outline-none focus:border-teal-500"
+                    className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
                   />
                 </div>
 
@@ -2686,21 +2742,24 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Duration
                   </label>
-                  <select
-                    value={assignSlotForm.durationMinutes}
-                    onChange={e =>
+                  <DentalSelect
+                    value={String(assignSlotForm.durationMinutes)}
+                    onChange={val =>
                       setAssignSlotForm({
                         ...assignSlotForm,
-                        durationMinutes: Number(e.target.value)
+                        durationMinutes: Number(val)
                       })
                     }
-                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-                  >
-                    <option value={15}>15 mins</option>
-                    <option value={30}>30 mins</option>
-                    <option value={45}>45 mins</option>
-                    <option value={60}>60 mins</option>
-                  </select>
+                    searchable={false}
+                    ariaLabel="Slot duration"
+                    triggerClassName="w-full"
+                    options={[
+                      { value: '15', label: '15 mins' },
+                      { value: '30', label: '30 mins' },
+                      { value: '45', label: '45 mins' },
+                      { value: '60', label: '60 mins' }
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -2708,28 +2767,30 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Attending Doctor
                 </label>
-                <select
+                <DentalSelect
                   value={assignSlotForm.doctorId}
-                  onChange={e => {
-                    const doc = liveDoctors.find(d => d.id === e.target.value);
+                  onChange={val => {
+                    const doc = liveDoctors.find(d => d.id === val);
                     setAssignSlotForm({
                       ...assignSlotForm,
-                      doctorId: e.target.value,
+                      doctorId: val,
                       doctorName: doc?.name || assignSlotForm.doctorName
                     });
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-                >
-                  {liveDoctors.length === 0 ? (
-                    <option value={defaultDoctor.id}>{defaultDoctor.name}</option>
-                  ) : (
-                    liveDoctors.map(doc => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.name} ({doc.specialty})
-                      </option>
-                    ))
-                  )}
-                </select>
+                  searchable={liveDoctors.length > 5}
+                  searchPlaceholder="Search doctors"
+                  ariaLabel="Attending doctor for slot"
+                  triggerClassName="w-full"
+                  options={
+                    liveDoctors.length === 0
+                      ? [{ value: defaultDoctor.id, label: defaultDoctor.name }]
+                      : liveDoctors.map(doc => ({
+                          value: doc.id,
+                          label: doc.name,
+                          sublabel: doc.specialty
+                        }))
+                  }
+                />
               </div>
 
               <div className="space-y-1.5">
@@ -2753,7 +2814,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         }
                         className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                           isSelected
-                            ? 'border-teal-600 bg-teal-50/80 dark:bg-teal-950/40 ring-1 ring-teal-600'
+                            ? 'border-slate-900/40 dark:border-white/40 bg-slate-100/90 dark:bg-white/[0.08]'
                             : 'border-slate-200 dark:border-white/15 bg-white dark:bg-[#24242B] hover:border-slate-300'
                         }`}
                       >
@@ -2779,7 +2840,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       sendWhatsAppConfirmation: e.target.checked
                     })
                   }
-                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
+                  className={DENTAL_CHECKBOX_CLASS}
                 />
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-900 dark:text-white text-xs block">
@@ -3096,9 +3157,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#fafafa] dark:bg-[#121216] font-sans">
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden bg-[#fafafa] dark:bg-[#121216] font-sans">
+        <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Top Unified Appointments Header */}
-        <div className="px-3 sm:px-6 py-3 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 flex flex-col gap-2.5 shrink-0">
+        <div className="px-3 @[640px]:px-6 py-3 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 flex flex-col gap-2.5 shrink-0">
           {activeDayHoliday && (
             <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200">
               <div className="flex items-center gap-2 font-semibold">
@@ -3121,168 +3183,191 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 w-full min-w-0">
             {/* View Mode Segmented Control: Table | Calendar | Recalls */}
-              <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B]">
+            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => handleViewModeChange('table')}
-                  className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     viewMode === 'table'
                       ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <TableIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Table</span>
+                  <TableIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Table</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleViewModeChange('calendar')}
-                  className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     viewMode === 'calendar'
                       ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <CalendarDays className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Calendar</span>
+                  <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                  <span>Calendar</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleViewModeChange('recalls')}
-                  className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     viewMode === 'recalls'
                       ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <BellRing className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Recalls</span>
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  <span>Recalls</span>
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {/* Send Booking Link Button + Anchored Popover */}
-              <div className="relative">
+                {/* Send Booking Link Button + Portal Anchored Popover */}
                 <button
                   ref={bookingLinkTriggerRef}
                   type="button"
-                  onClick={() => setIsBookingLinkPopoverOpen(prev => !prev)}
+                  onClick={() => {
+                    if (isBookingLinkPopoverOpen) {
+                      setIsBookingLinkPopoverOpen(false);
+                      return;
+                    }
+                    const darkDetected = Boolean(
+                      bookingLinkTriggerRef.current?.closest('.dark') ||
+                        (typeof document !== 'undefined' &&
+                          document.documentElement.classList.contains('dark'))
+                    );
+                    setIsPopoverDark(darkDetected);
+                    const pos = computeBookingPopoverPos();
+                    if (!pos) return;
+                    setBookingPopoverPos(pos);
+                    setIsBookingLinkPopoverOpen(true);
+                  }}
                   aria-expanded={isBookingLinkPopoverOpen}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-teal-500 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                   title="Send or copy public booking link"
                 >
-                  <Send className="w-3.5 h-3.5 text-teal-600" />
-                  <span className="hidden sm:inline">Send Booking Link</span>
-                  <span className="sm:hidden">Link</span>
+                  <Send className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span className="hidden @[520px]:inline">Send Booking Link</span>
+                  <span className="@[520px]:hidden">Link</span>
                 </button>
 
-                <AnimatePresence>
-                  {isBookingLinkPopoverOpen && (
-                    <motion.div
-                      ref={bookingLinkPopoverRef}
-                      initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -4, scale: 0.97 }}
-                      transition={POPOVER_SPRING}
-                      className="absolute right-0 mt-2 w-72 sm:w-80 p-3.5 rounded-2xl bg-white/98 dark:bg-[#1E1E24]/98 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.5)] z-50 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-bold text-slate-900 dark:text-white">
-                            Send Booking Link
+              {typeof document !== 'undefined' &&
+                createPortal(
+                  <AnimatePresence>
+                    {isBookingLinkPopoverOpen && bookingPopoverPos && (
+                      <div className={isPopoverDark ? 'dark' : ''}>
+                        <motion.div
+                          ref={bookingLinkPopoverRef}
+                          initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -3, scale: 0.98 }}
+                          transition={POPOVER_SPRING}
+                          style={{
+                            top: `${bookingPopoverPos.top}px`,
+                            left: `${bookingPopoverPos.left}px`,
+                            width: `${bookingPopoverPos.width}px`
+                          }}
+                          className="dental-os-root fixed z-[140] p-3.5 rounded-2xl bg-white/98 dark:bg-[#1E1E24]/98 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.5)] space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                Send Booking Link
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Dispatch via WhatsApp or copy clinic URL
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setIsBookingLinkPopoverOpen(false)}
+                              aria-label="Close popover"
+                              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Dispatch via WhatsApp or copy clinic URL
+
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-[#121216] text-[11px]">
+                            <span className="text-slate-600 dark:text-slate-300 truncate">
+                              {publicBookingUrl}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleCopyBookingLink}
+                              className="text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1 shrink-0 cursor-pointer hover:underline"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </button>
                           </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setIsBookingLinkPopoverOpen(false)}
-                          aria-label="Close popover"
-                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+
+                          <form onSubmit={handleSendBookingLink} className="space-y-2 text-xs">
+                            <input
+                              type="text"
+                              placeholder="Patient Name (optional)"
+                              value={quickPatientName}
+                              onChange={e => setQuickPatientName(e.target.value)}
+                              className={`${DENTAL_INPUT_CLASS} py-1.5`}
+                            />
+                            <input
+                              type="tel"
+                              placeholder="WhatsApp Phone (leave empty to copy)"
+                              value={quickPatientPhone}
+                              onChange={e => setQuickPatientPhone(e.target.value)}
+                              className={`${DENTAL_INPUT_CLASS} py-1.5 tabular-nums`}
+                            />
+                            <button
+                              type="submit"
+                              disabled={isSendingLink}
+                              className="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              {isSendingLink ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {isSendingLink
+                                  ? 'Sending...'
+                                  : quickPatientPhone.trim()
+                                  ? 'Send via WhatsApp'
+                                  : 'Copy Public Link'}
+                              </span>
+                            </button>
+                          </form>
+                        </motion.div>
                       </div>
+                    )}
+                  </AnimatePresence>,
+                  document.body
+                )}
 
-                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-[#121216] text-[11px]">
-                        <span className="text-slate-600 dark:text-slate-300 truncate">
-                          {publicBookingUrl}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleCopyBookingLink}
-                          className="text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1 shrink-0 cursor-pointer hover:underline"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </button>
-                      </div>
-
-                      <form onSubmit={handleSendBookingLink} className="space-y-2 text-xs">
-                        <input
-                          type="text"
-                          placeholder="Patient Name (optional)"
-                          value={quickPatientName}
-                          onChange={e => setQuickPatientName(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#24242B] border border-slate-200 dark:border-white/15 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
-                        />
-                        <input
-                          type="tel"
-                          placeholder="WhatsApp Phone (leave empty to copy)"
-                          value={quickPatientPhone}
-                          onChange={e => setQuickPatientPhone(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#24242B] border border-slate-200 dark:border-white/15 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 tabular-nums focus:outline-none focus:border-teal-500"
-                        />
-                        <button
-                          type="submit"
-                          disabled={isSendingLink}
-                          className="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
-                        >
-                          {isSendingLink ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Send className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {isSendingLink
-                              ? 'Sending...'
-                              : quickPatientPhone.trim()
-                              ? 'Send via WhatsApp'
-                              : 'Copy Public Link'}
-                          </span>
-                        </button>
-                      </form>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Chairs & Holidays Config Button (Accessible on ALL viewport widths) */}
+              {/* Chairs & Holidays Config Button (Hidden below @[900px], available in Tools menu) */}
               <button
                 type="button"
                 onClick={() => {
                   setConfigModalTab('chairs');
                   setIsConfigModalOpen(true);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-teal-500 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
+                className="hidden @[900px]:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                 title="Configure Operatory Chairs & Holidays"
               >
-                <Armchair className="w-3.5 h-3.5 text-teal-600" />
-                <span className="hidden sm:inline">Chairs & Holidays</span>
-                <span className="sm:hidden">Chairs</span>
+                <Armchair className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                <span>Chairs & Holidays</span>
               </button>
 
               {/* Export Schedule CSV */}
               <button
                 type="button"
                 onClick={handleExportScheduleCsv}
-                className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-teal-500 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
+                className="hidden @[900px]:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:border-slate-300 dark:hover:border-white/25 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                 title="Export Schedule CSV"
               >
-                <Download className="w-3.5 h-3.5 text-teal-600" />
+                <Download className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>Export CSV</span>
               </button>
 
@@ -3297,9 +3382,9 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               <button
                 type="button"
                 onClick={() => openNewBookingInspector()}
-                className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer shrink-0"
+                className="flex items-center gap-1.5 px-3 @[640px]:px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>New Booking</span>
               </button>
             </div>
@@ -3324,14 +3409,14 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               {viewMode === 'table' && (
                 <div className="flex flex-wrap items-center gap-2 w-full">
-                  <div className="relative flex-1 sm:flex-initial sm:w-52 min-w-[140px]">
+                  <div className="relative flex-1 @[640px]:flex-initial @[640px]:w-52 min-w-[140px]">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       placeholder="Search name or phone"
                       value={searchTerm}
                       onChange={e => setSearchTerm(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                      className={`${DENTAL_INPUT_CLASS} pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-[#24242B]`}
                     />
                   </div>
 
@@ -3354,33 +3439,45 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     )}
                   </div>
 
-                  <select
+                  <DentalSelect
                     value={statusFilter}
-                    onChange={e => setStatusFilter(e.target.value)}
-                    className="px-2.5 py-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">All Status</option>
-                    <option value="requested">Slot Requested</option>
-                    <option value="booked">Booked</option>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="checked_in">Checked In</option>
-                    <option value="in_process">In Chair</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
+                    onChange={setStatusFilter}
+                    searchable={false}
+                    size="sm"
+                    ariaLabel="Filter by appointment status"
+                    minMenuWidth={180}
+                    triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap"
+                    options={[
+                      { value: 'all', label: 'All Status' },
+                      { value: 'requested', label: 'Slot Requested' },
+                      { value: 'booked', label: 'Booked' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'in_process', label: 'In Chair' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' }
+                    ]}
+                  />
 
-                  <select
+                  <DentalSelect
                     value={doctorFilter}
-                    onChange={e => setDoctorFilter(e.target.value)}
-                    className="hidden sm:block px-2.5 py-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">All Doctors</option>
-                    {liveDoctors.map(doc => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setDoctorFilter}
+                    searchable={liveDoctors.length > 6}
+                    searchPlaceholder="Search doctors"
+                    size="sm"
+                    ariaLabel="Filter by doctor"
+                    minMenuWidth={180}
+                    className="hidden @[560px]:flex"
+                    triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap max-w-[170px]"
+                    options={[
+                      { value: 'all', label: 'All Doctors' },
+                      ...liveDoctors.map(doc => ({
+                        value: doc.id,
+                        label: doc.name,
+                        sublabel: doc.specialty
+                      }))
+                    ]}
+                  />
 
                   <button
                     type="button"
@@ -3396,26 +3493,26 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               {viewMode === 'calendar' && (
                 <>
                   {/* Desktop Calendar Subheader */}
-                  <div className="hidden md:flex items-center justify-between gap-2 w-full">
-                    <div className="flex items-center gap-1.5">
+                  <div className="hidden @[760px]:flex items-center justify-between gap-2 w-full">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <button
                         type="button"
                         onClick={handleJumpToToday}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
                       >
                         Today
                       </button>
 
-                      <div className="flex items-center gap-0.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg p-0.5">
+                      <div className="flex items-center gap-0.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg p-0.5 min-w-0">
                         <button
                           type="button"
                           onClick={() => handleShiftCalendar('prev')}
-                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                           title="Previous"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
-                        <span className="px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap min-w-32 text-center text-xs">
+                        <span className="px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap min-w-32 text-center text-xs truncate">
                           {calendarScale === 'day'
                             ? dayHeadingLabel
                             : calendarScale === 'week'
@@ -3425,7 +3522,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleShiftCalendar('next')}
-                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                           title="Next"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -3433,14 +3530,14 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-[#24242B]">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
                         {(['day', 'week', 'month'] as const).map(scale => (
                           <button
                             key={scale}
                             type="button"
                             onClick={() => handleCalendarScaleChange(scale)}
-                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer capitalize ${
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer capitalize whitespace-nowrap shrink-0 ${
                               calendarScale === scale
                                 ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -3451,23 +3548,30 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         ))}
                       </div>
 
-                      <select
+                      <DentalSelect
                         value={doctorFilter}
-                        onChange={e => setDoctorFilter(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-                      >
-                        <option value="all">All Doctors</option>
-                        {liveDoctors.map(doc => (
-                          <option key={doc.id} value={doc.id}>
-                            {doc.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setDoctorFilter}
+                        searchable={liveDoctors.length > 6}
+                        searchPlaceholder="Search doctors"
+                        align="right"
+                        size="sm"
+                        ariaLabel="Filter calendar by doctor"
+                        minMenuWidth={180}
+                        triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap max-w-[170px]"
+                        options={[
+                          { value: 'all', label: 'All Doctors' },
+                          ...liveDoctors.map(doc => ({
+                            value: doc.id,
+                            label: doc.name,
+                            sublabel: doc.specialty
+                          }))
+                        ]}
+                      />
 
                       <button
                         type="button"
                         onClick={onRefresh}
-                        className="p-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer"
+                        className="p-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0"
                         title="Refresh Appointments"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -3476,15 +3580,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </div>
 
                   {/* Mobile Dedicated Calendar Subheader */}
-                  <div className="md:hidden flex flex-col gap-2 w-full">
+                  <div className="@[760px]:hidden flex flex-col gap-2 w-full">
                     <div className="flex items-center gap-2">
-                      <div className="flex-1 grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#24242B]">
+                      <div className="flex-1 grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
                         {(['day', 'week', 'month'] as const).map(scale => (
                           <button
                             key={scale}
                             type="button"
                             onClick={() => handleCalendarScaleChange(scale)}
-                            className={`py-1 text-xs font-semibold rounded-lg transition text-center cursor-pointer capitalize ${
+                            className={`py-1 text-xs font-semibold rounded-lg transition text-center cursor-pointer capitalize whitespace-nowrap shrink-0 ${
                               calendarScale === scale
                                 ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
                                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -3555,16 +3659,17 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           }`}
         >
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden">
             {/* WORKSPACE VIEW 1: TABLE / MOBILE AGENDA */}
             {viewMode === 'table' && (
-              <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 @[640px]:p-6">
                 {selectedApptIds.length > 0 && (
                   <div className="mb-3.5 p-3 bg-[#1C1C22] dark:bg-[#24242B] text-white rounded-2xl border border-slate-800 dark:border-white/15 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="text-teal-300 font-bold text-xs tabular-nums">
                         {selectedApptIds.length} Selected
                       </span>
-                      <span className="text-xs text-slate-300 hidden sm:inline">
+                      <span className="text-xs text-slate-300 hidden @[560px]:inline">
                         {selectedApptIds.length} of {filteredAppointments.length} visible appointments
                       </span>
                       <button
@@ -3599,12 +3704,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 )}
 
                 {/* Desktop Table View */}
-                <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                  <div className="overflow-x-auto">
+                <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                  <div className="overflow-x-hidden">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 font-semibold bg-slate-50/70 dark:bg-[#121216]">
-                          <th className="py-3 pl-5 pr-2 w-10">
+                          <th className="py-3 pl-4 pr-1.5 w-9">
                             <input
                               type="checkbox"
                               checked={isAllFilteredSelected}
@@ -3612,16 +3717,16 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                 if (el) el.indeterminate = isSomeFilteredSelected;
                               }}
                               onChange={toggleSelectAllFiltered}
-                              className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              className={DENTAL_CHECKBOX_CLASS}
                               title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
                             />
                           </th>
-                          <th className="py-3 px-4 font-semibold">Patient</th>
-                          <th className="py-3 px-4 font-semibold">Date & Time</th>
-                          <th className="py-3 px-4 font-semibold">Slot</th>
-                          <th className="py-3 px-4 font-semibold">Service</th>
-                          <th className="py-3 px-4 font-semibold">Status</th>
-                          <th className="py-3 px-5 text-right font-semibold">Actions</th>
+                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Patient</th>
+                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Date & Time</th>
+                          <th className="hidden @[780px]:table-cell py-3 px-4 font-semibold">Slot</th>
+                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Service</th>
+                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Status</th>
+                          <th className="py-3 px-3 @[780px]:px-5 text-right font-semibold whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -3652,6 +3757,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             const isSelected = selectedApptIds.includes(appt._id);
                             const isInspected = liveSelectedAppointment?._id === appt._id;
                             const statusInfo = getStatusPresentation(appt);
+                            const slotLabel =
+                              isSlotRequest && appt.preferredSlot
+                                ? appt.preferredSlot.charAt(0).toUpperCase() +
+                                  appt.preferredSlot.slice(1)
+                                : slot;
 
                             return (
                               <tr
@@ -3665,25 +3775,25 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                     : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.03]'
                                 }`}
                               >
-                                <td className="py-3 pl-5 pr-2 w-10" onClick={e => e.stopPropagation()}>
+                                <td className="py-3 pl-4 pr-1.5 w-9" onClick={e => e.stopPropagation()}>
                                   <input
                                     type="checkbox"
                                     checked={isSelected}
                                     onChange={() => toggleSelectAppt(appt._id)}
-                                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                                    className={DENTAL_CHECKBOX_CLASS}
                                   />
                                 </td>
 
-                                <td className="py-3 px-4">
-                                  <div className="font-semibold text-slate-900 dark:text-white text-xs">
+                                <td className="py-3 px-2.5 @[780px]:px-4 min-w-0 max-w-[165px]">
+                                  <div className="font-semibold text-slate-900 dark:text-white text-xs truncate">
                                     {appt.patientName}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                                  <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 truncate">
                                     {formatPatientPhone(appt.patientPhone, maskPatientPii)}
                                   </div>
                                 </td>
 
-                                <td className="py-3 px-4">
+                                <td className="py-3 px-2.5 @[780px]:px-4 whitespace-nowrap">
                                   <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium tabular-nums">
                                     <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                     <span>{formatDateDisplay(appt.scheduledTime)}</span>
@@ -3696,33 +3806,31 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                           ? `${appt.preferredSlot} Slot`
                                           : 'Slot Request'
                                         : formatTimeDisplay(appt.scheduledTime)}
+                                      <span className="@[780px]:hidden"> · {slotLabel}</span>
                                     </span>
                                   </div>
                                 </td>
 
-                                <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-medium">
-                                  {isSlotRequest && appt.preferredSlot
-                                    ? appt.preferredSlot.charAt(0).toUpperCase() +
-                                      appt.preferredSlot.slice(1)
-                                    : slot}
+                                <td className="hidden @[780px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
+                                  {slotLabel}
                                 </td>
 
-                                <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-medium">
-                                  <div>{appt.reasonForVisit || 'Consultation'}</div>
-                                  <div className="text-[11px] text-slate-400">
+                                <td className="py-3 px-2.5 @[780px]:px-4 text-slate-700 dark:text-slate-200 font-medium min-w-0 max-w-[190px]">
+                                  <div className="truncate">{appt.reasonForVisit || 'Consultation'}</div>
+                                  <div className="text-[11px] text-slate-400 truncate">
                                     {getChairDisplayName(appt.chairId)} ·{' '}
                                     {appt.doctorName || defaultDoctor.name}
                                   </div>
                                 </td>
 
-                                <td className="py-3 px-4">
+                                <td className="py-3 px-2.5 @[780px]:px-4">
                                   <span className={`text-xs font-semibold ${statusInfo.textClass}`}>
                                     {statusInfo.label}
                                   </span>
                                 </td>
 
                                 <td
-                                  className="py-3 px-5 text-right"
+                                  className="py-3 px-3 @[780px]:px-5 text-right whitespace-nowrap"
                                   onClick={e => e.stopPropagation()}
                                 >
                                   <div className="flex items-center justify-end gap-1.5">
@@ -3743,17 +3851,17 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 </div>
 
                 {/* Mobile Single Blocks View */}
-                <div className="md:hidden space-y-3">
+                <div className="@[560px]:hidden space-y-3">
                   <div className="flex items-center justify-between pb-1">
                     <span className="font-semibold text-slate-500 dark:text-slate-400 text-xs tabular-nums">
                       {filteredAppointments.length} Appointments
                     </span>
 
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-0.5 rounded-lg">
+                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-0.5 rounded-lg max-w-full overflow-x-auto scrollbar-none">
                       <button
                         type="button"
                         onClick={() => setMobileCardDensity('detailed')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                           mobileCardDensity === 'detailed'
                             ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                             : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -3764,7 +3872,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setMobileCardDensity('compact')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                           mobileCardDensity === 'compact'
                             ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
                             : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
@@ -3802,7 +3910,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
             {/* WORKSPACE VIEW 2: 6-MONTH HYGIENE RECALL QUEUE */}
             {viewMode === 'recalls' && (
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div className="flex-1 overflow-y-auto p-4 @[640px]:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-4">
                   <div>
                     <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -3822,7 +3930,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       type="button"
                       onClick={loadRecalls}
                       disabled={recallsLoading}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${recallsLoading ? 'animate-spin' : ''}`} />
                       <span>Refresh Roster</span>
@@ -3832,7 +3940,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       type="button"
                       onClick={handleRunSweeps}
                       disabled={runningSweeps}
-                      className="px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-xs font-semibold text-teal-700 dark:text-teal-300 cursor-pointer flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-xs font-semibold text-teal-700 dark:text-teal-300 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <Play className="w-3.5 h-3.5" />
                       <span>{runningSweeps ? 'Running Sweeps...' : 'Run Clinic Sweeps'}</span>
@@ -3847,7 +3955,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             recalls.filter(r => r.recallStatus === 'due').map(r => r.customerId)
                           )
                         }
-                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                        className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>
@@ -3871,17 +3979,79 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <p>No patients are overdue for 6-month recall checkups right now</p>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <>
+                    {/* Mobile Recall Cards (@[560px]:hidden) */}
+                    <div className="@[560px]:hidden divide-y divide-slate-100 dark:divide-white/10">
+                      {recalls.map(rec => {
+                        const isSending = sendingRecallId === rec.customerId;
+                        return (
+                          <div key={rec.customerId} className="p-3.5 space-y-2 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                  {rec.patientName}
+                                </div>
+                                <div className="text-[11px] text-slate-400 tabular-nums">
+                                  {formatPatientPhone(rec.patientPhone, maskPatientPii)}
+                                </div>
+                              </div>
+                              <span
+                                className={`text-xs font-semibold shrink-0 ${
+                                  rec.recallStatus === 'messaged'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {rec.recallStatus === 'messaged' ? 'Reminder Sent' : 'Due Now'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              {rec.lastProcedure || 'Routine Dental Care'} · {rec.doctorName || 'Clinic Doctor'} ·{' '}
+                              <span className="font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                                {rec.daysSinceLastVisit} days
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                disabled={isSending}
+                                onClick={() => handleSendRecallMessage([rec.customerId])}
+                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Send className="w-3 h-3" />
+                                <span>{isSending ? 'Sending...' : 'Send Reminder'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openNewBookingInspector({
+                                    patientName: rec.patientName,
+                                    patientPhone: rec.patientPhone,
+                                    service: 'Teeth Cleaning',
+                                    notes: '6-month hygiene recall follow-up'
+                                  })
+                                }
+                                className={DENTAL_ROW_CTA_CLASS}
+                              >
+                                Book Visit
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="hidden @[560px]:block overflow-x-hidden">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                            <th className="py-3 px-4">Patient</th>
-                            <th className="py-3 px-4">Last Visit</th>
-                            <th className="py-3 px-4">Last Procedure</th>
-                            <th className="py-3 px-4">Doctor</th>
-                            <th className="py-3 px-4">Days Elapsed</th>
-                            <th className="py-3 px-4">Recall Status</th>
-                            <th className="py-3 px-4 text-right">Actions</th>
+                            <th className="py-3 px-3 @[760px]:px-4">Patient</th>
+                            <th className="hidden @[760px]:table-cell py-3 px-4">Last Visit</th>
+                            <th className="py-3 px-3 @[760px]:px-4">Last Procedure</th>
+                            <th className="hidden @[880px]:table-cell py-3 px-4">Doctor</th>
+                            <th className="hidden @[680px]:table-cell py-3 px-4">Days Elapsed</th>
+                            <th className="py-3 px-3 @[760px]:px-4">Recall Status</th>
+                            <th className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -3892,15 +4062,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                 key={rec.customerId}
                                 className="hover:bg-slate-50/70 dark:hover:bg-[#24242B]/40"
                               >
-                                <td className="py-3 px-4">
-                                  <div className="font-semibold text-slate-900 dark:text-white">
+                                <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[180px]">
+                                  <div className="font-semibold text-slate-900 dark:text-white truncate">
                                     {rec.patientName}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 tabular-nums">
+                                  <div className="text-[11px] text-slate-400 tabular-nums truncate">
                                     {formatPatientPhone(rec.patientPhone, maskPatientPii)}
                                   </div>
                                 </td>
-                                <td className="py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums">
+                                <td className="hidden @[760px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
                                   {rec.lastVisitDate
                                     ? new Date(rec.lastVisitDate).toLocaleDateString('en-IN', {
                                         day: '2-digit',
@@ -3909,16 +4079,22 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                       })
                                     : '-'}
                                 </td>
-                                <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
-                                  {rec.lastProcedure || 'Routine Dental Care'}
+                                <td className="py-3 px-3 @[760px]:px-4 text-slate-700 dark:text-slate-300 min-w-0 max-w-[200px]">
+                                  <div className="truncate">
+                                    {rec.lastProcedure || 'Routine Dental Care'}
+                                  </div>
+                                  <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                    {rec.doctorName || 'Clinic Doctor'}
+                                    <span className="@[680px]:hidden"> · {rec.daysSinceLastVisit}d</span>
+                                  </div>
                                 </td>
-                                <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                                <td className="hidden @[880px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-300">
                                   {rec.doctorName || 'Clinic Doctor'}
                                 </td>
-                                <td className="py-3 px-4 font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                                <td className="hidden @[680px]:table-cell py-3 px-4 font-semibold text-amber-600 dark:text-amber-400 tabular-nums whitespace-nowrap">
                                   {rec.daysSinceLastVisit} days
                                 </td>
-                                <td className="py-3 px-4 font-semibold">
+                                <td className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
                                   {rec.recallStatus === 'messaged' ? (
                                     <span className="text-emerald-600 dark:text-emerald-400">
                                       Reminder Sent
@@ -3929,13 +4105,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-3 px-4 text-right">
+                                <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">
                                     <button
                                       type="button"
                                       disabled={isSending}
                                       onClick={() => handleSendRecallMessage([rec.customerId])}
-                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                                     >
                                       <Send className="w-3 h-3" />
                                       <span>{isSending ? 'Sending...' : 'Send Reminder'}</span>
@@ -3950,7 +4126,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                           notes: '6-month hygiene recall follow-up'
                                         })
                                       }
-                                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 font-semibold text-[11px] cursor-pointer"
+                                      className={DENTAL_ROW_CTA_CLASS}
                                     >
                                       Book Visit
                                     </button>
@@ -3962,6 +4138,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         </tbody>
                       </table>
                     </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -3973,12 +4150,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 {/* SCALE 1: DAY VIEW (Dynamic Multi-Chair Operatory Matrix) */}
                 {calendarScale === 'day' && (
                   <>
-                    <div className="hidden md:flex flex-1 flex-col overflow-hidden">
+                    <div className="hidden @[760px]:flex flex-1 flex-col overflow-hidden">
                       <div className="flex-1 overflow-auto">
                         <div
                           className="w-full"
                           style={{
-                            minWidth: `${72 + Math.max(dayGridChairs.length, 1) * 210}px`
+                            minWidth: `${72 + Math.max(dayGridChairs.length, 1) * 185}px`
                           }}
                         >
                           {/* Sticky Operatory Headers Row */}
@@ -3988,7 +4165,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                               gridTemplateColumns: `72px repeat(${Math.max(
                                 dayGridChairs.length,
                                 1
-                              )}, minmax(210px, 1fr))`
+                              )}, minmax(185px, 1fr))`
                             }}
                           >
                             <div className="p-3 text-[11px] tabular-nums font-bold text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
@@ -4036,7 +4213,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                   gridTemplateColumns: `72px repeat(${Math.max(
                                     dayGridChairs.length,
                                     1
-                                  )}, minmax(210px, 1fr))`
+                                  )}, minmax(185px, 1fr))`
                                 }}
                               >
                                 <div className="p-3 border-r border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#24242B]/40 text-right select-none flex items-start justify-end">
@@ -4080,7 +4257,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                               time: `${String(hour).padStart(2, '0')}:00`
                                             })
                                           }
-                                          className="w-full h-full min-h-[70px] rounded-xl border border-dashed border-slate-200 dark:border-white/10 hover:border-teal-400 dark:hover:border-teal-600 bg-slate-50/40 dark:bg-[#24242B]/40 hover:bg-teal-50/40 dark:hover:bg-teal-950/20 text-slate-400 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                          className="w-full h-full min-h-[70px] rounded-xl border border-dashed border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25 bg-slate-50/40 dark:bg-[#24242B]/40 hover:bg-slate-100/60 dark:hover:bg-white/[0.06] text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                                           title={`Book ${chair.name} at ${hour}:00`}
                                         >
                                           <Plus className="w-3.5 h-3.5" />
@@ -4135,7 +4312,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     </div>
 
                     {/* Mobile Day Agenda Schedule */}
-                    <div className="md:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
+                    <div className="@[760px]:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
                       <div className="p-2.5 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
                         <button
                           type="button"
@@ -4307,7 +4484,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                     time: '14:00'
                                   });
                                 }}
-                                className="w-full py-3 rounded-xl border border-dashed border-slate-200 dark:border-white/10 hover:border-teal-400 dark:hover:border-teal-600 bg-white/70 dark:bg-[#121216] text-slate-500 hover:text-teal-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                className="w-full py-3 rounded-xl border border-dashed border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25 bg-white/70 dark:bg-[#121216] text-slate-500 hover:text-slate-700 dark:hover:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Book Another Slot</span>
@@ -4323,7 +4500,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 {/* SCALE 2: WEEK TIME-GRID */}
                 {calendarScale === 'week' && (
                   <>
-                    <div className="hidden md:flex flex-1 flex-col overflow-hidden">
+                    <div className="hidden @[640px]:flex flex-1 flex-col overflow-hidden">
                       <div className="grid grid-cols-8 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#121216] shrink-0 select-none">
                         <div className="p-3 text-[11px] tabular-nums text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
                           IST
@@ -4457,7 +4634,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     </div>
 
                     {/* Mobile Week View */}
-                    <div className="md:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
+                    <div className="@[640px]:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
                       <div className="p-2.5 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-1 shrink-0">
                         {weekDays.map(d => {
                           const dayIso = d.toISOString().split('T')[0];
@@ -4508,7 +4685,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 {/* SCALE 3: MONTH VIEW */}
                 {calendarScale === 'month' && (
                   <>
-                    <div className="hidden md:flex flex-1 flex-col overflow-hidden">
+                    <div className="hidden @[640px]:flex flex-1 flex-col overflow-hidden">
                       <div className="grid grid-cols-7 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-[#121216] shrink-0 select-none">
                         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
                           <div
@@ -4598,7 +4775,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     </div>
 
                     {/* Mobile Month View */}
-                    <div className="md:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
+                    <div className="@[640px]:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
                       <div className="p-3 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 shrink-0">
                         <div className="grid grid-cols-7 mb-1.5 text-center">
                           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((dayInitial, idx) => (
@@ -4655,6 +4832,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 )}
               </div>
             )}
+            </div>
           </div>
 
           {/* Unified Contextual Right Split Inspector */}
@@ -4853,6 +5031,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             onRefresh();
           }}
         />
+        </div>
       </div>
     </MotionConfig>
   );

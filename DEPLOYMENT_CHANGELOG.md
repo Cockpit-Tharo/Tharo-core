@@ -3028,6 +3028,58 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 117. Dental Clinic OS: macOS 26 Tahoe Responsive `@container` Architecture, Portal Liquid Glass `DentalSelect`, Floating Dual-Drawer Split Inspector, Zero Horizontal Overflow & Neutral Focus System
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 20 November 2026
+* **What was added / modified**:
+  * **Scoped macOS 26 Tahoe Neutral Focus & `@container dental` System (`web/src/app/globals.css`)**:
+    * Introduced `.dental-os-root` (`container-type: inline-size; container-name: dental;`) isolating Clinic OS focus and responsive grid overrides without altering global `:focus-visible` outlines used by Salon OS, Broker OS, Developer OS, or `PipoAIDrawer`.
+    * Eliminated stacked double bright-green focus boxes (`#008069` global `:focus-visible` ring + `135+` component-level `focus:border-teal-*` / `focus:ring-teal-*` / `accent-teal-*` classes) inside Clinic OS, replacing them with neutral macOS 26 Tahoe hairline border elevation and subtle ambient focus shadows across light and dark modes (`rgba(15, 23, 42, 0.34)` / `rgba(255, 255, 255, 0.32)`), plus keyboard-only `:focus-visible` neutral outlines on interactive buttons, links, checkboxes, and menu items.
+    * Added `@container dental (max-width: 960px)` (`4 -> 2` cols) and `@container dental (max-width: 560px)` (`2 -> 1` col) grid fallbacks for Tailwind `grid.lg\:grid-cols-4` / `grid.sm\:grid-cols-2` blocks inside `.dental-os-root`, while preserving upstream Entry 116's `.salon-active-shimmer*` keyframes and `@media (prefers-reduced-motion: reduce)` rules.
+  * **Portal Liquid Glass `DentalSelect` & Downward-Anchored Action Popovers (`web/src/components/dental/shared/DentalSelect.tsx`, `DentalActionPopover.tsx`, `DentalMotionAndUI.ts`)**:
+    * Built `<DentalSelect>` (`createPortal(..., document.body)` at `z-[140]`) to replace all native HTML `<select>` controls and clipped inline dropdowns across Clinic OS, supporting single/searchable selection, secondary `sublabel` & `badgeText`, full keyboard navigation (`ArrowDown` / `ArrowUp` / `Enter` / `Escape`), `useId` + `aria-controls` ARIA combobox/listbox wiring, and `.closest('.dark')` portal theme detection.
+    * Anchored `<DentalSelect>` and updated `<DentalActionMenu>` (`DentalActionPopover.tsx`) to open **strictly downward touching the trigger's bottom margin** (`top = rect.bottom + 4`), horizontally clamped within `12px` viewport safe margins (`window.innerWidth - 24`), ignoring internal menu scroll events, and flipping upward only when less than `96px` remains below at the extreme bottom of the viewport.
+    * Standardized shared Tahoe control tokens in `DentalMotionAndUI.ts`: `DENTAL_INPUT_CLASS`, `DENTAL_CHECKBOX_CLASS` (`accent-slate-900 dark:accent-zinc-100`), and `DENTAL_ROW_CTA_CLASS` (`whitespace-nowrap shrink-0`).
+  * **Container-Measured 3-Mode Split Inspector (`web/src/components/dental/shared/DentalInspectorContext.tsx`)**:
+    * Upgraded `<DentalSplitInspector>` with a `ResizeObserver` measuring `#dental-os-workspace` (`FLOATING_THRESHOLD_PX = 860`) rather than relying solely on viewport breakpoints:
+      * **Mode 1 (`>= 860px`)**: Non-blocking desktop Push Split drawer (`w-[376px] xl:w-[416px]`).
+      * **Mode 2 (`< 860px` desktop, e.g. when `PipoAIDrawer` is open on `1280px–1440px` laptops)**: Non-dimming macOS Tahoe Layer-0 Floating Right Overlay (`absolute top-3 right-3 bottom-3 z-40 w-[364px] max-w-[calc(100%-1.5rem)]`) anchored inside `#dental-os-workspace` so Pipo AI and an Inspector stay usable side-by-side without crushing underlying lists to `< 350px`.
+      * **Mode 3 (`< lg` / mobile)**: Apple HIG swipe-to-dismiss Mobile Bottom Sheet with `.dark` Portal detection.
+  * **Hub, Dashboard Cockpit & Rebased Upstream Feature Parity (`DentalHubView.tsx`, `DentalDashboardView.tsx`)**:
+    * Wrapped `DentalHubView` in `.dental-os-root` and `#dental-os-workspace` (`@container`), converted branch switcher and Entry 114's active working doctor selector to `<DentalSelect>`, removed remaining `hover:border-teal-*` border rings on header shortcuts & `Doctor & Patient` toggle, and preserved single-line `SegmentedSubNav` tracks (`whitespace-nowrap shrink-0`).
+    * Harmonized Entry 114's compact single Telemetry & Timeframe bar and Entry 115's `'day'` option (`day | week | month | quarter | year`) inside `@container` rules (`@[460px]` / `@[760px]` / `@[920px]`) in `DentalDashboardView.tsx`, wrapping scrollable scope tabs cleanly (`max-w-full overflow-x-auto scrollbar-none`).
+  * **Clinical Modules Overhaul (`FdiOdontogramInteractive.tsx`, `AppointmentsSplitView.tsx`, `ChairsHolidaysModal.tsx`, `PatientDirectoryView.tsx`, `PrescriptionManagerView.tsx`, `DentalDigitalFormsView.tsx`)**:
+    * Eliminated the clipped `absolute right-0` inline patient dropdown inside `FdiOdontogramInteractive` (replacing both desktop and mobile switchers + Treatment Plan procedure picker with `<DentalSelect searchable />`) and converted desktop/compact quadrant layouts (`@[680px]` / `@[960px]`) and tooth thumbnails (`@[800px]`–`@[1100px]`) to `@container` queries.
+    * Converted `AppointmentsSplitView` toolbars, filters, Portal-anchored `Send Booking Link` popover (`computeBookingPopoverPos` + horizontal clamping), progressive Appointments & 6-Month Recalls tables (`@[560px]` cards + `@[680px]`–`@[880px]` column folding), and Day/Week/Month calendars (`@[760px]` / `@[640px]` switching to compact Chair Room tabs instead of wide horizontal scroll tables) to container queries; replaced all 9 appointment `<select>`s and all 5 `ChairsHolidaysModal` `<select>`s with `<DentalSelect>`.
+    * Overhauled `PatientDirectoryView`, `PrescriptionManagerView`, and `DentalDigitalFormsView` to remove `table-fixed` / `<colgroup>` / raw horizontal table scrolling, fold secondary columns into sub-lines below `@[720px]`–`@[880px]`, show mobile cards below `@[560px]`, tuck secondary CSV actions into toolbar `<DentalActionMenu>` (`@[820px]`), lock segmented filter controls single-line, and replace every `<select>` & teal focus ring.
+  * **Operations, Lab, Inventory & HR Modules Overhaul (`DentalLabTrackerView.tsx`, `DentalInventoryView.tsx`, `DentalServicesView.tsx`, `SterilizationLogView.tsx`, `DentalStaffAttendanceView.tsx`, `DentalPayrollView.tsx`)**:
+    * Replaced all 24 native `<select>` controls (including searchable patient, lab partner, consumable stock, staff member, and sterilization operator pickers, plus inline table/card biological spore test status pickers) with `<DentalSelect>`.
+    * Eliminated multi-line wrapped row status pills (`Mark\nReceived`) in `DentalLabTrackerView`, multi-line wrapped segmented tabs (`Stock\nInventory`) in `DentalInventoryView`, and clipped right-edge `Actions` (`Acti...` / `Actior`) columns across tight Pipo-open containers by adopting `DENTAL_ROW_CTA_CLASS`, `@[840px]` toolbar `<DentalActionMenu>` overflow folding, `@[560px]` mobile card layouts, and `@[680px]`–`@[1040px]` progressive table column folding (while keeping `print:table-cell` intact for Sterilization SOP print sheets).
+  * **POS, Billing, Insurance, Expenses, Importer & Public Booking Overhaul (`PointOfSaleView.tsx`, `BillingInvoicesView.tsx`, `InsuranceClaimTracker.tsx`, `DentalExpensesView.tsx`, `PublicBookingPage.tsx`, `BulkCsvImporterModal.tsx`)**:
+    * Upgraded `PointOfSaleView` checkout terminal and header breakpoints to `@container` (`@[840px]:grid` desktop 12-col split vs `@[840px]:hidden` compact 2-step workflow with sticky step switcher inside the POS scroll pane and `grid-cols-1 @[400px]:grid-cols-2 @[640px]:grid-cols-3` catalogs) so Pipo AI open on laptops seamlessly activates the uncluttered 2-step checkout flow, while preserving Entry 114's `!hideHeader` gating and cart-level `New Sale` button.
+    * Replaced all 12 native `<select>` elements across POS, Billing, Insurance, Expenses, and Public Booking with `<DentalSelect>`, removed green focus/hover outlines on all inputs and modal textareas (`BulkCsvImporterModal`), wrapped `PublicBookingPage` in `.dental-os-root`, and upgraded Billing, Insurance, and Expenses tables/toolbars to `@[560px]` cards + progressive column folding (`@[720px]`–`@[960px]`) + `@[820px]` toolbar `<DentalActionMenu>`.
+* **Verification (Executed After Final Rebase Onto `bb3686c` & `0bbd28f`)**:
+  * **Global Clinic OS Static & Pattern Audit (`web/src/components/dental/`)**:
+    * `grep -rn "<select" web/src/components/dental/` → **0 matches** (`0` native HTML selects remaining).
+    * `grep -rn "focus:border-teal\|focus:ring-teal\|ring-teal-\|focus:ring-emerald\|focus:border-emerald\|accent-teal-\|hover:border-teal" web/src/components/dental/` → **0 matches**.
+    * `git diff --check` → **exited `0`**.
+  * **Frontend TypeScript, Production Build & ESLint**:
+    * `cd web && npx tsc --noEmit` → **exited `0`** (`0` errors).
+    * `cd web && npm run build` (`Next.js 16.4.6` Turbopack) → **exited `0`** (`8/8` static/dynamic routes compiled cleanly: `/`, `/_not-found`, `/accept-invite`, `/api/widgets/telemetry`, `/book`, `/book/[slug]`, `/forms/fill`, `/p/[...slug]`).
+    * `cd web && npx eslint src/components/dental/` → **0 errors across 22 of 23 files** (`DentalSelect.tsx`, `DentalHubView.tsx`, `DentalDashboardView.tsx`, `PointOfSaleView.tsx`, `AppointmentsSplitView.tsx`, and all Stage 2 Group A/B/C modules clean; 2 pre-existing `react-hooks/set-state-in-effect` errors only in untouched fetch effects of `PublicBookingPage.tsx:211,263`, plus 4 pre-existing `@next/next/no-img-element` warnings).
+  * **Backend TypeScript & Dental Integration Test Suites (`kernel-os/`)**:
+    * `cd kernel-os && npx tsc --noEmit` → **exited `0`**.
+    * `cd kernel-os && npx ts-node src/scripts/testDentalEngine.ts` → **63 PASSED, 0 FAILED**.
+    * `cd kernel-os && npx ts-node src/scripts/testDentalRouter.ts` → **182 PASSED, 0 FAILED** (`245/245` total assertions passing).
+  * **Live Chrome DevTools Status**: Automated Chrome inspection via `chrome_devtools` MCP was blocked on the local host with `EPERM: operation not permitted` reading Google Chrome's `DevToolsActivePort`; all responsiveness, Portal geometry, and focus rules were verified via static AST/CSS/build checks and post-rebase compilation.
+* **Why it was added**:
+  * On `1280px–1440px` laptops with `PipoAIDrawer` open (~608–748px Clinic OS workspace width) and on smaller devices, viewport-based Tailwind breakpoints (`md:`, `lg:`, `xl:`) caused horizontal table leaks (`Actions` clipping), multi-line wrapped segmented tabs, cropped CTA buttons, and crushed dual right panels; meanwhile 61 native `<select>` elements popped OS menus upward over field labels, inline odontogram switchers clipped inside `overflow-x-auto`, and global `#008069` `:focus-visible` rings stacked with `focus:border-teal-*` to create double bright-green focus boxes.
+* **Decision Rationale**:
+  * Scoping `@container dental` and neutral Tahoe focus rules under `.dental-os-root` delivers true container-aware adaptation (responding automatically to Pipo AI, sidebar rails, and device size without touching sibling OS verticals), while a Portal-based Liquid Glass `<DentalSelect>` + `<DentalActionMenu>` + 3-mode `ResizeObserver` `<DentalSplitInspector>` guarantees consistent downward anchoring touching trigger margins and zero list crushing in every layout state.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

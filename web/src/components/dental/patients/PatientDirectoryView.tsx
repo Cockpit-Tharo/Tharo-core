@@ -13,9 +13,12 @@ import { formatPatientPhone } from '@/lib/dentalMasking';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
 import {
   SHEET_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
   downloadCsvFile,
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import {
   DentalActionMenu,
@@ -39,7 +42,6 @@ import {
   Receipt,
   Pill,
   Truck,
-  ChevronDown,
   X,
   Image as ImageIcon,
   Upload,
@@ -806,7 +808,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             placeholder="e.g. Priya Nair"
             value={formState.name}
             onChange={e => setFormState(prev => ({ ...prev, name: e.target.value }))}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+            className={DENTAL_INPUT_CLASS}
           />
         </div>
 
@@ -820,7 +822,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             placeholder="+91 98765 43210"
             value={formState.phone}
             onChange={e => setFormState(prev => ({ ...prev, phone: e.target.value }))}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+            className={`${DENTAL_INPUT_CLASS} tabular-nums`}
           />
         </div>
       </div>
@@ -835,23 +837,26 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             placeholder="e.g. 29"
             value={formState.age}
             onChange={e => setFormState(prev => ({ ...prev, age: e.target.value }))}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+            className={`${DENTAL_INPUT_CLASS} tabular-nums`}
           />
         </div>
 
         <div className="space-y-1">
           <label className="font-semibold text-slate-700 dark:text-slate-300">Gender</label>
-          <select
+          <DentalSelect
             value={formState.gender}
-            onChange={e =>
-              setFormState(prev => ({ ...prev, gender: e.target.value as PatientFormState['gender'] }))
+            onChange={val =>
+              setFormState(prev => ({ ...prev, gender: val as PatientFormState['gender'] }))
             }
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-          >
-            <option value="female">Female</option>
-            <option value="male">Male</option>
-            <option value="other">Other</option>
-          </select>
+            searchable={false}
+            ariaLabel="Patient gender"
+            triggerClassName="w-full"
+            options={[
+              { value: 'female', label: 'Female' },
+              { value: 'male', label: 'Male' },
+              { value: 'other', label: 'Other' }
+            ]}
+          />
         </div>
       </div>
 
@@ -891,7 +896,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           placeholder={notesPlaceholder}
           value={formState.notes}
           onChange={e => setFormState(prev => ({ ...prev, notes: e.target.value }))}
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 text-xs"
+          className={DENTAL_INPUT_CLASS}
         />
       </div>
     </form>
@@ -1135,11 +1140,11 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             </div>
 
             {/* EMR / Imaging Vault Segmented Switcher */}
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] text-xs">
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] text-xs max-w-full overflow-x-auto scrollbar-none">
               <button
                 type="button"
                 onClick={() => setProfileSection('overview')}
-                className={`py-1.5 px-3 rounded-lg font-semibold transition cursor-pointer ${
+                className={`py-1.5 px-3 rounded-lg font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   profileSection === 'overview'
                     ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1150,13 +1155,13 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setProfileSection('imaging')}
-                className={`py-1.5 px-3 rounded-lg font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-lg font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
                   profileSection === 'imaging'
                     ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <ImageIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <ImageIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>Imaging Vault ({imagingList.length})</span>
               </button>
             </div>
@@ -1266,19 +1271,20 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                       <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">
                         Category
                       </label>
-                      <select
+                      <DentalSelect
                         value={mediaCategory}
-                        onChange={e =>
-                          setMediaCategory(e.target.value as DentalClinicalMediaCategory)
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="iopa">IOPA X-Ray</option>
-                        <option value="opg">OPG Panoramic</option>
-                        <option value="cbct">CBCT 3D</option>
-                        <option value="intraoral">Intraoral Photo</option>
-                        <option value="document">External Lab / Report PDF</option>
-                      </select>
+                        onChange={val => setMediaCategory(val as DentalClinicalMediaCategory)}
+                        searchable={false}
+                        ariaLabel="Imaging scan category"
+                        triggerClassName="w-full bg-white dark:bg-[#24242B]"
+                        options={[
+                          { value: 'iopa', label: 'IOPA X-Ray' },
+                          { value: 'opg', label: 'OPG Panoramic' },
+                          { value: 'cbct', label: 'CBCT 3D' },
+                          { value: 'intraoral', label: 'Intraoral Photo' },
+                          { value: 'document', label: 'External Lab / Report PDF' }
+                        ]}
+                      />
                     </div>
 
                     <div>
@@ -1290,7 +1296,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         value={mediaToothInput}
                         onChange={e => setMediaToothInput(e.target.value)}
                         placeholder="e.g. 36 or 11, 21"
-                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 tabular-nums"
+                        className={`${DENTAL_INPUT_CLASS} px-2.5 bg-white dark:bg-[#24242B] tabular-nums`}
                       />
                     </div>
 
@@ -1303,7 +1309,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         value={mediaCaption}
                         onChange={e => setMediaCaption(e.target.value)}
                         placeholder="e.g. Working length IOPA"
-                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} px-2.5 bg-white dark:bg-[#24242B]`}
                       />
                     </div>
                   </div>
@@ -1322,7 +1328,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         value={mediaExternalUrl}
                         onChange={e => setMediaExternalUrl(e.target.value)}
                         placeholder="Or paste DICOM/image URL"
-                        className="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                        className={`${DENTAL_INPUT_CLASS} flex-1 px-2.5 bg-white dark:bg-[#24242B]`}
                       />
                       <button
                         type="submit"
@@ -1342,13 +1348,13 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
                 {/* Imaging Filters */}
                 <div className="space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216]">
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] max-w-full overflow-x-auto scrollbar-none">
                     {IMAGING_CATEGORIES.map(cat => (
                       <button
                         key={cat.id}
                         type="button"
                         onClick={() => setImagingCategoryFilter(cat.id)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                           imagingCategoryFilter === cat.id
                             ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                             : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1364,7 +1370,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                     value={imagingToothFilter}
                     onChange={e => setImagingToothFilter(e.target.value)}
                     placeholder="Filter by FDI tooth #"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 tabular-nums"
+                    className={`${DENTAL_INPUT_CLASS} py-1.5 bg-white dark:bg-[#24242B] tabular-nums`}
                   />
                 </div>
 
@@ -1516,7 +1522,8 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-3.5">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-3.5">
           {/* Inline Status Banner */}
           <AnimatePresence>
             {statusBanner && (
@@ -1550,14 +1557,14 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           </AnimatePresence>
 
           {/* Toolbar */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-2.5">
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] overflow-x-auto text-xs scrollbar-none w-fit max-w-full">
               {PATIENT_FILTER_TABS.map(filter => (
                 <button
                   key={filter.id}
                   type="button"
                   onClick={() => setSelectedFilter(filter.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     selectedFilter === filter.id
                       ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1568,33 +1575,33 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap @[940px]:flex-nowrap items-center gap-2 min-w-0">
               {onRefresh && (
                 <button
                   type="button"
                   onClick={onRefresh}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer"
+                  className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer shrink-0"
                   title="Refresh"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                 </button>
               )}
 
-              <div className="relative flex-1 sm:flex-initial min-w-[170px]">
+              <div className="relative flex-1 @[640px]:flex-initial min-w-[160px] @[940px]:w-52">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search patients"
-                  className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none focus:border-teal-500 w-full sm:w-52 text-slate-800 dark:text-white"
+                  className={`${DENTAL_INPUT_CLASS} pl-8 pr-3 py-1.5 bg-white dark:bg-[#1C1C22]`}
                 />
               </div>
 
               <button
                 type="button"
                 onClick={handleExportPatientsCsv}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="hidden @[820px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-slate-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                 title="Export Patients CSV"
               >
                 <Download className="w-3.5 h-3.5 text-teal-600" />
@@ -1604,17 +1611,38 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:border-teal-500 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="hidden @[820px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-slate-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                 title="Import Patients from CSV"
               >
                 <Upload className="w-3.5 h-3.5 text-teal-600" />
                 <span>Import CSV</span>
               </button>
 
+              <div className="@[820px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="Patient directory utilities"
+                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                  items={[
+                    {
+                      id: 'export-patients-csv',
+                      label: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportPatientsCsv
+                    },
+                    {
+                      id: 'import-patients-csv',
+                      label: 'Import CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true)
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenAddPatient}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Patient</span>
@@ -1623,7 +1651,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           </div>
 
           {/* 4 KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 Total Patients
@@ -1670,7 +1698,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                 <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
                   {selectedPatientIds.length} Selected
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
                   {selectedPatientIds.length} of {filteredPatients.length} visible patients
                 </span>
                 <button
@@ -1706,20 +1734,11 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
           {/* Patients Listing */}
           <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <div className="hidden md:block w-full overflow-x-auto">
-              <table className="w-full table-fixed text-left text-xs border-collapse">
-                <colgroup>
-                  <col className="w-[4%]" />
-                  <col className="w-[23%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[10%]" />
-                  <col className="w-[15%]" />
-                </colgroup>
+            <div className="hidden @[560px]:block w-full overflow-x-hidden">
+              <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                    <th className="py-2.5 pl-3 pr-1 w-8">
+                    <th className="py-2.5 pl-3 pr-1 w-9">
                       <input
                         type="checkbox"
                         checked={isAllPatientsSelected}
@@ -1727,16 +1746,16 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                           if (el) el.indeterminate = isSomePatientsSelected;
                         }}
                         onChange={toggleSelectAllPatients}
-                        className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        className={DENTAL_CHECKBOX_CLASS}
                         title={isAllPatientsSelected ? 'Deselect all' : 'Select all'}
                       />
                     </th>
                     <th className="py-2.5 px-3">Patient</th>
-                    <th className="py-2.5 px-3">Phone</th>
+                    <th className="hidden @[720px]:table-cell py-2.5 px-3 whitespace-nowrap">Phone</th>
                     <th className="py-2.5 px-3">Alerts</th>
-                    <th className="py-2.5 px-3">Summary</th>
-                    <th className="py-2.5 px-3 text-right">Due</th>
-                    <th className="py-2.5 px-3 text-right pr-3">Actions</th>
+                    <th className="hidden @[880px]:table-cell py-2.5 px-3">Summary</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Due</th>
+                    <th className="py-2.5 px-3 text-right pr-3 whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -1755,6 +1774,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         (activeInspectedPatient?._id || activeInspectedPatient?.customerId) ===
                           patientId;
                       const formattedSummary = formatTeethSummary(patient.teethSummary);
+                      const maskedPhone = formatPatientPhone(patient.phone, maskPatientPii);
 
                       return (
                         <tr
@@ -1768,16 +1788,16 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-[#24242B]/50'
                           }`}
                         >
-                          <td className="py-2.5 pl-3 pr-1 w-8" onClick={e => e.stopPropagation()}>
+                          <td className="py-2.5 pl-3 pr-1 w-9" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectPatient(patientId)}
-                              className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              className={DENTAL_CHECKBOX_CLASS}
                             />
                           </td>
 
-                          <td className="py-2.5 px-3 truncate">
+                          <td className="py-2.5 px-3 min-w-0 max-w-[240px]">
                             <span className="font-semibold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 transition truncate max-w-full block">
                               {patient.name}
                             </span>
@@ -1800,10 +1820,18 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                 </span>
                               )}
                             </div>
+                            <div className="@[720px]:hidden text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
+                              {maskedPhone}
+                            </div>
+                            {formattedSummary && (
+                              <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                {formattedSummary}
+                              </div>
+                            )}
                           </td>
 
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 text-xs truncate tabular-nums">
-                            {formatPatientPhone(patient.phone, maskPatientPii)}
+                          <td className="hidden @[720px]:table-cell py-2.5 px-3 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap tabular-nums">
+                            {maskedPhone}
                           </td>
 
                           <td className="py-2.5 px-3">
@@ -1838,7 +1866,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                             )}
                           </td>
 
-                          <td className="py-2.5 px-3 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                          <td className="hidden @[880px]:table-cell py-2.5 px-3 max-w-[200px] text-[11px] text-slate-600 dark:text-slate-300">
                             {formattedSummary ? (
                               <span className="truncate block" title={patient.teethSummary}>
                                 {formattedSummary}
@@ -1850,7 +1878,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                             )}
                           </td>
 
-                          <td className="py-2.5 px-3 text-right text-xs truncate tabular-nums">
+                          <td className="py-2.5 px-3 text-right text-xs whitespace-nowrap tabular-nums">
                             {patient.pendingDue > 0 ? (
                               <span className="font-semibold text-amber-600 dark:text-amber-400">
                                 ₹{patient.pendingDue.toLocaleString('en-IN')}
@@ -1863,7 +1891,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                           </td>
 
                           <td
-                            className="py-2.5 px-3 text-right"
+                            className="py-2.5 px-3 text-right whitespace-nowrap"
                             onClick={e => e.stopPropagation()}
                           >
                             <div className="flex items-center justify-end gap-1.5">
@@ -1876,7 +1904,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                     patientPhone: patient.phone
                                   })
                                 }
-                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer shrink-0"
+                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
                                 title="Open Chart"
                               >
                                 Open Chart
@@ -1896,7 +1924,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             </div>
 
             {/* Mobile View */}
-            <div className="block md:hidden divide-y divide-slate-100 dark:divide-white/10">
+            <div className="block @[560px]:hidden divide-y divide-slate-100 dark:divide-white/10">
               {filteredPatients.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400">
                   No matching patients found
@@ -1927,7 +1955,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectPatient(patientId)}
-                              className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              className={DENTAL_CHECKBOX_CLASS}
                             />
                           </div>
                           <div className="min-w-0">
@@ -2004,6 +2032,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                 })
               )}
             </div>
+          </div>
           </div>
         </div>
 
@@ -2173,28 +2202,35 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         Choose preset or customize below
                       </span>
                     </label>
-                    <div className="relative">
-                      <select
-                        value={deletePreset}
-                        onChange={e => handlePresetChange(e.target.value as DeletePreset)}
-                        className="w-full pl-3 pr-8 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-medium focus:outline-none focus:border-teal-500 cursor-pointer appearance-none"
-                      >
-                        <option value="profile_only">
-                          Directory Profile Only (Retain Billing, Charting & Appointments)
-                        </option>
-                        <option value="profile_and_clinical">
-                          Profile + Clinical Data (Conditions, Odontogram & Rx)
-                        </option>
-                        <option value="profile_and_financial">
-                          Profile + Financial Data (Invoices, Receipts & Dues)
-                        </option>
-                        <option value="full_wipeout">
-                          Full Wipeout (Permanently Delete All Linked Records)
-                        </option>
-                        <option value="custom">Custom Selection (Manual Checkboxes)</option>
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
+                    <DentalSelect
+                      value={deletePreset}
+                      onChange={val => handlePresetChange(val as DeletePreset)}
+                      searchable={false}
+                      ariaLabel="Deletion scope preset"
+                      triggerClassName="w-full bg-white dark:bg-[#24242B] font-medium"
+                      options={[
+                        {
+                          value: 'profile_only',
+                          label: 'Directory Profile Only (Retain Billing, Charting & Appointments)'
+                        },
+                        {
+                          value: 'profile_and_clinical',
+                          label: 'Profile + Clinical Data (Conditions, Odontogram & Rx)'
+                        },
+                        {
+                          value: 'profile_and_financial',
+                          label: 'Profile + Financial Data (Invoices, Receipts & Dues)'
+                        },
+                        {
+                          value: 'full_wipeout',
+                          label: 'Full Wipeout (Permanently Delete All Linked Records)'
+                        },
+                        {
+                          value: 'custom',
+                          label: 'Custom Selection (Manual Checkboxes)'
+                        }
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-2 pt-0.5">
@@ -2207,7 +2243,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                         type="checkbox"
                         checked={true}
                         disabled={true}
-                        className="w-4 h-4 mt-0.5 rounded border-slate-300 text-teal-600 opacity-60 cursor-not-allowed"
+                        className={`${DENTAL_CHECKBOX_CLASS} mt-0.5 opacity-60 cursor-not-allowed`}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -2268,7 +2304,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                             type="checkbox"
                             checked={active}
                             onChange={() => {}}
-                            className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-white/20 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                            className={`${DENTAL_CHECKBOX_CLASS} mt-0.5`}
                           />
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">

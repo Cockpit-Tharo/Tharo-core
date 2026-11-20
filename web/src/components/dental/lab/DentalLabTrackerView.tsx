@@ -22,11 +22,15 @@ import { DentalLabOrder, DentalVendor, DentalPatientEMR } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import {
   SHEET_SPRING,
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
   downloadCsvFile,
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { BulkCsvImporterModal } from '@/components/dental/migration/BulkCsvImporterModal';
 
 export interface DentalLabOrderPrefill {
@@ -635,7 +639,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdateOrderStatus(orderId, 'in_fabrication')}
-          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer transition"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Start Fab
         </button>
@@ -646,9 +650,9 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdateOrderStatus(orderId, 'received_at_clinic')}
-          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition"
+          className={DENTAL_ROW_CTA_CLASS}
         >
-          <PackageCheck className="w-3 h-3" />
+          <PackageCheck className="w-3 h-3 shrink-0" />
           <span>Mark Received</span>
         </button>
       );
@@ -658,15 +662,15 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdateOrderStatus(orderId, 'cemented_fitted')}
-          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer transition"
+          className={DENTAL_ROW_CTA_CLASS}
         >
           Mark Fitted
         </button>
       );
     }
     return (
-      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
-        <CheckCircle2 className="w-3.5 h-3.5" />
+      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
         <span>Fitted</span>
       </span>
     );
@@ -719,13 +723,13 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
     [vendors]
   );
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Local fallback notice */}
           <AnimatePresence>
             {localNotice && (
@@ -760,12 +764,12 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
           </AnimatePresence>
 
           {/* Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col @[840px]:flex-row @[840px]:items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                <Truck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                <span>Dental Lab Orders and Prosthetics Logistics</span>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                <Truck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span className="truncate">Dental Lab Orders and Prosthetics Logistics</span>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   ({labOrders.length})
                 </span>
               </h3>
@@ -774,11 +778,11 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
@@ -787,7 +791,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Import Partners CSV</span>
@@ -796,16 +800,43 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               <button
                 type="button"
                 onClick={handleOpenAddVendor}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Add Lab Partner</span>
               </button>
 
+              <div className="@[840px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="Lab tracker actions"
+                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                  items={[
+                    {
+                      id: 'add-vendor',
+                      label: 'Add Lab Partner',
+                      icon: <Plus className="w-3.5 h-3.5" />,
+                      onClick: handleOpenAddVendor
+                    },
+                    {
+                      id: 'import-partners',
+                      label: 'Import Partners CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true)
+                    },
+                    {
+                      id: 'export-csv',
+                      label: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportCsv
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenNewOrder}
-                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Lab Order</span>
@@ -814,13 +845,13 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
           </div>
 
           {/* Crisp Switcher, Search & Status Filter Toolbar */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl shrink-0">
+          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
+            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center gap-2.5 flex-1 min-w-0">
+              <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none shrink-0 self-start @[640px]:self-auto">
                 <button
                   type="button"
                   onClick={() => setActiveSection('orders')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     activeSection === 'orders'
                       ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -831,7 +862,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSection('vendors')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                     activeSection === 'vendors'
                       ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -841,8 +872,8 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 </button>
               </div>
 
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="relative flex-1 min-w-[180px] @[640px]:max-w-sm">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -852,14 +883,14 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                       ? 'Search patient, lab, shade, or prosthetic'
                       : 'Search lab partner, city, or specialty'
                   }
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center justify-between @[940px]:justify-end gap-2 min-w-0">
               {activeSection === 'orders' && (
-                <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl">
+                <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none min-w-0">
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -873,7 +904,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setStatusFilter(tab.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                         statusFilter === tab.id
                           ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs font-semibold'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -888,7 +919,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               <button
                 type="button"
                 onClick={onRefresh}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title="Refresh Lab Data"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -905,7 +936,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                     <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
                       {selectedOrderIds.length} Selected
                     </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline tabular-nums">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
                       {selectedOrderIds.length} of {filteredOrders.length} orders
                     </span>
                     <button
@@ -940,12 +971,12 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               )}
 
               {/* Desktop Table */}
-              <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                <div className="overflow-x-auto">
+              <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                <div className="overflow-x-hidden">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                        <th className="py-3 pl-4 pr-1 w-10">
+                        <th className="py-3 pl-4 pr-1 w-9">
                           <input
                             type="checkbox"
                             checked={isAllOrdersSelected}
@@ -953,18 +984,18 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                               if (el) el.indeterminate = isSomeOrdersSelected;
                             }}
                             onChange={toggleSelectAllOrders}
-                            className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                            className={DENTAL_CHECKBOX_CLASS}
                             title={isAllOrdersSelected ? 'Deselect all' : 'Select all'}
                           />
                         </th>
-                        <th className="py-3 px-4">Order ID</th>
-                        <th className="py-3 px-4">Patient</th>
-                        <th className="py-3 px-4">FDI Tooth #</th>
-                        <th className="py-3 px-4">Prosthetic and Shade</th>
-                        <th className="py-3 px-4">Lab Partner</th>
-                        <th className="py-3 px-4 text-right">Lab Cost (₹)</th>
-                        <th className="py-3 px-4">Expected</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
+                        <th className="hidden @[980px]:table-cell py-3 px-3">Order ID</th>
+                        <th className="py-3 px-3">Patient</th>
+                        <th className="hidden @[780px]:table-cell py-3 px-3">FDI Tooth #</th>
+                        <th className="py-3 px-3">Prosthetic and Shade</th>
+                        <th className="hidden @[860px]:table-cell py-3 px-3">Lab Partner</th>
+                        <th className="py-3 px-3 text-right whitespace-nowrap">Lab Cost (₹)</th>
+                        <th className="hidden @[920px]:table-cell py-3 px-3 whitespace-nowrap">Expected</th>
+                        <th className="py-3 pr-4 pl-2 text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -994,45 +1025,57 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                                   : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50'
                               }`}
                             >
-                              <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                              <td className="py-3 pl-4 pr-1 w-9" onClick={e => e.stopPropagation()}>
                                 <input
                                   type="checkbox"
                                   disabled={!orderId}
                                   checked={isSelected}
                                   onChange={() => orderId && toggleSelectOrder(orderId)}
-                                  className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                                  className={DENTAL_CHECKBOX_CLASS}
                                 />
                               </td>
-                              <td className="py-3 px-4 tabular-nums font-semibold text-slate-900 dark:text-white">
+                              <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                                 {String(orderId).slice(-8)}
                               </td>
-                              <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
-                                <div>{order.patientName}</div>
-                                <div className="text-[11px] text-slate-400">
-                                  {getStatusLabel(order.status)}
+                              <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 min-w-0 max-w-[190px] @[860px]:max-w-none">
+                                <div className="truncate">{order.patientName}</div>
+                                <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                  <span>{getStatusLabel(order.status)}</span>
+                                  {order.labName && (
+                                    <span className="@[860px]:hidden"> · {order.labName}</span>
+                                  )}
+                                  {order.expectedDate && (
+                                    <span className="@[920px]:hidden">
+                                      {' '}
+                                      · Due {formatIsoDate(order.expectedDate)}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
-                              <td className="py-3 px-4 tabular-nums text-teal-600 dark:text-teal-400 font-semibold">
+                              <td className="hidden @[780px]:table-cell py-3 px-3 tabular-nums text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
                                 #{(order.toothNumbers || []).join(', #')}
                               </td>
-                              <td className="py-3 px-4">
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              <td className="py-3 px-3 min-w-0 max-w-[180px] @[780px]:max-w-none">
+                                <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                                   {order.itemType}
-                                </span>
-                                <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                                  Shade {order.shade}
-                                </span>
+                                </div>
+                                <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate tabular-nums">
+                                  <span>Shade {order.shade}</span>
+                                  <span className="@[780px]:hidden ml-1.5 text-teal-600 dark:text-teal-400">
+                                    · #{(order.toothNumbers || []).join(', #')}
+                                  </span>
+                                </div>
                               </td>
-                              <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                              <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-600 dark:text-slate-400">
                                 {order.labName}
                               </td>
-                              <td className="py-3 px-4 text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                              <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
                                 ₹{Number(order.cost || 0).toLocaleString('en-IN')}
                               </td>
-                              <td className="py-3 px-4 tabular-nums text-slate-500 dark:text-slate-400">
+                              <td className="hidden @[920px]:table-cell py-3 px-3 tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                                 {formatIsoDate(order.expectedDate)}
                               </td>
-                              <td className="py-3 px-4 text-right" onClick={e => e.stopPropagation()}>
+                              <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   {renderOrderStageCta(order)}
                                   <DentalActionMenu
@@ -1051,7 +1094,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               </div>
 
               {/* Mobile Lab Orders Cards */}
-              <div className="md:hidden space-y-2.5">
+              <div className="@[560px]:hidden space-y-2.5">
                 {filteredOrders.length === 0 ? (
                   <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
                     No lab orders match the current filter
@@ -1066,7 +1109,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                         onClick={() => handleOpenEditOrder(order)}
                         className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
                           isSelected
-                            ? 'border-teal-500/60 bg-teal-50/40 dark:bg-teal-950/20'
+                            ? 'border-slate-400 dark:border-white/30 bg-slate-50/80 dark:bg-white/[0.04]'
                             : 'border-slate-200/80 dark:border-white/10'
                         }`}
                       >
@@ -1077,16 +1120,16 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                               checked={isSelected}
                               onClick={e => e.stopPropagation()}
                               onChange={() => orderId && toggleSelectOrder(orderId)}
-                              className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-white/20 text-teal-600 cursor-pointer"
+                              className={`mt-0.5 shrink-0 ${DENTAL_CHECKBOX_CLASS}`}
                             />
                             <div className="min-w-0">
                               <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
                                 {order.patientName} · #{(order.toothNumbers || []).join(', #')}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                                 {order.itemType} · Shade {order.shade}
                               </div>
-                              <div className="text-[11px] text-slate-400 tabular-nums">
+                              <div className="text-[11px] text-slate-400 tabular-nums truncate">
                                 {order.labName} · Due {formatIsoDate(order.expectedDate)}
                               </div>
                             </div>
@@ -1139,7 +1182,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   No lab partners found
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3">
                   {filteredVendors.map(ven => {
                     const venId = getVendorId(ven);
                     const isInspecting =
@@ -1151,8 +1194,8 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                         onClick={() => handleOpenEditVendor(ven)}
                         className={`p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer transition ${
                           isInspecting
-                            ? 'border-teal-500 bg-teal-50/30 dark:bg-teal-950/20'
-                            : 'border-slate-200/80 dark:border-white/10 hover:border-teal-500/40'
+                            ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                            : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2 text-xs">
@@ -1212,6 +1255,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
 
         {/* Right Split Inspector */}
@@ -1249,10 +1293,10 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Select Registered Patient
                 </label>
-                <select
+                <DentalSelect
                   value={newOrderForm.customerId}
-                  onChange={e => {
-                    const cust = patients.find(p => p.customerId === e.target.value);
+                  onChange={val => {
+                    const cust = patients.find(p => p.customerId === val);
                     if (cust) {
                       setNewOrderForm(prev => ({
                         ...prev,
@@ -1264,15 +1308,22 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                       setNewOrderForm(prev => ({ ...prev, customerId: '' }));
                     }
                   }}
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="">Select patient or enter name below</option>
-                  {patients.map(p => (
-                    <option key={p.customerId} value={p.customerId}>
-                      {p.name} ({p.phone})
-                    </option>
-                  ))}
-                </select>
+                  searchable
+                  searchPlaceholder="Search patient by name or phone"
+                  placeholder="Select patient or enter name below"
+                  emptyText="No registered patients found"
+                  className="w-full"
+                  options={[
+                    ...(newOrderForm.customerId
+                      ? [{ value: '', label: 'Manual entry (clear selection)' }]
+                      : []),
+                    ...patients.map(p => ({
+                      value: p.customerId,
+                      label: p.name,
+                      sublabel: p.phone || undefined
+                    }))
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1313,38 +1364,40 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Prosthetic Type
                   </label>
-                  <select
+                  <DentalSelect
                     value={newOrderForm.itemType}
-                    onChange={e =>
-                      setNewOrderForm(prev => ({ ...prev, itemType: e.target.value }))
-                    }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="Zirconia Crown">Zirconia Crown</option>
-                    <option value="PFM Crown">PFM Crown</option>
-                    <option value="Implant Abutment">Implant Abutment</option>
-                    <option value="Clear Aligner Set">Clear Aligner Set</option>
-                    <option value="Complete Denture">Complete Denture</option>
-                  </select>
+                    onChange={val => setNewOrderForm(prev => ({ ...prev, itemType: val }))}
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'Zirconia Crown', label: 'Zirconia Crown' },
+                      { value: 'PFM Crown', label: 'PFM Crown' },
+                      { value: 'Implant Abutment', label: 'Implant Abutment' },
+                      { value: 'Clear Aligner Set', label: 'Clear Aligner Set' },
+                      { value: 'Complete Denture', label: 'Complete Denture' }
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Vita Shade
                   </label>
-                  <select
+                  <DentalSelect
                     value={newOrderForm.shade}
-                    onChange={e => setNewOrderForm(prev => ({ ...prev, shade: e.target.value }))}
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="A1">A1 (Light Natural)</option>
-                    <option value="A2">A2 (Universal Natural)</option>
-                    <option value="A3">A3 (Medium Natural)</option>
-                    <option value="A3.5">A3.5 (Dark Natural)</option>
-                    <option value="B1">B1 (Bright)</option>
-                    <option value="B2">B2 (Warm)</option>
-                    <option value="Bleach">Bleach Shade</option>
-                  </select>
+                    onChange={val => setNewOrderForm(prev => ({ ...prev, shade: val }))}
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'A1', label: 'A1 (Light Natural)' },
+                      { value: 'A2', label: 'A2 (Universal Natural)' },
+                      { value: 'A3', label: 'A3 (Medium Natural)' },
+                      { value: 'A3.5', label: 'A3.5 (Dark Natural)' },
+                      { value: 'B1', label: 'B1 (Bright)' },
+                      { value: 'B2', label: 'B2 (Warm)' },
+                      { value: 'Bleach', label: 'Bleach Shade' }
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1354,19 +1407,22 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                     Dental Lab Partner
                   </label>
                   {vendors.length > 0 ? (
-                    <select
+                    <DentalSelect
                       value={newOrderForm.labName}
-                      onChange={e =>
-                        setNewOrderForm(prev => ({ ...prev, labName: e.target.value }))
-                      }
-                      className={`${inputClass} cursor-pointer`}
-                    >
-                      {vendors.map(v => (
-                        <option key={getVendorId(v)} value={v.name}>
-                          {v.name} {v.city ? `(${v.city})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={val => setNewOrderForm(prev => ({ ...prev, labName: val }))}
+                      searchable
+                      searchPlaceholder="Search lab partner or city"
+                      placeholder="Select dental lab partner"
+                      className="w-full"
+                      options={vendors.map(v => ({
+                        value: v.name,
+                        label: v.name,
+                        sublabel:
+                          [v.city, v.turnaroundDays ? `${v.turnaroundDays}d TAT` : '']
+                            .filter(Boolean)
+                            .join(' · ') || undefined
+                      }))}
+                    />
                   ) : (
                     <input
                       type="text"
@@ -1536,21 +1592,23 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Stage
                   </label>
-                  <select
+                  <DentalSelect
                     value={editingOrder.status}
-                    onChange={e =>
+                    onChange={val =>
                       setEditingOrder({
                         ...editingOrder,
-                        status: e.target.value as DentalLabOrder['status']
+                        status: val as DentalLabOrder['status']
                       })
                     }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="sent_to_lab">Sent to Lab</option>
-                    <option value="in_fabrication">In Fabrication</option>
-                    <option value="received_at_clinic">Received at Clinic</option>
-                    <option value="cemented_fitted">Fitted and Cemented</option>
-                  </select>
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'sent_to_lab', label: 'Sent to Lab' },
+                      { value: 'in_fabrication', label: 'In Fabrication' },
+                      { value: 'received_at_clinic', label: 'Received at Clinic' },
+                      { value: 'cemented_fitted', label: 'Fitted and Cemented' }
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1607,21 +1665,23 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     Category
                   </label>
-                  <select
+                  <DentalSelect
                     value={vendorForm.category}
-                    onChange={e =>
+                    onChange={val =>
                       setVendorForm({
                         ...vendorForm,
-                        category: e.target.value as DentalVendor['category']
+                        category: val as DentalVendor['category']
                       })
                     }
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="dental_lab">Dental Lab</option>
-                    <option value="dental_materials">Dental Materials</option>
-                    <option value="pharma">Pharma</option>
-                    <option value="equipment">Equipment</option>
-                  </select>
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'dental_lab', label: 'Dental Lab' },
+                      { value: 'dental_materials', label: 'Dental Materials' },
+                      { value: 'pharma', label: 'Pharma' },
+                      { value: 'equipment', label: 'Equipment' }
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1753,21 +1813,23 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Payment Mode
                 </label>
-                <select
+                <DentalSelect
                   value={payForm.mode}
-                  onChange={e =>
+                  onChange={val =>
                     setPayForm({
                       ...payForm,
-                      mode: e.target.value as 'bank_transfer' | 'upi' | 'card' | 'cash'
+                      mode: val as 'bank_transfer' | 'upi' | 'card' | 'cash'
                     })
                   }
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="bank_transfer">NEFT / Bank Transfer</option>
-                  <option value="upi">UPI</option>
-                  <option value="card">Card</option>
-                  <option value="cash">Cash</option>
-                </select>
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'bank_transfer', label: 'NEFT / Bank Transfer' },
+                    { value: 'upi', label: 'UPI' },
+                    { value: 'card', label: 'Card' },
+                    { value: 'cash', label: 'Cash' }
+                  ]}
+                />
               </div>
 
               <div>
@@ -1801,7 +1863,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   type="checkbox"
                   checked={payForm.logExpense}
                   onChange={e => setPayForm({ ...payForm, logExpense: e.target.checked })}
-                  className="w-4 h-4 rounded accent-teal-600"
+                  className={DENTAL_CHECKBOX_CLASS}
                 />
                 <span>Also record in Clinic Expenses ledger</span>
               </label>

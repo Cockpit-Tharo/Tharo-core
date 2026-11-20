@@ -7,9 +7,10 @@ import { DentalAttendanceRecord } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
-import { downloadCsvFile } from '../shared/DentalMotionAndUI';
+import { DENTAL_INPUT_CLASS, downloadCsvFile } from '../shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
+import { DentalSelect } from '../shared/DentalSelect';
 import {
   Search,
   Calendar,
@@ -406,13 +407,13 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
 
   const isOffStatus = clockForm.status === 'on_leave' || clockForm.status === 'absent';
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -447,7 +448,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
           </AnimatePresence>
 
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
                 Total Staff
@@ -486,21 +487,21 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
           </div>
 
           {/* Date, Search & Action Toolbar */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-col @[560px]:flex-row @[560px]:items-center gap-2.5 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[160px] @[560px]:max-w-sm">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search by doctor or staff name"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs">
-                <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs shrink-0 self-start @[560px]:self-auto">
+                <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <input
                   type="date"
                   value={selectedDate}
@@ -510,12 +511,12 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleExportCSV}
                 disabled={records.length === 0}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                 <span>Export Attendance CSV</span>
@@ -524,7 +525,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(true)}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Import Staff CSV</span>
@@ -533,7 +534,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               <button
                 type="button"
                 onClick={fetchAttendance}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
                 title="Refresh Attendance"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -542,62 +543,90 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               <button
                 type="button"
                 onClick={handleOpenInviteInspector}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:border-teal-500 bg-white dark:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="hidden @[840px]:inline-flex px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-[#2C2C35] bg-white dark:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Invite Staff</span>
               </button>
 
+              <div className="@[840px]:hidden shrink-0">
+                <DentalActionMenu
+                  ariaLabel="Staff and attendance tools"
+                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
+                  items={[
+                    {
+                      id: 'invite-staff',
+                      label: 'Invite Staff',
+                      icon: <UserPlus className="w-3.5 h-3.5" />,
+                      onClick: handleOpenInviteInspector
+                    },
+                    {
+                      id: 'import-staff',
+                      label: 'Import Staff CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true)
+                    },
+                    {
+                      id: 'export-attendance',
+                      label: 'Export Attendance CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: records.length === 0,
+                      onClick: handleExportCSV
+                    }
+                  ]}
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={handleOpenNewShiftInspector}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Clock Staff Shift</span>
               </button>
             </div>
           </div>
 
-          {/* Attendance Table */}
-          <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-auto">
+          {/* Desktop Attendance Table */}
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                   <tr>
-                    <th className="py-3 px-4 font-semibold">Staff Member</th>
-                    <th className="py-3 px-4 font-semibold">Shift In</th>
-                    <th className="py-3 px-4 font-semibold">Shift Out</th>
-                    <th className="py-3 px-4 font-semibold">Total Hours</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Clinical Notes</th>
-                    <th className="py-3 px-4 text-right font-semibold">Actions</th>
+                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Staff Member</th>
+                    <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">Shift In</th>
+                    <th className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">Shift Out</th>
+                    <th className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">Total Hours</th>
+                    <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">Status</th>
+                    <th className="hidden @[860px]:table-cell py-3 px-4 font-semibold">Clinical Notes</th>
+                    <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
                   {loading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <tr key={i} className="animate-pulse">
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[760px]:px-4">
                           <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
                           <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[760px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-10" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-3 @[760px]:px-4">
                           <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="hidden @[860px]:table-cell py-3 px-4">
                           <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 pr-4 pl-2 text-right">
                           <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
                         </td>
                       </tr>
@@ -623,29 +652,45 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                               : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                           }`}
                         >
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
                             <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
                               <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span>{rec.staffName}</span>
+                              <span className="truncate">{rec.staffName}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                               {rec.role}
                             </div>
+                            {rec.notes && (
+                              <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                {rec.notes}
+                              </div>
+                            )}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200">
-                            {rec.checkInTime || '--:--'}
+                          <td className="py-3 px-3 @[760px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                            <div>
+                              <span>{rec.checkInTime || '--:--'}</span>
+                              <span className="@[680px]:hidden text-slate-400 dark:text-zinc-500 font-normal">
+                                {' '}
+                                → {rec.checkOutTime || '--:--'}
+                              </span>
+                            </div>
+                            {rec.totalHours ? (
+                              <div className="@[780px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 font-normal mt-0.5">
+                                {rec.totalHours} hrs
+                              </div>
+                            ) : null}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200">
+                          <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
                             {rec.checkOutTime || '--:--'}
                           </td>
 
-                          <td className="py-3 px-4 tabular-nums text-slate-600 dark:text-zinc-300">
+                          <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 tabular-nums text-slate-600 dark:text-zinc-300 whitespace-nowrap">
                             {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
                           </td>
 
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
                             <span
                               className={`text-xs font-semibold ${
                                 rec.status === 'present'
@@ -661,11 +706,14 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                             </span>
                           </td>
 
-                          <td className="py-3 px-4 text-slate-500 dark:text-zinc-400 truncate max-w-xs text-[11px]">
+                          <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 truncate max-w-xs text-[11px]">
                             {rec.notes || 'No notes'}
                           </td>
 
-                          <td className="py-3 px-4 text-right">
+                          <td
+                            className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                            onClick={e => e.stopPropagation()}
+                          >
                             <div className="inline-flex justify-end">
                               <DentalActionMenu
                                 ariaLabel={`Actions for ${rec.staffName}`}
@@ -700,6 +748,114 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* Mobile Attendance Cards */}
+          <div className="@[560px]:hidden space-y-2.5">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                >
+                  <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
+                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/3" />
+                </div>
+              ))
+            ) : filteredRecords.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                No attendance records logged for {selectedDate}
+              </div>
+            ) : (
+              filteredRecords.map(rec => {
+                const isSelected =
+                  inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
+
+                return (
+                  <div
+                    key={rec._id || rec.staffId}
+                    onClick={() => handleOpenClockInspector(rec)}
+                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
+                      isSelected
+                        ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                        : 'border-slate-200/80 dark:border-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span className="truncate">{rec.staffName}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                          {rec.role}
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex items-center gap-2 shrink-0"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <span
+                          className={`text-xs font-semibold ${
+                            rec.status === 'present'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : rec.status === 'late'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : rec.status === 'half_day'
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {formatAttendanceStatus(rec.status)}
+                        </span>
+
+                        <DentalActionMenu
+                          ariaLabel={`Actions for ${rec.staffName}`}
+                          items={[
+                            {
+                              id: 'mark_present',
+                              label: 'Mark Present',
+                              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                              hidden: rec.status === 'present',
+                              onClick: () => handleQuickClockAction(rec, 'mark_present')
+                            },
+                            {
+                              id: 'clock_out',
+                              label: 'Clock Out',
+                              icon: <LogOut className="w-3.5 h-3.5" />,
+                              onClick: () => handleQuickClockAction(rec, 'clock_out')
+                            },
+                            {
+                              id: 'update',
+                              label: 'Update Timecard',
+                              icon: <Edit2 className="w-3.5 h-3.5" />,
+                              onClick: () => handleOpenClockInspector(rec)
+                            }
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-0.5">
+                      <span>
+                        In {rec.checkInTime || '--:--'} · Out {rec.checkOutTime || '--:--'}
+                      </span>
+                      <span className="font-medium text-slate-500 dark:text-zinc-400">
+                        {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
+                      </span>
+                    </div>
+
+                    {rec.notes && (
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                        {rec.notes}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
           </div>
         </div>
 
@@ -780,20 +936,22 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                       <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                         Select Staff Member
                       </label>
-                      <select
+                      <DentalSelect
                         value={clockForm.staffId}
-                        onChange={e => handleSelectRosterMember(e.target.value)}
-                        className={`${inputClass} cursor-pointer`}
-                      >
-                        {branchStaff.map(member => {
+                        onChange={handleSelectRosterMember}
+                        searchable
+                        searchPlaceholder="Search staff member"
+                        placeholder="Select staff member"
+                        className="w-full"
+                        options={branchStaff.map(member => {
                           const id = member.staffId || member.id;
-                          return (
-                            <option key={id} value={id}>
-                              {member.name} ({member.designation || member.roleName})
-                            </option>
-                          );
+                          return {
+                            value: id,
+                            label: member.name,
+                            sublabel: member.designation || member.roleName || undefined
+                          };
                         })}
-                      </select>
+                      />
                     </div>
                   )}
                   <div>
@@ -818,22 +976,24 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                 <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                   Status
                 </label>
-                <select
+                <DentalSelect
                   value={clockForm.status}
-                  onChange={e =>
+                  onChange={val =>
                     setClockForm({
                       ...clockForm,
-                      status: e.target.value as DentalAttendanceRecord['status']
+                      status: val as DentalAttendanceRecord['status']
                     })
                   }
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="present">Present (Full Day)</option>
-                  <option value="late">Late Arrival</option>
-                  <option value="half_day">Half Day</option>
-                  <option value="on_leave">Approved Leave</option>
-                  <option value="absent">Absent</option>
-                </select>
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'present', label: 'Present (Full Day)' },
+                    { value: 'late', label: 'Late Arrival' },
+                    { value: 'half_day', label: 'Half Day' },
+                    { value: 'on_leave', label: 'Approved Leave' },
+                    { value: 'absent', label: 'Absent' }
+                  ]}
+                />
               </div>
 
               {!isOffStatus && (
@@ -944,10 +1104,9 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Role
                   </label>
-                  <select
+                  <DentalSelect
                     value={inviteForm.roleId}
-                    onChange={e => {
-                      const nextRoleId = e.target.value;
+                    onChange={nextRoleId => {
                       const matched = inviteRoleOptions.find(r => r.roleId === nextRoleId);
                       setInviteForm({
                         ...inviteForm,
@@ -955,35 +1114,33 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                         roleName: matched?.name || inviteForm.roleName
                       });
                     }}
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    {inviteRoleOptions.map(role => (
-                      <option key={role.roleId} value={role.roleId}>
-                        {role.name}
-                      </option>
-                    ))}
-                  </select>
+                    searchable={false}
+                    className="w-full"
+                    options={inviteRoleOptions.map(role => ({
+                      value: role.roleId,
+                      label: role.name
+                    }))}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Branch
                   </label>
-                  <select
+                  <DentalSelect
                     value={inviteForm.branchId}
-                    onChange={e => setInviteForm({ ...inviteForm, branchId: e.target.value })}
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    {branches.length === 0 ? (
-                      <option value="branch_calicut">Primary Clinic Branch</option>
-                    ) : (
-                      branches.map(b => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    onChange={val => setInviteForm({ ...inviteForm, branchId: val })}
+                    searchable={branches.length > 6}
+                    className="w-full"
+                    options={
+                      branches.length === 0
+                        ? [{ value: 'branch_calicut', label: 'Primary Clinic Branch' }]
+                        : branches.map(b => ({
+                            value: b.id,
+                            label: b.name
+                          }))
+                    }
+                  />
                 </div>
               </div>
 

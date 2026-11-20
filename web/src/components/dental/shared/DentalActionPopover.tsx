@@ -33,8 +33,15 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
   buttonClassName = ''
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isDark, setIsDark] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openUp: boolean } | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    maxHeight: number;
+    openUp: boolean;
+  } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -59,7 +66,8 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
         setConfirmingId(null);
       }
     };
-    const handleScroll = () => {
+    const handleScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
       setIsOpen(false);
       setConfirmingId(null);
     };
@@ -80,13 +88,26 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
     }
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const estimatedHeight = Math.min(visibleItems.length * 36 + 16, 320);
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const darkDetected = Boolean(
+      triggerRef.current?.closest('.dark') ||
+        (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
+    );
+    setIsDark(darkDetected);
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < 96 && spaceAbove > spaceBelow;
+    const maxHeight = openUp
+      ? Math.min(320, Math.max(120, spaceAbove - 8))
+      : Math.min(320, Math.max(96, spaceBelow - 4));
     const menuWidth = 208;
     const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
-    const top = openUp ? Math.max(12, rect.top - estimatedHeight - 6) : rect.bottom + 6;
-    setMenuPos({ top, left, openUp });
+    setMenuPos({
+      top: openUp ? undefined : rect.bottom + 4,
+      bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
+      left,
+      maxHeight,
+      openUp
+    });
     setConfirmingId(null);
     setIsOpen(true);
   };
@@ -113,17 +134,23 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
         createPortal(
           <AnimatePresence>
             {isOpen && menuPos && (
-              <motion.div
-                ref={menuRef}
-                role="menu"
-                onClick={(e) => e.stopPropagation()}
-                initial={{ opacity: 0, y: menuPos.openUp ? 6 : -6, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: menuPos.openUp ? 4 : -4, scale: 0.97 }}
-                transition={POPOVER_SPRING}
-                style={{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }}
-                className="fixed z-[120] w-52 p-1.5 rounded-2xl bg-white/95 dark:bg-[#1E1E24]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.5)] select-none"
-              >
+              <div className={isDark ? 'dark' : ''}>
+                <motion.div
+                  ref={menuRef}
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, y: menuPos.openUp ? 4 : -4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: menuPos.openUp ? 3 : -3, scale: 0.98 }}
+                  transition={POPOVER_SPRING}
+                  style={{
+                    top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
+                    bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
+                    left: `${menuPos.left}px`,
+                    maxHeight: `${menuPos.maxHeight}px`
+                  }}
+                  className="dental-os-root fixed z-[140] w-52 p-1.5 rounded-2xl bg-white/95 dark:bg-[#1E1E24]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_38px_rgba(0,0,0,0.52)] select-none overflow-y-auto overscroll-contain"
+                >
                 <div className="space-y-0.5">
                   {normalItems.map((item) => (
                     <button
@@ -201,7 +228,8 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
                     })}
                   </div>
                 )}
-              </motion.div>
+                </motion.div>
+              </div>
             )}
           </AnimatePresence>,
           document.body

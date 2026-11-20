@@ -22,6 +22,8 @@ import {
   Building2,
   RefreshCw
 } from 'lucide-react';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DENTAL_INPUT_CLASS } from '@/components/dental/shared/DentalMotionAndUI';
 
 interface ClinicDoctor {
   id?: string;
@@ -431,7 +433,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
 
   if (loadingClinic) {
     return (
-      <div className="public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] flex items-center justify-center p-6">
+      <div className="dental-os-root public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] flex items-center justify-center p-6">
         <div className="bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-2xl p-6 flex items-center gap-3 text-sm text-slate-700 dark:text-zinc-200">
           <RefreshCw className="w-4 h-4 animate-spin text-teal-600" />
           <span>Loading clinic schedule and available specialists...</span>
@@ -442,7 +444,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
 
   if (clinicError || !clinic) {
     return (
-      <div className="public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] flex items-center justify-center p-6">
+      <div className="dental-os-root public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-2xl p-6 space-y-4 text-center">
           <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
           <div>
@@ -466,7 +468,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
   }
 
   return (
-    <div className="public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-zinc-100 font-sans antialiased selection:bg-teal-500 selection:text-white pb-24 lg:pb-16 overflow-y-auto">
+    <div className="dental-os-root public-scroll-page w-full min-h-screen bg-slate-50 dark:bg-[#121216] text-slate-900 dark:text-zinc-100 font-sans antialiased selection:bg-teal-500 selection:text-white pb-24 lg:pb-16 overflow-y-auto">
       {/* Desktop Top Header */}
       <header className="hidden lg:block border-b border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -724,23 +726,20 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-200 mb-1">
                         Clinic Branch
                       </label>
-                      <div className="relative">
-                        <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                        <select
-                          value={selectedBranchId}
-                          onChange={e => setSelectedBranchId(e.target.value)}
-                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer"
-                        >
-                          {clinic.branches.map(b => {
-                            const bId = b.id || b.branchId || b.name;
-                            return (
-                              <option key={bId} value={bId} className="dark:bg-[#1C1C22]">
-                                {b.name}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
+                      <DentalSelect
+                        value={selectedBranchId}
+                        onChange={setSelectedBranchId}
+                        ariaLabel="Clinic Branch"
+                        searchable={false}
+                        icon={<Building2 className="w-4 h-4 text-slate-400" />}
+                        className="w-full"
+                        triggerClassName="bg-slate-50/50 dark:bg-[#121216] border-slate-200/90 dark:border-white/12"
+                        options={clinic.branches.map(b => ({
+                          value: b.id || b.branchId || b.name,
+                          label: b.name,
+                          sublabel: b.address || undefined
+                        }))}
+                      />
                     </div>
                   )}
 
@@ -749,26 +748,24 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-200 mb-1">
                         Preferred Specialist
                       </label>
-                      <div className="relative">
-                        <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                        <select
-                          value={selectedDoctorId}
-                          onChange={e => setSelectedDoctorId(e.target.value)}
-                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 cursor-pointer"
-                        >
-                          <option value="any" className="dark:bg-[#1C1C22]">
-                            Any Available Specialist
-                          </option>
-                          {clinic.doctors.map((d, idx) => {
-                            const key = d.id || d.staffId || d.name || String(idx);
-                            return (
-                              <option key={key} value={key} className="dark:bg-[#1C1C22]">
-                                {d.name}{d.specialty ? ` (${d.specialty})` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
+                      <DentalSelect
+                        value={selectedDoctorId}
+                        onChange={setSelectedDoctorId}
+                        ariaLabel="Preferred Specialist"
+                        searchable
+                        searchPlaceholder="Search specialist"
+                        icon={<Stethoscope className="w-4 h-4 text-slate-400" />}
+                        className="w-full"
+                        triggerClassName="bg-slate-50/50 dark:bg-[#121216] border-slate-200/90 dark:border-white/12"
+                        options={[
+                          { value: 'any', label: 'Any Available Specialist' },
+                          ...clinic.doctors.map((d, idx) => ({
+                            value: d.id || d.staffId || d.name || String(idx),
+                            label: d.name,
+                            sublabel: d.specialty || d.designation || undefined
+                          }))
+                        ]}
+                      />
                     </div>
                   )}
                 </div>
@@ -792,7 +789,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                           placeholder="Full name"
                           value={patientName}
                           onChange={e => setPatientName(e.target.value)}
-                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                          className={`${DENTAL_INPUT_CLASS} pl-9 bg-slate-50/50 dark:bg-[#121216] sm:text-sm`}
                         />
                       </div>
                     </div>
@@ -809,7 +806,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                           placeholder="98765 43210"
                           value={patientPhone}
                           onChange={e => setPatientPhone(e.target.value)}
-                          className="w-full pl-11 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs sm:text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                          className={`${DENTAL_INPUT_CLASS} pl-11 bg-slate-50/50 dark:bg-[#121216] sm:text-sm tabular-nums`}
                         />
                       </div>
                     </div>
@@ -824,7 +821,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                         max="110"
                         value={patientAge}
                         onChange={e => setPatientAge(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs sm:text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                        className={`${DENTAL_INPUT_CLASS} bg-slate-50/50 dark:bg-[#121216] sm:text-sm tabular-nums`}
                       />
                     </div>
 
@@ -875,7 +872,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                           }}
                           className={`text-left p-2.5 rounded-xl border text-xs transition flex items-center justify-between cursor-pointer ${
                             isSelected
-                              ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-900 dark:text-teal-100 font-semibold ring-1 ring-teal-500'
+                              ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-600 dark:border-teal-400 text-teal-900 dark:text-teal-100 font-semibold'
                               : 'border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B]'
                           }`}
                         >
@@ -903,7 +900,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       onClick={() => setIsOtherService(true)}
                       className={`text-left p-2.5 rounded-xl border text-xs transition flex items-center justify-between cursor-pointer sm:col-span-2 ${
                         isOtherService
-                          ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-900 dark:text-teal-100 font-semibold ring-1 ring-teal-500'
+                          ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-600 dark:border-teal-400 text-teal-900 dark:text-teal-100 font-semibold'
                           : 'border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B]'
                       }`}
                     >
@@ -925,7 +922,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       placeholder="Describe your dental symptom..."
                       value={customService}
                       onChange={e => setCustomService(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                      className={`${DENTAL_INPUT_CLASS} bg-slate-50/50 dark:bg-[#121216]`}
                     />
                   )}
                 </div>
@@ -936,7 +933,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                     Date and Live 30-Minute Slot Availability
                   </h3>
 
-                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                     {quickDates.map(qd => {
                       const isDateSelected = preferredDate === qd.value;
                       return (
@@ -966,7 +963,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       min={todayStr}
                       value={preferredDate}
                       onChange={e => setPreferredDate(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                      className={`${DENTAL_INPUT_CLASS} pl-9 bg-slate-50/50 dark:bg-[#121216] tabular-nums`}
                     />
                   </div>
 
@@ -983,7 +980,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                           onClick={() => setPreferredSlot(slot.id)}
                           className={`p-2.5 sm:p-3 rounded-xl border transition cursor-pointer text-left ${
                             isSelected
-                              ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-500 ring-1 ring-teal-500'
+                              ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-600 dark:border-teal-400'
                               : 'border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B]'
                           }`}
                         >
@@ -1048,7 +1045,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                                   ? 'border-slate-100 dark:border-white/[0.05] bg-slate-100/60 dark:bg-[#121216]/60 text-slate-400 dark:text-zinc-600 line-through cursor-not-allowed'
                                   : isChosen
                                   ? 'bg-teal-600 text-white border-teal-600 shadow-xs cursor-pointer'
-                                  : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] text-slate-800 dark:text-zinc-200 hover:border-teal-500 cursor-pointer'
+                                  : 'border-slate-200/90 dark:border-white/12 bg-slate-50 dark:bg-[#121216] text-slate-800 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/25 cursor-pointer'
                               }`}
                             >
                               {slot.label || formatSlotLabel(slot.time)}
@@ -1076,7 +1073,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                     placeholder="Toothache duration, allergies, or preferred care notes..."
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#121216] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 transition"
+                    className={`${DENTAL_INPUT_CLASS} bg-slate-50/50 dark:bg-[#121216]`}
                   />
                 </div>
 

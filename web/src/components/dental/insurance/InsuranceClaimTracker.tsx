@@ -19,7 +19,13 @@ import {
 } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
-import { downloadCsvFile } from '@/components/dental/shared/DentalMotionAndUI';
+import {
+  DENTAL_INPUT_CLASS,
+  DENTAL_CHECKBOX_CLASS,
+  DENTAL_ROW_CTA_CLASS,
+  downloadCsvFile
+} from '@/components/dental/shared/DentalMotionAndUI';
+import { DentalSelect } from '@/components/dental/shared/DentalSelect';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 
@@ -568,15 +574,15 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
     }
   ];
 
-  const inputClass =
-    'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500';
+  const inputClass = DENTAL_INPUT_CLASS;
 
   const activeStepIdx = CLINICAL_STEPS.findIndex(s => s.id === activeStage);
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0">
+          <div className="@container w-full min-w-0 space-y-4">
           {/* Inline Notice Banner */}
           <AnimatePresence>
             {notice && (
@@ -611,7 +617,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
           </AnimatePresence>
 
           {/* 4 Summary Metric Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[760px]:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
               <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
                 Total Claims Filed
@@ -662,32 +668,32 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
           </div>
 
           {/* Filter, Search, Date & File Claim Bar */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 p-3.5 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-xs">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3 p-3.5 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Search patient, TPA, invoice, or policy"
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                  className={`${DENTAL_INPUT_CLASS} pl-9`}
                 />
               </div>
 
               {uniqueTpas.length > 0 && (
-                <select
+                <DentalSelect
                   value={tpaFilter}
-                  onChange={e => setTpaFilter(e.target.value)}
-                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 focus:outline-none cursor-pointer"
-                >
-                  <option value="all">All Insurers / TPAs</option>
-                  {uniqueTpas.map(tpa => (
-                    <option key={tpa} value={tpa}>
-                      {tpa}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTpaFilter}
+                  ariaLabel="Filter by insurer or TPA"
+                  searchable={uniqueTpas.length > 5}
+                  searchPlaceholder="Filter insurer / TPA"
+                  minMenuWidth={210}
+                  options={[
+                    { value: 'all', label: 'All Insurers / TPAs' },
+                    ...uniqueTpas.map(tpa => ({ value: tpa, label: tpa }))
+                  ]}
+                />
               )}
 
               <div className="flex items-center gap-1">
@@ -696,13 +702,13 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                   value={monthFilter}
                   onChange={e => setMonthFilter(e.target.value)}
                   aria-label="Filter claims by month"
-                  className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-teal-500"
+                  className="px-2.5 py-2 text-xs rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
                 />
                 {monthFilter && (
                   <button
                     type="button"
                     onClick={() => setMonthFilter('')}
-                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Clear
                   </button>
@@ -710,8 +716,8 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl">
+            <div className="flex flex-wrap items-center justify-between @[920px]:justify-end gap-2 min-w-0 max-w-full">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none">
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -726,7 +732,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setStatusFilter(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                       statusFilter === tab.id
                         ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs font-semibold'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
@@ -737,34 +743,50 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                 ))}
               </div>
 
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export Claims CSV</span>
-              </button>
-
-              {onRefresh && (
+              <div className="flex items-center gap-2 shrink-0 ml-auto @[920px]:ml-0">
                 <button
                   type="button"
-                  onClick={onRefresh}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer"
-                  title="Refresh Claims"
+                  onClick={handleExportCsv}
+                  className="hidden @[820px]:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <RefreshCw className="w-4 h-4" />
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Claims CSV</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={handleOpenNewClaim}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>File New Claim</span>
-              </button>
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
+                    title="Refresh Claims"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                )}
+
+                <div className="@[820px]:hidden shrink-0">
+                  <DentalActionMenu
+                    ariaLabel="More claim tools"
+                    items={[
+                      {
+                        id: 'export-claims-csv',
+                        label: 'Export Claims CSV',
+                        icon: <Download className="w-3.5 h-3.5" />,
+                        onClick: handleExportCsv
+                      }
+                    ]}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenNewClaim}
+                  className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>File New Claim</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -775,7 +797,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                 <span className="font-semibold text-xs text-teal-600 dark:text-teal-400 tabular-nums">
                   {selectedClaimIds.length} Selected
                 </span>
-                <span className="text-xs text-slate-500 dark:text-zinc-400 hidden sm:inline">
+                <span className="text-xs text-slate-500 dark:text-zinc-400 hidden @[560px]:inline">
                   Claim removal preserves underlying patient invoices
                 </span>
                 <button
@@ -836,12 +858,12 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
           )}
 
           {/* Desktop Claims Table */}
-          <div className="hidden md:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+            <div className="overflow-x-hidden">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-[#24242B] text-[11px] font-semibold text-slate-500 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.06]">
-                    <th className="py-3 pl-4 pr-1 w-10">
+                    <th className="py-3 pl-4 pr-1 w-9">
                       <input
                         type="checkbox"
                         checked={isAllClaimsSelected}
@@ -849,18 +871,18 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                           if (el) el.indeterminate = isSomeClaimsSelected;
                         }}
                         onChange={toggleSelectAllClaims}
-                        className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                        className={DENTAL_CHECKBOX_CLASS}
                         title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
                       />
                     </th>
-                    <th className="py-3 px-3 font-semibold">Invoice Number</th>
+                    <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold whitespace-nowrap">Invoice Number</th>
                     <th className="py-3 px-3 font-semibold">Patient Details</th>
-                    <th className="py-3 px-3 font-semibold">Insurer / TPA</th>
-                    <th className="py-3 px-3 text-right font-semibold">Procedure Total</th>
-                    <th className="py-3 px-3 text-right font-semibold">Patient Copay</th>
-                    <th className="py-3 px-3 text-right font-semibold">Claim Amount</th>
-                    <th className="py-3 px-3 font-semibold">Status and Aging</th>
-                    <th className="py-3 px-3 text-right font-semibold">Actions</th>
+                    <th className="hidden @[780px]:table-cell py-3 px-3 font-semibold">Insurer / TPA</th>
+                    <th className="hidden @[960px]:table-cell py-3 px-3 text-right font-semibold whitespace-nowrap">Procedure Total</th>
+                    <th className="hidden @[880px]:table-cell py-3 px-3 text-right font-semibold whitespace-nowrap">Patient Copay</th>
+                    <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">Claim Amount</th>
+                    <th className="py-3 px-3 font-semibold whitespace-nowrap">Status and Aging</th>
+                    <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -891,69 +913,74 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                               : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                           }`}
                         >
-                          <td className="py-3 pl-4 pr-1 w-10" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 pl-4 pr-1 w-9" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectClaim(rowKey)}
-                              className="w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                              className={DENTAL_CHECKBOX_CLASS}
                             />
                           </td>
-                          <td className="py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
+                          <td className="hidden @[720px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200 whitespace-nowrap">
                             <div>{claim.invoiceNumber || 'Standalone'}</div>
                             <div className="text-[11px] font-normal text-slate-400 tabular-nums">
                               {formatIsoDate(claim.date)}
                             </div>
                           </td>
-                          <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                          <td className="py-3 px-3 max-w-[220px]">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
                               {claim.patientName}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {claim.patientPhone}
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                              <span>{claim.patientPhone}</span>
+                              <span className="@[720px]:hidden"> · {claim.invoiceNumber || 'Standalone'}</span>
+                              <span className="@[780px]:hidden"> · {claim.tpaName}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                          <td className="hidden @[780px]:table-cell py-3 px-3 max-w-[210px]">
+                            <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5 min-w-0">
                               <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span>{claim.tpaName}</span>
+                              <span className="truncate">{claim.tpaName}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
                               Policy {claim.policyNumber}
                               {claim.preAuthCode ? ` · Code ${claim.preAuthCode}` : ''}
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300">
+                          <td className="hidden @[960px]:table-cell py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300 whitespace-nowrap">
                             ₹{claim.grandTotal.toLocaleString('en-IN')}
                           </td>
-                          <td className="py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <td className="hidden @[880px]:table-cell py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
                             ₹{claim.patientCoPay.toLocaleString('en-IN')}
                           </td>
-                          <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
+                          <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap">
                             <div>₹{claim.claimAmount.toLocaleString('en-IN')}</div>
                             {claim.approvedAmount !== undefined && (
                               <div className="text-[11px] text-sky-600 dark:text-sky-400 font-normal">
                                 Approved ₹{claim.approvedAmount.toLocaleString('en-IN')}
                               </div>
                             )}
+                            <div className="@[880px]:hidden text-[11px] text-emerald-600 dark:text-emerald-400 font-normal">
+                              Copay ₹{claim.patientCoPay.toLocaleString('en-IN')}
+                            </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <div className="space-y-0.5">
                               {renderStatusText(claim.status, claim.isOverdue)}
                               <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {claim.daysAging} days in system
+                                {claim.daysAging}d aging
                                 {claim.claimReferenceNumber
-                                  ? ` · Ref ${claim.claimReferenceNumber}`
+                                  ? ` · ${claim.claimReferenceNumber}`
                                   : ''}
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-right" onClick={e => e.stopPropagation()}>
+                          <td className="py-3 px-3 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => handleOpenUpdateClaim(claim)}
-                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer"
+                                className={DENTAL_ROW_CTA_CLASS}
                               >
                                 Manage
                               </button>
@@ -973,7 +1000,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
           </div>
 
           {/* Mobile Claims Cards */}
-          <div className="md:hidden space-y-2.5">
+          <div className="@[560px]:hidden space-y-2.5">
             {filteredClaims.length === 0 ? (
               <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-400 dark:text-zinc-500">
                 No insurance or corporate claims matching filter
@@ -988,7 +1015,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                     onClick={() => handleOpenUpdateClaim(claim)}
                     className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
                       isSelected
-                        ? 'border-teal-500/60 bg-teal-50/40 dark:bg-teal-950/20'
+                        ? 'border-slate-400 dark:border-white/30 bg-teal-50/40 dark:bg-teal-950/20'
                         : 'border-slate-200/80 dark:border-white/[0.08]'
                     }`}
                   >
@@ -999,7 +1026,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                           checked={isSelected}
                           onClick={e => e.stopPropagation()}
                           onChange={() => toggleSelectClaim(rowKey)}
-                          className="mt-0.5 w-4 h-4 rounded accent-teal-600 cursor-pointer"
+                          className={`mt-0.5 ${DENTAL_CHECKBOX_CLASS}`}
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 text-xs">
@@ -1008,10 +1035,10 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                             </span>
                             {renderStatusText(claim.status, claim.isOverdue)}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                             {claim.tpaName} · Policy {claim.policyNumber}
                           </div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
+                          <div className="text-[11px] text-slate-400 tabular-nums truncate">
                             {claim.invoiceNumber || 'Standalone'} · {claim.daysAging}d aging
                           </div>
                         </div>
@@ -1033,7 +1060,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenUpdateClaim(claim)}
-                        className="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold text-[11px] cursor-pointer"
+                        className={DENTAL_ROW_CTA_CLASS}
                       >
                         Manage
                       </button>
@@ -1046,6 +1073,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                 );
               })
             )}
+          </div>
           </div>
         </div>
 
@@ -1082,22 +1110,27 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                   <label className="font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                     Link Patient Invoice (Optional)
                   </label>
-                  <select
+                  <DentalSelect
                     value={newClaimForm.invoiceId}
-                    onChange={e => handleSelectInvoiceForClaim(e.target.value)}
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="">Select invoice or enter details manually</option>
-                    {availableInvoices.map((inv: ClaimInvoiceOption) => {
-                      const id = inv._id || inv.id || '';
-                      return (
-                        <option key={id} value={id}>
-                          {inv.invoiceNumber} · {inv.patientName} (₹
-                          {Number(inv.grandTotal || 0).toLocaleString('en-IN')})
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onChange={handleSelectInvoiceForClaim}
+                    ariaLabel="Link patient invoice"
+                    placeholder="Select invoice or enter details manually"
+                    searchable
+                    searchPlaceholder="Search invoice or patient"
+                    className="w-full"
+                    options={[
+                      { value: '', label: 'Enter details manually (no linked invoice)' },
+                      ...availableInvoices.map((inv: ClaimInvoiceOption) => {
+                        const id = inv._id || inv.id || '';
+                        return {
+                          value: id,
+                          label: `${inv.invoiceNumber || 'Invoice'} · ${inv.patientName || 'Patient'}`,
+                          sublabel: inv.patientPhone || undefined,
+                          badgeText: `₹${Number(inv.grandTotal || 0).toLocaleString('en-IN')}`
+                        };
+                      })
+                    ]}
+                  />
                 </div>
               )}
 
@@ -1364,7 +1397,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                             ? 'bg-teal-600 border-teal-600 text-white shadow-2xs'
                             : isPassed
                             ? 'bg-teal-50 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800/60 text-teal-700 dark:text-teal-300'
-                            : 'bg-slate-50 dark:bg-[#24242B] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:border-teal-500/40'
+                            : 'bg-slate-50 dark:bg-[#24242B] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
                         }`}
                       >
                         <div className="truncate">{step.label}</div>

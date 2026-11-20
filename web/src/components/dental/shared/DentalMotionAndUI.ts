@@ -29,6 +29,15 @@ export const TAB_SPRING = {
   damping: 36
 };
 
+export const DENTAL_INPUT_CLASS =
+  'w-full px-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]';
+
+export const DENTAL_CHECKBOX_CLASS =
+  'w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-zinc-100 cursor-pointer focus:outline-none';
+
+export const DENTAL_ROW_CTA_CLASS =
+  'px-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-slate-100/90 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors cursor-pointer';
+
 /**
  * Escapes CSV cell values per RFC 4180 and triggers a browser file download.
  */
