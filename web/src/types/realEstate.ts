@@ -98,6 +98,9 @@ export interface RealEstateProperty {
     ninetyNineAcres?: boolean;
     magicBricks?: boolean;
   };
+  floorPlanUrl?: string;
+  vastu?: IVastuDetails;
+  comparativeInsights?: IComparativeInsights;
   createdAt: string;
   updatedAt: string;
 }
@@ -190,13 +193,43 @@ export interface RealEstateProject {
 
 export type UnitStatus = 'Available' | 'Held' | 'Reserved' | 'Booked' | 'Sold';
 
+export interface IVastuLifeBenefitItem {
+  id?: string;
+  label?: string;
+  pillar?: string;
+  supportScore: number;
+  complianceBadge?: string;
+  badge?: string;
+  highlights: string[];
+}
+
+export interface IVastuRoomAlignmentItem {
+  room: string;
+  zone: string;
+  devta?: string;
+  alignmentLabel: string;
+  benefitPillar?: string;
+}
+
 export interface IVastuDetails {
   isCompliant: boolean;
   complianceScore: number; // 0 to 100
+  grade?: string;
   entranceFacing: string;
   kitchenPlacement: string;
   masterBedroomPlacement: string;
   summary: string;
+  brahmasthanOpen?: boolean;
+  brahmasthanNote?: string;
+  harmoniousZones?: number;
+  totalZones?: number;
+  harmoniousZoneCount?: number;
+  totalZoneCount?: number;
+  lifeBenefits?: IVastuLifeBenefitItem[];
+  roomAlignments?: IVastuRoomAlignmentItem[];
+  snapshotJson?: Record<string, unknown>;
+  verifiedAt?: string;
+  verifiedByOs?: 'developer_os' | 'broker_os';
 }
 
 export interface IArchitecturalSpec {

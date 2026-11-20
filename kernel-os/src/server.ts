@@ -29,6 +29,7 @@ import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimite
 
 // Feature Routers
 import adminRouter from './core/admin/adminRouter';
+import rolesRouter from './core/auth/rolesRouter';
 import campaignRouter from './core/campaign/campaignRouter';
 import customerRouter from './core/messaging/customerRouter';
 import agentRouter from './core/auth/agentRouter';
@@ -154,6 +155,7 @@ app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
 app.use('/api/admin', adminRouter);
+app.use('/api/roles', rolesRouter);
 
 // ── 10. BROADCAST CAMPAIGN & SEGMENTATION ROUTES ──────────────────────────────
 app.use('/api/campaigns', tenantApiLimiter, campaignRouter);

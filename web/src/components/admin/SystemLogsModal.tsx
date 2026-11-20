@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   ShieldAlert,
@@ -15,15 +15,43 @@ import {
   Code2,
   HelpCircle,
   ExternalLink,
-  Clock,
-  Activity,
   Layers,
-  Building,
   Terminal,
   Copy,
-  Check
+  Check,
+  Lock,
+  Save
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+
+type CanonicalAuditVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
+type ResolutionStatus = 'open' | 'investigating' | 'resolved' | 'archived';
+
+const OS_AUDIT_META: Record<
+  CanonicalAuditVertical,
+  { label: string; subtitle: string; categories: string[] }
+> = {
+  dental: {
+    label: 'Clinic OS (Dental)',
+    subtitle: 'Isolated Clinical & Clinic Audit Trail',
+    categories: ['ALL', 'CLINICAL', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
+  },
+  salon: {
+    label: 'Salon & Spa OS',
+    subtitle: 'Isolated Salon Floor, POS & CRM Audit Trail',
+    categories: ['ALL', 'SALON', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
+  },
+  developer_os: {
+    label: 'Developer OS',
+    subtitle: 'Isolated RERA Inventory, Milestones & Partner Audit Trail',
+    categories: ['ALL', 'REAL_ESTATE', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
+  },
+  broker_os: {
+    label: 'Broker OS',
+    subtitle: 'Isolated Buyer Pipeline, Splits & Commission Audit Trail',
+    categories: ['ALL', 'REAL_ESTATE', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
+  }
+};
 
 interface ClientResolution {
   friendlyTitle: string;
@@ -44,7 +72,7 @@ interface TechnicalDiagnostics {
   code?: string | number;
   stack?: string;
   upstreamProvider?: string;
-  rawResponse?: any;
+  rawResponse?: unknown;
   httpStatus?: number;
 }
 
@@ -53,7 +81,7 @@ export interface SystemEventLogItem {
   timestamp: string;
   level: 'INFO' | 'WARN' | 'ERROR' | 'SECURITY';
   category: string;
-  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantSlug?: string;
@@ -68,9 +96,24 @@ export interface SystemEventLogItem {
     id?: string;
     name?: string;
   };
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
   errorDetails?: TechnicalDiagnostics;
   clientResolution?: ClientResolution;
+  resolutionStatus?: ResolutionStatus;
+  resolutionNote?: string;
+  resolvedBy?: {
+    userId?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+  };
+  resolvedAt?: string;
+  editHistory?: Array<{
+    editedAt: string;
+    editedBy: string;
+    action: string;
+    note?: string;
+  }>;
   source?: string;
   durationMs?: number;
 }
@@ -79,71 +122,191 @@ interface LogStats {
   totalEvents: number;
   errorCount: number;
   securityAlerts: number;
+  clinicalAuditCount?: number;
+  scope?: string;
+  capabilities?: {
+    canView: boolean;
+    canEdit: boolean;
+    canViewTechnicalStack: boolean;
+  };
   categoryBreakdown: Record<string, number>;
   topTenants: Array<{ tenantSlug: string; eventCount: number }>;
 }
+
+export type SystemLogActionCta = NonNullable<ClientResolution['actionCta']>;
 
 interface SystemLogsModalProps {
   isOpen: boolean;
   onClose: () => void;
   isDarkMode?: boolean;
+  activeVertical?: string;
   initialVertical?: string;
+  isSuperAdmin?: boolean;
+  isPlatformDeveloper?: boolean;
+  canEditLogs?: boolean;
+  onResolveAction?: (cta: SystemLogActionCta) => void;
+}
+
+function normalizeSystemLogVertical(raw?: string): CanonicalAuditVertical {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'salon_os' || val === 'salon') return 'salon';
+  if (val === 'developer_os' || val === 'developer') return 'developer_os';
+  if (val === 'broker_os' || val === 'broker' || val === 'real_estate') return 'broker_os';
+  return 'dental';
 }
 
 export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   isOpen,
   onClose,
-  isDarkMode = false,
-  initialVertical
+  activeVertical,
+  initialVertical,
+  isSuperAdmin = true,
+  isPlatformDeveloper = false,
+  canEditLogs = true,
+  onResolveAction
 }) => {
+  const lockedVertical = normalizeSystemLogVertical(activeVertical || initialVertical);
+  const osMeta = OS_AUDIT_META[lockedVertical];
+
   const [logs, setLogs] = useState<SystemEventLogItem[]>([]);
   const [stats, setStats] = useState<LogStats | null>(null);
+  const [logScope, setLogScope] = useState<string>(
+    isPlatformDeveloper ? 'developer' : isSuperAdmin ? 'os_super_admin' : 'delegated_staff'
+  );
+  const [serverCapabilities, setServerCapabilities] = useState<{
+    canView: boolean;
+    canEdit: boolean;
+    canViewTechnicalStack: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<SystemEventLogItem | null>(null);
   const [inspectorView, setInspectorView] = useState<'client' | 'technical'>('client');
   const [unmaskPii, setUnmaskPii] = useState(true);
   const [copiedText, setCopiedText] = useState(false);
+  const [editStatus, setEditStatus] = useState<ResolutionStatus>('open');
+  const [editNote, setEditNote] = useState<string>('');
+  const [isSavingResolution, setIsSavingResolution] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const backdropMouseDownRef = useRef(false);
 
   // Filters
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [selectedVertical, setSelectedVertical] = useState<string>(initialVertical || 'ALL');
+  const [selectedResolution, setSelectedResolution] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const canShowTechnicalStack = Boolean(
+    isPlatformDeveloper && (serverCapabilities ? serverCapabilities.canViewTechnicalStack : true)
+  );
+  const canEditEffective = Boolean(
+    canEditLogs && (serverCapabilities ? serverCapabilities.canEdit : true)
+  );
+
   useEffect(() => {
-    if (isOpen && initialVertical) {
-      setSelectedVertical(initialVertical);
-    }
-  }, [isOpen, initialVertical]);
+    if (!isOpen) return;
+    queueMicrotask(() => {
+      setSelectedCategory('ALL');
+      setSelectedLog(null);
+      setInspectorView('client');
+      setErrorBanner(null);
+      setSaveFeedback(null);
+    });
+  }, [isOpen, lockedVertical]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setErrorBanner(null);
     try {
       const params = new URLSearchParams();
+      params.set('vertical', lockedVertical);
       if (selectedLevel !== 'ALL') params.set('level', selectedLevel);
       if (selectedCategory !== 'ALL') params.set('category', selectedCategory);
-      if (selectedVertical !== 'ALL') params.set('vertical', selectedVertical);
+      if (selectedResolution !== 'ALL') params.set('resolutionStatus', selectedResolution);
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       params.set('limit', '40');
 
-      const statsParam = selectedVertical !== 'ALL' ? `?vertical=${selectedVertical}` : '';
+      const statsParam = `?vertical=${encodeURIComponent(lockedVertical)}`;
       const [logsRes, statsRes] = await Promise.all([
-        apiClient(`/api/admin/logs?${params.toString()}`).catch(() => ({ logs: [] })),
-        apiClient(`/api/admin/logs/stats${statsParam}`).catch(() => null)
+        apiClient<{
+          logs?: SystemEventLogItem[];
+          scope?: string;
+          capabilities?: { canView: boolean; canEdit: boolean; canViewTechnicalStack: boolean };
+        }>(`/api/admin/logs?${params.toString()}`),
+        apiClient<LogStats>(`/api/admin/logs/stats${statsParam}`).catch(() => null)
       ]);
 
       setLogs(logsRes?.logs || []);
+      if (logsRes?.scope) setLogScope(logsRes.scope);
+      if (logsRes?.capabilities) setServerCapabilities(logsRes.capabilities);
       if (statsRes) setStats(statsRes);
-    } catch (err: any) {
-      console.warn('Failed to load system audit logs:', err.message);
+    } catch (err) {
+      const typedErr = err as Error & { status?: number };
+      const msg =
+        typedErr?.status === 403
+          ? 'Access restricted: Super Admin approval (View Audit & Logs permission) is required to inspect this OS audit trail.'
+          : typedErr?.status === 401
+          ? 'Session expired or unauthorized. Please re-authenticate and click Sync.'
+          : typedErr?.message || 'Unable to connect to the audit logs backend.';
+      setLogs([]);
+      setErrorBanner(msg);
     } finally {
       setLoading(false);
     }
-  }, [selectedLevel, selectedCategory, selectedVertical, searchQuery]);
+  }, [lockedVertical, selectedLevel, selectedCategory, selectedResolution, searchQuery]);
+
+  const handleSelectLog = (item: SystemEventLogItem) => {
+    setSelectedLog(item);
+    setEditStatus(item.resolutionStatus || 'open');
+    setEditNote(item.resolutionNote || '');
+    setSaveFeedback(null);
+    if (!canShowTechnicalStack) {
+      setInspectorView('client');
+    }
+  };
+
+  const handleSaveResolution = async () => {
+    if (!selectedLog || !canEditEffective) return;
+    setIsSavingResolution(true);
+    setSaveFeedback(null);
+    try {
+      const res = await apiClient<{ log?: SystemEventLogItem }>(`/api/admin/logs/${encodeURIComponent(selectedLog._id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          resolutionStatus: editStatus,
+          resolutionNote: editNote,
+          vertical: lockedVertical
+        })
+      });
+      if (res?.log) {
+        setSelectedLog(res.log);
+        setLogs((prev) => prev.map((entry) => (entry._id === res.log!._id ? res.log! : entry)));
+        setSaveFeedback('Resolution saved to audit trail.');
+      }
+    } catch (err) {
+      const typedErr = err as Error;
+      setSaveFeedback(typedErr?.message || 'Could not update audit entry.');
+    } finally {
+      setIsSavingResolution(false);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
-      fetchLogs();
+      queueMicrotask(() => {
+        void fetchLogs();
+      });
     }
   }, [isOpen, fetchLogs]);
 
@@ -155,24 +318,37 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
     setTimeout(() => setCopiedText(false), 2000);
   };
 
-  const categories = [
-    'ALL',
-    'AUTH',
-    'TENANT',
-    'BILLING',
-    'CHANNELS',
-    'RESILIENCE',
-    'WEBHOOK',
-    'BROADCAST',
-    'CLINICAL',
-    'SALON',
-    'REAL_ESTATE',
-    'SYSTEM'
-  ];
+  const categories = osMeta.categories;
+
+  const roleBadgeLabel =
+    isPlatformDeveloper || logScope === 'developer'
+      ? 'Platform Developer · Root'
+      : isSuperAdmin || logScope === 'os_super_admin'
+      ? 'OS Super Admin'
+      : canEditEffective
+      ? 'Delegated Staff · Edit'
+      : 'Delegated Staff · View';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl h-[92vh] max-h-[850px] shadow-2xl flex flex-col overflow-hidden font-sans">
+    <div
+      data-testid="system-logs-backdrop"
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        backdropMouseDownRef.current = false;
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="System Audit & Resolution Logs"
+        className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl h-[92vh] max-h-[850px] shadow-2xl flex flex-col overflow-hidden font-sans"
+      >
         {/* ── HEADER ── */}
         <div className="px-5 sm:px-7 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900/70 backdrop-blur-md">
           <div className="flex items-center gap-2.5">
@@ -180,16 +356,16 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
               <Terminal className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                  System Audit & Resolution Logs
+                  {osMeta.label} · Audit & System Logs
                 </h2>
                 <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
-                  Super Admin
+                  {roleBadgeLabel}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Major milestones, security actions, and non-technical error resolution playbooks.
+                {osMeta.subtitle} — scoped strictly to this operating system.
               </p>
             </div>
           </div>
@@ -272,33 +448,37 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
         </div>
 
-        {/* Vertical Scope Selector Strip */}
-        <div className="px-5 sm:px-7 py-2 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0 mr-1 flex items-center gap-1">
-            <Layers className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Vertical Domain:</span>
-          </span>
-          {[
-            { id: 'ALL', label: 'All Domains' },
-            { id: 'dental', label: 'Dental Clinic ERP (CLINICAL)' },
-            { id: 'salon', label: 'Salon & Spa OS (SALON)' },
-            { id: 'core', label: 'Core WhatsApp Engine' }
-          ].map((vert) => {
-            const isActive = selectedVertical === vert.id;
-            return (
-              <button
-                key={vert.id}
-                onClick={() => setSelectedVertical(vert.id)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 border ${
-                  isActive
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                {vert.label}
-              </button>
-            );
-          })}
+        {/* Strict Active OS Isolation Bar + Resolution Status Filter */}
+        <div className="px-5 sm:px-7 py-2 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-indigo-600 text-white shadow-2xs">
+              <Lock className="w-3 h-3" />
+              <span>{osMeta.label} Only</span>
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+              Strict per-OS log isolation active
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="text-[10.5px] font-semibold text-slate-400 mr-1">Status:</span>
+            {(['ALL', 'open', 'investigating', 'resolved', 'archived'] as const).map((statusKey) => {
+              const active = selectedResolution === statusKey;
+              return (
+                <button
+                  key={statusKey}
+                  type="button"
+                  onClick={() => setSelectedResolution(statusKey)}
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize transition cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {statusKey === 'ALL' ? 'All' : statusKey}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Category Pills Strip */}
@@ -329,7 +509,24 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         <div className="flex-1 flex overflow-hidden min-h-0">
           {/* Left Column: Event List */}
           <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2 border-r border-slate-200/60 dark:border-slate-800/80">
-            {logs.length === 0 ? (
+            {errorBanner ? (
+              <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200 text-xs flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">Audit Logs Connection Issue</div>
+                    <p className="mt-0.5 text-rose-700/90 dark:text-rose-300/90">{errorBanner}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchLogs()}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 font-semibold hover:bg-rose-50 transition cursor-pointer shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : logs.length === 0 ? (
               <div className="h-48 flex flex-col items-center justify-center text-center p-6 text-slate-400">
                 <Info className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2" />
                 <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">No events matched your filters</p>
@@ -345,7 +542,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                 return (
                   <div
                     key={item._id}
-                    onClick={() => setSelectedLog(item)}
+                    onClick={() => handleSelectLog(item)}
                     className={`p-3 rounded-2xl border transition cursor-pointer select-none ${
                       isSelected
                         ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700 shadow-xs'
@@ -378,6 +575,21 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                         {item.vertical && item.vertical !== 'core' && (
                           <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 uppercase">
                             {item.vertical}
+                          </span>
+                        )}
+
+                        {/* Resolution Badge */}
+                        {item.resolutionStatus && item.resolutionStatus !== 'open' && (
+                          <span
+                            className={`text-[9.5px] font-bold px-1.5 py-0.2 rounded uppercase ${
+                              item.resolutionStatus === 'resolved'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70'
+                                : item.resolutionStatus === 'investigating'
+                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70'
+                                : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                            }`}
+                          >
+                            {item.resolutionStatus}
                           </span>
                         )}
 
@@ -433,19 +645,21 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                       }`}
                     >
                       <HelpCircle className="w-3.5 h-3.5" />
-                      <span>Client Resolution</span>
+                      <span>Resolution & Trail</span>
                     </button>
-                    <button
-                      onClick={() => setInspectorView('technical')}
-                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                        inspectorView === 'technical'
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                          : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                      }`}
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>Technical Stack</span>
-                    </button>
+                    {canShowTechnicalStack && (
+                      <button
+                        onClick={() => setInspectorView('technical')}
+                        className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+                          inspectorView === 'technical'
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
+                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                        }`}
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                        <span>Technical Stack</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -470,7 +684,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
                 {/* Drawer Body */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-4 font-sans text-xs">
-                  {inspectorView === 'client' ? (
+                  {inspectorView === 'client' || !canShowTechnicalStack ? (
                     // ── CLIENT RESOLUTION VIEW ──
                     <div className="space-y-4">
                       {selectedLog.clientResolution?.friendlyTitle ? (
@@ -536,14 +750,25 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                                   <span>{selectedLog.clientResolution.actionCta.label}</span>
                                   <ExternalLink className="w-3.5 h-3.5" />
                                 </a>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition cursor-pointer"
-                                >
-                                  {selectedLog.clientResolution.actionCta.label}
-                                </button>
-                              )}
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cta = selectedLog.clientResolution?.actionCta;
+                                      if (!cta) return;
+                                      if (onResolveAction) {
+                                        onResolveAction(cta);
+                                      } else if (cta.actionType === 'RETRY_ACTION') {
+                                        void fetchLogs();
+                                      } else if (cta.url) {
+                                        window.open(cta.url, '_blank', 'noopener,noreferrer');
+                                      }
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition cursor-pointer"
+                                  >
+                                    {selectedLog.clientResolution.actionCta.label}
+                                  </button>
+                                )}
                             </div>
                           )}
                         </>
@@ -635,10 +860,96 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                           )}
 
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-emerald-50/60 dark:bg-emerald-950/20 p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/40">
-                            This clinical or administrative milestone executed with zero system or patient errors. No operational intervention required.
+                            This {osMeta.label} milestone executed with zero system errors. No automated incident detected.
                           </div>
                         </div>
                       )}
+
+                      {/* Resolution Triage & Investigation Note (RBAC gated by canEditEffective) */}
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                            Resolution Status & Audit Notes
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                            {selectedLog.resolutionStatus || 'open'}
+                          </span>
+                        </div>
+
+                        {canEditEffective ? (
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {(['open', 'investigating', 'resolved', 'archived'] as const).map((statusOpt) => (
+                                <button
+                                  key={statusOpt}
+                                  type="button"
+                                  onClick={() => setEditStatus(statusOpt)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize transition cursor-pointer border ${
+                                    editStatus === statusOpt
+                                      ? 'bg-indigo-600 text-white border-indigo-600'
+                                      : 'bg-slate-50 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                  }`}
+                                >
+                                  {statusOpt}
+                                </button>
+                              ))}
+                            </div>
+
+                            <textarea
+                              rows={2}
+                              value={editNote}
+                              onChange={(e) => setEditNote(e.target.value)}
+                              placeholder="Add investigation findings, root cause, or follow-up note..."
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 resize-none"
+                            />
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                                {saveFeedback || (selectedLog.resolvedBy?.email ? `Last updated by ${selectedLog.resolvedBy.email}` : '')}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isSavingResolution}
+                                onClick={() => void handleSaveResolution()}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>{isSavingResolution ? 'Saving...' : 'Save Resolution'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                            {selectedLog.resolutionNote ? (
+                              <p className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700">
+                                {selectedLog.resolutionNote}
+                              </p>
+                            ) : (
+                              <p className="text-slate-400 italic">No resolution note recorded yet.</p>
+                            )}
+                            <p className="text-[10.5px] text-amber-600 dark:text-amber-400 font-medium">
+                              Read-only delegated view — request Edit Audit & Logs permission from an OS Super Admin to update resolution status.
+                            </p>
+                          </div>
+                        )}
+
+                        {selectedLog.editHistory && selectedLog.editHistory.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-1">
+                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Edit Trail</div>
+                            {selectedLog.editHistory.slice(-3).reverse().map((h, idx) => (
+                              <div key={idx} className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
+                                <span className="truncate">
+                                  <strong className="text-slate-700 dark:text-slate-300">{h.editedBy}</strong> · {h.action}
+                                  {h.note ? ` — "${h.note}"` : ''}
+                                </span>
+                                <span className="shrink-0 text-[10px]">
+                                  {new Date(h.editedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     // ── TECHNICAL DIAGNOSTICS VIEW ──

@@ -46,6 +46,11 @@ export function useDashboardWidgets({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
   const isInternalUpdateRef = useRef(false);
+  const widgetsRef = useRef<UserWidgetConfig[]>([]);
+
+  useEffect(() => {
+    widgetsRef.current = widgets;
+  }, [widgets]);
 
   const verticalWidgetIds = useMemo(
     () =>
@@ -80,6 +85,7 @@ export function useDashboardWidgets({
   useEffect(() => {
     void Promise.resolve().then(() => {
       const initial = loadWidgetsFromStorage();
+      widgetsRef.current = initial;
       setWidgets(initial);
       setIsInitialized(true);
     });
@@ -94,7 +100,10 @@ export function useDashboardWidgets({
       const customEvent = e as CustomEvent<{ vertical: IndustryVerticalId }>;
       if (!customEvent.detail || customEvent.detail.vertical === vertical) {
         const fresh = loadWidgetsFromStorage();
-        setWidgets(fresh);
+        queueMicrotask(() => {
+          widgetsRef.current = fresh;
+          setWidgets(fresh);
+        });
       }
     };
 
@@ -107,22 +116,26 @@ export function useDashboardWidgets({
     };
   }, [vertical, loadWidgetsFromStorage]);
 
-  // Helper to persist and broadcast changes simultaneously
+  // Helper to persist and broadcast changes cleanly outside any React state updater
   const persistAndBroadcast = useCallback(
     (newWidgets: UserWidgetConfig[]) => {
+      widgetsRef.current = newWidgets;
       setWidgets(newWidgets);
       try {
         if (typeof window !== 'undefined') {
           isInternalUpdateRef.current = true;
           localStorage.setItem(storageKey, JSON.stringify(newWidgets));
-          window.dispatchEvent(
-            new CustomEvent('tharo:widgets-updated', { detail: { vertical } })
-          );
-          setTimeout(() => {
-            isInternalUpdateRef.current = false;
-          }, 50);
+          queueMicrotask(() => {
+            window.dispatchEvent(
+              new CustomEvent('tharo:widgets-updated', { detail: { vertical } })
+            );
+            setTimeout(() => {
+              isInternalUpdateRef.current = false;
+            }, 50);
+          });
         }
       } catch (e) {
+        isInternalUpdateRef.current = false;
         console.warn('[useDashboardWidgets] Failed to save/broadcast:', e);
       }
     },
@@ -189,18 +202,16 @@ export function useDashboardWidgets({
       const def = WIDGET_REGISTRY[widgetId];
       if (!def) return;
 
-      setWidgets((prev) => {
-        if (prev.some((w) => w.id === widgetId)) return prev;
-        const updated = [
-          ...prev,
-          {
-            id: widgetId,
-            size: size || def.defaultSize
-          }
-        ];
-        persistAndBroadcast(updated);
-        return updated;
-      });
+      const prev = widgetsRef.current;
+      if (prev.some((w) => w.id === widgetId)) return;
+      const updated = [
+        ...prev,
+        {
+          id: widgetId,
+          size: size || def.defaultSize
+        }
+      ];
+      persistAndBroadcast(updated);
     },
     [persistAndBroadcast]
   );
@@ -208,44 +219,41 @@ export function useDashboardWidgets({
   // 4. Widget Action: Remove Widget
   const removeWidget = useCallback(
     (widgetId: string) => {
-      setWidgets((prev) => {
-        const target = prev.find((w) => w.id === widgetId);
-        const filtered = prev.filter((w) => w.id !== widgetId);
-        let updated = filtered;
+      const prev = widgetsRef.current;
+      const target = prev.find((w) => w.id === widgetId);
+      const filtered = prev.filter((w) => w.id !== widgetId);
+      let updated = filtered;
 
-        if (target?.stackId) {
-          const remainingInStack = filtered.filter((w) => w.stackId === target.stackId);
-          if (remainingInStack.length === 1) {
-            updated = filtered.map((w) =>
-              w.stackId === target.stackId
-                ? { ...w, stackId: undefined, stackOrder: undefined }
-                : w
-            );
-          }
+      if (target?.stackId) {
+        const remainingInStack = filtered.filter((w) => w.stackId === target.stackId);
+        if (remainingInStack.length === 1) {
+          updated = filtered.map((w) =>
+            w.stackId === target.stackId
+              ? { ...w, stackId: undefined, stackOrder: undefined }
+              : w
+          );
         }
-        persistAndBroadcast(updated);
-        return updated;
-      });
+      }
+      persistAndBroadcast(updated);
     },
     [persistAndBroadcast]
   );
 
-  // 5. Widget Action: Set Widget Size (sm | md | lg)
+  // 5. Widget Action: Set Widget Size (sm | md | lg | xl)
   const setWidgetSize = useCallback(
     (widgetId: string, newSize: WidgetSize) => {
-      setWidgets((prev) => {
-        const updated = prev.map((w) => {
-          if (w.id === widgetId) {
-            return { ...w, size: newSize };
-          }
-          if (w.stackId && prev.find((item) => item.id === widgetId)?.stackId === w.stackId) {
-            return { ...w, size: newSize };
-          }
-          return w;
-        });
-        persistAndBroadcast(updated);
-        return updated;
+      const prev = widgetsRef.current;
+      const targetStackId = prev.find((item) => item.id === widgetId)?.stackId;
+      const updated = prev.map((w) => {
+        if (w.id === widgetId) {
+          return { ...w, size: newSize };
+        }
+        if (targetStackId && w.stackId === targetStackId) {
+          return { ...w, size: newSize };
+        }
+        return w;
       });
+      persistAndBroadcast(updated);
     },
     [persistAndBroadcast]
   );
@@ -255,55 +263,53 @@ export function useDashboardWidgets({
     (sourceWidgetId: string, targetWidgetId: string) => {
       if (sourceWidgetId === targetWidgetId) return;
 
-      setWidgets((prev) => {
-        const source = prev.find((w) => w.id === sourceWidgetId);
-        const target = prev.find((w) => w.id === targetWidgetId);
-        if (!source || !target) return prev;
-        if (source.stackId && source.stackId === target.stackId) return prev;
+      const prev = widgetsRef.current;
+      const source = prev.find((w) => w.id === sourceWidgetId);
+      const target = prev.find((w) => w.id === targetWidgetId);
+      if (!source || !target) return;
+      if (source.stackId && source.stackId === target.stackId) return;
 
-        const targetStackId = target.stackId || `stack_${Date.now()}`;
-        const existingTargetItems = target.stackId
-          ? prev.filter((w) => w.stackId === target.stackId)
-          : [target];
+      const targetStackId = target.stackId || `stack_${Date.now()}`;
+      const existingTargetItems = target.stackId
+        ? prev.filter((w) => w.stackId === target.stackId)
+        : [target];
 
-        if (existingTargetItems.length >= MAX_SMART_STACK_WIDGETS) {
-          return prev;
+      if (existingTargetItems.length >= MAX_SMART_STACK_WIDGETS) {
+        return;
+      }
+
+      const oldSourceStackId = source.stackId;
+      const memberIds = Array.from(new Set([...existingTargetItems.map((i) => i.id), sourceWidgetId]));
+      const commonSize = resolveCompatibleStackSize(memberIds, target.size);
+      const nextOrder =
+        existingTargetItems.reduce((mx, item) => Math.max(mx, item.stackOrder ?? 0), -1) + 1;
+
+      let updated = prev.map((w) => {
+        if (w.id === targetWidgetId) {
+          return { ...w, stackId: targetStackId, stackOrder: w.stackOrder ?? 0, size: commonSize };
         }
-
-        const oldSourceStackId = source.stackId;
-        const memberIds = Array.from(new Set([...existingTargetItems.map((i) => i.id), sourceWidgetId]));
-        const commonSize = resolveCompatibleStackSize(memberIds, target.size);
-        const nextOrder =
-          existingTargetItems.reduce((mx, item) => Math.max(mx, item.stackOrder ?? 0), -1) + 1;
-
-        let updated = prev.map((w) => {
-          if (w.id === targetWidgetId) {
-            return { ...w, stackId: targetStackId, stackOrder: w.stackOrder ?? 0, size: commonSize };
-          }
-          if (existingTargetItems.some((item) => item.id === w.id)) {
-            return { ...w, stackId: targetStackId, size: commonSize };
-          }
-          if (w.id === sourceWidgetId) {
-            return { ...w, stackId: targetStackId, stackOrder: nextOrder, size: commonSize };
-          }
-          return w;
-        });
-
-        // Dissolve former stack if moving source left only 1 widget behind
-        if (oldSourceStackId) {
-          const remainingOld = updated.filter((w) => w.stackId === oldSourceStackId);
-          if (remainingOld.length === 1) {
-            updated = updated.map((w) =>
-              w.stackId === oldSourceStackId
-                ? { ...w, stackId: undefined, stackOrder: undefined }
-                : w
-            );
-          }
+        if (existingTargetItems.some((item) => item.id === w.id)) {
+          return { ...w, stackId: targetStackId, size: commonSize };
         }
-
-        persistAndBroadcast(updated);
-        return updated;
+        if (w.id === sourceWidgetId) {
+          return { ...w, stackId: targetStackId, stackOrder: nextOrder, size: commonSize };
+        }
+        return w;
       });
+
+      // Dissolve former stack if moving source left only 1 widget behind
+      if (oldSourceStackId) {
+        const remainingOld = updated.filter((w) => w.stackId === oldSourceStackId);
+        if (remainingOld.length === 1) {
+          updated = updated.map((w) =>
+            w.stackId === oldSourceStackId
+              ? { ...w, stackId: undefined, stackOrder: undefined }
+              : w
+          );
+        }
+      }
+
+      persistAndBroadcast(updated);
     },
     [persistAndBroadcast]
   );
@@ -311,25 +317,23 @@ export function useDashboardWidgets({
   // 7. Widget Action: Remove from Stack
   const removeFromStack = useCallback(
     (widgetId: string) => {
-      setWidgets((prev) => {
-        const target = prev.find((w) => w.id === widgetId);
-        if (!target || !target.stackId) return prev;
+      const prev = widgetsRef.current;
+      const target = prev.find((w) => w.id === widgetId);
+      if (!target || !target.stackId) return;
 
-        const stackId = target.stackId;
-        const filtered = prev.map((w) =>
-          w.id === widgetId ? { ...w, stackId: undefined, stackOrder: undefined } : w
+      const stackId = target.stackId;
+      const filtered = prev.map((w) =>
+        w.id === widgetId ? { ...w, stackId: undefined, stackOrder: undefined } : w
+      );
+      const remaining = filtered.filter((w) => w.stackId === stackId);
+
+      let updated = filtered;
+      if (remaining.length === 1) {
+        updated = filtered.map((w) =>
+          w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w
         );
-        const remaining = filtered.filter((w) => w.stackId === stackId);
-
-        let updated = filtered;
-        if (remaining.length === 1) {
-          updated = filtered.map((w) =>
-            w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w
-          );
-        }
-        persistAndBroadcast(updated);
-        return updated;
-      });
+      }
+      persistAndBroadcast(updated);
     },
     [persistAndBroadcast]
   );

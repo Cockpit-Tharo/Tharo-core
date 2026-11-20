@@ -208,12 +208,22 @@ export const AutoBrandedBrochurePanel: React.FC<AutoBrandedBrochurePanelProps> =
   const propTitle = property?.title || 'Skyline Elysium Luxury 3BHK';
   const propCity = property?.city || 'Mumbai';
   const propPrice = property?.price ? formatINR(property.price) : '₹4.85 Cr';
+  const publicCardUrl = property?.propertyCode
+    ? typeof window !== 'undefined'
+      ? `${window.location.origin}/p/property/${property.propertyCode}`
+      : `/p/property/${property.propertyCode}`
+    : '';
+  const vastuLine = property?.vastu?.complianceScore
+    ? `Vastu Shastra Rating: ${property.vastu.complianceScore}/100 (${property.vastu.grade || 'Certified Orientation'})\n`
+    : '';
 
   const shareableText = `*Exclusive Property Presentation*\n\n` +
     `*${propTitle}*\n` +
     `Location: ${propCity}\n` +
     `Price: ${propPrice} (All-Inclusive)\n` +
-    `Configuration: ${property?.bedrooms || 3} BHK | ${property?.builtUpAreaSqFt || 1450} sq.ft\n\n` +
+    `Configuration: ${property?.bedrooms || 3} BHK | ${property?.builtUpAreaSqFt || 1450} sq.ft\n` +
+    vastuLine +
+    (publicCardUrl ? `Interactive Property Data Card: ${publicCardUrl}\n\n` : '\n') +
     `*Presented by:*\n` +
     `${brokerFirm}\n` +
     `RERA Registered Broker: ${brokerRera}\n` +
@@ -301,6 +311,25 @@ export const AutoBrandedBrochurePanel: React.FC<AutoBrandedBrochurePanelProps> =
           <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-relaxed">
             Configuration: {property?.bedrooms || 3} BHK | Carpet: {property?.builtUpAreaSqFt || 1450} sqft | {propCity}
           </p>
+          {(property?.vastu?.complianceScore || property?.propertyCode) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+              {property?.vastu?.complianceScore && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold border border-amber-500/25">
+                  Vastu Certified: {property.vastu.complianceScore}/100
+                </span>
+              )}
+              {property?.propertyCode && (
+                <a
+                  href={`/p/property/${encodeURIComponent(property.propertyCode)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-indigo-600 dark:text-indigo-400 font-semibold underline"
+                >
+                  Open /p/property/{property.propertyCode}
+                </a>
+              )}
+            </div>
+          )}
           <div className="pt-2 border-t border-dashed border-slate-200/60 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
             <div>
               <span className="font-medium text-slate-900 dark:text-zinc-100 block">{brokerFirm}</span>

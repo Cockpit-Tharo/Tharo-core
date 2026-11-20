@@ -23,6 +23,7 @@ import {
   sanitizeInput
 } from './realEstateSecurity';
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
+import { systemLogService } from '../logging';
 
 const router = Router();
 
@@ -268,6 +269,14 @@ router.post('/milestones/:id/issue-demand', async (req: Request, res: Response) 
     milestone.demandBilledAmount = (milestone.demandBilledAmount || 0) + batchBilled;
     await milestone.save();
 
+    systemLogService.logInfo('REAL_ESTATE', 'DEMAND_ISSUED', `Issued ${createdDemands.length} milestone demand notice(s) for ${milestone.projectName} — ${milestone.name} (₹${batchBilled.toLocaleString('en-IN')}).`, {
+      vertical: 'developer_os',
+      tenantId,
+      req,
+      target: { type: 'milestone', id: milestone._id.toString(), name: milestone.name },
+      details: { projectName: milestone.projectName, count: createdDemands.length, batchBilled }
+    });
+
     res.status(201).json({
       success: true,
       milestone,
@@ -329,6 +338,14 @@ router.post('/snags', async (req: Request, res: Response) => {
       resolvedAt: clean.status === 'Verified Closed' ? new Date() : undefined
     });
 
+    systemLogService.logInfo('REAL_ESTATE', 'SNAG_LOGGED', `Logged quality snag "${snag.title || 'Unit Defect'}" for ${snag.projectName} · Unit ${snag.unitNumber || 'N/A'} (${snag.severity || 'Standard'}).`, {
+      vertical: 'developer_os',
+      tenantId,
+      req,
+      target: { type: 'snag', id: snag._id.toString(), name: snag.title },
+      details: { projectName: snag.projectName, tower: snag.tower, unitNumber: snag.unitNumber, severity: snag.severity }
+    });
+
     res.status(201).json({ success: true, snag });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -362,6 +379,19 @@ router.put('/snags/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!snag) return res.status(404).json({ success: false, error: 'Snag ticket not found' });
+
+    systemLogService.logInfo(
+      'REAL_ESTATE',
+      snag.status === 'Verified Closed' ? 'SNAG_RESOLVED' : 'SNAG_UPDATED',
+      `Updated snag "${snag.title || 'Unit Defect'}" status to ${snag.status} (${snag.projectName} · ${snag.unitNumber || 'Unit'}).`,
+      {
+        vertical: 'developer_os',
+        tenantId,
+        req,
+        target: { type: 'snag', id: snag._id.toString(), name: snag.title },
+        details: { status: snag.status, projectName: snag.projectName, unitNumber: snag.unitNumber }
+      }
+    );
 
     res.json({ success: true, snag });
   } catch (error: any) {
@@ -449,6 +479,19 @@ router.post('/channel-partners', async (req: Request, res: Response) => {
       commissionDisbursed: clampNumber(clean.commissionDisbursed, 0, 10000000000, 0),
       taggingProtectionDays: clampNumber(clean.taggingProtectionDays, 0, 365, 45)
     });
+
+    systemLogService.logInfo(
+      'REAL_ESTATE',
+      'PARTNER_CREATED',
+      `Registered channel partner agency "${partner.agencyName}" (${partner.tier || 'Silver'} · RERA ${partner.reraNumber || 'Pending'}).`,
+      {
+        vertical: 'developer_os',
+        tenantId,
+        req,
+        target: { type: 'channel_partner', id: partner._id.toString(), name: partner.agencyName },
+        details: { country: partner.country, commissionSlabPct: partner.commissionSlabPct }
+      }
+    );
 
     res.status(201).json({ success: true, partner });
   } catch (error: any) {
@@ -547,6 +590,14 @@ router.post('/channel-partners/broadcast', async (req: Request, res: Response) =
         `*[${projectName} · Partner Kit]*\nHi ${cp.contactPerson},\n${message}`
       )}`
     }));
+
+    systemLogService.logInfo('REAL_ESTATE', 'PARTNER_BROADCAST', `Broadcasted collateral kit for ${projectName} to ${recipients.length} verified channel partner(s).`, {
+      vertical: 'developer_os',
+      tenantId,
+      req,
+      target: { type: 'project', id: projectName, name: projectName },
+      details: { projectName, tier, dispatchedCount: recipients.length }
+    });
 
     res.json({
       success: true,
@@ -683,6 +734,14 @@ router.put('/demands/:id/record-payment', async (req: Request, res: Response) =>
       );
     }
 
+    systemLogService.logInfo('REAL_ESTATE', 'DEMAND_PAYMENT_RECORDED', `Recorded ${demand.paymentMode} payment of ${demand.currency} ${paymentAmount.toLocaleString('en-IN')} against ${demand.demandNumber} (${demand.buyerName}).`, {
+      vertical: 'developer_os',
+      tenantId,
+      req,
+      target: { type: 'demand', id: demand._id.toString(), name: demand.demandNumber },
+      details: { paymentAmount, paymentMode: demand.paymentMode, transactionRef: demand.transactionRef, status: demand.status }
+    });
+
     res.json({ success: true, demand });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -758,6 +817,14 @@ router.post('/campaigns', async (req: Request, res: Response) => {
       leadsCount: clampNumber(clean.leadsCount, 0, 1000000, 0),
       siteVisitsCount: clampNumber(clean.siteVisitsCount, 0, 1000000, 0),
       bookingsCount: clampNumber(clean.bookingsCount, 0, 100000, 0)
+    });
+
+    systemLogService.logInfo('REAL_ESTATE', 'RE_CAMPAIGN_CREATED', `Created ${campaign.channel || 'Meta'} campaign "${campaign.name}" for ${campaign.linkedProject || 'Portfolio'}.`, {
+      vertical: 'developer_os',
+      tenantId,
+      req,
+      target: { type: 'campaign', id: campaign._id.toString(), name: campaign.name },
+      details: { country: campaign.country, currency: campaign.currency, budget: campaign.budget }
     });
 
     res.status(201).json({ success: true, campaign });
@@ -857,6 +924,19 @@ router.put('/societies/:id', async (req: Request, res: Response) => {
       society.consentPercentage = Number(((society.consentedMembers / society.totalMembers) * 100).toFixed(1));
     }
     await society.save();
+
+    systemLogService.logInfo(
+      'REAL_ESTATE',
+      'SOCIETY_UPDATED',
+      `Updated redevelopment dossier "${society.societyName}" (Consent ${society.consentPercentage}% · ${society.status}).`,
+      {
+        vertical: 'developer_os',
+        tenantId,
+        req,
+        target: { type: 'society', id: society._id.toString(), name: society.societyName },
+        details: { consentPercentage: society.consentPercentage, status: society.status }
+      }
+    );
 
     res.json({ success: true, society });
   } catch (error: any) {
@@ -1084,6 +1164,13 @@ router.post('/intelligence/nudge', async (req: Request, res: Response) => {
     await lead.save();
 
     const cleanPhone = (lead.phone || '').replace(/\D/g, '');
+    systemLogService.logInfo('REAL_ESTATE', 'BROKER_NUDGE_SENT', `Dispatched recovery nudge to buyer lead ${lead.name} (${lead.phone || 'no phone'}).`, {
+      vertical: 'broker_os',
+      tenantId,
+      req,
+      target: { type: 'lead', id: lead._id.toString(), name: lead.name },
+      details: { slaStatus: lead.slaStatus }
+    });
     res.json({
       success: true,
       lead,

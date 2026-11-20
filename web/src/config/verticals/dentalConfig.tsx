@@ -72,7 +72,8 @@ export const dentalConfig: VerticalConfig = {
     'Branch Management',
     'System Configuration',
     'Integrations & APIs',
-    'Data Export & Backup'
+    'Data Export & Backup',
+    'Audit & System Logs'
   ],
   defaultRoles: [
     {
@@ -87,7 +88,8 @@ export const dentalConfig: VerticalConfig = {
       additionalPrivileges: [
         'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
         'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
-        'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports', 'Manage Clinic Settings'
+        'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports',
+        'Manage Clinic Settings', 'View Audit & Logs', 'Edit Audit & Logs'
       ]
     },
     {

@@ -283,19 +283,39 @@ export const BrokerInventoryView: React.FC = () => {
                 </div>
 
                 {/* Action Buttons (0px transform jump on hover) */}
-                <div className="pt-2 flex items-center justify-between gap-2">
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => openInspector('brochure', { property: prop })}
-                    className={`flex-1 py-1.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${styles.stationaryHover}`}
+                    className={`flex-1 py-1.5 px-2.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${styles.stationaryHover}`}
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    Branded Brochure
+                    Brochure
                   </button>
+                  <a
+                    href={`/broker/vastu?mode=analysis&propertyId=${encodeURIComponent(prop._id)}`}
+                    className={`py-1.5 px-2.5 border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors ${styles.stationaryHover}`}
+                    title="Open VastuFlow Analysis & Sync to Data Card"
+                  >
+                    {prop.vastu?.complianceScore ? `Vastu ${prop.vastu.complianceScore}%` : 'Audit Vastu'}
+                  </a>
+                  <a
+                    href={`/p/property/${encodeURIComponent(prop.propertyCode)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`py-1.5 px-2.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg flex items-center gap-1 transition-colors ${styles.stationaryHover}`}
+                    title="Open Public Property Data Card"
+                  >
+                    /p/ Card
+                  </a>
                   <button
                     type="button"
                     onClick={() => {
-                      const text = `*${prop.title}*\n${prop.bedrooms} BHK | ${prop.builtUpAreaSqFt} sqft\nLocation: ${prop.community}, ${prop.city}\nPrice: ${formatINR(prop.price)}\n\nContact Apex Realty Advisory for private viewing tour.`;
+                      const shareUrl =
+                        typeof window !== 'undefined'
+                          ? `${window.location.origin}/p/property/${prop.propertyCode}`
+                          : `/p/property/${prop.propertyCode}`;
+                      const text = `*${prop.title}*\n${prop.bedrooms} BHK | ${prop.builtUpAreaSqFt} sqft\nLocation: ${prop.community}, ${prop.city}\nPrice: ${formatINR(prop.price)}\n${prop.vastu?.complianceScore ? `Vastu Certified: ${prop.vastu.complianceScore}/100\n` : ''}Interactive Data Card: ${shareUrl}\n\nContact Apex Realty Advisory for private viewing tour.`;
                       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
                     }}
                     className={`px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}

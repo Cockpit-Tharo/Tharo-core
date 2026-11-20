@@ -26,6 +26,7 @@ export interface VerticalNavPage {
   sublabel: string;
   icon: React.ReactNode;
   badge?: string;
+  href?: string;
 }
 
 export interface VerticalRoleDefinition {

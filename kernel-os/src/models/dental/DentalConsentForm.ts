@@ -10,6 +10,7 @@ export type DentalConsentFormType =
 
 export interface IDentalConsentForm extends Document {
   tenantId: string;
+  branchId?: string;
   patientId?: string;
   patientName: string;
   patientPhone: string;
@@ -28,6 +29,7 @@ export interface IDentalConsentForm extends Document {
 const DentalConsentFormSchema = new Schema<IDentalConsentForm>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, index: true },
     patientId: { type: String },
     patientName: { type: String, required: true, trim: true },
     patientPhone: { type: String, required: true, trim: true },

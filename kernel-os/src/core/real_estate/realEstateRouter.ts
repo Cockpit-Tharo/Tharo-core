@@ -20,6 +20,7 @@ import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannel
 import RealEstateDemand from '../../models/real_estate/RealEstateDemand';
 import RealEstateCampaign from '../../models/real_estate/RealEstateCampaign';
 import developerModulesRouter from './developerModulesRouter';
+import { createVastuRouter } from './vastuRouter';
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
 import {
   clampNumber,
@@ -181,6 +182,186 @@ router.post('/public/units/:unitIdOrSlug/inquire', async (req: Request, res: Res
     });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// ── PUBLIC PROPERTY MICRO-LISTING ROUTES (BROKER OS SHAREABLE /p/property/:code) ──
+router.get('/public/properties/:idOrCode', async (req: Request, res: Response) => {
+  try {
+    const rawKey = typeof req.params.idOrCode === 'string' ? req.params.idOrCode.trim().slice(0, 120) : '';
+    if (!rawKey) {
+      return res.status(400).json({ success: false, error: 'Invalid property identifier.' });
+    }
+
+    const demoTenantId = await resolvePublicDemoTenantId();
+    await ensureSeeded(demoTenantId);
+
+    let prop: any = null;
+    if (mongoose.Types.ObjectId.isValid(rawKey)) {
+      prop = await RealEstateProperty.findById(rawKey).lean();
+    }
+    if (!prop) {
+      const safe = escapeRegex(rawKey);
+      prop = await RealEstateProperty.findOne({
+        propertyCode: { $regex: `^${safe}$`, $options: 'i' }
+      }).lean();
+    }
+    if (!prop) {
+      return res.status(404).json({ success: false, error: 'Market listing micro-site not found or expired.' });
+    }
+
+    const carpetSqFt = prop.carpetAreaSqFt || prop.builtUpAreaSqFt || 1200;
+    const pricePerSqFt = prop.pricePerSqFt || Math.round((prop.price || 0) / Math.max(1, carpetSqFt));
+
+    const adaptedUnit = {
+      _id: String(prop._id),
+      tenantId: String(prop.tenantId),
+      projectId: prop.propertyCode,
+      projectName: prop.community ? `${prop.community}, ${prop.city}` : prop.city || 'Advisory Portfolio',
+      projectSlug: 'property',
+      unitNumber: prop.propertyCode,
+      slug: prop.propertyCode,
+      tower: prop.inventoryCategory || 'Brokerage Mandate',
+      floor: 1,
+      unitType: `${prop.bedrooms || 2}BHK ${prop.propertyType || 'Apartment'}`,
+      carpetAreaSqFt: carpetSqFt,
+      superBuiltUpSqFt: prop.builtUpAreaSqFt || carpetSqFt,
+      balconyAreaSqFt: 0,
+      orientation: prop.vastu?.entranceFacing || 'Balanced Orientation',
+      facing: 'East',
+      scenicViews: [prop.community, prop.furnishingStatus].filter(Boolean),
+      baseRatePerSqFt: pricePerSqFt,
+      floorRisePerSqFt: 0,
+      plcCharge: 0,
+      carParkingCost: 0,
+      totalAgreementValue: prop.price || 0,
+      currency: prop.currency || 'INR',
+      status: prop.status === 'Sold' ? 'Sold' : prop.status === 'Under Offer' ? 'Reserved' : 'Available',
+      vastu: prop.vastu || undefined,
+      comparativeInsights: {
+        priceDiffPercent: 0,
+        carpetEfficiencyPercent: 80,
+        floorPremiumTag: `${prop.listingType || 'Sale'} · ${prop.furnishingStatus || 'Semi-Furnished'}`,
+        vastuRank: prop.comparativeInsights?.vastuRank || (prop.vastu ? 'Vastu Verified Listing' : 'Verified Advisory Mandate')
+      },
+      assets: {
+        heroImage:
+          (Array.isArray(prop.images) && prop.images[0]) ||
+          'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1400&q=80',
+        galleryImages: Array.isArray(prop.images) ? prop.images : [],
+        floorPlanUrl:
+          prop.floorPlanUrl ||
+          'https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=1200&q=80',
+        interiorRenders: [],
+        architecturalSpecs: [
+          {
+            spaceName: `${prop.bedrooms || 2} Bedroom Layout`,
+            dimensions: `${carpetSqFt} sq.ft Usable Area`,
+            flooring: prop.furnishingStatus || 'Semi-Furnished'
+          }
+        ]
+      },
+      salesContact: {
+        agentName: prop.assignedAgentName || 'Apex Realty Advisory Desk',
+        agentPhone: '+91 98200 44110',
+        agentTitle: 'Principal Advisory Consultant'
+      },
+      createdAt: prop.createdAt,
+      updatedAt: prop.updatedAt
+    };
+
+    const adaptedProject = {
+      _id: String(prop._id),
+      tenantId: String(prop.tenantId),
+      name: prop.title,
+      projectCode: prop.propertyCode,
+      slug: 'property',
+      country: prop.country || 'IN',
+      city: prop.city || 'Mumbai',
+      location: `${prop.community || ''}${prop.city ? `, ${prop.city}` : ''}`,
+      developerBrand: prop.developerDetails?.builderName || 'Apex Realty Advisory Portfolio',
+      reraNumber: prop.developerDetails?.projectReraId || prop.permitNumber || 'RERA Verified',
+      status: prop.developerDetails?.constructionStatus || 'Ready to Move',
+      totalUnits: 1,
+      availableUnits: 1,
+      possessionDate: prop.developerDetails?.possessionDate || 'Immediate Possession',
+      proximityMatrix: [
+        { category: 'Business', name: prop.community || 'Prime District', distance: 'Immediate Access', durationMins: 5 }
+      ],
+      assets: {
+        sharedAmenities: [
+          { title: 'RERA Verified Title & Mandate', category: 'Wellness' },
+          { title: `${prop.furnishingStatus || 'Semi-Furnished'} Readiness`, category: 'Social' }
+        ]
+      }
+    };
+
+    return res.json({
+      success: true,
+      targetType: 'property',
+      property: prop,
+      unit: adaptedUnit,
+      project: adaptedProject,
+      similarUnits: []
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/public/properties/:idOrCode/inquire', async (req: Request, res: Response) => {
+  try {
+    const rawKey = typeof req.params.idOrCode === 'string' ? req.params.idOrCode.trim().slice(0, 120) : '';
+    const body = pickFields<any>(req.body, ['name', 'phone', 'email', 'type', 'preferredDate', 'preferredTime', 'message']);
+    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : '';
+    if (!phone || phone.replace(/\D/g, '').length < 6) {
+      return res.status(400).json({ success: false, error: 'Valid contact phone number is required.' });
+    }
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : 'Prospective Buyer';
+
+    let prop: any = null;
+    if (mongoose.Types.ObjectId.isValid(rawKey)) {
+      prop = await RealEstateProperty.findById(rawKey).lean();
+    }
+    if (!prop) {
+      const safe = escapeRegex(rawKey);
+      prop = await RealEstateProperty.findOne({
+        propertyCode: { $regex: `^${safe}$`, $options: 'i' }
+      }).lean();
+    }
+
+    const tenantId = prop?.tenantId || (await resolvePublicDemoTenantId());
+    let lead = await RealEstateLead.findOne({ tenantId, phone });
+    if (!lead) {
+      lead = new RealEstateLead({
+        tenantId,
+        name,
+        phone,
+        email: typeof body.email === 'string' ? body.email.trim().slice(0, 120) : '',
+        country: prop?.currency === 'AED' ? 'AE' : 'IN',
+        source: 'Dynamic Micro-Listing',
+        stage: body.type === 'site_visit' ? 'Site Visit Scheduled' : 'New',
+        score: 88,
+        budgetMin: prop ? Math.round((prop.price || 5000000) * 0.9) : 5000000,
+        budgetMax: prop ? Math.round((prop.price || 5000000) * 1.1) : 7000000,
+        currency: prop?.currency || 'INR',
+        preferredType: 'Apartment',
+        preferredLocations: [prop?.community || prop?.city || 'Prime Location'],
+        interestedProject: prop?.title || undefined,
+        assignedAgentName: prop?.assignedAgentName || 'Apex Realty Advisory Desk',
+        slaStatus: 'healthy',
+        notes: `Inquiry via public broker listing ${prop?.title || rawKey}. ${String(body.message || '').slice(0, 500)}`
+      });
+      await lead.save();
+    }
+
+    return res.json({
+      success: true,
+      message: 'Inquiry received successfully.',
+      leadId: lead._id
+    });
+  } catch (error: any) {
+    return res.status(400).json({ success: false, error: error.message });
   }
 });
 
@@ -1180,10 +1361,22 @@ const handleSeedMock = async (req: Request, res: Response) => {
     systemLogService.logInfo(
       'REAL_ESTATE',
       'REAL_ESTATE_MOCK_SEEDED',
-      'Seeded comprehensive Dubai & India Real Estate demo data successfully.',
+      'Seeded Dubai & India Developer OS portfolio, milestones, and inventory units.',
       {
         tenantId,
-        vertical: 'real_estate',
+        vertical: 'developer_os',
+        req,
+        details: { reset }
+      }
+    );
+    systemLogService.logInfo(
+      'REAL_ESTATE',
+      'REAL_ESTATE_MOCK_SEEDED',
+      'Seeded Dubai & India Broker OS buyer leads, deal room, and commissions.',
+      {
+        tenantId,
+        vertical: 'broker_os',
+        req,
         details: { reset }
       }
     );
@@ -1463,7 +1656,9 @@ const ALLOWED_PROPERTY_FIELDS = [
   'ownerName',
   'ownerPhone',
   'amenities',
-  'description'
+  'description',
+  'floorPlanUrl',
+  'vastu'
 ] as const;
 
 router.get('/properties', async (req: Request, res: Response) => {
@@ -1616,6 +1811,12 @@ router.post('/projects', async (req: Request, res: Response) => {
 
     const project = new RealEstateProject({ ...clean, tenantId });
     await project.save();
+    systemLogService.logInfo('REAL_ESTATE', 'PROJECT_CREATED', `Created RERA project "${project.name}" (${project.totalUnits} units).`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'project', id: project._id.toString(), name: project.name }
+    });
     res.status(201).json({ success: true, project });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -1646,6 +1847,12 @@ router.put('/projects/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
+    systemLogService.logInfo('REAL_ESTATE', 'PROJECT_UPDATED', `Updated RERA project "${project.name}".`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'project', id: project._id.toString(), name: project.name }
+    });
     res.json({ success: true, project });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -1660,6 +1867,12 @@ router.delete('/projects/:id', async (req: Request, res: Response) => {
 
     const deleted = await RealEstateProject.findOneAndDelete({ _id: req.params.id, tenantId });
     if (!deleted) return res.status(404).json({ success: false, error: 'Project not found' });
+    systemLogService.logWarn('REAL_ESTATE', 'PROJECT_DELETED', `Archived/removed project "${deleted.name || req.params.id}".`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'project', id: req.params.id, name: deleted.name }
+    });
     res.json({ success: true, message: 'Project removed' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -1844,6 +2057,12 @@ router.post('/inventory', async (req: Request, res: Response) => {
 
     const unit = new RealEstateUnit({ ...clean, tenantId });
     await unit.save();
+    systemLogService.logInfo('REAL_ESTATE', 'UNIT_CREATED', `Added inventory unit ${unit.unitNumber} in ${unit.projectName || 'Project'}.`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'unit', id: unit._id.toString(), name: unit.unitNumber }
+    });
     res.status(201).json({ success: true, unit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -1907,6 +2126,13 @@ router.post('/inventory/bulk-generate', async (req: Request, res: Response) => {
     }
 
     const created = await RealEstateUnit.insertMany(docs);
+    systemLogService.logInfo('REAL_ESTATE', 'UNIT_BULK_GENERATED', `Bulk-generated ${created.length} units in ${projectName} (${tower}).`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'project', id: projectId, name: projectName },
+      details: { tower, count: created.length }
+    });
     res.status(201).json({ success: true, count: created.length, units: created });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -1933,6 +2159,12 @@ router.put('/inventory/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!unit) return res.status(404).json({ success: false, error: 'Unit not found' });
+    systemLogService.logInfo('REAL_ESTATE', 'UNIT_UPDATED', `Updated inventory unit ${unit.unitNumber} (${unit.projectName || 'Project'}).`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'unit', id: unit._id.toString(), name: unit.unitNumber }
+    });
     res.json({ success: true, unit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -1952,6 +2184,12 @@ router.delete('/inventory/:id', async (req: Request, res: Response) => {
     }
 
     await RealEstateUnit.deleteOne({ _id: req.params.id, tenantId });
+    systemLogService.logWarn('REAL_ESTATE', 'UNIT_DELETED', `Deleted inventory unit ${existing.unitNumber || req.params.id}.`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'unit', id: req.params.id, name: existing.unitNumber }
+    });
     res.json({ success: true, message: 'Unit deleted from inventory' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -2007,6 +2245,13 @@ router.put('/inventory/:id/status', async (req: Request, res: Response) => {
           error: `Unit ${current.unitNumber} is currently ${current.status}${current.heldByBuyerName ? ` for ${current.heldByBuyerName}` : ''}. Release it before placing another hold.`
         });
       }
+      systemLogService.logInfo('REAL_ESTATE', 'UNIT_HOLD_ACQUIRED', `Locked atomic hold on unit ${locked.unitNumber} for ${locked.heldByBuyerName}.`, {
+        tenantId,
+        vertical: 'developer_os',
+        req,
+        target: { type: 'unit', id: locked._id.toString(), name: locked.unitNumber },
+        details: { holdDurationMinutes, buyerName: locked.heldByBuyerName }
+      });
       return res.json({ success: true, unit: locked });
     }
 
@@ -2029,6 +2274,13 @@ router.put('/inventory/:id/status', async (req: Request, res: Response) => {
     }
 
     await unit.save();
+    systemLogService.logInfo('REAL_ESTATE', 'UNIT_STATUS_UPDATED', `Updated unit ${unit.unitNumber} status to ${unit.status}.`, {
+      tenantId,
+      vertical: 'developer_os',
+      req,
+      target: { type: 'unit', id: unit._id.toString(), name: unit.unitNumber },
+      details: { status: unit.status }
+    });
     res.json({ success: true, unit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -2368,6 +2620,12 @@ router.post('/site-visits', async (req: Request, res: Response) => {
 
     const visit = new RealEstateSiteVisit({ ...clean, tenantId });
     await visit.save();
+    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_SCHEDULED', `Scheduled site walkthrough for ${(visit as any).clientName || 'Buyer'} at ${(visit as any).propertyTitle || 'Property'}.`, {
+      tenantId,
+      vertical: 'broker_os',
+      req,
+      target: { type: 'site_visit', id: visit._id.toString() }
+    });
     res.status(201).json({ success: true, visit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -2391,6 +2649,12 @@ router.put('/site-visits/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!visit) return res.status(404).json({ success: false, error: 'Site visit not found' });
+    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_UPDATED', `Updated site visit status to ${(visit as any).status || 'Updated'}.`, {
+      tenantId,
+      vertical: 'broker_os',
+      req,
+      target: { type: 'site_visit', id: visit._id.toString() }
+    });
     res.json({ success: true, visit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -2405,6 +2669,12 @@ router.delete('/site-visits/:id', async (req: Request, res: Response) => {
 
     const deleted = await RealEstateSiteVisit.findOneAndDelete({ _id: req.params.id, tenantId });
     if (!deleted) return res.status(404).json({ success: false, error: 'Site visit not found' });
+    systemLogService.logWarn('REAL_ESTATE', 'SITE_VISIT_CANCELLED', `Cancelled & removed site visit ${req.params.id}.`, {
+      tenantId,
+      vertical: 'broker_os',
+      req,
+      target: { type: 'site_visit', id: req.params.id }
+    });
     res.json({ success: true, message: 'Site visit cancelled & removed' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -2969,7 +3239,12 @@ router.post('/broker/lock-split', async (req: Request, res: Response) => {
       'REAL_ESTATE',
       'CO_BROKING_SPLIT_LOCKED',
       `Locked ${splitRatio} digital split agreement with ${partnerBrokerName} (${partnerReraId}) for deal ${dealNumber || propertyTitle}`,
-      { tenantId, details: { partnerBrokerName, partnerReraId, splitRatio, agreementHash } }
+      {
+        tenantId,
+        vertical: 'broker_os',
+        req,
+        details: { partnerBrokerName, partnerReraId, splitRatio, agreementHash }
+      }
     );
 
     res.json({
@@ -3196,5 +3471,7 @@ router.post('/broker/add-deal-expense', async (req: Request, res: Response) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
+
+router.use('/', createVastuRouter((tId) => ensureSeeded(tId)));
 
 export default router;

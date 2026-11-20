@@ -8,6 +8,7 @@ import {
   Calculator,
   CheckCircle2,
   Clock,
+  Compass,
   Copy,
   Download,
   Edit3,
@@ -710,6 +711,24 @@ export const RealEstateInventoryView: React.FC = () => {
                   </button>
 
                   <div className="flex items-center gap-1">
+                    {u.vastu?.complianceScore ? (
+                      <a
+                        href={`/developer/vastu?mode=analysis&unitId=${encodeURIComponent(u._id)}`}
+                        title={`VastuFlow Score: ${u.vastu.complianceScore}% (${u.vastu.grade || 'Verified'}) — Re-open Vastu Audit`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[10px] font-bold hover:bg-amber-500/20"
+                      >
+                        <Compass className="w-3 h-3" />
+                        {u.vastu.complianceScore}%
+                      </a>
+                    ) : (
+                      <a
+                        href={`/developer/vastu?mode=analysis&unitId=${encodeURIComponent(u._id)}`}
+                        title="Open VastuFlow Analysis for this Unit"
+                        className="p-1.5 rounded-xl border border-amber-200/80 dark:border-amber-500/25 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => openStatusModal(u)}

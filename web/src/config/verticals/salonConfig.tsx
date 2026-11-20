@@ -70,7 +70,8 @@ export const salonConfig: VerticalConfig = {
     'Branch Management',
     'System Configuration',
     'Integrations & APIs',
-    'Data Export & Backup'
+    'Data Export & Backup',
+    'Audit & System Logs'
   ],
   defaultRoles: [
     {
@@ -85,7 +86,8 @@ export const salonConfig: VerticalConfig = {
       additionalPrivileges: [
         'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
         'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
-        'Approve Refunds', 'Approve Discounts', 'Export Client Data', 'Access Financial Reports', 'Manage Salon Settings'
+        'Approve Refunds', 'Approve Discounts', 'Export Client Data', 'Access Financial Reports',
+        'Manage Salon Settings', 'View Audit & Logs', 'Edit Audit & Logs'
       ]
     },
     {

@@ -256,27 +256,45 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
 
   const handleOpenWhatsAppShare = async (form: DentalConsentForm) => {
     const signUrl = getPublicSigningUrl(form._id);
-    if (onOpenWhatsApp) {
-      try {
-        await navigator.clipboard?.writeText(signUrl);
-        showNotice('success', `Opened WhatsApp chat for ${form.patientName} (signing link copied)`);
-      } catch {
-        showNotice('success', `Opened WhatsApp chat for ${form.patientName}`);
-      }
-      onOpenWhatsApp({
-        customerId: form.patientId,
-        name: form.patientName,
-        phone: form.patientPhone
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        form?: DentalConsentForm;
+        dispatchedLive?: boolean;
+      }>(`/api/dental/forms/${form._id}/send-whatsapp`, {
+        method: 'POST'
       });
-      return;
-    }
 
-    const cleanPhone = (form.patientPhone || '').replace(/[^0-9]/g, '');
-    const clinicLabel = tenant?.name || 'our dental clinic';
-    const text = encodeURIComponent(
-      `Hello ${form.patientName}, please review and digitally sign your ${form.title} for ${clinicLabel}: ${signUrl}`
-    );
-    window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
+      if (res?.form) {
+        setForms(prev => prev.map(f => (f._id === res.form?._id ? res.form : f)));
+      }
+      await navigator.clipboard?.writeText(signUrl).catch(() => {});
+      showNotice(
+        'success',
+        res?.dispatchedLive
+          ? `Sent WhatsApp consent link to ${form.patientName}`
+          : `Queued consent link for ${form.patientName} (link copied: /consent/${form._id})`
+      );
+      return;
+    } catch {
+      if (onOpenWhatsApp) {
+        await navigator.clipboard?.writeText(signUrl).catch(() => {});
+        showNotice('success', `Opened WhatsApp chat for ${form.patientName} (signing link copied)`);
+        onOpenWhatsApp({
+          customerId: form.patientId,
+          name: form.patientName,
+          phone: form.patientPhone
+        });
+        return;
+      }
+
+      const cleanPhone = (form.patientPhone || '').replace(/[^0-9]/g, '');
+      const clinicLabel = tenant?.name || 'our dental clinic';
+      const text = encodeURIComponent(
+        `Hello ${form.patientName}, please review and digitally sign your ${form.title} for ${clinicLabel}: ${signUrl}`
+      );
+      window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const handleOpenAddModal = () => {

@@ -1039,7 +1039,9 @@ function SectionRolesPermissions() {
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
   // Standard Modules for Permission Editor derived dynamically from Active Vertical
-  const permissionModules = verticalConfig.permissionModules;
+  const permissionModules = verticalConfig.permissionModules.includes('Audit & System Logs')
+    ? verticalConfig.permissionModules
+    : [...verticalConfig.permissionModules, 'Audit & System Logs'];
 
   const PERMISSION_ACTIONS = ['View', 'Create', 'Edit', 'Delete', 'Approve', 'Export', 'Manage'];
 
@@ -1047,7 +1049,8 @@ function SectionRolesPermissions() {
   const ADDITIONAL_PRIVILEGES_LIST = [
     'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
     'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
-    'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports', 'Manage Clinic Settings'
+    'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports',
+    'Manage Clinic Settings', 'View Audit & Logs', 'Edit Audit & Logs'
   ];
 
   // Role Editor Form State

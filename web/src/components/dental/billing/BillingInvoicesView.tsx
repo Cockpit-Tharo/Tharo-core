@@ -146,6 +146,8 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
+  const [showTallyMenu, setShowTallyMenu] = useState(false);
+  const [isExportingTally, setIsExportingTally] = useState(false);
 
   // Busy IDs
   const [planBusyId, setPlanBusyId] = useState<string | null>(null);
@@ -605,6 +607,150 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
     notify('success', `Exported ${filteredInvoices.length} invoices to CSV`);
   };
 
+  interface TallyExportRow {
+    voucherDate: string;
+    invoiceNumber: string;
+    voucherType: string;
+    partyLedgerName: string;
+    patientPhone: string;
+    branchId: string;
+    sacCode: string;
+    particulars: string;
+    taxableValue: number;
+    cgstRate: number;
+    cgstAmount: number;
+    sgstRate: number;
+    sgstAmount: number;
+    igstAmount: number;
+    grandTotal: number;
+    paidAmount: number;
+    pendingDue: number;
+    status: string;
+    paymentMode: string;
+    paymentReference: string;
+  }
+
+  const handleTallyAccountingExport = async (
+    format: 'tally' | 'zoho',
+    gstMode: 'exempt' | 'taxable_18',
+    outputType: 'csv' | 'xml' = 'csv'
+  ) => {
+    setShowTallyMenu(false);
+    setIsExportingTally(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('format', format);
+      params.set('gstMode', gstMode);
+      const targetBranch = currentBranch?.id || currentBranch?.branchId;
+      if (targetBranch) params.set('branchId', targetBranch);
+      if (dateFilter && /^\d{4}-\d{2}$/.test(dateFilter)) {
+        const [yStr, mStr] = dateFilter.split('-');
+        const yNum = Number(yStr);
+        const mNum = Number(mStr);
+        const lastDay = new Date(yNum, mNum, 0).getDate();
+        params.set('from', `${dateFilter}-01`);
+        params.set('to', `${dateFilter}-${String(lastDay).padStart(2, '0')}`);
+      }
+
+      const res = await apiClient<{ success?: boolean; count?: number; rows?: TallyExportRow[] }>(
+        `/api/dental/accounting/tally-export?${params.toString()}`
+      );
+      const rows = res?.rows || [];
+
+      if (outputType === 'xml') {
+        const escXml = (s: unknown) =>
+          String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        const vouchers = rows
+          .map(
+            r => `<TALLYMESSAGE xmlns:UDF="TallyUDF">
+  <VOUCHER VCHTYPE="${escXml(r.voucherType)}" ACTION="Create">
+    <DATE>${escXml(r.voucherDate.replace(/-/g, ''))}</DATE>
+    <VOUCHERNUMBER>${escXml(r.invoiceNumber)}</VOUCHERNUMBER>
+    <PARTYLEDGERNAME>${escXml(r.partyLedgerName)}</PARTYLEDGERNAME>
+    <NARRATION>${escXml(`${r.particulars} | SAC ${r.sacCode} | ${r.paymentMode.toUpperCase()} ${r.paymentReference}`.trim())}</NARRATION>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>${escXml(r.partyLedgerName)}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+      <AMOUNT>-${Number(r.grandTotal || 0).toFixed(2)}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>Dental Clinical Sales (SAC ${escXml(r.sacCode)})</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+      <AMOUNT>${Number(r.taxableValue || 0).toFixed(2)}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+  </VOUCHER>
+</TALLYMESSAGE>`
+          )
+          .join('\n');
+        const xmlBody = `<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE>\n<HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>\n<BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC><REQUESTDATA>\n${vouchers}\n</REQUESTDATA></IMPORTDATA></BODY>\n</ENVELOPE>`;
+        const blob = new Blob([xmlBody], { type: 'application/xml;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `dental_tally_${gstMode}_${new Date().toISOString().split('T')[0]}.xml`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        notify('success', `Exported ${rows.length} voucher(s) to Tally Prime XML`);
+      } else {
+        downloadCsvFile(
+          `dental_${format}_${gstMode}_${new Date().toISOString().split('T')[0]}.csv`,
+          [
+            'Voucher Date',
+            'Invoice Number',
+            'Voucher Type',
+            'Party Ledger',
+            'Patient Phone',
+            'SAC Code',
+            'Particulars',
+            'Taxable Value',
+            'CGST %',
+            'CGST Amt',
+            'SGST %',
+            'SGST Amt',
+            'Grand Total',
+            'Paid Amount',
+            'Pending Due',
+            'Status',
+            'Payment Mode',
+            'Ref'
+          ],
+          rows.map(r => [
+            r.voucherDate,
+            r.invoiceNumber,
+            r.voucherType,
+            r.partyLedgerName,
+            r.patientPhone,
+            r.sacCode,
+            r.particulars,
+            r.taxableValue,
+            r.cgstRate,
+            r.cgstAmount,
+            r.sgstRate,
+            r.sgstAmount,
+            r.grandTotal,
+            r.paidAmount,
+            r.pendingDue,
+            r.status,
+            r.paymentMode,
+            r.paymentReference
+          ])
+        );
+        notify('success', `Exported ${rows.length} GST ledger row(s) (${format.toUpperCase()} · SAC 999312)`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Accounting export failed';
+      notify('error', msg);
+    } finally {
+      setIsExportingTally(false);
+    }
+  };
+
   // Dynamic UPI QR inside Collect mode & Printable A4
   const collectUpiUri = useMemo(() => {
     if (!inspectorInvoice || !branchVpa || collectAmount <= 0) return '';
@@ -982,6 +1128,55 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
             </div>
 
             <div className="flex items-center justify-end gap-2 shrink-0">
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={isExportingTally}
+                  onClick={() => setShowTallyMenu(prev => !prev)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>{isExportingTally ? 'Exporting...' : 'GST / Tally Export'}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+
+                {showTallyMenu && (
+                  <div className="absolute right-0 mt-1.5 w-60 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] shadow-xl p-1.5 z-30 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => void handleTallyAccountingExport('tally', 'exempt', 'xml')}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-slate-800 dark:text-zinc-100 font-medium cursor-pointer flex items-center justify-between"
+                    >
+                      <span>Tally Prime XML (SAC 999312)</span>
+                      <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold">XML</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleTallyAccountingExport('tally', 'exempt', 'csv')}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-slate-800 dark:text-zinc-100 font-medium cursor-pointer flex items-center justify-between"
+                    >
+                      <span>Tally CSV (Healthcare Exempt)</span>
+                      <span className="text-[10px] text-slate-400 font-bold">0% GST</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleTallyAccountingExport('tally', 'taxable_18', 'csv')}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-slate-800 dark:text-zinc-100 font-medium cursor-pointer flex items-center justify-between"
+                    >
+                      <span>Cosmetic / Aligner GST CSV</span>
+                      <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">18% GST</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleTallyAccountingExport('zoho', 'exempt', 'csv')}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-slate-800 dark:text-zinc-100 font-medium cursor-pointer flex items-center justify-between"
+                    >
+                      <span>Zoho Books Accounting CSV</span>
+                      <span className="text-[10px] text-slate-400 font-bold">ZOHO</span>
+                    </button>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleExportCsv}

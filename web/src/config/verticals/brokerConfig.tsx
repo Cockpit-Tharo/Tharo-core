@@ -12,6 +12,7 @@ import {
   BrainCircuit
 } from 'lucide-react';
 import { VerticalConfig } from './types';
+import { Compass as VastuCompassIcon, PenTool as VastuBuilderIcon } from 'lucide-react';
 
 export const brokerConfig: VerticalConfig = {
   id: 'broker_os',
@@ -47,7 +48,9 @@ export const brokerConfig: VerticalConfig = {
     { id: 'rental_mgmt', label: 'Rental & Leases', sublabel: 'Ejari, Rent Arrears & Renewals', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'marketing', label: 'Portals & Ads', sublabel: '99acres, Bayut & Meta Ads', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'deal_room', label: 'KYC & Legal Room', sublabel: 'Title Search & Token Agreements', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Pipo AI Closer', sublabel: 'Requirement Matcher & Copilot', icon: <BrainCircuit className="w-4 h-4" /> }
+    { id: 'intelligence', label: 'Pipo AI Closer', sublabel: 'Requirement Matcher & Copilot', icon: <BrainCircuit className="w-4 h-4" /> },
+    { id: 'vastu_analyse', label: 'Analyse Floor Plan', sublabel: 'Vastu Geometry & Compliance', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/broker/vastu?mode=analysis' },
+    { id: 'vastu_builder', label: 'Make Project', sublabel: 'CAD Floor Plan & Vastu Designer', icon: <VastuBuilderIcon className="w-4 h-4" />, href: '/broker/vastu?mode=map-builder' }
   ],
   permissionModules: [
     'Property Catalog & Verified Seller Mandates',
@@ -60,7 +63,9 @@ export const brokerConfig: VerticalConfig = {
     'Rental Lease Lifecycle & Security Deposits',
     'Portal Feed Syndication (99acres, MagicBricks, Bayut)',
     'Brokerage KYC & Legal Verification Checklists',
-    'Pipo AI Follow-up Copilot & Sentiment Recovery'
+    'Pipo AI Follow-up Copilot & Sentiment Recovery',
+    'VastuFlow Studio',
+    'Audit & System Logs'
   ],
   defaultRoles: [
     {
@@ -72,7 +77,7 @@ export const brokerConfig: VerticalConfig = {
       branchScope: 'All Branches',
       assignedCount: 1,
       isSystemDefault: true,
-      additionalPrivileges: ['View All Branches', 'Approve Commission Payouts', 'Edit Split Waterfalls', 'Export Client Database']
+      additionalPrivileges: ['View All Branches', 'Approve Commission Payouts', 'Edit Split Waterfalls', 'Export Client Database', 'View Audit & Logs', 'Edit Audit & Logs']
     },
     {
       id: 'role_brk_2',

@@ -19,7 +19,7 @@ export interface ISystemEventLog extends Document {
   timestamp: Date;
   level: LogLevel;
   category: LogCategory;
-  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantId?: mongoose.Types.ObjectId | null;
@@ -52,6 +52,23 @@ export interface ISystemEventLog extends Document {
   // Client-Facing Explanatory & Resolution Playbook (Staff / Receptionist)
   clientResolution?: IClientResolution;
 
+  // Audit Resolution Workflow (Editable by Super Admins / Developers / Delegated Editors)
+  resolutionStatus?: 'open' | 'investigating' | 'resolved' | 'archived';
+  resolutionNote?: string;
+  resolvedBy?: {
+    userId?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+  };
+  resolvedAt?: Date;
+  editHistory?: Array<{
+    editedAt: Date;
+    editedBy: string;
+    action: string;
+    note?: string;
+  }>;
+
   source: string;
   durationMs?: number;
   createdAt: Date;
@@ -73,7 +90,7 @@ const SystemEventLogSchema = new Schema<ISystemEventLog>({
   },
   vertical: { 
     type: String, 
-    enum: ['dental', 'salon', 'real_estate', 'core'], 
+    enum: ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'core'],
     default: 'core', 
     index: true 
   },
@@ -126,6 +143,28 @@ const SystemEventLogSchema = new Schema<ISystemEventLog>({
     }, { _id: false }),
     default: null
   },
+
+  resolutionStatus: {
+    type: String,
+    enum: ['open', 'investigating', 'resolved', 'archived'],
+    default: 'open'
+  },
+  resolutionNote: { type: String, trim: true },
+  resolvedBy: {
+    userId: { type: String },
+    name: { type: String },
+    email: { type: String },
+    role: { type: String }
+  },
+  resolvedAt: { type: Date },
+  editHistory: [
+    {
+      editedAt: { type: Date, default: Date.now },
+      editedBy: { type: String },
+      action: { type: String },
+      note: { type: String }
+    }
+  ],
 
   source: { type: String, default: 'kernel-os' },
   durationMs: { type: Number }

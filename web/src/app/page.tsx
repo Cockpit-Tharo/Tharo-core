@@ -68,7 +68,17 @@ function GlobalUpgradePlanModal() {
 }
 
 function HomeContent() {
-  const { activeVertical, setActiveVertical, openUpgradeModal, isMultiBranch, currentBranch, isSuperAdmin } = useBranch();
+  const {
+    activeVertical,
+    setActiveVertical,
+    openUpgradeModal,
+    isMultiBranch,
+    currentBranch,
+    isSuperAdmin,
+    isPlatformDeveloper,
+    canViewAuditLogs,
+    canEditAuditLogs
+  } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
@@ -1198,10 +1208,26 @@ function HomeContent() {
       />
 
       <SystemLogsModal
-        isOpen={isSystemLogsOpen}
+        isOpen={isSystemLogsOpen && canViewAuditLogs}
         onClose={() => setIsSystemLogsOpen(false)}
         isDarkMode={isDarkMode}
-        initialVertical={activeVertical}
+        activeVertical={activeVertical}
+        isSuperAdmin={isSuperAdmin}
+        isPlatformDeveloper={isPlatformDeveloper}
+        canEditLogs={canEditAuditLogs}
+        onResolveAction={(cta) => {
+          setIsSystemLogsOpen(false);
+          if (cta.actionType === 'OPEN_TEMPLATES') {
+            handleNavigateTab('templates');
+          } else if (cta.actionType === 'RECHARGE_WALLET') {
+            setSettingsInitialSection('billing');
+            setIsSettingsOpen(true);
+          } else if (cta.actionType === 'RETRY_CHANNEL') {
+            handleNavigateTab('connectors');
+          } else if (cta.actionType === 'NAVIGATE' && cta.route) {
+            handleNavigateTab(cta.route as TabType);
+          }
+        }}
       />
 
       <EditWidgetsModal

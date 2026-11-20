@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { IVastuDetails, VastuDetailsSchema } from './RealEstateUnit';
 
 export interface IRealEstateProperty extends Document {
   tenantId: string;
@@ -53,6 +54,13 @@ export interface IRealEstateProperty extends Document {
     partnerReraId?: string;
     splitTerms?: string;
     listingLocked?: boolean;
+  };
+  floorPlanUrl?: string;
+  vastu?: IVastuDetails;
+  comparativeInsights?: {
+    vastuRank?: string;
+    carpetEfficiencyPercent?: number;
+    floorPremiumTag?: string;
   };
 
   createdAt: Date;
@@ -133,6 +141,13 @@ const RealEstatePropertySchema = new Schema<IRealEstateProperty>(
       partnerReraId: { type: String },
       splitTerms: { type: String, default: '50:50 Commission Split' },
       listingLocked: { type: Boolean, default: false }
+    },
+    floorPlanUrl: { type: String },
+    vastu: VastuDetailsSchema,
+    comparativeInsights: {
+      vastuRank: { type: String },
+      carpetEfficiencyPercent: { type: Number },
+      floorPremiumTag: { type: String }
     }
   },
   { timestamps: true }

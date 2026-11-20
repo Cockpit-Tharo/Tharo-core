@@ -14,6 +14,7 @@ import {
   CalendarDays
 } from 'lucide-react';
 import { VerticalConfig } from './types';
+import { Compass as VastuCompassIcon, PenTool as VastuBuilderIcon } from 'lucide-react';
 
 export const developerConfig: VerticalConfig = {
   id: 'developer_os',
@@ -51,7 +52,9 @@ export const developerConfig: VerticalConfig = {
     { id: 'society_land', label: 'Land & FSI', sublabel: 'Sec 79A Redevelopment', icon: <Hammer className="w-4 h-4" /> },
     { id: 'marketing', label: 'Launch Ads', sublabel: 'Direct Lead Acquisition', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'deal_room', label: 'RERA Deal Room', sublabel: 'Escrow & Legal Compliance', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Pipo AI Engine', sublabel: 'Absorption & Pricing', icon: <BrainCircuit className="w-4 h-4" />, badge: 'AI' }
+    { id: 'intelligence', label: 'Pipo AI Engine', sublabel: 'Absorption & Pricing', icon: <BrainCircuit className="w-4 h-4" />, badge: 'AI' },
+    { id: 'vastu_analyse', label: 'Analyse Floor Plan', sublabel: 'Vastu Geometry & Compliance', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/developer/vastu?mode=analysis' },
+    { id: 'vastu_builder', label: 'Make Project', sublabel: 'CAD Floor Plan & Vastu Designer', icon: <VastuBuilderIcon className="w-4 h-4" />, href: '/developer/vastu?mode=map-builder' }
   ],
   permissionModules: [
     'Master Projects & Tower Hierarchy',
@@ -65,7 +68,9 @@ export const developerConfig: VerticalConfig = {
     'Land Feasibility & Section 79A FSI',
     'RERA / DLD Escrow Bank Controls',
     'Pipo AI Absorption Forecasting',
-    'Multi-Entity HoldCo Governance'
+    'Multi-Entity HoldCo Governance',
+    'VastuFlow Studio',
+    'Audit & System Logs'
   ],
   defaultRoles: [
     {
@@ -77,7 +82,7 @@ export const developerConfig: VerticalConfig = {
       branchScope: 'All Branches',
       assignedCount: 1,
       isSystemDefault: true,
-      additionalPrivileges: ['Manage Projects', 'Approve Discounts', 'Release Inventory Tiers', 'Escrow Bank Oversight']
+      additionalPrivileges: ['Manage Projects', 'Approve Discounts', 'Release Inventory Tiers', 'Escrow Bank Oversight', 'View Audit & Logs', 'Edit Audit & Logs']
     },
     {
       id: 'role_dev_2',

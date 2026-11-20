@@ -3080,6 +3080,85 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 118. Clinic OS Backend Hardening: Public `/pay/[id]` & `/consent/[id]` Portals, WhatsApp Consent Dispatch, Branch UPI VPA Persistence, GST/Tally Export, Dynamic Payroll & Widget State Sync Fix
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 20 November 2026
+* **What was added / modified**:
+  * **Unauthenticated Patient Payment Portal (`web/src/app/pay/[id]/page.tsx`, `kernel-os/src/core/dental/dentalRouter.ts`)**:
+    * Replaced authenticated `demo-capture` URLs inside `POST /api/dental/invoices/:id/payment-link` with live unauthenticated `/pay/<invoiceId>?ref=...` links backed by `GET /api/dental/public/invoices/:id` and `POST /api/dental/public/invoices/:id/capture`.
+    * Added branch/tenant UPI VPA lookup, instant settlement capture, receipt rendering, and `PUBLIC_INVOICE_PAYMENT` audit logging into `systemLogService`.
+  * **Digital Consent Portal & WhatsApp Dispatch (`web/src/app/consent/[id]/page.tsx`, `DentalConsentForm.ts`, `DentalDigitalFormsView.tsx`, `dentalRouter.ts`)**:
+    * Built public `/consent/[id]` signing page supporting mouse/touch/pointer canvas signatures backed by `GET /api/dental/public/forms/:id` and `POST /api/dental/public/forms/:id/sign` (`CONSENT_FORM_SIGNED` audit logging).
+    * Added `POST /api/dental/forms/:id/send-whatsapp` in `dentalRouter.ts` and connected `"Send via WhatsApp"` plus clickable public `/consent/:id` links in `DentalDigitalFormsView.tsx`.
+    * Added `branchId` to `DentalConsentForm.ts`, enforced branch filtering on `GET /api/dental/forms`, and removed unconditional mock form reseeding when a clinic's form list is empty.
+  * **Branch UPI VPA Settings, GST/Tally Export & Dynamic Payroll (`DentalBranch.ts`, `PointOfSaleView.tsx`, `BillingInvoicesView.tsx`, `dentalRouter.ts`)**:
+    * Added `upiVpa` to `DentalBranch.ts`, `BranchCreateSchema`, and `GET`/`PUT /api/dental/branches` backed by shared `ensureDefaultDentalBranches(tenantId)` provisioning, and wired `"Save VPA"` directly inside `PointOfSaleView.tsx`.
+    * Connected `GET /api/dental/accounting/tally-export` into a **"GST / Tally Export"** dropdown inside `BillingInvoicesView.tsx` (merged cleanly alongside Entry 117's responsive Tahoe header & CSV action menu) supporting Tally Prime XML (`SAC 999312`), Tally CSV (`0%` Healthcare Exempt & `18%` Cosmetic/Aligner GST), and Zoho Books CSV.
+    * Updated `GET /api/dental/payroll` with `ensureDefaultDentalStaff(tenantId)` so monthly payslips compute dynamically from active `DentalStaff` records and billed commissions; persisted `branchId` on `POST /api/dental/patients`, added `branchFilter` on `POST /api/dental/recalls/send`, ensured `branchId` defaults on `POST /api/dental/sterilization`, and emitted clinical/billing events across prescriptions, treatment plans, lab orders, recalls, payroll, and sterilization cycles.
+  * **Dashboard Widget Cross-Component Render Fix (`web/src/hooks/useDashboardWidgets.ts`)**:
+    * Eliminated React's `"Cannot update a component (HomeContent) while rendering a different component (DashboardWidgetGrid)"` console error (`useDashboardWidgets.ts:97`) by storing live widgets in `widgetsRef` and deferring `tharo:widgets-updated` event dispatches and storage re-hydration via `queueMicrotask` outside synchronous render/updater execution.
+* **Why it was added**:
+  * Clinic payment links previously pointed to an auth-gated internal route, consent forms lacked live WhatsApp/public signing links and branch scoping, POS VPA changes were ephemeral, payroll used hardcoded mock staff rows, Tally accounting endpoints were unconnected in the UI, and widget updates triggered synchronous cross-component `setState` console errors in Next.js 16 / React 19.
+* **Decision Rationale**:
+  * Partitioning `/api/dental/public/invoices/*` and `/api/dental/public/forms/*` cleanly before `requireAuth` while keeping all staff mutations branch-scoped and audited eliminates broken patient links without weakening tenant boundaries; deferring custom-event broadcasts via `queueMicrotask` keeps React 19 state updates pure without rewriting the widget registry contract.
+
+---
+
+### 119. Strict 4-OS Audit & System Logs Isolation, Outside-Click Dismissal, and Three-Tier RBAC Roles Delegation Engine
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 20 November 2026
+* **What was added / modified**:
+  * **Per-OS Audit Schema & Strict Isolation (`SystemEventLog.ts`, `systemLogService.ts`, `DentalAuditLog.ts`, `adminRouter.ts`, `developerModulesRouter.ts`, `realEstateRouter.ts`, `salonRouter.ts`)**:
+    * Split legacy `'real_estate'` logging into explicit `'developer_os'` and `'broker_os'` `vertical` enum values alongside `'dental'`, `'salon'`, `'real_estate'`, and `'core'`, and added workflow resolution tracking fields (`resolutionStatus`: `'open' | 'investigating' | 'resolved' | 'archived'`, `resolutionNote`, `resolvedBy`, `resolvedAt`, `editHistory`) to both `SystemEventLog` and `DentalAuditLog`.
+    * Locked `GET /api/admin/logs`, `GET /api/admin/logs/stats`, `GET /api/admin/logs/:id`, and `GET /api/admin/tenant-alerts/:tenantId` strictly to the requested OS vertical (`dental`, `salon`, `developer_os`, `broker_os`), partitioned legacy `'real_estate'` events cleanly between `developer_os` and `broker_os`, rejected cross-OS log ID lookups (`404`), and rejected `vertical=all` (`403`) for non-developers.
+    * Added explicit `vertical: 'developer_os'` and `vertical: 'broker_os'` tags on all Real Estate module actions (`DEMAND_ISSUED`, `SNAG_*`, `PARTNER_*`, `PROJECT_*`, `UNIT_*`, `BROKER_NUDGE_SENT`, `CO_BROKING_SPLIT_LOCKED`, `SITE_VISIT_*`) and `vertical: 'salon'` events in `salonRouter.ts` (including preserving upstream `dispatchSalonWhatsApp` alongside `SALON_INVOICE_WHATSAPP_SENT` in `POST /api/salon/invoices/:id/send-whatsapp`).
+  * **Three-Tier RBAC & MongoDB Roles Engine (`WorkspaceRole.ts`, `rolesRouter.ts`, `server.ts`, `UserProfileModal.tsx`, `BranchContext.tsx`, `FloatingNavRail.tsx`, `UtilitySidePanels.tsx`, `web/src/config/verticals/*.tsx`)**:
+    * Built universal `WorkspaceRole` Mongoose model and `/api/roles` router (`GET /audit-access`, `GET`/`POST`/`PUT`/`DELETE /`) mounted in `server.ts` with bidirectional `DentalRole` synchronization and shared `resolveAuditAccess` enforcement:
+      * **Platform Developers (`SUPER_ADMIN`)**: OS-scoped log inspection, resolution triage (`PATCH /api/admin/logs/:id`), and raw `technicalStack` diagnostics (`canViewTechnicalStack: true`).
+      * **OS Super Admins (`TENANT_ADMIN` / `isSuperAdmin`)**: Tenant- & OS-scoped viewing and resolution editing (`canViewTechnicalStack: false`) plus team delegation inside Roles & Permissions (`'View Audit & Logs'`, `'Edit Audit & Logs'`, `'Audit & System Logs'` module across all vertical configs).
+      * **Non-Delegated Staff (`AGENT` / `VIEWER` / non-super-admin persona)**: Blocked (`403`) on `/api/admin/logs*` and hidden in `FloatingNavRail.tsx` & `UtilitySidePanels.tsx` until explicitly permitted by the Super Admin.
+  * **Locked Single-OS `SystemLogsModal` & Outside-Click Backdrop Dismissal (`web/src/components/admin/SystemLogsModal.tsx`, `web/src/app/page.tsx`)**:
+    * Removed cross-OS domain tabs, locked queries and category filters to `lockedVertical`, added resolution status filtering and resolution editing (`PATCH /api/admin/logs/:id`), and added `backdropMouseDownRef` outside-click closing across all 4 OS workspaces.
+* **Why it was added**:
+  * Audit & System Logs previously leaked events across OS domains (`dental`, `salon`, `developer_os`, `broker_os`), lacked outside-click modal closing, did not persist across all 4 OSes via MongoDB roles/permissions, and risked exposing internal developer stack traces or audit history to non-permitted staff.
+* **Decision Rationale**:
+  * Enforcing `resolveAuditAccess` and `canViewTechnicalStack` on the server guarantees tenant/OS isolation and role privacy even under direct API calls, while `/api/roles` unifies permission delegation across all 4 vertical configs.
+
+---
+
+### 120. VastuFlow Studio Integration (Developer OS & Broker OS), Complete Groq Removal & Unified Multi-Tenant `/p/...` Compliance Data Card
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 20 November 2026
+* **What was added / modified**:
+  * **Shared Deterministic Engine & Complete Groq / Remedy Removal (`web/src/features/vastuflow/`, `web/package.json`, `web/package-lock.json`)**:
+    * Installed `polygon-clipping`, `jspdf`, `html2canvas`, and `recharts` in `web/package.json`.
+    * Migrated VastuFlow's client geometry, benefits scoring, state reducer, PDF/JSON exporters, and CAD `MapBuilder` + 2D Shakti Chakra / Devta / Marma canvas suite into `web/src/features/vastuflow/` with CSS strictly scoped inside `.vastuflow-root` (`styles/vastuflow.css`, `styles/map-builder.css`, adjusted `calc(100dvh - 104px)` / `calc(100dvh - 52px)` heights) so host Tailwind v4 variables are untouched.
+    * Excluded all Groq routes (`/api/remedy`, `/api/evaluate`, `/api/client-report`) and `ClientReportModal.tsx`; stripped `remedy`, `ClientAIReport`, `clientReport`, `FETCH_REMEDY_*`, `UPDATE_ITEM_EVALUATION`, `GENERATE_CLIENT_REPORT_*`, `CLIENT_SAFE_AI_INSTRUCTIONS`, and `buildCopyableAIPrompt` from `benefits.ts`, `project-state.ts`, `CanvasArea.tsx`, `AnalysisPanel.tsx`, `export-json.ts`, and `pdf-export.ts`; implemented deterministic zone-score evaluation for `"Custom"` placed items and `LOAD_REMOTE_IMAGE` for saved unit/property floor plans; replaced footer AI buttons with **`Sync Vastu Card to ...`**, live public card link, **`Download PDF Report`**, and **`Export JSON`**.
+  * **Separate Developer OS & Broker OS Full-Screen Studios, Sidebar Actions & Super-Admin Visibility Toggle (`VastuWorkspaceShell.tsx`, `web/src/app/developer/vastu/page.tsx`, `web/src/app/broker/vastu/page.tsx`, `FloatingNavRail.tsx`, `UtilitySidePanels.tsx`, `BranchContext.tsx`, `types.ts`, `developerConfig.tsx`, `brokerConfig.tsx`)**:
+    * Built `VastuWorkspaceShell.tsx` and mounted independent full-screen routes at `/developer/vastu` and `/broker/vastu` featuring `Back to Developer OS` / `Back to Broker OS` links, `Analyse Floor Plan` | `Make Project` mode toggle, tenant Project Unit / Market Listing selector, `"Load Saved Plan"`, and one-click Vastu compliance sync.
+    * Extended `VerticalNavPage` (`href?: string`), added **`Analyse Floor Plan`** (`?mode=analysis`) and **`Make Project`** (`?mode=map-builder`) plus `'VastuFlow Studio'` permission module inside both `developerConfig.tsx` and `brokerConfig.tsx`, wired route navigation & filtering in `FloatingNavRail.tsx`, and added persistent `vastuEnabledByOs` visibility switches (`isSuperAdmin`-gated, default `true`) in `BranchContext.tsx` and `UtilitySidePanels.tsx`.
+  * **Multi-Tenant Kernel OS Sync & Enriched Public `/p/...` Data Card (`RealEstateUnit.ts`, `RealEstateProperty.ts`, `vastuRouter.ts`, `realEstateRouter.ts`, `web/src/types/realEstate.ts`, `web/src/app/p/[...slug]/page.tsx`, `PublicMicroListingView.tsx`, `RealEstateInventoryView.tsx`, `BrokerInventoryView.tsx`, `BrokerInspectorPanels.tsx`)**:
+    * Extended `RealEstateUnit` and `RealEstateProperty` schemas and implemented `createVastuRouter` (`GET /api/real-estate/vastu/targets`, `POST /api/real-estate/vastu/sync`) plus unauthenticated `GET`/`POST /api/real-estate/public/properties/:idOrCode` in `realEstateRouter.ts`, enforcing strict `tenantId` scoping, optional Kernel OS LLM summary synthesis with deterministic compliance fallback, and OS-isolated `VASTU_COMPLIANCE_SYNCED` audit emissions.
+    * Extended `/p/[...slug]` and `PublicMicroListingView.tsx` to support both Developer `/p/[project]/[unit]` and Broker `/p/property/[propertyCode]` links and render an enriched **Vastu Shastra Certified Orientation** card (grade badge, harmonious zones ratio, overall rating, Entrance/Kitchen/Master Bedroom placements, 4 life-benefit pillar progress bars, Brahmasthan core status, and aligned room pills), with quick-launch Vastu audit actions in `RealEstateInventoryView.tsx`, `BrokerInventoryView.tsx`, and `BrokerInspectorPanels.tsx`.
+* **Verification (Pre-Pull E2E & Post-Rebase Build Integrity)**:
+  * **Post-Rebase Static & Build Checks (`develop` @ `ee7eae9`)**:
+    * `git diff --check` → **exited `0`** (zero conflict markers across merged `salonRouter.ts`, `BillingInvoicesView.tsx`, `page.tsx`, `FloatingNavRail.tsx`, `DentalDigitalFormsView.tsx`, `PointOfSaleView.tsx`).
+    * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
+    * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes including `/forms/fill`, `/developer/vastu`, `/broker/vastu`, `/consent/[id]`, `/pay/[id]`, `/p/[...slug]`) → **exited `0`**.
+  * **Pre-Pull Feature & Multi-Tenant Live Integration Suites (`:5000` Kernel OS + `:3000` Next.js)**:
+    * **VastuFlow Integration**: Zero-Groq regex grep cleanly returned `0` matches; `eslint --quiet` passed on `src/features/vastuflow`, `src/app/developer/vastu`, `src/app/broker/vastu`, `src/app/p/[...slug]`, and `src/config/verticals/*`; live E2E verified `GET /api/real-estate/vastu/targets` (`5` Developer units, `4` Broker properties), `POST /api/real-estate/vastu/sync` for Developer Unit (`91%`, `/p/skyline-elysium-towers/A-1404`) & Broker Property (`88%`, `/p/property/PROP-DXB-001`), unauthenticated `/api/real-estate/public/*` payloads, cross-tenant `404` isolation, strict `developer_os` vs `broker_os` `VASTU_COMPLIANCE_SYNCED` audit isolation, and HTTP `200` SSR across all `/developer/vastu`, `/broker/vastu`, and synced `/p/...` URLs.
+    * **4-OS Audit Isolation & RBAC**: Verified HTTP `403` for ungranted `AGENT`/`VIEWER` and cross-OS `vertical=all`, `404` cross-OS log lookup isolation, delegated `View Audit & Logs` (`200` GET / `403` PATCH) vs `Edit Audit & Logs` (`200` PATCH persistence), and clean `/api/roles` CRUD.
+    * **Clinic OS Hardening**: Verified public `/consent/:id` signing, `/pay/:id` settlement, branch `upiVpa` update, dynamic payroll calculation, and Tally export endpoints (`200`).
+* **Why it was added**:
+  * Developers and brokers need an integrated, zero-dosh Vastu geometric audit & CAD builder inside their own Operating Systems without external Groq dependencies, enabling instant one-click synchronization of verified compliance metrics directly onto shareable buyer `/p/...` micro-listing data cards.
+* **Decision Rationale**:
+  * Sharing one deterministic math/UI core under `web/src/features/vastuflow/` eliminates code duplication while independent `/developer/vastu` and `/broker/vastu` routes preserve strict multi-tenant vertical boundaries, and scoping CSS inside `.vastuflow-root` prevents style leaks into the host macOS Tahoe design system.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { TabType, Tenant } from '@/types';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { getVerticalConfig } from '@/config/verticals';
@@ -180,6 +181,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     setHoverTooltip(null);
   };
 
+  const router = useRouter();
   const {
     language,
     setLanguage,
@@ -188,7 +190,9 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     demoPlan,
     setDemoPlan,
     branches,
-    selectedBranchId
+    selectedBranchId,
+    canViewAuditLogs,
+    vastuEnabledByOs
   } = useBranch();
 
   // Restore saved collapse preference post-mount (zero SSR mismatch)
@@ -212,7 +216,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   };
 
   const currentVertical = getVerticalConfig(activeVertical);
-  const currentPages = currentVertical.navPages;
+  const currentPages = currentVertical.navPages.filter((page) => {
+    if (page.id === 'vastu_analyse' || page.id === 'vastu_builder') {
+      if (activeVertical === 'developer_os') return vastuEnabledByOs.developer_os;
+      if (activeVertical === 'broker_os') return vastuEnabledByOs.broker_os;
+    }
+    return true;
+  });
   const activeOSMeta = OS_CATALOG.find((os) => os.id === activeVertical) || OS_CATALOG[2];
 
   const checkScroll = () => {
@@ -280,6 +290,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   };
 
   const handlePageClick = (pageId: string) => {
+    const targetPage = currentVertical.navPages.find((p) => p.id === pageId);
+    if (targetPage?.href) {
+      try {
+        localStorage.setItem('tharo_active_vertical', activeVertical);
+      } catch {}
+      router.push(targetPage.href);
+      return;
+    }
+
     onTabChange(currentVertical.tabKey);
     if (activeVertical === 'salon') {
       onSalonSubTabChange?.(pageId);
@@ -693,17 +712,19 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSystemLogs?.();
-                onCloseMobile();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-            >
-              <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-              <span className="text-[13px] font-medium">Audit & System Logs</span>
-            </button>
+            {canViewAuditLogs && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSystemLogs?.();
+                  onCloseMobile();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+              >
+                <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                <span className="text-[13px] font-medium">Audit & System Logs</span>
+              </button>
+            )}
 
             <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
               <span>Demo Plan: {demoPlan}</span>

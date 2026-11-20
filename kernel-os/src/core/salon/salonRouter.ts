@@ -4891,6 +4891,19 @@ router.post('/invoices', async (req: Request, res: Response) => {
       console.warn('[SalonRouter] Could not update client CRM stats after sale:', clientErr);
     }
 
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_POS_INVOICE_CREATED',
+      `Created POS invoice ${newInvoice.invoiceId} for ${newInvoice.clientName} (${newInvoice.currency || 'INR'} ${newInvoice.totalAmount}).`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_invoice', id: newInvoice._id?.toString(), name: newInvoice.invoiceId },
+        details: { paymentMethod, totalAmount: newInvoice.totalAmount, status: newInvoice.status }
+      }
+    );
+
     return res.status(201).json({ success: true, invoice: newInvoice });
   } catch (err: any) {
     console.error('[SalonRouter] POST /invoices error:', err);
@@ -4931,6 +4944,18 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
       sourceTag: 'POS Receipt',
     });
 
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_INVOICE_WHATSAPP_SENT',
+      `Dispatched WhatsApp receipt to ${invoice.clientPhone} for invoice ${invoice.invoiceId}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_invoice', id: invoice._id?.toString(), name: invoice.invoiceId }
+      }
+    );
+
     return res.status(200).json({
       success: true,
       message: `WhatsApp receipt sent to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
@@ -4965,6 +4990,19 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
+
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_INVOICE_STATUS_UPDATED',
+      `Updated POS invoice ${invoice.invoiceId} status to ${status}.`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_invoice', id: invoice._id?.toString(), name: invoice.invoiceId },
+        details: { status, notes }
+      }
+    );
 
     return res.status(200).json({ success: true, invoice });
   } catch (err: any) {
@@ -7042,6 +7080,20 @@ router.patch('/forms/submissions/:id/status', async (req: Request, res: Response
       { new: true }
     );
     if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
+
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_FORM_STATUS_UPDATED',
+      `Updated digital consent form status to ${status} (${submission.clientName || submission._id}).`,
+      {
+        tenantId: getTenantId(req),
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_form', id: submission._id?.toString(), name: submission.formTitle || submission.clientName },
+        details: { status }
+      }
+    );
+
     return res.status(200).json({ success: true, submission });
   } catch (err: any) {
     console.error('[SalonRouter] PATCH /forms/submissions/:id/status error:', err);
@@ -7064,6 +7116,19 @@ router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
       tenantId: tenantScope
     });
     if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
+
+    systemLogService.logWarn(
+      'SALON',
+      'SALON_FORM_DELETED',
+      `Deleted digital consent form submission (${submission.formTitle || submission.clientName || req.params.id}).`,
+      {
+        tenantId: getTenantId(req),
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_form', id: req.params.id, name: submission.formTitle || submission.clientName }
+      }
+    );
+
     return res.status(200).json({ success: true, message: 'Submission deleted' });
   } catch (err: any) {
     console.error('[SalonRouter] DELETE /forms/submissions/:id error:', err);

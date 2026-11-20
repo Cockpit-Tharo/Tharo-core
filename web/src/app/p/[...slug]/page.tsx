@@ -1,16 +1,19 @@
 import { PublicMicroListingView } from '@/components/real_estate/public/PublicMicroListingView';
 
 interface PageProps {
-  params: Promise<{ slug: string[] }>;
+  params: Promise<{ slug?: string[] }>;
 }
 
 export default async function PublicMicroListingDynamicPage({ params }: PageProps) {
   const resolvedParams = await params;
-  const slugParts = resolvedParams?.slug || [];
+  const slugParts = Array.isArray(resolvedParams?.slug) ? resolvedParams.slug : [];
+  const isPropertyRoute = slugParts[0] === 'property' && slugParts.length >= 2;
+  const unitIdOrSlug = slugParts[slugParts.length - 1] || '';
 
-  // Supports both /p/:unitId and /p/:projectSlug/:unitId
-  const unitIdOrSlug = slugParts.length >= 2 ? slugParts[1] : (slugParts[0] || 'A-1001');
-
-  return <PublicMicroListingView unitIdOrSlug={unitIdOrSlug} />;
+  return (
+    <PublicMicroListingView
+      unitIdOrSlug={unitIdOrSlug}
+      targetType={isPropertyRoute ? 'property' : 'unit'}
+    />
+  );
 }
-

@@ -69,7 +69,8 @@ export const realEstateConfig: VerticalConfig = {
     'Marketing & Portal Syndication',
     'Pipo AI Revenue Recovery',
     'Office / Branch Operations',
-    'System Configuration & Audit'
+    'System Configuration & Audit',
+    'Audit & System Logs'
   ],
   defaultRoles: [
     {
@@ -81,7 +82,7 @@ export const realEstateConfig: VerticalConfig = {
       branchScope: 'All Branches',
       assignedCount: 1,
       isSystemDefault: true,
-      additionalPrivileges: ['View All Branches', 'Create Branches', 'Approve Commissions', 'Export Lead Data', 'Manage Agency Settings']
+      additionalPrivileges: ['View All Branches', 'Create Branches', 'Approve Commissions', 'Export Lead Data', 'Manage Agency Settings', 'View Audit & Logs', 'Edit Audit & Logs']
     },
     {
       id: 'role_re_2',

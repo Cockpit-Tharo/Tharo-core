@@ -37,10 +37,12 @@ import { RealEstateUnit, RealEstateProject } from '@/types/realEstate';
 
 interface PublicMicroListingViewProps {
   unitIdOrSlug: string;
+  targetType?: 'unit' | 'property';
 }
 
 export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
-  unitIdOrSlug
+  unitIdOrSlug,
+  targetType = 'unit'
 }) => {
   const [data, setData] = useState<{
     unit: RealEstateUnit;
@@ -76,7 +78,11 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const res = await fetch(`/api/real-estate/public/units/${unitIdOrSlug}`);
+        const endpoint =
+          targetType === 'property'
+            ? `/api/real-estate/public/properties/${unitIdOrSlug}`
+            : `/api/real-estate/public/units/${unitIdOrSlug}`;
+        const res = await fetch(endpoint);
         const json = await res.json();
         if (!res.ok || !json.success) {
           throw new Error(json.error || 'Failed to load micro-listing');
@@ -92,7 +98,7 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
     if (unitIdOrSlug) {
       fetchUnit();
     }
-  }, [unitIdOrSlug]);
+  }, [unitIdOrSlug, targetType]);
 
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
@@ -111,7 +117,11 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
 
     try {
       setIsSubmittingVisit(true);
-      const res = await fetch(`/api/real-estate/public/units/${unitIdOrSlug}/inquire`, {
+      const inquireUrl =
+        targetType === 'property'
+          ? `/api/real-estate/public/properties/${unitIdOrSlug}/inquire`
+          : `/api/real-estate/public/units/${unitIdOrSlug}/inquire`;
+      const res = await fetch(inquireUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -649,20 +659,39 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
 
             {/* ── VASTU SHASTRA COMPLIANCE SECTION ── */}
             {unit.vastu && (
-              <div className="p-6 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/20">
-                <div className="flex items-center justify-between gap-4 mb-4">
+              <div
+                data-testid="public-vastu-data-card"
+                className="p-6 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/20"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Compass className="w-4 h-4 text-amber-500" />
-                      Vastu Shastra Certified Orientation
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Energy analysis and natural quadrant alignment
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Compass className="w-4 h-4 text-amber-500" />
+                        Vastu Shastra Certified Orientation
+                      </h2>
+                      {unit.vastu.grade && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70">
+                          {unit.vastu.grade}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Deterministic 16-zone geometry, directional flow &amp; life-goal support index
                     </p>
                   </div>
 
-                  <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-extrabold text-xs shadow-xs">
-                    {unit.vastu.complianceScore}/100 Rating
+                  <div className="flex items-center gap-2">
+                    {typeof (unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount) === 'number' &&
+                      typeof (unit.vastu.totalZones ?? unit.vastu.totalZoneCount) === 'number' && (
+                        <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/50 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount}/
+                          {unit.vastu.totalZones ?? unit.vastu.totalZoneCount} Zones Harmonious
+                        </div>
+                      )}
+                    <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-extrabold text-xs shadow-xs">
+                      {unit.vastu.complianceScore}/100 Rating
+                    </div>
                   </div>
                 </div>
 
@@ -670,7 +699,7 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
                   {unit.vastu.summary}
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
                   <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40">
                     <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
                       Main Entrance
@@ -697,6 +726,60 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
                       {unit.vastu.masterBedroomPlacement}
                     </span>
                   </div>
+                </div>
+
+                {Array.isArray(unit.vastu.lifeBenefits) && unit.vastu.lifeBenefits.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                    {unit.vastu.lifeBenefits.map((pillar, idx) => (
+                      <div
+                        key={pillar.id || idx}
+                        className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            {pillar.label || pillar.pillar}
+                          </span>
+                          <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400">
+                            {pillar.supportScore}% · {pillar.complianceBadge || pillar.badge}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mb-1.5">
+                          <div
+                            className="h-full rounded-full bg-emerald-500"
+                            style={{ width: `${Math.min(100, Math.max(0, pillar.supportScore))}%` }}
+                          />
+                        </div>
+                        {pillar.highlights?.[0] && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                            {pillar.highlights[0]}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/60 dark:border-amber-900/40 text-[11px]">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    Central Brahmasthan:{' '}
+                    <span className="text-emerald-700 dark:text-emerald-400">
+                      {unit.vastu.brahmasthanOpen === false
+                        ? 'Active Balanced Hub'
+                        : 'Open & Unobstructed Energy Flow'}
+                    </span>
+                  </span>
+                  {Array.isArray(unit.vastu.roomAlignments) && unit.vastu.roomAlignments.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {unit.vastu.roomAlignments.slice(0, 4).map((rm, rIdx) => (
+                        <span
+                          key={rIdx}
+                          className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-amber-900/40 text-[10px] font-medium text-slate-700 dark:text-slate-300"
+                        >
+                          {rm.room} ({rm.zone}) · {rm.alignmentLabel}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

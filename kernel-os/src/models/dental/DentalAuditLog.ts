@@ -37,6 +37,21 @@ export interface IDentalAuditLog extends Document {
     after?: unknown;
   };
   ipAddress?: string;
+  resolutionStatus?: 'open' | 'investigating' | 'resolved' | 'archived';
+  resolutionNote?: string;
+  resolvedBy?: {
+    userId?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+  };
+  resolvedAt?: Date;
+  editHistory?: Array<{
+    editedAt: Date;
+    editedBy: string;
+    action: string;
+    note?: string;
+  }>;
   timestamp: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -77,6 +92,27 @@ const DentalAuditLogSchema = new Schema<IDentalAuditLog>(
       after: { type: Schema.Types.Mixed }
     },
     ipAddress: { type: String, trim: true },
+    resolutionStatus: {
+      type: String,
+      enum: ['open', 'investigating', 'resolved', 'archived'],
+      default: 'open'
+    },
+    resolutionNote: { type: String, trim: true },
+    resolvedBy: {
+      userId: { type: String },
+      name: { type: String },
+      email: { type: String },
+      role: { type: String }
+    },
+    resolvedAt: { type: Date },
+    editHistory: [
+      {
+        editedAt: { type: Date, default: Date.now },
+        editedBy: { type: String },
+        action: { type: String },
+        note: { type: String }
+      }
+    ],
     timestamp: { type: Date, default: Date.now, index: true }
   },
   { timestamps: true }

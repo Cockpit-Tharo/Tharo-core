@@ -1,7 +1,13 @@
 import { Router, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import axios from 'axios';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
+import {
+  CanonicalAuditVertical,
+  normalizeWorkspaceVertical,
+  resolveAuditAccess
+} from '../auth/rolesRouter';
 import { hashPassword } from '../auth/authService';
 import User from '../auth/User';
 import Tenant from '../tenant/Tenant';
@@ -11,11 +17,162 @@ import { creditTenantWallet } from '../wallet/walletService';
 import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
 import { replayDeadLetter } from '../webhook/webhookRouter';
 import { systemLogService, SystemEventLog } from '../logging';
+import DentalAuditLog from '../../models/dental/DentalAuditLog';
 
 const router = Router();
 
-// All admin routes require authentication and SUPER_ADMIN role
-router.use(requireAuth, requireRole('SUPER_ADMIN'));
+// All admin routes require authentication; individual routes enforce SUPER_ADMIN vs TENANT_ADMIN scope
+router.use(requireAuth);
+
+const requireSuperAdmin = requireRole('SUPER_ADMIN');
+
+const DEVELOPER_OS_LEGACY_ACTIONS = [
+  'DEMAND_ISSUED',
+  'SNAG_LOGGED',
+  'PARTNER_BROADCAST',
+  'DEMAND_PAYMENT_RECORDED',
+  'RE_CAMPAIGN_CREATED',
+  'MILESTONE_CREATED',
+  'MILESTONE_UPDATED',
+  'SNAG_RESOLVED',
+  'PARTNER_CREATED',
+  'PROJECT_CREATED',
+  'PROJECT_UPDATED',
+  'UNIT_CREATED',
+  'UNIT_UPDATED',
+  'UNIT_BULK_GENERATED',
+  'UNIT_HOLD_ACQUIRED',
+  'UNIT_STATUS_UPDATED'
+];
+
+const BROKER_OS_LEGACY_ACTIONS = [
+  'CO_BROKING_SPLIT_LOCKED',
+  'BROKER_NUDGE_SENT',
+  'BROKER_TALLY_EXPORTED',
+  'BROKER_DEAL_EXPENSE_ADDED',
+  'BROKER_LEAD_TAGGED',
+  'LEAD_CREATED',
+  'LEAD_UPDATED',
+  'DEAL_CREATED',
+  'DEAL_UPDATED',
+  'SITE_VISIT_SCHEDULED',
+  'COMMISSION_CREATED',
+  'COMMISSION_STATUS_UPDATED',
+  'LEASE_CREATED'
+];
+
+function normalizeLogVerticalFilter(raw?: unknown): CanonicalAuditVertical | 'core' | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const canonical = normalizeWorkspaceVertical(raw);
+  if (canonical) return canonical;
+  const val = raw.trim().toLowerCase();
+  if (val === 'core' || val === 'whatsapp') return 'core';
+  return undefined;
+}
+
+function buildVerticalQueryCondition(vertical?: CanonicalAuditVertical | 'core'): Record<string, any> | null {
+  if (!vertical) return null;
+  if (vertical === 'developer_os') {
+    return {
+      $or: [
+        { vertical: 'developer_os' },
+        { vertical: 'real_estate', action: { $in: DEVELOPER_OS_LEGACY_ACTIONS } }
+      ]
+    };
+  }
+  if (vertical === 'broker_os') {
+    return {
+      $or: [
+        { vertical: 'broker_os' },
+        { vertical: 'real_estate', action: { $in: BROKER_OS_LEGACY_ACTIONS } }
+      ]
+    };
+  }
+  return { vertical };
+}
+
+function resolveEffectiveLogVertical(log: any): CanonicalAuditVertical | 'core' {
+  const raw = String(log?.vertical || '').toLowerCase();
+  if (raw === 'dental' || raw === 'salon' || raw === 'developer_os' || raw === 'broker_os' || raw === 'core') {
+    return raw;
+  }
+  if (raw === 'real_estate') {
+    const action = String(log?.action || '');
+    if (BROKER_OS_LEGACY_ACTIONS.includes(action) || action.startsWith('BROKER_')) {
+      return 'broker_os';
+    }
+    return 'developer_os';
+  }
+  return 'core';
+}
+
+function escapeRegexLiteral(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function sanitizeLogItemForRole(log: any, isDeveloper: boolean) {
+  const cloned = { ...log, vertical: resolveEffectiveLogVertical(log) };
+  if (!isDeveloper && cloned.errorDetails) {
+    cloned.errorDetails = {
+      message: cloned.errorDetails.message,
+      code: cloned.errorDetails.code,
+      upstreamProvider: cloned.errorDetails.upstreamProvider,
+      httpStatus: cloned.errorDetails.httpStatus
+    };
+  }
+  return cloned;
+}
+
+const WARN_DENTAL_ACTIONS = new Set([
+  'INVOICE_EDIT',
+  'DISCOUNT_OVERRIDE',
+  'REFUND_ISSUED',
+  'PATIENT_DELETED',
+  'STOCK_ADJUSTMENT',
+  'PRICE_MODIFIED'
+]);
+
+function mapDentalAuditToSystemEvent(audit: any, tenantSlugMap: Map<string, string>) {
+  const ts = audit.timestamp || audit.createdAt || new Date();
+  const label = audit.entityLabel ? ` — ${audit.entityLabel}` : '';
+  return {
+    _id: `dental_audit_${audit._id.toString()}`,
+    timestamp: ts,
+    level: WARN_DENTAL_ACTIONS.has(audit.action) ? 'WARN' : 'INFO',
+    category: 'CLINICAL',
+    vertical: 'dental',
+    action: audit.action,
+    summary: `[Clinic Audit] ${audit.action.replace(/_/g, ' ')} on ${audit.entityType}${label}`,
+    tenantId: audit.tenantId,
+    tenantSlug: tenantSlugMap.get(String(audit.tenantId)) || undefined,
+    actor: {
+      name: audit.actorName,
+      role: audit.actorRole,
+      ipAddress: audit.ipAddress
+    },
+    target: {
+      type: audit.entityType,
+      id: audit.entityId,
+      name: audit.entityLabel || audit.entityId
+    },
+    details: {
+      branchId: audit.branchId,
+      ...(audit.diff ? { diff: audit.diff } : {})
+    },
+    resolutionStatus: audit.resolutionStatus || 'open',
+    resolutionNote: audit.resolutionNote,
+    resolvedBy: audit.resolvedBy,
+    resolvedAt: audit.resolvedAt,
+    editHistory: audit.editHistory || [],
+    source: 'dental-audit'
+  };
+}
+
+const UpdateAuditLogSchema = z.object({
+  resolutionStatus: z.enum(['open', 'investigating', 'resolved', 'archived']).optional(),
+  resolutionNote: z.string().max(2000).optional(),
+  vertical: z.string().optional()
+});
 
 // ── Validation Schemas ──────────────────────────────────────────────────────
 const CreateTenantSchema = z.object({
@@ -46,7 +203,7 @@ const WalletRechargeSchema = z.object({
 });
 
 // ── POST /api/admin/tenants :  Create New Tenant ──────────────────────────
-router.post('/tenants', async (req: Request, res: Response) => {
+router.post('/tenants', requireSuperAdmin, async (req: Request, res: Response) => {
   const parse = CreateTenantSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
@@ -157,7 +314,7 @@ router.post('/tenants', async (req: Request, res: Response) => {
 });
 
 // ── GET /api/admin/tenants :  List All Tenants ────────────────────────────
-router.get('/tenants', async (_req: Request, res: Response) => {
+router.get('/tenants', requireSuperAdmin, async (_req: Request, res: Response) => {
   try {
     const tenants = await Tenant.find({})
       .select('name slug vertical planTier billingStatus active wallet.balance channels createdAt')
@@ -171,7 +328,7 @@ router.get('/tenants', async (_req: Request, res: Response) => {
 });
 
 // ── POST /api/admin/tenants/:tenantId/channels :  Add WhatsApp Number ────
-router.post('/tenants/:tenantId/channels', async (req: Request, res: Response) => {
+router.post('/tenants/:tenantId/channels', requireSuperAdmin, async (req: Request, res: Response) => {
   const parse = AddChannelSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
@@ -255,7 +412,7 @@ const EmbeddedSignupSchema = z.object({
   isDefault: z.boolean().default(false)
 });
 
-router.post('/tenants/:tenantId/channels/embedded-signup', async (req: Request, res: Response) => {
+router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, async (req: Request, res: Response) => {
   const parse = EmbeddedSignupSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
@@ -374,7 +531,7 @@ router.post('/tenants/:tenantId/channels/embedded-signup', async (req: Request, 
 });
 
 // ── POST /api/admin/tenants/:tenantId/wallet/recharge ────────────────────
-router.post('/tenants/:tenantId/wallet/recharge', async (req: Request, res: Response) => {
+router.post('/tenants/:tenantId/wallet/recharge', requireSuperAdmin, async (req: Request, res: Response) => {
   const parse = WalletRechargeSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
@@ -422,7 +579,7 @@ router.post('/tenants/:tenantId/wallet/recharge', async (req: Request, res: Resp
 });
 
 // ── POST /api/admin/tenants/:tenantId/invite ─────────────────────────────
-router.post('/tenants/:tenantId/invite', async (req: Request, res: Response) => {
+router.post('/tenants/:tenantId/invite', requireSuperAdmin, async (req: Request, res: Response) => {
   const InviteSchema = z.object({
     name: z.string().min(2),
     email: z.string().email(),
@@ -493,7 +650,7 @@ router.post('/tenants/:tenantId/invite', async (req: Request, res: Response) => 
 });
 
 // ── DELETE /api/admin/tenants/:tenantId ─────────────────────────────────
-router.delete('/tenants/:tenantId', async (req: Request, res: Response) => {
+router.delete('/tenants/:tenantId', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const tenant = await Tenant.findByIdAndUpdate(
       req.params.tenantId,
@@ -528,7 +685,7 @@ router.delete('/tenants/:tenantId', async (req: Request, res: Response) => {
 });
 
 // ── GET /api/admin/deadletter :  List Failed Webhooks ──────────────────────
-router.get('/deadletter', async (req: Request, res: Response) => {
+router.get('/deadletter', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const page = parseInt(req.query.page as string) || 1;
     const limit = Math.min(parseInt(req.query.limit as string) || 50, 100);
@@ -553,7 +710,7 @@ router.get('/deadletter', async (req: Request, res: Response) => {
 });
 
 // ── POST /api/admin/deadletter/:id/replay :  Replay Dead Letter ────────────
-router.post('/deadletter/:id/replay', async (req: Request, res: Response) => {
+router.post('/deadletter/:id/replay', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const result = await replayDeadLetter(req.params.id);
 
@@ -579,63 +736,196 @@ router.post('/deadletter/:id/replay', async (req: Request, res: Response) => {
   }
 });
 
-// ── GET /api/admin/logs :  List & Search System Audit Logs (SUPER_ADMIN) ───
+// ── GET /api/admin/logs :  Strict Single-OS Audit & System Log Query ───────
 router.get('/logs', async (req: Request, res: Response) => {
   try {
+    const rawVertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
+    const requestedVertical = normalizeLogVerticalFilter(rawVertical);
+    const effectiveVertical: CanonicalAuditVertical | 'core' | undefined =
+      requestedVertical || (rawVertical === 'all' ? undefined : 'dental');
+    const accessVertical =
+      effectiveVertical && effectiveVertical !== 'core' ? effectiveVertical : undefined;
+
+    const access = await resolveAuditAccess(req, 'view', accessVertical);
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: 'Access restricted. Audit & System Logs require OS Super Admin status or delegated View Audit & Logs permission.',
+        code: 'AUDIT_LOGS_FORBIDDEN'
+      });
+    }
+
+    if (rawVertical === 'all' && !access.isDeveloper) {
+      return res.status(403).json({
+        error: 'Cross-OS log views are restricted to platform developers. Query your active OS vertical directly.',
+        code: 'CROSS_OS_LOGS_FORBIDDEN'
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 25), 100);
     const skip = (page - 1) * limit;
+    const scopedTenantId = !access.isDeveloper ? req.user?.tenantId : (req.query.tenantId as string | undefined);
+    const levelFilter = typeof req.query.level === 'string' && req.query.level !== 'ALL' ? req.query.level : undefined;
+    const categoryFilter = typeof req.query.category === 'string' && req.query.category !== 'ALL' ? req.query.category : undefined;
+    const resolutionStatusFilter =
+      typeof req.query.resolutionStatus === 'string' && req.query.resolutionStatus !== 'ALL'
+        ? req.query.resolutionStatus
+        : undefined;
+    const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
     const query: any = {};
+    const andClauses: any[] = [];
 
-    if (req.query.level && req.query.level !== 'ALL') {
-      query.level = req.query.level;
+    if (levelFilter) query.level = levelFilter;
+    if (categoryFilter) query.category = categoryFilter;
+
+    if (rawVertical !== 'all' || !access.isDeveloper) {
+      const targetFilterVertical =
+        effectiveVertical && (effectiveVertical !== 'core' || access.isDeveloper)
+          ? effectiveVertical
+          : 'dental';
+      const verticalCondition = buildVerticalQueryCondition(targetFilterVertical);
+      if (verticalCondition) andClauses.push(verticalCondition);
     }
-    if (req.query.category && req.query.category !== 'ALL') {
-      query.category = req.query.category;
-    }
-    if (req.query.vertical && req.query.vertical !== 'ALL') {
-      query.vertical = req.query.vertical;
-    }
-    if (req.query.tenantId) {
-      query.tenantId = req.query.tenantId;
+
+    if (scopedTenantId) {
+      query.tenantId = mongoose.Types.ObjectId.isValid(scopedTenantId)
+        ? new mongoose.Types.ObjectId(scopedTenantId)
+        : scopedTenantId;
     }
     if (req.query.action) {
       query.action = req.query.action;
+    }
+    if (resolutionStatusFilter) {
+      if (resolutionStatusFilter === 'open') {
+        andClauses.push({
+          $or: [{ resolutionStatus: 'open' }, { resolutionStatus: { $exists: false } }, { resolutionStatus: null }]
+        });
+      } else {
+        query.resolutionStatus = resolutionStatusFilter;
+      }
     }
     if (req.query.startDate || req.query.endDate) {
       query.timestamp = {};
       if (req.query.startDate) query.timestamp.$gte = new Date(req.query.startDate as string);
       if (req.query.endDate) query.timestamp.$lte = new Date(req.query.endDate as string);
     }
-    if (req.query.search) {
-      const searchRegex = new RegExp(String(req.query.search).trim(), 'i');
-      query.$or = [
-        { summary: searchRegex },
-        { action: searchRegex },
-        { tenantSlug: searchRegex },
-        { 'actor.email': searchRegex },
-        { 'actor.name': searchRegex },
-        { 'clientResolution.incidentReferenceCode': searchRegex },
-        { 'clientResolution.friendlyTitle': searchRegex }
-      ];
+    if (rawSearch) {
+      const searchRegex = new RegExp(escapeRegexLiteral(rawSearch), 'i');
+      andClauses.push({
+        $or: [
+          { summary: searchRegex },
+          { action: searchRegex },
+          { tenantSlug: searchRegex },
+          { 'actor.email': searchRegex },
+          { 'actor.name': searchRegex },
+          { 'clientResolution.incidentReferenceCode': searchRegex },
+          { 'clientResolution.friendlyTitle': searchRegex },
+          { resolutionNote: searchRegex }
+        ]
+      });
+    }
+    if (andClauses.length > 0) {
+      query.$and = andClauses;
     }
 
-    const [logs, total] = await Promise.all([
+    const activeVerticalForMerge =
+      rawVertical === 'all' && access.isDeveloper ? undefined : (effectiveVertical || 'dental');
+    const shouldMergeClinicalAudit =
+      req.query.includeClinicalAudit !== 'false' &&
+      activeVerticalForMerge === 'dental' &&
+      (!categoryFilter || categoryFilter === 'CLINICAL') &&
+      (!levelFilter || levelFilter === 'WARN' || levelFilter === 'INFO');
+
+    const [sysLogs, sysTotal] = await Promise.all([
       SystemEventLog.find(query)
         .sort({ timestamp: -1 })
-        .skip(skip)
-        .limit(limit)
+        .skip(shouldMergeClinicalAudit ? 0 : skip)
+        .limit(shouldMergeClinicalAudit ? skip + limit : limit)
         .lean(),
       SystemEventLog.countDocuments(query)
     ]);
 
+    let mergedLogs: any[] = sysLogs.map((l: any) => sanitizeLogItemForRole(l, access.isDeveloper));
+    let total = sysTotal;
+
+    if (shouldMergeClinicalAudit) {
+      const auditFilter: any = {};
+      const auditAnd: any[] = [];
+      if (scopedTenantId) auditFilter.tenantId = String(scopedTenantId);
+      if (req.query.action) auditFilter.action = req.query.action;
+      if (resolutionStatusFilter) {
+        if (resolutionStatusFilter === 'open') {
+          auditAnd.push({
+            $or: [{ resolutionStatus: 'open' }, { resolutionStatus: { $exists: false } }, { resolutionStatus: null }]
+          });
+        } else {
+          auditFilter.resolutionStatus = resolutionStatusFilter;
+        }
+      }
+      if (req.query.startDate || req.query.endDate) {
+        auditFilter.timestamp = {};
+        if (req.query.startDate) auditFilter.timestamp.$gte = new Date(req.query.startDate as string);
+        if (req.query.endDate) auditFilter.timestamp.$lte = new Date(req.query.endDate as string);
+      }
+      if (levelFilter === 'WARN') {
+        auditFilter.action = { $in: Array.from(WARN_DENTAL_ACTIONS) };
+      } else if (levelFilter === 'INFO') {
+        auditFilter.action = { $nin: Array.from(WARN_DENTAL_ACTIONS) };
+      }
+      if (rawSearch) {
+        const searchRegex = new RegExp(escapeRegexLiteral(rawSearch), 'i');
+        auditAnd.push({
+          $or: [
+            { action: searchRegex },
+            { entityType: searchRegex },
+            { entityLabel: searchRegex },
+            { actorName: searchRegex },
+            { resolutionNote: searchRegex }
+          ]
+        });
+      }
+      if (auditAnd.length > 0) auditFilter.$and = auditAnd;
+
+      const [clinicalLogs, clinicalTotal] = await Promise.all([
+        DentalAuditLog.find(auditFilter)
+          .sort({ timestamp: -1, createdAt: -1 })
+          .limit(skip + limit)
+          .lean(),
+        DentalAuditLog.countDocuments(auditFilter)
+      ]);
+
+      const tenantIds = Array.from(
+        new Set(clinicalLogs.map((c: any) => String(c.tenantId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+      );
+      const tenantDocs = tenantIds.length > 0
+        ? await Tenant.find({ _id: { $in: tenantIds } }).select('_id slug').lean()
+        : [];
+      const slugMap = new Map(tenantDocs.map((t: any) => [t._id.toString(), String(t.slug)]));
+
+      const mappedClinical = clinicalLogs.map((a: any) =>
+        sanitizeLogItemForRole(mapDentalAuditToSystemEvent(a, slugMap), access.isDeveloper)
+      );
+
+      mergedLogs = [...mergedLogs, ...mappedClinical]
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(skip, skip + limit);
+      total += clinicalTotal;
+    }
+
     return res.status(200).json({
-      logs,
+      logs: mergedLogs,
       total,
       page,
       limit,
-      totalPages: Math.ceil(total / limit)
+      totalPages: Math.ceil(total / limit),
+      vertical: activeVerticalForMerge || 'all',
+      scope: access.isDeveloper ? 'developer' : access.isOsSuperAdmin ? 'os_super_admin' : 'delegated_staff',
+      capabilities: {
+        canView: access.canView,
+        canEdit: access.canEdit,
+        canViewTechnicalStack: access.isDeveloper
+      }
     });
   } catch (err: any) {
     console.error('[Admin] Query logs error:', err.message);
@@ -643,16 +933,55 @@ router.get('/logs', async (req: Request, res: Response) => {
   }
 });
 
-// ── GET /api/admin/logs/stats :  24h Diagnostic KPI Summary ────────────────
+// ── GET /api/admin/logs/stats : Strict Single-OS 24h Diagnostic KPI Summary ─
 router.get('/logs/stats', async (req: Request, res: Response) => {
   try {
-    const past24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const baseMatch: any = { timestamp: { $gte: past24h } };
-    if (req.query.vertical && req.query.vertical !== 'ALL') {
-      baseMatch.vertical = req.query.vertical;
+    const rawVertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
+    const requestedVertical = normalizeLogVerticalFilter(rawVertical);
+    const effectiveVertical: CanonicalAuditVertical | 'core' | undefined =
+      requestedVertical || (rawVertical === 'all' ? undefined : 'dental');
+    const accessVertical =
+      effectiveVertical && effectiveVertical !== 'core' ? effectiveVertical : undefined;
+
+    const access = await resolveAuditAccess(req, 'view', accessVertical);
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: 'Access restricted. Audit log metrics require OS Super Admin status or View Audit & Logs permission.',
+        code: 'AUDIT_LOGS_FORBIDDEN'
+      });
     }
 
-    const [totalEvents, errorCount, securityAlerts, categoryBreakdown, topTenants] = await Promise.all([
+    if (rawVertical === 'all' && !access.isDeveloper) {
+      return res.status(403).json({
+        error: 'Cross-OS log statistics are restricted to platform developers.',
+        code: 'CROSS_OS_LOGS_FORBIDDEN'
+      });
+    }
+
+    const past24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const baseMatch: any = { timestamp: { $gte: past24h } };
+
+    const activeVerticalForStats =
+      rawVertical === 'all' && access.isDeveloper ? undefined : (effectiveVertical || 'dental');
+    const verticalCond = buildVerticalQueryCondition(activeVerticalForStats);
+    if (verticalCond) {
+      Object.assign(baseMatch, verticalCond);
+    }
+
+    if (!access.isDeveloper && req.user?.tenantId) {
+      baseMatch.tenantId = mongoose.Types.ObjectId.isValid(req.user.tenantId)
+        ? new mongoose.Types.ObjectId(req.user.tenantId)
+        : req.user.tenantId;
+    }
+
+    const includeClinicalStats =
+      req.query.includeClinicalAudit !== 'false' && activeVerticalForStats === 'dental';
+    const auditMatch: any = { timestamp: { $gte: past24h } };
+    if (!access.isDeveloper && req.user?.tenantId) {
+      auditMatch.tenantId = String(req.user.tenantId);
+    }
+
+    const [totalEvents, errorCount, securityAlerts, categoryBreakdown, topTenants, clinicalAudit24h] = await Promise.all([
       SystemEventLog.countDocuments(baseMatch),
       SystemEventLog.countDocuments({ ...baseMatch, level: 'ERROR' }),
       SystemEventLog.countDocuments({ ...baseMatch, level: 'SECURITY' }),
@@ -661,24 +990,40 @@ router.get('/logs/stats', async (req: Request, res: Response) => {
         { $group: { _id: '$category', count: { $sum: 1 } } },
         { $sort: { count: -1 } }
       ]),
-      SystemEventLog.aggregate([
-        { $match: { ...baseMatch, tenantSlug: { $ne: null } } },
-        { $group: { _id: '$tenantSlug', count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
-        { $limit: 5 }
-      ])
+      access.isDeveloper
+        ? SystemEventLog.aggregate([
+            { $match: { ...baseMatch, tenantSlug: { $ne: null } } },
+            { $group: { _id: '$tenantSlug', count: { $sum: 1 } } },
+            { $sort: { count: -1 } },
+            { $limit: 5 }
+          ])
+        : Promise.resolve([]),
+      includeClinicalStats ? DentalAuditLog.countDocuments(auditMatch) : Promise.resolve(0)
     ]);
+
+    const categoryMap = categoryBreakdown.reduce((acc: any, curr: any) => {
+      acc[curr._id] = curr.count;
+      return acc;
+    }, {});
+    if (clinicalAudit24h > 0) {
+      categoryMap.CLINICAL = (categoryMap.CLINICAL || 0) + clinicalAudit24h;
+    }
 
     return res.status(200).json({
       window: '24h',
-      totalEvents,
+      vertical: activeVerticalForStats || 'all',
+      scope: access.isDeveloper ? 'developer' : 'tenant',
+      totalEvents: totalEvents + clinicalAudit24h,
       errorCount,
       securityAlerts,
-      categoryBreakdown: categoryBreakdown.reduce((acc: any, curr: any) => {
-        acc[curr._id] = curr.count;
-        return acc;
-      }, {}),
-      topTenants: topTenants.map((t: any) => ({ tenantSlug: t._id, eventCount: t.count }))
+      clinicalAuditCount: clinicalAudit24h,
+      categoryBreakdown: categoryMap,
+      topTenants: topTenants.map((t: any) => ({ tenantSlug: t._id, eventCount: t.count })),
+      capabilities: {
+        canView: access.canView,
+        canEdit: access.canEdit,
+        canViewTechnicalStack: access.isDeveloper
+      }
     });
   } catch (err: any) {
     console.error('[Admin] Log stats error:', err.message);
@@ -689,11 +1034,210 @@ router.get('/logs/stats', async (req: Request, res: Response) => {
 // ── GET /api/admin/logs/:id :  Single Event Detailed Inspection ─────────────
 router.get('/logs/:id', async (req: Request, res: Response) => {
   try {
-    const log = await SystemEventLog.findById(req.params.id).lean();
-    if (!log) {
+    const rawId = String(req.params.id || '');
+    const requestedVertical = normalizeLogVerticalFilter(req.query.vertical);
+
+    if (rawId.startsWith('dental_audit_')) {
+      if (requestedVertical && requestedVertical !== 'dental') {
+        return res.status(404).json({ error: 'System log event not found in active OS.' });
+      }
+      const access = await resolveAuditAccess(req, 'view', 'dental');
+      if (!access.allowed) {
+        return res.status(403).json({ error: 'Audit log access denied.', code: 'AUDIT_LOGS_FORBIDDEN' });
+      }
+      const auditId = rawId.replace(/^dental_audit_/, '');
+      if (!mongoose.Types.ObjectId.isValid(auditId)) {
+        return res.status(404).json({ error: 'System log event not found.' });
+      }
+      const auditQuery: any = { _id: auditId };
+      if (!access.isDeveloper && req.user?.tenantId) auditQuery.tenantId = String(req.user.tenantId);
+      const audit = await DentalAuditLog.findOne(auditQuery).lean();
+      if (!audit) return res.status(404).json({ error: 'System log event not found.' });
+      const tenant = mongoose.Types.ObjectId.isValid(String((audit as any).tenantId))
+        ? await Tenant.findById((audit as any).tenantId).select('slug').lean()
+        : null;
+      const slugMap = new Map<string, string>();
+      if (tenant?.slug) slugMap.set(String((audit as any).tenantId), String(tenant.slug));
+      return res.status(200).json({
+        log: sanitizeLogItemForRole(mapDentalAuditToSystemEvent(audit, slugMap), access.isDeveloper)
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(rawId)) {
       return res.status(404).json({ error: 'System log event not found.' });
     }
-    return res.status(200).json({ log });
+
+    const baseLog = await SystemEventLog.findById(rawId).lean();
+    if (!baseLog) {
+      return res.status(404).json({ error: 'System log event not found.' });
+    }
+
+    const logVertical = resolveEffectiveLogVertical(baseLog);
+    if (requestedVertical && logVertical !== requestedVertical) {
+      return res.status(404).json({ error: 'System log event does not belong to this OS.' });
+    }
+
+    const access = await resolveAuditAccess(req, 'view', logVertical !== 'core' ? logVertical : undefined);
+    if (!access.allowed) {
+      return res.status(403).json({ error: 'Audit log access denied.', code: 'AUDIT_LOGS_FORBIDDEN' });
+    }
+    if (!access.isDeveloper && req.user?.tenantId && (baseLog as any).tenantId && String((baseLog as any).tenantId) !== String(req.user.tenantId)) {
+      return res.status(403).json({ error: 'Cross-tenant log lookup is forbidden.' });
+    }
+
+    return res.status(200).json({ log: sanitizeLogItemForRole(baseLog, access.isDeveloper) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── PATCH /api/admin/logs/:id : Update Resolution Status & Investigation Note ─
+router.patch('/logs/:id', async (req: Request, res: Response) => {
+  try {
+    const parse = UpdateAuditLogSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const rawId = String(req.params.id || '');
+    const requestedVertical = normalizeLogVerticalFilter(parse.data.vertical || req.query.vertical);
+    const { resolutionStatus, resolutionNote } = parse.data;
+    const editorLabel = req.user?.email || req.user?.role || 'Administrator';
+    const editorMeta = {
+      userId: req.user?.userId ? String(req.user.userId) : undefined,
+      email: req.user?.email,
+      role: req.user?.role
+    };
+
+    if (rawId.startsWith('dental_audit_')) {
+      if (requestedVertical && requestedVertical !== 'dental') {
+        return res.status(404).json({ error: 'System log event not found in active OS.' });
+      }
+      const access = await resolveAuditAccess(req, 'edit', 'dental');
+      if (!access.allowed) {
+        return res.status(403).json({
+          error: 'Edit Audit & Logs permission required to resolve or annotate audit entries.',
+          code: 'AUDIT_EDIT_FORBIDDEN'
+        });
+      }
+      const auditId = rawId.replace(/^dental_audit_/, '');
+      if (!mongoose.Types.ObjectId.isValid(auditId)) {
+        return res.status(404).json({ error: 'Audit entry not found.' });
+      }
+      const auditQuery: any = { _id: auditId };
+      if (!access.isDeveloper && req.user?.tenantId) auditQuery.tenantId = String(req.user.tenantId);
+
+      const updateOps: any = {
+        $push: {
+          editHistory: {
+            editedAt: new Date(),
+            editedBy: editorLabel,
+            action: resolutionStatus ? `STATUS_${resolutionStatus.toUpperCase()}` : 'NOTE_UPDATED',
+            note: resolutionNote
+          }
+        }
+      };
+      const setOps: any = {};
+      if (resolutionStatus !== undefined) {
+        setOps.resolutionStatus = resolutionStatus;
+        if (resolutionStatus === 'resolved' || resolutionStatus === 'archived') {
+          setOps.resolvedBy = editorMeta;
+          setOps.resolvedAt = new Date();
+        }
+      }
+      if (resolutionNote !== undefined) {
+        setOps.resolutionNote = resolutionNote.trim();
+      }
+      if (Object.keys(setOps).length > 0) updateOps.$set = setOps;
+
+      const updated = await DentalAuditLog.findOneAndUpdate(auditQuery, updateOps, { new: true }).lean();
+      if (!updated) return res.status(404).json({ error: 'Audit entry not found.' });
+
+      systemLogService.logSecurity('CLINICAL', 'AUDIT_LOG_UPDATED', `Updated Clinic audit status (${resolutionStatus || 'note'}) on entry ${auditId}.`, {
+        tenantId: String((updated as any).tenantId),
+        vertical: 'dental',
+        target: { type: 'dental_audit', id: rawId },
+        details: { resolutionStatus, hasNote: Boolean(resolutionNote) },
+        req
+      });
+
+      const slugMap = new Map<string, string>();
+      const tenant = mongoose.Types.ObjectId.isValid(String((updated as any).tenantId))
+        ? await Tenant.findById((updated as any).tenantId).select('slug').lean()
+        : null;
+      if (tenant?.slug) slugMap.set(String((updated as any).tenantId), String(tenant.slug));
+
+      return res.status(200).json({
+        log: sanitizeLogItemForRole(mapDentalAuditToSystemEvent(updated, slugMap), access.isDeveloper),
+        canEdit: true
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(rawId)) {
+      return res.status(404).json({ error: 'System log event not found.' });
+    }
+
+    const existing = await SystemEventLog.findById(rawId).lean();
+    if (!existing) {
+      return res.status(404).json({ error: 'System log event not found.' });
+    }
+
+    const logVertical = resolveEffectiveLogVertical(existing);
+    if (requestedVertical && logVertical !== requestedVertical) {
+      return res.status(404).json({ error: 'System log event does not belong to this OS.' });
+    }
+
+    const access = await resolveAuditAccess(req, 'edit', logVertical !== 'core' ? logVertical : undefined);
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: 'Edit Audit & Logs permission required to resolve or annotate audit entries.',
+        code: 'AUDIT_EDIT_FORBIDDEN'
+      });
+    }
+    if (!access.isDeveloper && req.user?.tenantId && (existing as any).tenantId && String((existing as any).tenantId) !== String(req.user.tenantId)) {
+      return res.status(403).json({ error: 'Cross-tenant log update is forbidden.' });
+    }
+
+    const updateOps: any = {
+      $push: {
+        editHistory: {
+          editedAt: new Date(),
+          editedBy: editorLabel,
+          action: resolutionStatus ? `STATUS_${resolutionStatus.toUpperCase()}` : 'NOTE_UPDATED',
+          note: resolutionNote
+        }
+      }
+    };
+    const setOps: any = {};
+    if (resolutionStatus !== undefined) {
+      setOps.resolutionStatus = resolutionStatus;
+      if (resolutionStatus === 'resolved' || resolutionStatus === 'archived') {
+        setOps.resolvedBy = editorMeta;
+        setOps.resolvedAt = new Date();
+      }
+    }
+    if (resolutionNote !== undefined) {
+      setOps.resolutionNote = resolutionNote.trim();
+    }
+    if (Object.keys(setOps).length > 0) updateOps.$set = setOps;
+
+    const updated = await SystemEventLog.findByIdAndUpdate(rawId, updateOps, { new: true }).lean();
+    if (!updated) {
+      return res.status(404).json({ error: 'System log event not found.' });
+    }
+
+    systemLogService.logSecurity('SYSTEM', 'AUDIT_LOG_UPDATED', `Updated audit log "${(existing as any).action}" status (${resolutionStatus || 'note'}).`, {
+      tenantId: (existing as any).tenantId ? String((existing as any).tenantId) : undefined,
+      vertical: logVertical,
+      target: { type: 'system_log', id: rawId },
+      details: { resolutionStatus, hasNote: Boolean(resolutionNote) },
+      req
+    });
+
+    return res.status(200).json({
+      log: sanitizeLogItemForRole(updated, access.isDeveloper),
+      canEdit: true
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -702,14 +1246,35 @@ router.get('/logs/:id', async (req: Request, res: Response) => {
 // ── GET /api/admin/tenant-alerts/:tenantId : Active Client-Facing Issues ────
 router.get('/tenant-alerts/:tenantId', async (req: Request, res: Response) => {
   try {
+    const requestedVertical = normalizeLogVerticalFilter(req.query.vertical);
+    const access = await resolveAuditAccess(
+      req,
+      'view',
+      requestedVertical && requestedVertical !== 'core' ? requestedVertical : undefined
+    );
+    if (!access.allowed) {
+      return res.status(403).json({ error: 'Audit alert access denied.' });
+    }
+    if (
+      !access.isDeveloper &&
+      req.user?.tenantId &&
+      String(req.user.tenantId) !== String(req.params.tenantId)
+    ) {
+      return res.status(403).json({ error: 'Cross-tenant alert lookup is forbidden.' });
+    }
+
     const past7Days = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const alerts = await SystemEventLog.find({
+    const filter: any = {
       tenantId: req.params.tenantId,
       level: { $in: ['ERROR', 'WARN'] },
       timestamp: { $gte: past7Days },
       clientResolution: { $exists: true }
-    })
-      .select('timestamp level category action summary clientResolution')
+    };
+    const verticalCond = buildVerticalQueryCondition(requestedVertical);
+    if (verticalCond) Object.assign(filter, verticalCond);
+
+    const alerts = await SystemEventLog.find(filter)
+      .select('timestamp level category vertical action summary clientResolution resolutionStatus')
       .sort({ timestamp: -1 })
       .limit(10)
       .lean();

@@ -7,7 +7,7 @@ import { translateErrorToResolution, IResolvedErrorData } from './errorTaxonomy'
 export interface LogMajorEventOptions {
   level: LogLevel;
   category: LogCategory;
-  vertical?: 'dental' | 'salon' | 'real_estate' | 'core';
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'core';
   action: string;
   summary: string;
   tenantId?: string | mongoose.Types.ObjectId | null;

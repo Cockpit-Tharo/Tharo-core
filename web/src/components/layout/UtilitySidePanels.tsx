@@ -82,7 +82,10 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     switchBranch,
     demoPlan,
     setDemoPlan,
-    openUpgradeModal
+    openUpgradeModal,
+    canViewAuditLogs,
+    vastuEnabledByOs,
+    toggleVastuModule
   } = useBranch();
 
   const [selectedSubmenu, setActiveSubmenu] = useState<SettingsSubmenuId>(null);
@@ -424,21 +427,23 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                 </div>
 
-                <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose();
-                      onOpenSystemLogs();
-                    }}
-                    className={rowClass(false)}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                      <span>Audit & System Logs</span>
-                    </span>
-                  </button>
-                </div>
+                {canViewAuditLogs && (
+                  <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClose();
+                        onOpenSystemLogs();
+                      }}
+                      className={rowClass(false)}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                        <span>Audit & System Logs</span>
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Stage 2 Adjacent Submenu Card */}
@@ -481,6 +486,37 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             </div>
                           </button>
                         ))}
+                        {isSuperAdmin && (activeVertical === 'developer_os' || activeVertical === 'broker_os') && (
+                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
+                            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                              Studio Modules ({activeVertical === 'developer_os' ? 'Developer OS' : 'Broker OS'})
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleVastuModule(activeVertical)}
+                              data-testid="toggle-vastuflow-visibility-btn"
+                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                  VastuFlow Studio
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                  Analyse Floor Plan &amp; Make Project
+                                </div>
+                              </div>
+                              <span
+                                className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                                  vastuEnabledByOs[activeVertical]
+                                    ? 'bg-[#008069] justify-end'
+                                    : 'bg-slate-300 dark:bg-zinc-700 justify-start'
+                                }`}
+                              >
+                                <span className="h-4 w-4 rounded-full bg-white shadow-xs" />
+                              </span>
+                            </button>
+                          </div>
+                        )}
                         <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
                           <button
                             type="button"

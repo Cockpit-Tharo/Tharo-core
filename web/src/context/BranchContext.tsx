@@ -109,6 +109,9 @@ export interface BranchContextType {
   selectedBranchId: string;
   isMultiBranch: boolean;
   isSuperAdmin: boolean;
+  isPlatformDeveloper: boolean;
+  canViewAuditLogs: boolean;
+  canEditAuditLogs: boolean;
   canSwitchBranches: boolean;
   planTier: 'STARTER' | 'PRO' | 'ENTERPRISE';
   demoPlan: DemoPlanTier;
@@ -137,6 +140,13 @@ export interface BranchContextType {
   createRole: (data: Partial<DentalRole>) => Promise<{ success: boolean; role?: DentalRole; error?: string }>;
   updateRole: (id: string, data: Partial<DentalRole>) => Promise<{ success: boolean; role?: DentalRole; error?: string }>;
   deleteRole: (id: string) => Promise<{ success: boolean; error?: string }>;
+
+  // Feature Module Visibility (Super-Admin Controlled per OS)
+  vastuEnabledByOs: {
+    developer_os: boolean;
+    broker_os: boolean;
+  };
+  toggleVastuModule: (os: 'developer_os' | 'broker_os', enabled?: boolean) => void;
 
   // Upgrade Modal
   isUpgradeModalOpen: boolean;
@@ -292,6 +302,23 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [language, setLanguageState] = useState<AppLanguage>('en');
   const [selectedPersona, setSelectedPersonaState] = useState<DemoPersona>(DEMO_PERSONAS[0]);
   const [authUserRole, setAuthUserRole] = useState<string | null>(null);
+  const [vastuEnabledByOs, setVastuEnabledByOs] = useState<{
+    developer_os: boolean;
+    broker_os: boolean;
+  }>({ developer_os: true, broker_os: true });
+
+  const toggleVastuModule = useCallback((os: 'developer_os' | 'broker_os', enabled?: boolean) => {
+    setVastuEnabledByOs((prev) => {
+      const next = {
+        ...prev,
+        [os]: typeof enabled === 'boolean' ? enabled : !prev[os]
+      };
+      try {
+        localStorage.setItem('tharo_vastu_module_visibility', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   // Switch vertical handler
   const setActiveVertical = useCallback(
@@ -434,6 +461,17 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           setAuthUserRole(storedRole);
         });
       }
+
+      const storedVastuVis = localStorage.getItem('tharo_vastu_module_visibility');
+      if (storedVastuVis) {
+        const parsedVis = JSON.parse(storedVastuVis) as { developer_os?: boolean; broker_os?: boolean };
+        queueMicrotask(() => {
+          setVastuEnabledByOs({
+            developer_os: parsedVis?.developer_os !== false,
+            broker_os: parsedVis?.broker_os !== false
+          });
+        });
+      }
     } catch {
       // Safe fallback
     }
@@ -542,13 +580,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     }
   }, [activeVertical, persistStaff]);
 
-  // Fetch roles from backend API if active vertical is dental
+  // Fetch roles from backend MongoDB API across all 4 OS verticals
   const refreshRoles = useCallback(async () => {
-    if (activeVertical !== 'dental') {
-      return;
-    }
     try {
-      const res = await apiClient('/api/dental/roles');
+      const res = await apiClient(`/api/roles?vertical=${encodeURIComponent(activeVertical)}`);
       if (res && res.roles && Array.isArray(res.roles)) {
         setRoles(res.roles);
         persistRoles(res.roles);
@@ -570,6 +605,82 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const isPersonaSuperAdmin =
     selectedPersona.id === 'super_admin' || /super\s*admin/i.test(selectedPersona.role || '');
   const isSuperAdmin = isPersonaSuperAdmin && !isAuthRoleStaff;
+  const isPlatformDeveloper = Boolean(
+    (!authUserRole || authUserRole === 'SUPER_ADMIN') && selectedPersona.id === 'super_admin'
+  );
+
+  const [serverAuditAccess, setServerAuditAccess] = useState<{
+    canView: boolean;
+    canEdit: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isAuthRoleStaff) {
+      return;
+    }
+    let cancelled = false;
+    apiClient(`/api/roles/audit-access?vertical=${encodeURIComponent(activeVertical)}`)
+      .then((res) => {
+        if (!cancelled && res) {
+          setServerAuditAccess({
+            canView: Boolean(res.canView),
+            canEdit: Boolean(res.canEdit)
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setServerAuditAccess({ canView: false, canEdit: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthRoleStaff, activeVertical, roles]);
+
+  const personaStaffMatch = staff.find((s) => {
+    const pName = selectedPersona.name?.trim().toLowerCase();
+    const sName = s.name?.trim().toLowerCase();
+    return Boolean(pName && sName && (sName === pName || sName.includes(pName)));
+  });
+
+  const personaRoleMatch = roles.find((r) => {
+    if (personaStaffMatch?.roleId && r.roleId === personaStaffMatch.roleId) return true;
+    if (selectedPersona.id === 'branch_manager' && r.roleId === 'role_branch_manager') return true;
+    if (selectedPersona.id === 'developer_lead' && r.roleId === 'role_developer_director') return true;
+    if (selectedPersona.id === 'broker_admin' && r.roleId === 'role_principal_broker') return true;
+    return r.name?.trim().toLowerCase() === selectedPersona.role?.trim().toLowerCase();
+  });
+
+  const hasDelegatedAuditView = Boolean(
+    personaStaffMatch?.additionalPrivileges?.includes('View Audit & Logs') ||
+      personaStaffMatch?.additionalPrivileges?.includes('Edit Audit & Logs') ||
+      personaStaffMatch?.permissions?.['Audit & System Logs']?.View ||
+      personaStaffMatch?.permissions?.['Audit & System Logs']?.Edit ||
+      personaStaffMatch?.permissions?.['Audit & System Logs']?.Manage ||
+      personaRoleMatch?.additionalPrivileges?.includes('View Audit & Logs') ||
+      personaRoleMatch?.additionalPrivileges?.includes('Edit Audit & Logs') ||
+      personaRoleMatch?.permissions?.['Audit & System Logs']?.View ||
+      personaRoleMatch?.permissions?.['Audit & System Logs']?.Edit ||
+      personaRoleMatch?.permissions?.['Audit & System Logs']?.Manage
+  );
+
+  const hasDelegatedAuditEdit = Boolean(
+    personaStaffMatch?.additionalPrivileges?.includes('Edit Audit & Logs') ||
+      personaStaffMatch?.permissions?.['Audit & System Logs']?.Edit ||
+      personaStaffMatch?.permissions?.['Audit & System Logs']?.Manage ||
+      personaRoleMatch?.additionalPrivileges?.includes('Edit Audit & Logs') ||
+      personaRoleMatch?.permissions?.['Audit & System Logs']?.Edit ||
+      personaRoleMatch?.permissions?.['Audit & System Logs']?.Manage
+  );
+
+  const canViewAuditLogs = isAuthRoleStaff
+    ? Boolean(serverAuditAccess?.canView)
+    : isSuperAdmin || hasDelegatedAuditView;
+
+  const canEditAuditLogs = isAuthRoleStaff
+    ? Boolean(serverAuditAccess?.canEdit)
+    : isSuperAdmin || hasDelegatedAuditEdit;
   const canSwitchBranches =
     isSuperAdmin && demoPlan !== 'BASIC' && isMultiBranch && branches.length > 1;
 
@@ -936,22 +1047,21 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     return { success: true, inviteUrl, staff: newStaff };
   }, [refreshStaff, staff.length, activeVertical, persistStaff]);
 
-  // Role CRUD Operations
+  // Role CRUD Operations (MongoDB-backed across all 4 OS verticals)
   const createRole = useCallback(async (data: Partial<DentalRole>) => {
     try {
-      if (activeVertical === 'dental') {
-        const res = await apiClient('/api/dental/roles', {
-          method: 'POST',
-          body: JSON.stringify(data)
-        });
-        if (res?.role) {
-          await refreshRoles();
-          return { success: true, role: res.role };
-        }
+      const res = await apiClient('/api/roles', {
+        method: 'POST',
+        body: JSON.stringify({ ...data, vertical: activeVertical })
+      });
+      if (res?.role) {
+        await refreshRoles();
+        return { success: true, role: res.role };
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to create role.' };
+    } catch (err: unknown) {
+      const typedErr = err as { status?: number; message?: string };
+      if (typeof typedErr?.status === 'number') {
+        return { success: false, error: typedErr?.message || 'Failed to create role.' };
       }
     }
 
@@ -978,19 +1088,18 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   const updateRole = useCallback(async (id: string, data: Partial<DentalRole>) => {
     try {
-      if (activeVertical === 'dental') {
-        const res = await apiClient(`/api/dental/roles/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify(data)
-        });
-        if (res?.role) {
-          await refreshRoles();
-          return { success: true, role: res.role };
-        }
+      const res = await apiClient(`/api/roles/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ ...data, vertical: activeVertical })
+      });
+      if (res?.role) {
+        await refreshRoles();
+        return { success: true, role: res.role };
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to update role.' };
+    } catch (err: unknown) {
+      const typedErr = err as { status?: number; message?: string };
+      if (typeof typedErr?.status === 'number') {
+        return { success: false, error: typedErr?.message || 'Failed to update role.' };
       }
     }
 
@@ -1004,14 +1113,15 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   const deleteRole = useCallback(async (id: string) => {
     try {
-      if (activeVertical === 'dental') {
-        await apiClient(`/api/dental/roles/${id}`, { method: 'DELETE' });
-        await refreshRoles();
-        return { success: true };
-      }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to delete role.' };
+      await apiClient(`/api/roles/${encodeURIComponent(id)}?vertical=${encodeURIComponent(activeVertical)}`, {
+        method: 'DELETE'
+      });
+      await refreshRoles();
+      return { success: true };
+    } catch (err: unknown) {
+      const typedErr = err as { status?: number; message?: string };
+      if (typeof typedErr?.status === 'number') {
+        return { success: false, error: typedErr?.message || 'Failed to delete role.' };
       }
     }
 
@@ -1049,6 +1159,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         selectedBranchId,
         isMultiBranch,
         isSuperAdmin,
+        isPlatformDeveloper,
+        canViewAuditLogs,
+        canEditAuditLogs,
         canSwitchBranches,
         planTier,
         demoPlan,
@@ -1078,7 +1191,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         isUpgradeModalOpen,
         openUpgradeModal,
         closeUpgradeModal,
-        simulateUpgrade
+        simulateUpgrade,
+        vastuEnabledByOs,
+        toggleVastuModule
       }}
     >
       {children}

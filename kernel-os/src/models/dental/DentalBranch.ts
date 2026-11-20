@@ -31,6 +31,7 @@ export interface IDentalBranch extends Document {
   clinicRegNumber?: string;
   stateLicenceNumber?: string;
   taxState?: string;
+  upiVpa?: string;
   documents?: Array<{ name: string; url: string; type: string; uploadedAt?: Date }>;
   logo?: string;
   icon?: string;
@@ -70,6 +71,7 @@ const DentalBranchSchema = new Schema<IDentalBranch>(
     clinicRegNumber: { type: String, trim: true },
     stateLicenceNumber: { type: String, trim: true },
     taxState: { type: String, trim: true },
+    upiVpa: { type: String, trim: true },
     documents: [
       {
         name: { type: String },

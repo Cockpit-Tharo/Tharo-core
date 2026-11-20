@@ -127,7 +127,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
   onCreateLabOrder,
   hideHeader = false
 }) => {
-  const { currentBranch, branches, selectedBranchId } = useBranch();
+  const { currentBranch, branches, selectedBranchId, updateBranch } = useBranch();
   const activeBranchId = propBranchId || selectedBranchId || currentBranch?.id || currentBranch?.branchId || '';
   const activeBranch = useMemo(
     () => branches.find(b => (b.id || b.branchId) === activeBranchId) || currentBranch || null,
@@ -201,6 +201,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
     () => false
   );
   const [showLegalHeaderOverride, setShowLegalHeaderOverride] = useState(false);
+  const [savingBranchDefaults, setSavingBranchDefaults] = useState(false);
   const [legalHeaderOverrides, setLegalHeaderOverrides] = useState<{
     name?: string;
     regNo?: string;
@@ -2174,15 +2175,50 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                     <span className="font-semibold text-slate-700 dark:text-zinc-200">
                       A4 Receipt Legal Header Override
                     </span>
-                    {Object.keys(legalHeaderOverrides).length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setLegalHeaderOverrides({})}
-                        className="text-teal-600 dark:text-teal-400 font-medium cursor-pointer"
-                      >
-                        Reset to Branch
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {activeBranchId && (
+                        <button
+                          type="button"
+                          disabled={savingBranchDefaults}
+                          onClick={async () => {
+                            setSavingBranchDefaults(true);
+                            const result = await updateBranch(activeBranchId, {
+                              legalEntityName: clinicHeaderName.trim() || undefined,
+                              clinicRegNumber: clinicRegNo.trim() || undefined,
+                              gstin: clinicGstin.trim() || undefined,
+                              ...(legalHeaderOverrides.address?.trim() ? { address: legalHeaderOverrides.address.trim() } : {}),
+                              upiVpa: upiVpa.trim() || undefined
+                            });
+                            setSavingBranchDefaults(false);
+                            if (result.success) {
+                              setLegalHeaderOverrides({});
+                              setUpiVpaOverride(null);
+                              setStatusNotice({
+                                type: 'success',
+                                message: `Saved receipt header & UPI ID to ${activeBranch?.name || 'branch'}.`
+                              });
+                            } else {
+                              setStatusNotice({
+                                type: 'error',
+                                message: result.error || 'Could not save branch billing defaults.'
+                              });
+                            }
+                          }}
+                          className="text-emerald-600 dark:text-emerald-400 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {savingBranchDefaults ? 'Saving...' : 'Save to Branch'}
+                        </button>
+                      )}
+                      {Object.keys(legalHeaderOverrides).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLegalHeaderOverrides({})}
+                          className="text-teal-600 dark:text-teal-400 font-medium cursor-pointer"
+                        >
+                          Reset to Branch
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -2562,6 +2598,32 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                       placeholder="Enter clinic VPA (e.g. clinic@icici)"
                       className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-xs text-slate-900 dark:text-white focus:outline-none"
                     />
+                    {upiVpaOverride !== null && activeBranchId && (
+                      <button
+                        type="button"
+                        disabled={savingBranchDefaults}
+                        onClick={async () => {
+                          setSavingBranchDefaults(true);
+                          const result = await updateBranch(activeBranchId, { upiVpa: upiVpa.trim() });
+                          setSavingBranchDefaults(false);
+                          if (result.success) {
+                            setUpiVpaOverride(null);
+                            setStatusNotice({
+                              type: 'success',
+                              message: `Saved UPI ID (${upiVpa.trim() || 'cleared'}) for ${activeBranch?.name || 'branch'}.`
+                            });
+                          } else {
+                            setStatusNotice({
+                              type: 'error',
+                              message: result.error || 'Could not update branch UPI ID.'
+                            });
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        Save VPA
+                      </button>
+                    )}
                   </div>
 
                   {upiUri && qrMatrix.length > 0 && (

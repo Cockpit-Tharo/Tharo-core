@@ -1,12 +1,39 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface IVastuLifeBenefitItem {
+  id: string;
+  label: string;
+  supportScore: number;
+  complianceBadge: string;
+  highlights: string[];
+}
+
+export interface IVastuRoomAlignmentItem {
+  room: string;
+  zone: string;
+  devta?: string;
+  alignmentLabel: string;
+  benefitPillar?: string;
+}
+
 export interface IVastuDetails {
   isCompliant: boolean;
   complianceScore: number; // 0 to 100
+  grade?: string;
   entranceFacing: string;
   kitchenPlacement: string;
   masterBedroomPlacement: string;
   summary: string;
+  brahmasthanOpen?: boolean;
+  brahmasthanNote?: string;
+  harmoniousZones?: number;
+  totalZones?: number;
+  entranceDegree?: number | null;
+  lifeBenefits?: IVastuLifeBenefitItem[];
+  roomAlignments?: IVastuRoomAlignmentItem[];
+  snapshotJson?: Record<string, any>;
+  verifiedAt?: Date;
+  verifiedByOs?: 'developer_os' | 'broker_os';
 }
 
 export interface IArchitecturalSpec {
@@ -97,14 +124,47 @@ export interface IRealEstateUnit extends Document {
   updatedAt: Date;
 }
 
-const VastuDetailsSchema = new Schema<IVastuDetails>(
+export const VastuLifeBenefitSchema = new Schema<IVastuLifeBenefitItem>(
+  {
+    id: { type: String, required: true },
+    label: { type: String, required: true },
+    supportScore: { type: Number, required: true },
+    complianceBadge: { type: String, required: true },
+    highlights: [{ type: String }]
+  },
+  { _id: false }
+);
+
+export const VastuRoomAlignmentSchema = new Schema<IVastuRoomAlignmentItem>(
+  {
+    room: { type: String, required: true },
+    zone: { type: String, required: true },
+    devta: { type: String },
+    alignmentLabel: { type: String, required: true },
+    benefitPillar: { type: String }
+  },
+  { _id: false }
+);
+
+export const VastuDetailsSchema = new Schema<IVastuDetails>(
   {
     isCompliant: { type: Boolean, default: true },
     complianceScore: { type: Number, default: 92 },
+    grade: { type: String },
     entranceFacing: { type: String, default: 'North-East (Ishanya)' },
     kitchenPlacement: { type: String, default: 'South-East (Agneya)' },
     masterBedroomPlacement: { type: String, default: 'South-West (Nairutya)' },
-    summary: { type: String, default: 'Excellent natural light and optimal positive energy alignment.' }
+    summary: { type: String, default: 'Excellent natural light and optimal positive energy alignment.' },
+    brahmasthanOpen: { type: Boolean },
+    brahmasthanNote: { type: String },
+    harmoniousZones: { type: Number },
+    totalZones: { type: Number },
+    entranceDegree: { type: Number, default: null },
+    lifeBenefits: [VastuLifeBenefitSchema],
+    roomAlignments: [VastuRoomAlignmentSchema],
+    snapshotJson: { type: Schema.Types.Mixed },
+    verifiedAt: { type: Date },
+    verifiedByOs: { type: String, enum: ['developer_os', 'broker_os'] }
   },
   { _id: false }
 );
