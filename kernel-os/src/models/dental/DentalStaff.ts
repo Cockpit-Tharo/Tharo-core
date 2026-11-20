@@ -23,6 +23,7 @@ export interface IDentalStaff extends Document {
   accountAccess: boolean;
   permissions?: Record<string, Record<string, boolean>>;
   additionalPrivileges?: string[];
+  dutyStatus?: 'online' | 'inclinic' | 'away' | 'offline';
   lastActive?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -58,6 +59,11 @@ const DentalStaffSchema = new Schema<IDentalStaff>(
     accountAccess: { type: Boolean, default: true },
     permissions: { type: Schema.Types.Mixed, default: {} },
     additionalPrivileges: [{ type: String }],
+    dutyStatus: {
+      type: String,
+      enum: ['online', 'inclinic', 'away', 'offline'],
+      default: 'inclinic'
+    },
     lastActive: { type: Date }
   },
   { timestamps: true }

@@ -3122,17 +3122,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
-            <div>
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-tight">
-                Appointments
-              </h1>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
-                Schedule visits, monitor operatory chairs, and manage 6-month hygiene recalls
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {/* View Mode Segmented Control: Table | Calendar | Recalls */}
+            {/* View Mode Segmented Control: Table | Calendar | Recalls */}
               <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B]">
                 <button
                   type="button"
@@ -3172,6 +3162,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 </button>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
               {/* Send Booking Link Button + Anchored Popover */}
               <div className="relative">
                 <button

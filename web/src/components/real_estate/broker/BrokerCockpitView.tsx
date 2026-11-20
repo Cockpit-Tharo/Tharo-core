@@ -1,58 +1,148 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { motion } from 'framer-motion';
 import {
-  TrendingUp,
-  Receipt,
   Building2,
-  Users,
   ShieldCheck,
   AlertCircle,
-  Clock,
   Sparkles,
   FileText,
-  DollarSign,
   ArrowRight,
   Send,
   RefreshCw
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { formatINR } from './BrokerInspectorPanels';
 import { useBrokerInspector } from './BrokerInspectorContext';
 import styles from './BrokerOS.module.css';
+
+type BrokerTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+interface BrokerUpcomingLeaseItem {
+  propertyTitle?: string;
+  tenantName?: string;
+  monthlyRent?: number;
+  renewalStatus?: string;
+}
+
+interface BrokerFinancials {
+  totalGrossBrokerage?: number;
+  totalReceived?: number;
+  collectionRatioPct?: number;
+  totalDueReceivables?: number;
+  totalOverdueReceivables?: number;
+  totalGstLiability?: number;
+  totalTdsDeducted?: number;
+  totalAncillaryRevenue?: number;
+}
+
+interface BrokerOverdueTrancheItem {
+  developerName?: string;
+  amount?: number;
+  dealNumber?: string;
+}
+
+interface BrokerCockpitSummary {
+  financials?: BrokerFinancials;
+  rentalRenewals?: {
+    expiringCount?: number;
+    upcomingLeases?: BrokerUpcomingLeaseItem[];
+  };
+  overdueTranches?: BrokerOverdueTrancheItem[];
+  leadsTelemetry?: {
+    total?: number;
+  };
+}
 
 interface BrokerCockpitViewProps {
   onNavigateSubTab?: (subTab: string) => void;
 }
 
 export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigateSubTab }) => {
+  const { isSuperAdmin } = useBranch();
+  const [timeScope, setTimeScope] = useState<BrokerTimeScope>('month');
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<BrokerCockpitSummary | null>(null);
+  const [brokerTelemetry, setBrokerTelemetry] = useState<Record<string, Record<string, unknown>>>({});
 
   const { openInspector } = useBrokerInspector();
 
-  const fetchCockpit = async () => {
+  const fetchCockpit = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await apiClient('/api/real-estate/broker/cockpit-summary');
-      if (res?.summary) {
-        setData(res.summary);
+      const [summaryRes, telemetryRes] = await Promise.all([
+        apiClient<{ summary?: BrokerCockpitSummary }>('/api/real-estate/broker/cockpit-summary').catch(() => null),
+        apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
+          `/api/real-estate/telemetry?vertical=broker_os&timeScope=${encodeURIComponent(timeScope)}`
+        ).catch(() => null)
+      ]);
+      if (summaryRes?.summary) {
+        setData(summaryRes.summary);
+      }
+      if (telemetryRes?.success && telemetryRes.telemetry) {
+        setBrokerTelemetry(telemetryRes.telemetry);
       }
     } catch {
       // Fallback handled gracefully
     } finally {
       setLoading(false);
     }
-  };
+  }, [timeScope]);
 
   useEffect(() => {
-    fetchCockpit();
-  }, []);
+    void Promise.resolve().then(() => fetchCockpit());
+  }, [fetchCockpit]);
 
-  const fin = data?.financials || {};
-  const renewals = data?.rentalRenewals || {};
+  const fin = useMemo<BrokerFinancials>(() => data?.financials || {}, [data]);
+  const renewals = useMemo<NonNullable<BrokerCockpitSummary['rentalRenewals']>>(
+    () => data?.rentalRenewals || {},
+    [data]
+  );
   const overdueList = data?.overdueTranches || [];
-  const inv = data?.inventorySummary || {};
+
+  const brokerLiveWidgetData = useMemo(() => {
+    const out: Record<string, Record<string, unknown>> = { ...brokerTelemetry };
+    if (fin && Object.keys(fin).length > 0) {
+      out.broker_gross_brokerage_revenue = {
+        ...(out.broker_gross_brokerage_revenue || {}),
+        amount: fin.totalGrossBrokerage ?? 0,
+        formatted: formatINR(fin.totalGrossBrokerage || 0),
+        clearedThisMonth: formatINR(fin.totalReceived || 0),
+        percentage: fin.collectionRatioPct ?? 0
+      };
+      out.broker_payout_clearances = {
+        ...(out.broker_payout_clearances || {}),
+        payoutClearancePercent: fin.collectionRatioPct ?? 0,
+        formatted: `${fin.collectionRatioPct ?? 0}% Cleared`,
+        clearedThisMonth: formatINR(fin.totalReceived || 0),
+        channels: `${formatINR(fin.totalDueReceivables || 0)} due`,
+        percentage: fin.collectionRatioPct ?? 0
+      };
+    }
+    if (data?.leadsTelemetry) {
+      out.broker_active_leads = {
+        ...(out.broker_active_leads || {}),
+        total: data.leadsTelemetry.total ?? 0,
+        formatted: `${data.leadsTelemetry.total ?? 0} Buyers`
+      };
+    }
+    if (renewals.upcomingLeases && renewals.upcomingLeases.length > 0) {
+      out.broker_rental_renewals = {
+        ...(out.broker_rental_renewals || {}),
+        formatted: `${renewals.expiringCount || renewals.upcomingLeases.length} Renewals`,
+        items: renewals.upcomingLeases.slice(0, 4).map((l: BrokerUpcomingLeaseItem) => ({
+          property: l.propertyTitle || 'Unit',
+          tenant: l.tenantName || 'Tenant',
+          rent: `${formatINR(l.monthlyRent || 0)}/mo`,
+          status: l.renewalStatus || 'Expiring'
+        }))
+      };
+    }
+    return out;
+  }, [brokerTelemetry, fin, data, renewals]);
 
   return (
     <div className="relative flex-1 flex flex-col h-full overflow-y-auto p-6 space-y-6">
@@ -80,6 +170,32 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigate
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+              {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => {
+                const active = timeScope === scope;
+                return (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => setTimeScope(scope)}
+                    className={`relative px-2.5 py-1 rounded-lg capitalize transition-colors cursor-pointer ${
+                      active
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="broker-os-time-scope"
+                        transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{scope}</span>
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               onClick={() => openInspector('parser')}
@@ -152,195 +268,14 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigate
           </div>
         )}
 
-        {/* Tier-2 Directional Bevel Metric Cards with Solid Squircles */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Gross Brokerage */}
-          <div className={`p-4 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Gross Brokerage</span>
-              <div className={`${styles.squircleSolid} bg-emerald-600 text-white shadow-sm shadow-emerald-600/25`}>
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(fin.totalGrossBrokerage || 1180850)}
-              </div>
-              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">
-                Realized collection: <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{fin.collectionRatioPct || 42.5}%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Tranche Receivables */}
-          <div className={`p-4 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Tranche Receivables</span>
-              <div className={`${styles.squircleSolid} bg-amber-500 text-white shadow-sm shadow-amber-500/25`}>
-                <Clock className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(fin.totalDueReceivables || 472340)}
-              </div>
-              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">
-                Overdue: <span className="text-rose-600 dark:text-rose-400 font-semibold">{formatINR(fin.totalOverdueReceivables || 0)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* True Net Profit */}
-          <div className={`p-4 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">True Net Profit</span>
-              <div className={`${styles.squircleSolid} bg-indigo-600 text-white shadow-sm shadow-indigo-600/25`}>
-                <DollarSign className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(fin.totalTrueNetProfit || 454723)}
-              </div>
-              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">
-                After TDS 5% and ₹{(fin.totalDealExpenses || 12700).toLocaleString('en-IN')} deal expenses
-              </div>
-            </div>
-          </div>
-
-          {/* Rental Renewal Pipeline */}
-          <div className={`p-4 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">11-Mo Rental Renewals</span>
-              <div className={`${styles.squircleSolid} bg-sky-600 text-white shadow-sm shadow-sky-600/25`}>
-                <Receipt className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(renewals.pipelineValue || 160000)}
-              </div>
-              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">
-                <span className="text-amber-600 dark:text-amber-400 font-semibold">{renewals.expiringCount || 1} Leases</span> expiring in 45 days
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Two Column Section: Multi-Category Inventory & Rental Escalation Radar */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Multi-Category Inventory Breakdown */}
-          <div className={`p-5 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-4`}>
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                  Multi-Category Inventory Hub
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Unified Primary, Resale Direct, Rentals and Co-Broking MLS
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateSubTab?.('properties')}
-                className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-medium"
-              >
-                View Stock <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-                <span className="text-slate-500 dark:text-zinc-400 block">Primary Developer</span>
-                <span className="text-base font-bold text-slate-900 dark:text-zinc-100">{inv.primaryDeveloper || 8} Units</span>
-                <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Tier-1 CP Mandates</span>
-              </div>
-              <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-                <span className="text-slate-500 dark:text-zinc-400 block">Resale Direct</span>
-                <span className="text-base font-bold text-slate-900 dark:text-zinc-100">{inv.resaleDirect || 14} Units</span>
-                <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Verified Owner Mandates</span>
-              </div>
-              <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-                <span className="text-slate-500 dark:text-zinc-400 block">Rental Stock</span>
-                <span className="text-base font-bold text-slate-900 dark:text-zinc-100">{inv.rental || 9} Units</span>
-                <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">11-Mo Leave &amp; License</span>
-              </div>
-              <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-                <span className="text-slate-500 dark:text-zinc-400 block">Co-Broking MLS Vault</span>
-                <span className="text-base font-bold text-amber-600 dark:text-amber-400">{inv.coBrokingNetwork || 18} Units</span>
-                <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Privacy Masked Network</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 11-Month Rental Renewal & Escalation Radar */}
-          <div className={`p-5 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-4`}>
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                  Rental Renewals (45-Day Alert)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Automated 11-month escalation reminders for repeat annual brokerage
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateSubTab?.('rental_mgmt')}
-                className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-medium"
-              >
-                Lease Engine <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(renewals.upcomingLeases?.length > 0 ? renewals.upcomingLeases : [
-                {
-                  leaseNumber: 'LS-2026-094',
-                  tenantName: 'FinTech Innovations Pvt Ltd',
-                  propertyTitle: 'Cyber Heights Grade-A Commercial',
-                  monthlyRent: 320000,
-                  escalatedNewRent: 342400,
-                  annualEscalationPercentage: 7,
-                  renewalStatus: 'Renewal Reminder Sent'
-                }
-              ]).map((lease: any, i: number) => (
-                <div
-                  key={i}
-                  className="p-3.5 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl flex items-center justify-between text-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                      {lease.propertyTitle}
-                    </div>
-                    <div className="text-slate-500 dark:text-zinc-400 text-[11px]">
-                      Tenant: {lease.tenantName} · Current: {formatINR(lease.monthlyRent)}/mo
-                    </div>
-                    <div className="text-amber-600 dark:text-amber-400 text-[11px] font-medium">
-                      +{lease.annualEscalationPercentage}% Escalation → New Rent: {formatINR(lease.escalatedNewRent)}/mo
-                    </div>
-                  </div>
-
-                  <div className="text-right space-y-1.5">
-                    <span className="text-[11px] text-slate-600 dark:text-zinc-300 font-medium block">
-                      {lease.renewalStatus}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const msg = `Dear ${lease.tenantName}, your 11-month Leave & License for ${lease.propertyTitle} is due for renewal. The revised rent with ${lease.annualEscalationPercentage}% escalation is ${formatINR(lease.escalatedNewRent)}/mo. Kindly confirm draft extension.`;
-                        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
-                      }}
-                      className={`px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium rounded-lg transition-colors flex items-center gap-1 ${styles.stationaryHover}`}
-                    >
-                      <Send className="w-3 h-3" /> WhatsApp Nudge
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        {/* Modular macOS Tahoe / Golden Gate Broker OS Dashboard Widgets */}
+        <DashboardWidgetGrid
+          vertical="broker_os"
+          isSuperAdmin={isSuperAdmin}
+          timeScope={timeScope}
+          liveData={brokerLiveWidgetData}
+          handlers={{ onNavigateSubTab }}
+        />
 
         {/* Indian Tax & Ancillary Revenue Ledger */}
         <div className={`p-5 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-4`}>

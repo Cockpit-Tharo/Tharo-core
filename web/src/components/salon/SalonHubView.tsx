@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Tenant } from '@/types';
 import { SalonSubTab } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import {
   CalendarDays,
@@ -613,73 +614,146 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     setTimeout(() => setCopiedReviewLink(false), 2500);
   };
 
-  const salonLiveData = useMemo(() => ({
-    salon_total_bookings: {
-      total: currentScopeData.bookingsRaw,
-      formatted: currentScopeData.bookings,
-      onTimeRate: currentScopeData.bookingsFulfillment,
-    },
-    salon_avg_waiting_time: {
-      avgMinutes: parseInt(currentScopeData.avgWaitMins, 10) || 14,
-      formatted: currentScopeData.avgWaitMins,
-      currentlyWaiting: activeWaitlist.length,
-      seatingTarget: currentScopeData.avgWaitStatus,
-    },
-    salon_gross_earnings: {
-      amount: currentScopeData.revenueRaw,
-      formatted: currentScopeData.revenue,
-      change: currentScopeData.revGrowth,
-    },
-    salon_operating_expenses: {
-      amount: currentScopeData.expensesRaw,
-      formatted: currentScopeData.expenses,
-      percentOfGross: currentScopeData.expenseRatio,
-    },
-    salon_net_profit: {
-      amount: currentScopeData.netProfitRaw,
-      formatted: currentScopeData.netProfit,
-      margin: currentScopeData.marginPct,
-      rating: currentScopeData.marginBadge,
-    },
-    salon_live_floor_queue: {
-      formatted: `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair`,
-      occupancyLabel: '75% Floor Occupancy',
-      items: stationQueue,
-    },
-    salon_walkin_waitlist: {
-      formatted: `${activeWaitlist.length} Waiting`,
-      waitingCount: activeWaitlist.length,
-      items: activeWaitlist,
-    },
-    salon_stylist_leaderboard: {
-      formatted: `${stylists.length} Stylists`,
-      activeCount: stylists.length,
-      stylists,
-    },
-    salon_retail_product_depletion: {
-      lowStockCount: lowStockProducts.length,
-      formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low SKUs` : 'All Healthy',
-      items: lowStockProducts.map((item) => ({
-        name: item.name,
-        category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
-        inStock: item.stockLevel,
-        status: item.stockLevel === 0 ? 'Out of Stock' : undefined,
-      })),
-    },
-    salon_revenue_expense_trend: {
-      formatted: currentScopeData.marginPct,
-      netMargin: currentScopeData.marginPct,
-      points: currentScopeData.points,
-    },
-    salon_google_reputation: {
-      formatted: `${googleRating} / 5.0`,
-      rating: googleRating,
-      reviewCount: googleReviewCount,
-      directFiveStar: directReviewsCount,
-      interceptedCount: directReviewsCount === '0' ? '0 Handled' : '8 Handled',
-      invitesSent: directReviewsCount === '0' ? '0 Sent' : '248 Sent',
-    },
-  }), [
+  const { isSuperAdmin, isMultiBranch, currentBranch } = useBranch();
+  const [liveSalonWidgets, setLiveSalonWidgets] = useState<Record<string, Record<string, unknown>> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
+      `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}`
+    )
+      .then((res) => {
+        if (active && res?.success && res.telemetry) {
+          setLiveSalonWidgets(res.telemetry);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [timeScope, tenant?.id]);
+
+  const salonLiveData = useMemo(() => {
+    const fallbackBookings = currentScopeData.bookingsRaw;
+    const dbBookings = Number((liveSalonWidgets?.salon_total_bookings as { total?: number } | undefined)?.total ?? 0);
+    const dbRevenue = Number((liveSalonWidgets?.salon_gross_earnings as { amount?: number } | undefined)?.amount ?? 0);
+    const dbExpenses = Number((liveSalonWidgets?.salon_operating_expenses as { amount?: number } | undefined)?.amount ?? 0);
+    const useDbSeries = dbBookings > 0 || dbRevenue > 0;
+
+    return {
+      ...(liveSalonWidgets || {}),
+      salon_total_bookings: useDbSeries && liveSalonWidgets?.salon_total_bookings
+        ? liveSalonWidgets.salon_total_bookings
+        : {
+            total: fallbackBookings,
+            formatted: currentScopeData.bookings,
+            onTimeRate: currentScopeData.bookingsFulfillment,
+            breakdown: {
+              done: Math.round(fallbackBookings * 0.72),
+              inChair: Math.min(6, Math.max(1, Math.round(fallbackBookings * 0.14))),
+              pending: Math.max(1, Math.round(fallbackBookings * 0.12)),
+              cancelled: Math.max(0, Math.round(fallbackBookings * 0.02))
+            },
+            points: currentScopeData.points
+          },
+      salon_avg_waiting_time: {
+        ...(liveSalonWidgets?.salon_avg_waiting_time || {}),
+        avgMinutes: parseInt(currentScopeData.avgWaitMins, 10) || 14,
+        formatted: currentScopeData.avgWaitMins,
+        currentlyWaiting: activeWaitlist.length,
+        seatingTarget: currentScopeData.avgWaitStatus,
+        percentage: 78
+      },
+      salon_gross_earnings: useDbSeries && liveSalonWidgets?.salon_gross_earnings
+        ? liveSalonWidgets.salon_gross_earnings
+        : {
+            amount: currentScopeData.revenueRaw,
+            formatted: currentScopeData.revenue,
+            serviceAmount: Math.round(currentScopeData.revenueRaw * 0.8),
+            retailAmount: Math.round(currentScopeData.revenueRaw * 0.2),
+            change: currentScopeData.revGrowth,
+            percentage: parseInt(currentScopeData.marginPct, 10) || 77,
+            points: currentScopeData.points
+          },
+      salon_operating_expenses: dbExpenses > 0 && liveSalonWidgets?.salon_operating_expenses
+        ? liveSalonWidgets.salon_operating_expenses
+        : {
+            amount: currentScopeData.expensesRaw,
+            formatted: currentScopeData.expenses,
+            percentOfGross: currentScopeData.expenseRatio,
+            percentage: Math.round(parseFloat(currentScopeData.expenseRatio) || 23)
+          },
+      salon_net_profit: useDbSeries && liveSalonWidgets?.salon_net_profit
+        ? liveSalonWidgets.salon_net_profit
+        : {
+            amount: currentScopeData.netProfitRaw,
+            formatted: currentScopeData.netProfit,
+            margin: currentScopeData.marginPct,
+            rating: currentScopeData.marginBadge,
+            percentage: Math.round(parseFloat(currentScopeData.marginPct) || 77)
+          },
+      salon_live_floor_queue:
+        Array.isArray((liveSalonWidgets?.salon_live_floor_queue as { items?: unknown[] } | undefined)?.items) &&
+        ((liveSalonWidgets?.salon_live_floor_queue as { items?: unknown[] })?.items?.length ?? 0) > 0
+          ? liveSalonWidgets!.salon_live_floor_queue
+          : {
+              formatted: `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair`,
+              occupancyLabel: '75% Floor Occupancy',
+              breakdown: {
+                done: stationQueue.filter((q) => q.status === 'completed').length,
+                inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
+                pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
+                cancelled: 0
+              },
+              items: stationQueue
+            },
+      salon_walkin_waitlist:
+        Array.isArray((liveSalonWidgets?.salon_walkin_waitlist as { items?: unknown[] } | undefined)?.items) &&
+        ((liveSalonWidgets?.salon_walkin_waitlist as { items?: unknown[] })?.items?.length ?? 0) > 0
+          ? liveSalonWidgets!.salon_walkin_waitlist
+          : {
+              formatted: `${activeWaitlist.length} Waiting`,
+              currentlyWaiting: activeWaitlist.length,
+              items: activeWaitlist
+            },
+      salon_stylist_leaderboard:
+        Array.isArray((liveSalonWidgets?.salon_stylist_leaderboard as { stylists?: unknown[] } | undefined)?.stylists) &&
+        ((liveSalonWidgets?.salon_stylist_leaderboard as { stylists?: unknown[] })?.stylists?.length ?? 0) > 0
+          ? liveSalonWidgets!.salon_stylist_leaderboard
+          : {
+              formatted: `${stylists.length} Stylists`,
+              activeCount: stylists.length,
+              stylists
+            },
+      salon_retail_product_depletion: {
+        lowStockCount: lowStockProducts.length,
+        formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low SKUs` : 'All Healthy',
+        items: lowStockProducts.map((item) => ({
+          name: item.name,
+          category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
+          inStock: item.stockLevel,
+          status: item.stockLevel === 0 ? 'Out of Stock' : undefined
+        }))
+      },
+      salon_revenue_expense_trend: useDbSeries && liveSalonWidgets?.salon_revenue_expense_trend
+        ? liveSalonWidgets.salon_revenue_expense_trend
+        : {
+            formatted: currentScopeData.marginPct,
+            netMargin: currentScopeData.marginPct,
+            peakLabel: currentScopeData.recommendationTitle,
+            points: currentScopeData.points
+          },
+      salon_google_reputation: {
+        formatted: `${googleRating} / 5.0`,
+        rating: googleRating,
+        reviewCount: googleReviewCount,
+        directFiveStar: directReviewsCount,
+        interceptedCount: directReviewsCount === '0' ? '0 Handled' : '8 Handled',
+        invitesSent: directReviewsCount === '0' ? '0 Sent' : '248 Sent'
+      }
+    };
+  }, [
+    liveSalonWidgets,
     currentScopeData,
     stationQueue,
     activeWaitlist,
@@ -687,7 +761,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     lowStockProducts,
     googleRating,
     googleReviewCount,
-    directReviewsCount,
+    directReviewsCount
   ]);
 
   return (
@@ -873,7 +947,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
             <DashboardWidgetGrid
               vertical="salon"
-              isSuperAdmin={true}
+              isSuperAdmin={isSuperAdmin}
+              branchId={currentBranch?.id}
+              isMultiBranch={isMultiBranch}
               timeScope={timeScope}
               isDarkMode={isDarkMode}
               liveData={salonLiveData}

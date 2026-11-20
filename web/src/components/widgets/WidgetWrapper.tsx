@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import {
   MoreHorizontal,
@@ -8,7 +9,8 @@ import {
   Layers,
   SlidersHorizontal,
   ArrowUpRight,
-  Check
+  Check,
+  Unlink
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 
@@ -18,11 +20,14 @@ interface WidgetWrapperProps {
   onSetSize: (newSize: WidgetSize) => void;
   onRemove: () => void;
   onAddToStack?: () => void;
+  onRemoveFromStack?: () => void;
   onOpenLibrary?: () => void;
   onNavigateSubTab?: (subTab: string) => void;
   children: React.ReactNode;
   isDarkMode?: boolean;
   isInStack?: boolean;
+  stackCount?: number;
+  maxStackSize?: number;
 }
 
 const SIZE_LABELS: Record<WidgetSize, string> = {
@@ -32,26 +37,76 @@ const SIZE_LABELS: Record<WidgetSize, string> = {
   xl: 'XL'
 };
 
+export function getWidgetSpanClass(size: WidgetSize): string {
+  if (size === 'xl') return styles.spanXl;
+  if (size === 'lg') return styles.spanLg;
+  if (size === 'md') return styles.spanMd;
+  return styles.spanSm;
+}
+
 export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   definition,
   size,
   onSetSize,
   onRemove,
   onAddToStack,
+  onRemoveFromStack,
   onOpenLibrary,
   onNavigateSubTab,
   children,
   isDarkMode = false,
-  isInStack = false
+  isInStack = false,
+  stackCount = 1,
+  maxStackSize = 4
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const computeAndSetMenuPosition = useCallback(() => {
+    const anchor = triggerRef.current || hostRef.current;
+    if (!anchor || typeof window === 'undefined') return;
+    const rect = anchor.getBoundingClientRect();
+    const menuWidth = 184;
+    const estimatedMenuHeight = isInStack ? 228 : 204;
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    const fitsBelow = rect.bottom + 6 + estimatedMenuHeight <= window.innerHeight - 8;
+    const top = fitsBelow
+      ? Math.max(8, rect.bottom + 6)
+      : Math.max(8, rect.top - estimatedMenuHeight - 6);
+    setMenuCoords({ top, left });
+  }, [isInStack]);
+
+  const openMenu = useCallback(() => {
+    computeAndSetMenuPosition();
+    setIsMenuOpen(true);
+  }, [computeAndSetMenuPosition]);
+
+  const toggleMenu = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (isMenuOpen) {
+        setIsMenuOpen(false);
+      } else {
+        openMenu();
+      }
+    },
+    [isMenuOpen, openMenu]
+  );
 
   useEffect(() => {
     if (!isMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const targetNode = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(targetNode) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(targetNode)
+      ) {
         setIsMenuOpen(false);
       }
     };
@@ -60,17 +115,25 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
         setIsMenuOpen(false);
       }
     };
+    const handleViewportChange = () => {
+      setIsMenuOpen(false);
+    };
+
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleViewportChange, true);
+    window.addEventListener('resize', handleViewportChange);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleViewportChange, true);
+      window.removeEventListener('resize', handleViewportChange);
     };
   }, [isMenuOpen]);
 
   const handleTouchStart = () => {
     longPressTimer.current = setTimeout(() => {
-      setIsMenuOpen(true);
+      openMenu();
     }, 450);
   };
 
@@ -81,165 +144,201 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     }
   };
 
-  const sizeClasses = isInStack
-    ? 'w-full h-full'
-    : size === 'xl'
-    ? 'col-span-1 sm:col-span-2 lg:col-span-4 row-span-2 min-h-[388px]'
-    : size === 'lg'
-    ? 'col-span-1 sm:col-span-2 row-span-2 h-[388px] min-h-[388px]'
-    : size === 'md'
-    ? 'col-span-1 sm:col-span-2 h-[186px] min-h-[186px]'
-    : 'col-span-1 h-[186px] min-h-[186px]';
-
   const cardSurfaceClass = isDarkMode ? styles.widgetCardDark : styles.widgetCardLight;
-  const availableSizeChoices = (['sm', 'md', 'lg', ...(definition.supportedSizes.includes('xl') ? ['xl'] : [])] as WidgetSize[]);
+  const availableSizeChoices = [
+    'sm',
+    'md',
+    'lg',
+    ...(definition.supportedSizes.includes('xl') ? ['xl'] : [])
+  ] as WidgetSize[];
+  const isStackFull = stackCount >= maxStackSize;
 
   return (
     <div
-      onDoubleClick={() => setIsMenuOpen(true)}
+      ref={hostRef}
+      onDoubleClick={() => openMenu()}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`${styles.widgetHost} relative rounded-[22px] p-4 select-none flex flex-col justify-between border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${sizeClasses} ${cardSurfaceClass}`}
+      className={`${styles.widgetHost} relative w-full h-full rounded-[22px] p-3.5 sm:p-4 select-none flex flex-col justify-between ${cardSurfaceClass}`}
     >
-      {/* Stationary Corner Options Trigger */}
+      {/* Stationary Top-Right Corner Options Trigger (Straddles Exact Top-Right Corner Vertex) */}
       <button
+        ref={triggerRef}
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setIsMenuOpen((prev) => !prev);
-        }}
+        onClick={toggleMenu}
         className={`${styles.cornerOptionBtn} ${styles.cornerHoverOnly} ${
           isMenuOpen ? styles.cornerHoverOpen : ''
-        } absolute top-3 right-3 z-20 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer ${
+        } w-6 h-6 rounded-full flex items-center justify-center cursor-pointer ${
           isMenuOpen
-            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : isDarkMode
-            ? `${styles.pillGlassDark} text-white/75 hover:text-white`
+            ? `${styles.pillGlassDark} text-white/80 hover:text-white`
             : `${styles.pillGlassLight} text-slate-500 hover:text-slate-900`
         }`}
         title="Widget options"
         aria-label={`Options for ${definition.title}`}
+        aria-expanded={isMenuOpen}
       >
         <MoreHorizontal className="w-3.5 h-3.5" />
       </button>
 
-      {/* Floating Tahoe Context Popover Menu */}
-      {isMenuOpen && (
-        <div
-          ref={menuRef}
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-10 right-3 z-40 w-56 rounded-[18px] p-2.5 text-slate-800 dark:text-zinc-100 ${
-            isDarkMode ? styles.popoverGlassDark : styles.popoverGlassLight
-          }`}
-        >
-          <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200/70 dark:border-white/10 px-1">
-            <span className="text-[12px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
-              {definition.title}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsMenuOpen(false)}
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-              aria-label="Close widget menu"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="mb-2.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 px-1 mb-1">
-              Widget Size
+      {/* Portal-Anchored Compact Liquid Glass Context Menu (Zero Clipping & Zero Neighbor Overlap) */}
+      {isMenuOpen &&
+        menuCoords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={`${definition.title} options`}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: `${menuCoords.top}px`,
+              left: `${menuCoords.left}px`,
+              zIndex: 120
+            }}
+            className={`w-[184px] rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${
+              isDarkMode ? styles.popoverGlassDark : styles.popoverGlassLight
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1">
+              <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                {definition.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(false)}
+                className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+                aria-label="Close widget menu"
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
-            <div
-              className={`grid gap-1 p-1 rounded-xl ${
-                availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-              } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
-            >
-              {availableSizeChoices.map((s) => {
-                const isSupported = definition.supportedSizes.includes(s);
-                const isCurrent = size === s;
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    disabled={!isSupported}
-                    onClick={() => {
-                      onSetSize(s);
-                      setIsMenuOpen(false);
-                    }}
-                    className={`py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
-                      !isSupported
-                        ? 'opacity-30 cursor-not-allowed text-slate-400'
-                        : isCurrent
-                        ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
-                    }`}
-                  >
-                    <span>{SIZE_LABELS[s]}</span>
-                    {isCurrent && <Check className="w-2.5 h-2.5" />}
-                  </button>
-                );
-              })}
+
+            <div className="mb-1.5">
+              <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 px-1 mb-1">
+                Size
+              </div>
+              <div
+                className={`grid gap-0.5 p-0.5 rounded-[10px] ${
+                  availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+                } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
+              >
+                {availableSizeChoices.map((s) => {
+                  const isSupported = definition.supportedSizes.includes(s);
+                  const isCurrent = size === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={!isSupported}
+                      onClick={() => {
+                        onSetSize(s);
+                        setIsMenuOpen(false);
+                      }}
+                      className={`py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
+                        !isSupported
+                          ? 'opacity-30 cursor-not-allowed text-slate-400'
+                          : isCurrent
+                          ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
+                      }`}
+                    >
+                      <span>{SIZE_LABELS[s]}</span>
+                      {isCurrent && <Check className="w-2.5 h-2.5" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          <div className="space-y-0.5 text-[12px]">
-            {definition.targetSubTab && onNavigateSubTab && (
+            <div className="space-y-0.5 text-[11.5px]">
+              {definition.targetSubTab && onNavigateSubTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onNavigateSubTab(definition.targetSubTab!);
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Open Workspace</span>
+                </button>
+              )}
+
+              {onAddToStack && (
+                <button
+                  type="button"
+                  disabled={isInStack && isStackFull}
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onAddToStack();
+                  }}
+                  className={`w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg font-medium transition-colors text-left ${
+                    isInStack && isStackFull
+                      ? 'opacity-45 cursor-not-allowed text-slate-400'
+                      : 'hover:bg-slate-900/5 dark:hover:bg-white/8 cursor-pointer'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span className="truncate">
+                      {isInStack ? 'Add to Stack' : 'Smart Stack'}
+                    </span>
+                  </span>
+                  {isInStack && (
+                    <span className="text-[10px] tabular-nums text-slate-400 dark:text-zinc-400 shrink-0">
+                      {stackCount}/{maxStackSize}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {isInStack && onRemoveFromStack && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onRemoveFromStack();
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
+                >
+                  <Unlink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">Unstack Widget</span>
+                </button>
+              )}
+
+              {onOpenLibrary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onOpenLibrary();
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span className="truncate">Edit Widgets</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setIsMenuOpen(false);
-                  onNavigateSubTab(definition.targetSubTab!);
+                  onRemove();
                 }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
+                className="w-full flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium transition-colors cursor-pointer text-left"
               >
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                <span>Open in Workspace</span>
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Remove</span>
               </button>
-            )}
-
-            {onAddToStack && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  onAddToStack();
-                }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
-              >
-                <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                <span>Add to Smart Stack</span>
-              </button>
-            )}
-
-            {onOpenLibrary && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  onOpenLibrary();
-                }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>Customize in Gallery</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsMenuOpen(false);
-                onRemove();
-              }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium transition-colors cursor-pointer text-left"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Remove Widget</span>
-            </button>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {children}
     </div>

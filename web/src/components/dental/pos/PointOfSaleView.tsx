@@ -1372,6 +1372,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
 
   const handleResetForNewSale = () => {
     lastAutoFilledKeyRef.current = '__cleared__';
+    onClearPrefill?.();
     setShowPatientEditor(false);
     setEditingCartItemId(null);
     setShowCustomItemRow(false);
@@ -1816,11 +1817,11 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
     );
     return (
       <div className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-2xs space-y-2.5">
-        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
           <span>
             Bill Items <span className="text-slate-400 font-normal">({cartItems.length})</span>
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {onCreateLabOrder && labCartItem && patientName.trim() && (
               <button
                 type="button"
@@ -1869,6 +1870,15 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 Clear
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleResetForNewSale}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#121216] hover:border-teal-500 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+              title="Reset bill and start a new sale"
+            >
+              <RotateCcw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
+              <span>New Sale</span>
+            </button>
           </div>
         </div>
 
@@ -3154,13 +3164,9 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
-        {/* POS Header (hidden on desktop when mounted inside DentalHubView to avoid duplicate title) */}
-        <div
-          className={`${
-            hideHeader ? 'lg:hidden' : ''
-          } pb-3 shrink-0 flex items-center justify-between gap-3 border-b border-slate-200/60 dark:border-white/10`}
-        >
-          {!hideHeader ? (
+        {/* POS Header (omitted when mounted inside DentalHubView to avoid duplicate title) */}
+        {!hideHeader && (
+          <div className="pb-3 shrink-0 flex items-center justify-between gap-3 border-b border-slate-200/60 dark:border-white/10">
             <div>
               <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                 Point of Sale
@@ -3169,34 +3175,30 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 {clinicTitle}
               </p>
             </div>
-          ) : (
-            <div className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
-              Point of Sale
-            </div>
-          )}
 
-          <div className="flex items-center gap-2">
-            {onNavigateToInvoices && (
+            <div className="flex items-center gap-2">
+              {onNavigateToInvoices && (
+                <button
+                  type="button"
+                  onClick={onNavigateToInvoices}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                  <span>Invoices</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={onNavigateToInvoices}
+                onClick={handleResetForNewSale}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                <span>Invoices</span>
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                <span>New Sale</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleResetForNewSale}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-              <span>New Sale</span>
-            </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Inline Status / Error Notice */}
         {statusNotice && (

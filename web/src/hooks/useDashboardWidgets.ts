@@ -9,12 +9,28 @@ import {
   getDefaultWidgetsForVertical
 } from '@/components/widgets/WidgetRegistry';
 
+export const MAX_SMART_STACK_WIDGETS = 4;
+
 interface UseDashboardWidgetsProps {
   vertical: IndustryVerticalId;
   isSuperAdmin?: boolean;
   branchId?: string;
   isMultiBranch?: boolean;
   timeScope?: string;
+}
+
+function resolveCompatibleStackSize(
+  widgetIds: string[],
+  preferredSize: WidgetSize
+): WidgetSize {
+  const defs = widgetIds.map((id) => WIDGET_REGISTRY[id]).filter(Boolean);
+  if (defs.length === 0) return preferredSize;
+  if (defs.every((d) => d.supportedSizes.includes(preferredSize))) {
+    return preferredSize;
+  }
+  const preferenceOrder: WidgetSize[] = ['lg', 'md', 'sm', 'xl'];
+  const common = preferenceOrder.find((sz) => defs.every((d) => d.supportedSizes.includes(sz)));
+  return common || preferredSize;
 }
 
 export function useDashboardWidgets({
@@ -234,7 +250,7 @@ export function useDashboardWidgets({
     [persistAndBroadcast]
   );
 
-  // 6. Widget Action: Add to Stack (Apple Smart Stack Grouping)
+  // 6. Widget Action: Add to Stack (Apple Smart Stack Grouping, strictly max 4 widgets)
   const addToStack = useCallback(
     (sourceWidgetId: string, targetWidgetId: string) => {
       if (sourceWidgetId === targetWidgetId) return;
@@ -243,19 +259,48 @@ export function useDashboardWidgets({
         const source = prev.find((w) => w.id === sourceWidgetId);
         const target = prev.find((w) => w.id === targetWidgetId);
         if (!source || !target) return prev;
+        if (source.stackId && source.stackId === target.stackId) return prev;
 
-        const stackId = target.stackId || `stack_${Date.now()}`;
-        const commonSize = target.size;
+        const targetStackId = target.stackId || `stack_${Date.now()}`;
+        const existingTargetItems = target.stackId
+          ? prev.filter((w) => w.stackId === target.stackId)
+          : [target];
 
-        const updated = prev.map((w) => {
+        if (existingTargetItems.length >= MAX_SMART_STACK_WIDGETS) {
+          return prev;
+        }
+
+        const oldSourceStackId = source.stackId;
+        const memberIds = Array.from(new Set([...existingTargetItems.map((i) => i.id), sourceWidgetId]));
+        const commonSize = resolveCompatibleStackSize(memberIds, target.size);
+        const nextOrder =
+          existingTargetItems.reduce((mx, item) => Math.max(mx, item.stackOrder ?? 0), -1) + 1;
+
+        let updated = prev.map((w) => {
           if (w.id === targetWidgetId) {
-            return { ...w, stackId, stackOrder: 0, size: commonSize };
+            return { ...w, stackId: targetStackId, stackOrder: w.stackOrder ?? 0, size: commonSize };
+          }
+          if (existingTargetItems.some((item) => item.id === w.id)) {
+            return { ...w, stackId: targetStackId, size: commonSize };
           }
           if (w.id === sourceWidgetId) {
-            return { ...w, stackId, stackOrder: 1, size: commonSize };
+            return { ...w, stackId: targetStackId, stackOrder: nextOrder, size: commonSize };
           }
           return w;
         });
+
+        // Dissolve former stack if moving source left only 1 widget behind
+        if (oldSourceStackId) {
+          const remainingOld = updated.filter((w) => w.stackId === oldSourceStackId);
+          if (remainingOld.length === 1) {
+            updated = updated.map((w) =>
+              w.stackId === oldSourceStackId
+                ? { ...w, stackId: undefined, stackOrder: undefined }
+                : w
+            );
+          }
+        }
+
         persistAndBroadcast(updated);
         return updated;
       });
@@ -312,7 +357,8 @@ export function useDashboardWidgets({
           processedStackIds.add(w.stackId);
           const stackItems = widgets
             .filter((item) => item.stackId === w.stackId)
-            .sort((a, b) => (a.stackOrder || 0) - (b.stackOrder || 0));
+            .sort((a, b) => (a.stackOrder || 0) - (b.stackOrder || 0))
+            .slice(0, MAX_SMART_STACK_WIDGETS);
           units.push({
             type: 'stack',
             id: w.stackId,

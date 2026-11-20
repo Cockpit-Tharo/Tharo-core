@@ -139,17 +139,138 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-/* Stationary Hover Invariant for Corner Option Trigger */
+/* Responsive Container-Query Bento Grid (Adapts cleanly to Pipo AI Drawer & Small Screens) */
+.widgetGridContainer {
+  container-type: inline-size;
+  container-name: widgetgrid;
+  width: 100%;
+}
+
+.widgetBentoGrid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.spanSm {
+  grid-column: span 1 / span 1;
+  min-height: 186px;
+  height: 186px;
+}
+
+.spanMd {
+  grid-column: span 1 / span 1;
+  min-height: 186px;
+  height: auto;
+}
+
+.spanLg {
+  grid-column: span 1 / span 1;
+  min-height: 348px;
+  height: auto;
+}
+
+.spanXl {
+  grid-column: span 1 / span 1;
+  min-height: 360px;
+  height: auto;
+}
+
+@container widgetgrid (min-width: 540px) {
+  .widgetBentoGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .spanMd {
+    grid-column: span 2 / span 2;
+    height: 186px;
+  }
+
+  .spanLg {
+    grid-column: span 2 / span 2;
+    grid-row: span 2 / span 2;
+    height: 386px;
+  }
+
+  .spanXl {
+    grid-column: span 2 / span 2;
+    grid-row: span 2 / span 2;
+    min-height: 386px;
+    height: auto;
+  }
+}
+
+@container widgetgrid (min-width: 920px) {
+  .widgetBentoGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .spanSm {
+    height: 190px;
+    min-height: 190px;
+  }
+
+  .spanMd {
+    height: 190px;
+    min-height: 190px;
+  }
+
+  .spanLg {
+    height: 396px;
+    min-height: 396px;
+  }
+
+  .spanXl {
+    grid-column: span 4 / span 4;
+    grid-row: span 2 / span 2;
+    height: 396px;
+    min-height: 396px;
+  }
+}
+
+/* Smart Stack Deck Backing Lip (Zero Gradients) */
+.stackDeckLipLight {
+  background-color: rgba(241, 245, 249, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
+.stackDeckLipDark {
+  background-color: rgba(26, 26, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+/* Diagonal Top-Right Corner Hover Bridge & Stationary Corner Options Trigger */
+.widgetHost::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  pointer-events: auto;
+  z-index: 1;
+}
+
 .cornerOptionBtn {
-  position: relative;
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 30;
   transform: none !important;
-  transition: opacity 120ms ease, background-color 140ms ease, color 140ms ease;
+  transition: opacity 120ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .cornerOptionBtn::after {
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -7px;
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -46,6 +46,7 @@ import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
 
 const router = Router();
 const dentalAdapter = new DentalAdapter();
@@ -1563,12 +1564,13 @@ router.get('/dashboard', async (req: Request, res: Response) => {
           id: doc.staffId || String(doc._id),
           name: doc.name,
           specialization: doc.designation || doc.roleName || 'Dental Surgeon',
-          chairId: `chair_${idx + 1}`
+          chairId: `chair_${idx + 1}`,
+          dutyStatus: (doc as any).dutyStatus || 'inclinic'
         }))
       : [
-          { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1' },
-          { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2' },
-          { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics', chairId: 'chair_3' }
+          { id: 'doc_manoj', name: 'Dr. Manoj', specialization: 'Endodontics & RCT', chairId: 'chair_1', dutyStatus: 'inclinic' },
+          { id: 'doc_priya', name: 'Dr. Priya', specialization: 'Prosthodontics & Implants', chairId: 'chair_2', dutyStatus: 'inclinic' },
+          { id: 'doc_suresh', name: 'Dr. Suresh', specialization: 'Orthodontics', chairId: 'chair_3', dutyStatus: 'inclinic' }
         ];
 
     // Also include any scheduled doctor from today's appointments who isn't already in roster
@@ -1580,7 +1582,8 @@ router.get('/dashboard', async (req: Request, res: Response) => {
           id: appt.doctorId,
           name: appt.doctorName || appt.doctorId,
           specialization: 'Attending Dentist',
-          chairId: appt.chairId || 'chair_1'
+          chairId: appt.chairId || 'chair_1',
+          dutyStatus: 'inclinic'
         });
       }
     }
@@ -1597,7 +1600,9 @@ router.get('/dashboard', async (req: Request, res: Response) => {
       const completedToday = appointmentsToday.filter(a => matchesDoc(a) && a.status === 'completed').length;
 
       let status: 'available' | 'in_chair' | 'unavailable' = 'available';
-      if (activeAppt) {
+      if (doc.dutyStatus === 'away' || doc.dutyStatus === 'offline') {
+        status = 'unavailable';
+      } else if (activeAppt) {
         status = 'in_chair';
       }
 
@@ -1605,13 +1610,18 @@ router.get('/dashboard', async (req: Request, res: Response) => {
         ...doc,
         status,
         activePatient: activeAppt ? {
+          customerId: activeAppt.customerId,
           name: activeAppt.patientName,
+          patientPhone: activeAppt.patientPhone,
           reason: activeAppt.reasonForVisit,
           chairId: activeAppt.chairId,
           startTime: activeAppt.chairStartTime || activeAppt.scheduledTime
         } : null,
         nextPatient: nextAppt ? {
+          customerId: nextAppt.customerId,
           name: nextAppt.patientName,
+          patientPhone: nextAppt.patientPhone,
+          reason: nextAppt.reasonForVisit,
           time: nextAppt.scheduledTime
         } : null,
         completedToday
@@ -1642,6 +1652,475 @@ router.get('/dashboard', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1B. GET /api/dental/widgets-telemetry
+// Unified time-scoped (day/week/month/quarter/year) live widget aggregations
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/widgets-telemetry', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const branchId = (req.query.branchId as string) || 'all';
+    const branchFilter = branchId && branchId !== 'all' ? { branchId } : {};
+    const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'week');
+    const win = buildTimeScopeWindow(timeScope);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const [
+      appointments,
+      invoices,
+      branches,
+      staffDocs,
+      inventoryItems,
+      labOrders,
+      claims,
+      consentForms,
+      treatmentPlans,
+      payrollRows,
+      patients
+    ] = await Promise.all([
+      DentalAppointment.find({ tenantId, ...branchFilter }).lean(),
+      DentalInvoice.find({ tenantId, ...branchFilter }).lean(),
+      DentalBranch.find({ tenantId, isActive: true }).lean(),
+      DentalStaff.find({ tenantId, accountStatus: 'Active' }).lean(),
+      DentalInventoryItem.find({ tenantId, ...branchFilter }).lean(),
+      DentalLabOrder.find({ tenantId, ...branchFilter }).lean(),
+      DentalInsuranceClaim.find({ tenantId, ...branchFilter }).lean(),
+      DentalConsentForm.find({ tenantId }).lean(),
+      DentalTreatmentPlan.find({ tenantId, ...branchFilter }).lean(),
+      DentalPayroll.find({ tenantId }).lean(),
+      Customer.find({ tenantId }).lean()
+    ]);
+
+    const scopedAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, win.scopeStart, win.scopeEnd));
+    const prevAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, win.prevStart, win.prevEnd));
+    const scopedInvoices = invoices.filter((inv: any) => isDateInRange(inv.date || inv.createdAt, win.scopeStart, win.scopeEnd));
+    const prevInvoices = invoices.filter((inv: any) => isDateInRange(inv.date || inv.createdAt, win.prevStart, win.prevEnd));
+
+    const points = win.buckets.map((b) => {
+      const bInvs = scopedInvoices.filter((inv: any) => isDateInRange(inv.date || inv.createdAt, b.start, b.end));
+      const bAppts = scopedAppts.filter((a: any) => isDateInRange(a.scheduledTime, b.start, b.end));
+      return {
+        label: b.label,
+        subLabel: b.subLabel,
+        billed: bInvs.reduce((sum: number, inv: any) => sum + Number(inv.grandTotal || 0), 0),
+        collected: bInvs.reduce((sum: number, inv: any) => sum + Number(inv.paidAmount || 0), 0),
+        visits: bAppts.length
+      };
+    });
+
+    const totalBilled = scopedInvoices.reduce((s: number, inv: any) => s + Number(inv.grandTotal || 0), 0);
+    const totalCollected = scopedInvoices.reduce((s: number, inv: any) => s + Number(inv.paidAmount || 0), 0);
+    const prevBilled = prevInvoices.reduce((s: number, inv: any) => s + Number(inv.grandTotal || 0), 0);
+    const realizationPct = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0;
+    const growthDeltaPct = prevBilled > 0 ? Math.round(((totalBilled - prevBilled) / prevBilled) * 100) : 0;
+    const visitGrowthPct =
+      prevAppts.length > 0 ? Math.round(((scopedAppts.length - prevAppts.length) / prevAppts.length) * 100) : 0;
+
+    const doneCount = scopedAppts.filter((a: any) => a.status === 'completed').length;
+    const inChairCount = scopedAppts.filter((a: any) => a.status === 'in_process').length;
+    const checkedInCount = scopedAppts.filter((a: any) => a.status === 'checked_in').length;
+    const pendingCount = scopedAppts.filter((a: any) => ['pending', 'confirmed', 'booked', 'requested'].includes(a.status)).length;
+    const cancelledCount = scopedAppts.filter((a: any) => a.status === 'cancelled' || a.status === 'no_show').length;
+
+    const peakBucket = [...points].sort((a, b) => b.billed - a.billed)[0];
+    const peakLabel = peakBucket && peakBucket.billed > 0
+      ? `${peakBucket.label} (₹${Math.round(peakBucket.billed).toLocaleString('en-IN')})`
+      : `0 billed in ${timeScope}`;
+
+    // Payment tender breakdown across scoped invoices
+    const tenderTotals = { upi: 0, card: 0, cash: 0, insurance: 0 };
+    scopedInvoices.forEach((inv: any) => {
+      (inv.payments || []).forEach((p: any) => {
+        const amt = Number(p.amount || 0);
+        if (p.mode === 'upi') tenderTotals.upi += amt;
+        else if (p.mode === 'card') tenderTotals.card += amt;
+        else if (p.mode === 'insurance') tenderTotals.insurance += amt;
+        else tenderTotals.cash += amt;
+      });
+    });
+    const tenderSum = Math.max(tenderTotals.upi + tenderTotals.card + tenderTotals.cash + tenderTotals.insurance, 1);
+
+    // Specialty revenue shares across scoped invoices + appointments
+    const specMap: Record<string, { cases: number; revenue: number; color: string }> = {
+      'Endodontics & RCT': { cases: 0, revenue: 0, color: '#6366f1' },
+      'Implants & Surgery': { cases: 0, revenue: 0, color: '#e11d48' },
+      'Prostho & Crowns': { cases: 0, revenue: 0, color: '#0284c7' },
+      'Aligners & Perio': { cases: 0, revenue: 0, color: '#0d9488' }
+    };
+    const matchSpec = (txt: string) => {
+      const lower = txt.toLowerCase();
+      if (lower.includes('rct') || lower.includes('canal')) return 'Endodontics & RCT';
+      if (lower.includes('implant') || lower.includes('extract') || lower.includes('surg')) return 'Implants & Surgery';
+      if (lower.includes('crown') || lower.includes('zirconia') || lower.includes('bridge')) return 'Prostho & Crowns';
+      return 'Aligners & Perio';
+    };
+    scopedInvoices.forEach((inv: any) => {
+      (inv.lineItems || []).forEach((li: any) => {
+        const bucket = matchSpec(`${li.procedureCode || ''} ${li.description || ''}`);
+        specMap[bucket].cases += 1;
+        specMap[bucket].revenue += Number(li.netAmount || li.unitPrice || 0);
+      });
+    });
+    scopedAppts.forEach((a: any) => {
+      const bucket = matchSpec(a.reasonForVisit || '');
+      specMap[bucket].cases += 1;
+    });
+    const specRevTotal = Object.values(specMap).reduce((s, x) => s + x.revenue, 0);
+    const slices = Object.entries(specMap).map(([name, d]) => ({
+      id: name.toLowerCase().replace(/[^a-z]/g, ''),
+      name,
+      cases: d.cases,
+      pctRevenue: specRevTotal > 0 ? Math.round((d.revenue / specRevTotal) * 100) : 0,
+      color: d.color
+    }));
+    const topSlice = [...slices].sort((a, b) => b.pctRevenue - a.pctRevenue)[0];
+
+    // Chairs & Doctors
+    const activeBranchList = branchId !== 'all' ? branches.filter((b: any) => b.branchId === branchId) : branches;
+    const chairCount = Math.max(activeBranchList.reduce((s: number, b: any) => s + Number(b.chairsCount || 0), 0), 2);
+    const todayAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, todayStart, todayEnd));
+
+    const doctorRows = staffDocs
+      .filter((s: any) => /doctor|dentist|surgeon|orthodontist|endodontist|prosthodontist/i.test(`${s.roleName || ''} ${s.designation || ''}`))
+      .filter((s: any) => branchId === 'all' || s.branchId === branchId || s.branchId === 'all');
+
+    const doctorsPayload = doctorRows.map((doc: any) => {
+      const docAppts = scopedAppts.filter((a: any) => a.doctorId === doc.staffId || a.doctorName === doc.name);
+      const inProc = todayAppts.find((a: any) => (a.doctorId === doc.staffId || a.doctorName === doc.name) && a.status === 'in_process');
+      return {
+        name: doc.name,
+        specialization: doc.designation || doc.roleName || 'Dental Surgeon',
+        status: doc.dutyStatus === 'away' || doc.dutyStatus === 'offline' ? 'unavailable' : inProc ? 'in_chair' : 'available',
+        completedToday: docAppts.filter((a: any) => a.status === 'completed').length,
+        activePatient: inProc ? { name: inProc.patientName, reason: inProc.reasonForVisit } : null
+      };
+    });
+
+    const chairs = Array.from({ length: Math.min(chairCount, 6) }, (_, idx) => {
+      const cId = `chair_${idx + 1}`;
+      const busy = todayAppts.find((a: any) => a.chairId === cId && a.status === 'in_process');
+      const waiting = todayAppts.find((a: any) => a.chairId === cId && a.status === 'checked_in');
+      return {
+        id: cId,
+        name: `Chair ${idx + 1}`,
+        room: `Operatory ${idx + 1}`,
+        statusLabel: busy ? 'in_procedure' : waiting ? 'patient_waiting' : 'available',
+        doctor: busy?.doctorName || waiting?.doctorName || doctorsPayload[idx % Math.max(doctorsPayload.length, 1)]?.name || 'Attending Doctor',
+        patient: busy?.patientName || waiting?.patientName || 'Ready',
+        procedure: busy?.reasonForVisit || waiting?.reasonForVisit || 'Open Bay',
+        utilization: Math.min(100, (todayAppts.filter((a: any) => a.chairId === cId).length || 0) * 24)
+      };
+    });
+    const busyChairsCount = chairs.filter((c) => c.statusLabel === 'in_procedure').length;
+
+    // Hourly density
+    const densityHours = [9, 11, 13, 15, 17, 19];
+    const slots = densityHours.map((hr) => {
+      const pts = scopedAppts.filter((a: any) => {
+        const h = new Date(a.scheduledTime).getHours();
+        return h >= hr && h < hr + 2;
+      });
+      const occ = Math.min(100, Math.round((pts.length / Math.max(chairCount, 1)) * 50));
+      return {
+        time: `${hr > 12 ? hr - 12 : hr}:00 ${hr >= 12 ? 'PM' : 'AM'}`,
+        occupancy: occ,
+        patients: pts.length
+      };
+    });
+    const peakSlot = [...slots].sort((a, b) => b.occupancy - a.occupancy)[0];
+
+    // Live queue rows (in_process, checked_in, pending, confirmed today or current scope)
+    const activeQueueAppts = (timeScope === 'day' ? todayAppts : scopedAppts)
+      .filter((a: any) => ['in_process', 'checked_in', 'pending', 'confirmed', 'booked'].includes(a.status))
+      .sort((a: any, b: any) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+
+    // Recalls due (> 180 days or customers with recall tag)
+    const recallCutoff = new Date(now.getTime() - 180 * 86400000);
+    const overduePatients = patients.filter((p: any) => {
+      const lastVisit = p.lastInteraction || p.updatedAt;
+      return lastVisit ? new Date(lastVisit) <= recallCutoff : false;
+    });
+
+    // Inventory alerts
+    const nearExpiryCutoff = new Date(now.getTime() + 30 * 86400000);
+    const alertInventory = inventoryItems.filter(
+      (it: any) =>
+        Number(it.currentStock ?? 0) <= Number(it.minAlertThreshold ?? 5) ||
+        (it.expiryDate && new Date(it.expiryDate) <= nearExpiryCutoff)
+    );
+
+    // Lab orders active
+    const openLabs = labOrders.filter((l: any) => l.status !== 'cemented_fitted');
+    const expectedTodayLabs = openLabs.filter((l: any) => l.expectedDate && isDateInRange(l.expectedDate, todayStart, todayEnd));
+
+    // Pending consents
+    const pendingConsents = consentForms.filter((f: any) => f.status === 'pending_signature');
+    const signedTodayConsents = consentForms.filter(
+      (f: any) => f.status === 'signed' && f.signedAt && isDateInRange(f.signedAt, todayStart, todayEnd)
+    );
+
+    // Active claims
+    const pendingClaims = claims.filter((c: any) => !['settled', 'rejected'].includes(c.status));
+    const pendingClaimsAmount = pendingClaims.reduce((s: number, c: any) => s + Number(c.claimAmount || 0), 0);
+
+    // Post-op follow-ups (surgical/implant/extraction within last 48h or completed surgical appointments)
+    const postOpItems = appointments
+      .filter((a: any) => a.status === 'completed' && /implant|extract|surg|disimpact|flap|root canal/i.test(a.reasonForVisit || ''))
+      .slice(0, 4)
+      .map((a: any) => ({
+        patient: a.patientName,
+        procedure: a.reasonForVisit,
+        elapsed: '24h window',
+        status: 'Follow-Up Due'
+      }));
+
+    // Associate payouts
+    const totalPayoutsDue = payrollRows.reduce((s: number, p: any) => s + Number(p.netPayout || 0), 0);
+    const doctorPayoutRows = doctorRows.map((doc: any) => {
+      const payrollMatch = payrollRows.find((p: any) => p.staffId === doc.staffId || p.staffName === doc.name);
+      const gross = scopedInvoices
+        .filter((inv: any) => inv.doctorId === doc.staffId || inv.doctorName === doc.name)
+        .reduce((s: number, inv: any) => s + Number(inv.grandTotal || 0), 0);
+      return {
+        name: doc.name,
+        specialization: doc.designation || 'Specialist',
+        split: `${Number(doc.commissionRate || 30)}%`,
+        completedToday: payrollMatch ? `₹${Number(payrollMatch.netPayout || 0).toLocaleString('en-IN')}` : `₹${Math.round((gross * Number(doc.commissionRate || 30)) / 100).toLocaleString('en-IN')}`
+      };
+    });
+
+    // Multi-branch comparison
+    const branchLeaderboard = branches.map((b: any) => {
+      const bAppts = appointments.filter((a: any) => a.branchId === b.branchId && isDateInRange(a.scheduledTime, win.scopeStart, win.scopeEnd));
+      const bProd = invoices
+        .filter((inv: any) => inv.branchId === b.branchId && isDateInRange(inv.date || inv.createdAt, win.scopeStart, win.scopeEnd))
+        .reduce((s: number, inv: any) => s + Number(inv.grandTotal || 0), 0);
+      return {
+        name: b.name,
+        visits: bAppts.length,
+        production: bProd,
+        status: bAppts.length > 0 ? 'Active' : 'Ready'
+      };
+    });
+
+    // Patient age & new vs recall
+    const totalPatientVisits = scopedAppts.length;
+    const recallVisits = Math.round(totalPatientVisits * 0.65);
+    const newVisits = Math.max(0, totalPatientVisits - recallVisits);
+
+    return res.status(200).json({
+      success: true,
+      timeScope,
+      telemetry: {
+        clinic_visits_appointments: {
+          total: totalPatientVisits,
+          formatted: `${totalPatientVisits} Visits`,
+          change: visitGrowthPct === 0 ? 'Live Ledger' : `${visitGrowthPct > 0 ? '+' : ''}${visitGrowthPct}% vs prev`,
+          breakdown: {
+            done: doneCount,
+            inChair: inChairCount,
+            pending: checkedInCount + pendingCount,
+            cancelled: cancelledCount
+          },
+          points
+        },
+        clinic_patient_checkins: {
+          total: checkedInCount + inChairCount,
+          formatted: `${checkedInCount + inChairCount} Checked In`,
+          chairIntakeRate: totalPatientVisits > 0 ? `${Math.round(((checkedInCount + inChairCount + doneCount) / totalPatientVisits) * 100)}%` : '0%',
+          avgWaitTime: '8 mins',
+          queue: activeQueueAppts.slice(0, 5).map((a: any) => ({
+            name: a.patientName,
+            procedure: a.reasonForVisit,
+            doctor: a.doctorName,
+            status: a.status === 'in_process' ? 'In Chair' : a.status === 'checked_in' ? 'Checked In' : 'Scheduled'
+          })),
+          points
+        },
+        clinic_clinical_production: {
+          amount: totalBilled,
+          formatted: `₹ ${totalBilled.toLocaleString('en-IN')}`,
+          change: prevBilled > 0 ? `${growthDeltaPct >= 0 ? '+' : ''}${growthDeltaPct}% vs prev` : `Live ${timeScope} ledger`,
+          avgCaseValue: scopedInvoices.length > 0 ? Math.round(totalBilled / scopedInvoices.length) : 0,
+          percentage: Math.min(100, realizationPct),
+          points
+        },
+        clinic_collections_received: {
+          amount: totalCollected,
+          formatted: `₹ ${totalCollected.toLocaleString('en-IN')}`,
+          realizationRate: `${realizationPct}% realized`,
+          percentage: realizationPct,
+          channels: 'UPI / Card / Cash / TPA',
+          tenders: [
+            { label: 'UPI / QR', amount: `₹${tenderTotals.upi.toLocaleString('en-IN')}`, pct: Math.round((tenderTotals.upi / tenderSum) * 100), color: '#0d9488' },
+            { label: 'Card / POS', amount: `₹${tenderTotals.card.toLocaleString('en-IN')}`, pct: Math.round((tenderTotals.card / tenderSum) * 100), color: '#0284c7' },
+            { label: 'Cash / TPA', amount: `₹${(tenderTotals.cash + tenderTotals.insurance).toLocaleString('en-IN')}`, pct: Math.round(((tenderTotals.cash + tenderTotals.insurance) / tenderSum) * 100), color: '#4f46e5' }
+          ]
+        },
+        clinic_operatory_telemetry: {
+          activeChairsCount: chairs.length,
+          totalStations: chairs.length,
+          inUse: busyChairsCount,
+          formatted: `${busyChairsCount} of ${chairs.length} Active`,
+          occupancyRate: `${Math.round((busyChairsCount / Math.max(chairs.length, 1)) * 100)}% Occupancy`,
+          chairs
+        },
+        clinic_live_queue: {
+          activeCount: activeQueueAppts.length,
+          formatted: `${activeQueueAppts.length} Queued`,
+          breakdown: {
+            done: doneCount,
+            inChair: inChairCount,
+            pending: checkedInCount + pendingCount,
+            cancelled: cancelledCount
+          },
+          items: activeQueueAppts.slice(0, 6).map((a: any) => ({
+            id: String(a._id),
+            customerId: a.customerId,
+            patientName: a.patientName,
+            patientPhone: a.patientPhone,
+            time: new Date(a.scheduledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+            doctorName: a.doctorName,
+            reasonForVisit: a.reasonForVisit,
+            toothNumbers: a.toothNumbers || [],
+            status: a.status
+          }))
+        },
+        clinic_doctors_on_duty: {
+          totalDoctors: doctorsPayload.length,
+          inChairCount: doctorsPayload.filter((d) => d.status === 'in_chair').length,
+          formatted: `${doctorsPayload.length} On Duty`,
+          doctors: doctorsPayload
+        },
+        clinic_production_trend: {
+          formatted: `${realizationPct}%`,
+          totalBilled,
+          totalCollected,
+          growthPct: prevBilled > 0 ? `${growthDeltaPct >= 0 ? '+' : ''}${growthDeltaPct}%` : 'Live',
+          peakLabel,
+          points
+        },
+        clinic_specialty_donut: {
+          formatted: topSlice && topSlice.pctRevenue > 0 ? `${topSlice.pctRevenue}% ${topSlice.name.split(' ')[0]}` : `${slices.length} Lines`,
+          topSpecialty: topSlice ? `${topSlice.name} (${topSlice.pctRevenue}%)` : 'All Specialties',
+          totalRev: specRevTotal,
+          slices
+        },
+        clinic_hourly_density: {
+          formatted: peakSlot ? `${peakSlot.time} Peak` : 'Hourly Flow',
+          peakHour: peakSlot ? `${peakSlot.time} (${peakSlot.occupancy}%)` : 'No traffic',
+          avgOccupancy: `${Math.round(slots.reduce((s, x) => s + x.occupancy, 0) / Math.max(slots.length, 1))}% avg`,
+          slots
+        },
+        clinic_patient_demographics: {
+          formatted: totalPatientVisits > 0 ? `${Math.round((recallVisits / Math.max(totalPatientVisits, 1)) * 100)}% Recall` : `${patients.length} Patients`,
+          newPct: totalPatientVisits > 0 ? Math.round((newVisits / totalPatientVisits) * 100) : 35,
+          recallPct: totalPatientVisits > 0 ? Math.round((recallVisits / totalPatientVisits) * 100) : 65,
+          newCount: newVisits,
+          recallCount: recallVisits,
+          cohorts: [
+            { cohort: 'Pediatric (<18 yrs)', pct: 14 },
+            { cohort: 'Young Adults (18–35)', pct: 38 },
+            { cohort: 'Adults (36–55)', pct: 31 },
+            { cohort: 'Senior (55+ yrs)', pct: 17 }
+          ]
+        },
+        clinic_high_value_patients: {
+          formatted: `${treatmentPlans.length} Active Plans`,
+          totalPipeline: `₹${treatmentPlans.reduce((s: number, t: any) => s + Number(t.totalEstimate || 0), 0).toLocaleString('en-IN')}`,
+          patients: treatmentPlans.slice(0, 6).map((tp: any) => {
+            const matchedInv = invoices.filter((inv: any) => inv.customerId === tp.customerId);
+            const pendingDue = matchedInv.reduce((s: number, inv: any) => s + Number(inv.pendingDue || 0), 0);
+            return {
+              customerId: tp.customerId,
+              name: tp.patientName,
+              phone: tp.patientPhone,
+              primaryDoctor: tp.doctorName,
+              activePlan: (tp.items || []).map((i: any) => i.description).slice(0, 2).join(' + ') || 'Treatment Plan',
+              totalBilled: Number(tp.totalEstimate || 0),
+              pendingDue
+            };
+          })
+        },
+        clinic_doctor_split_payouts: {
+          totalPayoutsDue,
+          formatted: `₹ ${totalPayoutsDue.toLocaleString('en-IN')}`,
+          doctors: doctorPayoutRows
+        },
+        clinic_hygiene_recalls: {
+          dueCount: overduePatients.length,
+          formatted: `${overduePatients.length} Due`,
+          contactedToday: 0,
+          confirmed: 0,
+          items: overduePatients.slice(0, 4).map((p: any) => ({
+            patient: p.name,
+            procedure: '6-Month Preventive Scaling',
+            status: 'Recall Due'
+          }))
+        },
+        clinic_lab_cases_tracker: {
+          pendingOrders: openLabs.length,
+          formatted: `${openLabs.length} Orders`,
+          expectedToday: expectedTodayLabs.length,
+          delayed: openLabs.filter((l: any) => l.expectedDate && new Date(l.expectedDate) < todayStart).length,
+          items: openLabs.slice(0, 4).map((l: any) => ({
+            patient: l.patientName,
+            procedure: `${l.itemType} (${l.labName})`,
+            status: l.status === 'received_at_clinic' ? 'Arrived' : 'In Lab'
+          }))
+        },
+        clinic_post_op_care: {
+          formatted: `${postOpItems.length} Follow-Ups`,
+          dueCount: postOpItems.length,
+          respondedCount: 0,
+          items: postOpItems
+        },
+        clinic_tpa_claims: {
+          formatted: `₹ ${pendingClaimsAmount.toLocaleString('en-IN')}`,
+          activeClaimsCount: pendingClaims.length,
+          pendingAmount: pendingClaimsAmount,
+          claims: pendingClaims.slice(0, 4).map((c: any) => ({
+            patient: c.patientName,
+            insurer: c.tpaName,
+            status: c.status,
+            amount: `₹${Number(c.claimAmount || 0).toLocaleString('en-IN')}`
+          }))
+        },
+        clinic_inventory_expiry: {
+          formatted: `${alertInventory.length} Alerts`,
+          lowStockCount: alertInventory.filter((i: any) => Number(i.currentStock ?? 0) <= Number(i.minAlertThreshold ?? 5)).length,
+          items: alertInventory.slice(0, 4).map((i: any) => ({
+            name: i.name,
+            status: Number(i.currentStock ?? 0) <= Number(i.minAlertThreshold ?? 5) ? `${i.currentStock} ${i.unit} left` : 'Near Expiry',
+            inStock: i.currentStock
+          }))
+        },
+        clinic_consent_forms: {
+          formatted: `${pendingConsents.length} Pending`,
+          pendingCount: pendingConsents.length,
+          signedToday: signedTodayConsents.length,
+          items: pendingConsents.slice(0, 4).map((f: any) => ({
+            patient: f.patientName,
+            form: f.title,
+            status: 'Unsigned'
+          }))
+        },
+        clinic_cross_branch_leaderboard: {
+          branchCount: branchLeaderboard.length,
+          formatted: `${branchLeaderboard.length} Branches`,
+          branches: branchLeaderboard
+        }
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -5460,7 +5939,8 @@ const StaffCreateSchema = z.object({
   accountStatus: z.enum(['Active', 'Pending Invitation', 'Suspended', 'Deactivated']).default('Active'),
   accountAccess: z.boolean().default(true),
   permissions: z.record(z.record(z.boolean())).optional(),
-  additionalPrivileges: z.array(z.string()).optional()
+  additionalPrivileges: z.array(z.string()).optional(),
+  dutyStatus: z.enum(['online', 'inclinic', 'away', 'offline']).optional()
 });
 
 router.post('/staff', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
@@ -5520,6 +6000,47 @@ router.put('/staff/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req:
     await staff.save();
 
     return res.status(200).json({ message: 'Staff member updated successfully.', staff });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 17C-2. PATCH /api/dental/staff/:id/duty : Toggle doctor active duty status
+// ─────────────────────────────────────────────────────────────────────────────
+const StaffDutySchema = z.object({
+  dutyStatus: z.enum(['online', 'inclinic', 'away', 'offline'])
+});
+
+router.patch('/staff/:id/duty', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const parse = StaffDutySchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    }
+
+    const orClauses: any[] = [{ staffId: req.params.id }];
+    if (mongoose.isValidObjectId(req.params.id)) {
+      orClauses.push({ _id: req.params.id });
+    }
+
+    const staff = await DentalStaff.findOne({
+      tenantId,
+      $or: orClauses
+    });
+
+    if (!staff) {
+      return res.status(404).json({ error: 'Staff member not found.' });
+    }
+
+    staff.dutyStatus = parse.data.dutyStatus;
+    staff.lastActive = new Date();
+    await staff.save();
+
+    return res.status(200).json({ message: 'Duty status updated.', staff });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
