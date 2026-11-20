@@ -1,7 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonValidationPopover,
+  SalonValidationError,
+  validateSalonFormContainer,
+} from '../shared/SalonValidationPopover';
 import {
   Calendar,
   CheckCircle2,
@@ -70,6 +75,10 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isClosedDate, setIsClosedDate] = useState(false);
+  const [closedReason, setClosedReason] = useState<string | null>(null);
+  const [validationIssue, setValidationIssue] = useState<SalonValidationError | null>(null);
+  const bookingFormRef = useRef<HTMLFormElement | null>(null);
   const [confirmedAppt, setConfirmedAppt] = useState<{
     clientName: string;
     serviceName: string;
@@ -86,9 +95,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
     const paramDate = params.get('date');
     const paramServiceId = params.get('serviceId');
     const paramStylist = params.get('stylist');
-    if (paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) setSelectedDate(paramDate);
-    if (paramServiceId) setSelectedServiceId(paramServiceId);
-    if (paramStylist) setSelectedStylist(paramStylist);
+    queueMicrotask(() => {
+      if (paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) setSelectedDate(paramDate);
+      if (paramServiceId) setSelectedServiceId(paramServiceId);
+      if (paramStylist) setSelectedStylist(paramStylist);
+    });
   }, []);
 
   useEffect(() => {
@@ -102,22 +113,37 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
         const data = await res.json();
         if (!active) return;
         if (data?.success && data.salon) {
-          setSalonName(data.salon.name || 'Tharo Salon & Spa');
+          setSalonName(data.salon.name || 'Salon & Spa');
           setWorkingHours(data.salon.workingHours || 'Mon - Sun: 08:00 AM - 08:00 PM');
-          const loadedServices: PublicSalonService[] = data.salon.services || [];
-          const loadedStylists: PublicSalonStylist[] = data.salon.stylists || [];
+          const closedFlag = Boolean(
+            data.salon.isClosedDate ?? data.salon.isClosedToday ?? data.salon.isClosed
+          );
+          setIsClosedDate(closedFlag);
+          setClosedReason(closedFlag ? (data.salon.closedReason || 'Scheduled Salon Holiday / Weekly Off') : null);
+          const loadedServices: PublicSalonService[] =
+            (Array.isArray(data.services) ? data.services : data.salon.services) || [];
+          const loadedStylists: PublicSalonStylist[] =
+            (Array.isArray(data.stylists) ? data.stylists : data.salon.stylists) || [];
+          const loadedBookedSlots: BookedSlot[] =
+            (Array.isArray(data.bookedSlots) ? data.bookedSlots : data.salon.bookedSlots) || [];
           setServices(loadedServices);
           setStylists(loadedStylists);
-          setBookedSlots(data.salon.bookedSlots || []);
+          setBookedSlots(loadedBookedSlots);
 
-          if (loadedServices.length > 0 && !selectedServiceId) {
+          const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+          const paramServiceId = params?.get('serviceId') || '';
+          const paramStylist = params?.get('stylist') || '';
+
+          if (loadedServices.length > 0) {
             const firstId = loadedServices[0]._id || loadedServices[0].id || loadedServices[0].name;
-            setSelectedServiceId(firstId);
+            setSelectedServiceId(prev => prev || paramServiceId || firstId);
           }
-          if (loadedStylists.length > 0 && !selectedStylist) {
+          if (loadedStylists.length > 0) {
             const firstAvail = loadedStylists.find(s => s.status !== 'off_duty') || loadedStylists[0];
-            setSelectedStylist(firstAvail.name);
+            setSelectedStylist(prev => prev || paramStylist || firstAvail.name);
           }
+        } else {
+          setErrorMsg(data?.error || 'Could not load salon schedule for the selected date.');
         }
       } catch {
         // Ignore network transient failure
@@ -134,7 +160,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
   const activeService = useMemo(() => {
     return (
       services.find(s => (s._id || s.id || s.name) === selectedServiceId) ||
-      services[0] || { name: 'Precision Haircut & Styling', category: 'Haircuts', price: 850, durationMinutes: 45 }
+      services[0] ||
+      null
     );
   }, [services, selectedServiceId]);
 
@@ -160,8 +187,20 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!clientName.trim() || clientPhone.trim().length < 8) {
-      setErrorMsg('Please enter your name and valid WhatsApp phone number.');
+    setValidationIssue(null);
+    const issue = bookingFormRef.current
+      ? validateSalonFormContainer(bookingFormRef.current)
+      : null;
+    if (issue) {
+      setValidationIssue(issue);
+      return;
+    }
+    if (isClosedDate) {
+      setErrorMsg(closedReason ? `Salon closed: ${closedReason}. Choose another date.` : 'Salon is closed on this date. Please pick another day.');
+      return;
+    }
+    if (!activeService) {
+      setErrorMsg('Please select an available salon service.');
       return;
     }
     if (isSelectedStylistAbsent) {
@@ -180,10 +219,12 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
           clientPhone: clientPhone.trim(),
           serviceId: activeService._id || activeService.id,
           serviceName: activeService.name,
+          stylistId: activeStylistObj?._id || activeStylistObj?.id,
           stylistName: selectedStylist,
           price: activeService.price,
           durationMinutes: activeService.durationMinutes,
           date: selectedDate,
+          timeSlot: selectedTimeStr,
           timeStr: selectedTimeStr,
           notes
         })
@@ -252,7 +293,20 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 text-xs">
+          <form
+            ref={bookingFormRef}
+            noValidate
+            onSubmit={handleSubmit}
+            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 text-xs"
+          >
+            {isClosedDate && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  Closed on {selectedDate} ({closedReason || 'Salon Holiday / Weekly Off'}). Please pick another date to book.
+                </span>
+              </div>
+            )}
             {errorMsg && (
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-slate-700 shrink-0" />
@@ -281,6 +335,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 <input
                   type="tel"
                   required
+                  data-salon-phone="true"
                   placeholder="+91 98765 43210"
                   value={clientPhone}
                   onChange={e => setClientPhone(e.target.value)}
@@ -346,7 +401,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 </label>
                 <span className="text-[10px] text-slate-400">Crossed slots are already booked</span>
               </div>
-              {isSelectedStylistAbsent ? (
+              {isClosedDate ? (
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-800 text-center">
+                  Online slots are paused on {selectedDate}. Select an open date above.
+                </div>
+              ) : isSelectedStylistAbsent ? (
                 <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-600 text-center">
                   {selectedStylist} is marked Absent today. Please choose another stylist.
                 </div>
@@ -399,11 +458,13 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
               <div>
                 <span className="text-slate-500">Total: </span>
-                <span className="font-mono font-bold text-slate-900">₹{activeService.price}</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {activeService ? `₹${activeService.price}` : '—'}
+                </span>
               </div>
               <button
                 type="submit"
-                disabled={submitting || isSelectedStylistAbsent}
+                disabled={submitting || isClosedDate || isSelectedStylistAbsent || !activeService}
                 className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? 'Booking...' : 'Confirm Appointment'}
@@ -411,6 +472,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             </div>
           </form>
         )}
+
+        <SalonValidationPopover
+          error={validationIssue}
+          onDismiss={() => setValidationIssue(null)}
+        />
       </div>
     </div>
   );

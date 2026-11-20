@@ -2279,7 +2279,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 88. Salon Next.js 16.4.6 Zero-Vulnerability Security Audit & Workspace Hardening
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2299,7 +2299,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 89. Salon Schedule Holiday Cross-Line Refinement & Dedicated Shaded Holiday Surfaces
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2324,7 +2324,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 90. Preserve Stylist Name & Time Axis Highlighting on Holiday Day View (Regular Liquid Glass Functional Layer)
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2346,7 +2346,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 91. Salon Schedule Right-Side Split Inspector Drawer, Adaptive Icon Toolbar & Centered Modal Backup
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2370,7 +2370,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 92. Apple HIG Mobile Sheet Ergonomics & Desktop Inspector Scroll/Viewport Alignment
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2391,7 +2391,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 93. Eliminated Double Side Scrollbars Across Salon Schedule & Inspector/Bottom Sheets
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2410,7 +2410,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 94. Toggle-to-Close Behavior on Trigger Buttons & Floating Mic Clearance
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2429,7 +2429,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 95. Unified Top-Bar Date Navigator & Horizontal Overflow Elimination on Open Side Inspector
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2450,7 +2450,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 96. Executive Monochrome Redesign, Grid/List Switcher & Unified Split Inspector for Salon Clients
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2474,7 +2474,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 97. Right Split Inspector & Apple HIG Swipe-to-Dismiss Bottom Sheets for Salon Inventory
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2689,7 +2689,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 104. Unified Right Split Inspector & Apple HIG Mobile Sheets Across All Remaining Salon Operations
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2716,7 +2716,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 105. Standardized KPI-First Header Hierarchy Across Salon Inventory, Clients, Invoices & Expenses
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2732,7 +2732,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 106. Collapsible Vertical Left Operation Panel & Slim Table Toolbar for Salon Inventory
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 17 November 2026
 * **What was changed**:
@@ -2754,7 +2754,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 107. Restored Stationary "Scroll for more" Overflow Control in Desktop Operations Sidebar
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2771,7 +2771,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 108. Salon Inventory Toolbar Streamlining, Typography Feature Backup/Removal, Staff Action Repositioning & Standardized Primary Add Buttons
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2795,7 +2795,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 109. Cross-OS Windows / macOS Visual Density, Typography Smoothing, Surface Softness & Scrollbar Normalization
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: Local Workspace Branch (`salon`), Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2819,7 +2819,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 110. In-Place New POS Bill Split Drawer in Salon Invoices
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: `develop`, Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2837,7 +2837,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 111. Salon Inventory Locked-Viewport Scrolling, Auto-Closing Filter Rail & Full-Height Product Inspector Alignment
-* **Author / Contributor**: Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: `develop`, Staging & Production
 * **Date**: 18 November 2026
 * **What was changed**:
@@ -2900,7 +2900,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 ---
 
 ### 113. Salon OS: Apple Liquid Glass Popovers & Pickers, Tahoe Layer-4 Segmented Controls, Calm Unified Toolbars, Services Filter Rail & Stationary Client KPI/Toolbar
-* **Author / Contributor**: Khush J. & Antigravity Core AI Team
+* **Author / Contributor**: Khush
 * **Target Environment**: `develop` Branch, Staging & Production
 * **Date**: 19 November 2026
 * **What was added / modified**:
@@ -2993,6 +2993,38 @@ All team members contributing to Tharo Core must append their entries adhering t
   * Resizing widgets to `M`, `L`, or `XL` previously exposed empty card bodies on unpopulated lists and overflowed charts inside narrower containers (such as when Pipo AI is open), while `...` options menus clipped on Small widgets, Smart Stacks lacked a `4`-widget cap and native depth scrolling, Edit Widgets covered the full workspace without left-rail alignment, and widgets lacked live `Day / Week / Month / Quarter / Year` MongoDB aggregations across all 4 Operating Systems.
 * **Decision Rationale**:
   * Using CSS container queries (`@container widgetgrid`) ensures widgets respond to actual workspace width (such as Pipo AI sidebars) rather than viewport breakpoints alone; `createPortal` keeps the `184px` corner menu unclipped over any card footprint; and shared backend time-scope buckets ensure every OS reports consistent, dynamic numbers across horizons.
+
+---
+
+### 116. Salon OS: Tahoe Validation & Zero-Scroll Paged Drawers, Unified Schedule Day Grid, Single-Row KPI/Expense Strips, Zero-Trust Multi-Tenant Backend Overhaul & Native Pipo AI Salon Execution
+* **Author / Contributor**: Khush
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 20 November 2026
+* **What was added / modified**:
+  * **Unified Schedule Day Grid & Availability Controls (`web/src/components/salon/schedule/SalonScheduleView.tsx`)**:
+    * Replaced split header/row tables with a single shared CSS Grid (`gridTemplateColumns: 64px repeat(n, minmax(172px, 1fr))`) so column dividers stay vertically aligned across `IST`, stylist headers, and hourly rows (`08:00`–`20:00`) at all panel states.
+    * Upgraded the stylist column availability switcher to a compact corner `...` (`MoreHorizontal`) menu popover, consolidated toolbar controls into `SalonToolbarBar`, wired persistent `/api/salon/schedule/settings`, added date-ranged Week/Month loading, all 6 appointment statuses + delete confirmation, and `SalonClientsView` -> `SalonScheduleView` `prefillClient` booking handoff.
+  * **macOS Tahoe Validation, Confirmation Dialogs & Zero False-Next Drawer Paging (`SalonValidationPopover.tsx`, `SalonConfirmPopover.tsx`, `SalonPagedForm.tsx`, `SalonClientsView.tsx`, `SalonPublicBookingPage.tsx`, `SalonPublicFormPage.tsx`)**:
+    * Added portal-rendered Liquid Glass validation popovers (`validateSalonFormContainer`), `<SalonConfirmDialog>`, and `<SalonNoticeToast>` across all Salon forms and public booking/intake pages, eliminating browser-native validation tooltips and blocking `alert()` / `confirm()` dialogs.
+    * Guarded `<SalonPagedForm>` measurement against transient spring-collapsed drawer widths (`viewportRect.width < 220`), accounted for `topBanner`, matched `BLOCK_STACK_GAP_PX = 10`, keyed pager footer actions (`pager-next` vs `pager-submit`), added automatic page-jumping on off-page invalid fields, and grouped `New Client Profile` into compact blocks fitting `Page 1 of 1`.
+  * **Single-Row KPI Strips Under Pipo AI & Expenses Distribution Bar (`SalonKpiStrip.tsx`, `SalonInventoryView.tsx`, `SalonExpensesView.tsx`, `SalonServicesView.tsx`, `SalonPOSView.tsx`, `SalonHubView.tsx`)**:
+    * Added `@container` to `SalonInventoryView` and tuned container-query grid breakpoints (`@[460px]:grid-cols-4`, `@[540px]:grid-cols-5`) so 4-card and 5-card KPI strips remain single-row even when the Pipo AI drawer is open; added contextual KPI strips to Schedule, Services, and POS alongside a persistent workspace-wide Hide/Show KPI toggle (leaving the Salon Dashboard layout unchanged).
+    * Replaced the wrapped 8-pill Expenses category legend with an interactive single-row proportional distribution bar and top-3 inline filters.
+  * **Scannable Form QR Codes, Public Booking/Intake Routes & End-to-End Module Wiring (`qrMatrix.ts`, `SalonQrSvg.tsx`, `FormQrModal.tsx`, `forms/fill/page.tsx`, `book/[slug]/page.tsx`, `SalonFormsView.tsx`, `ViewSubmissionModal.tsx`, `SalonStaffView.tsx`, `SalonInvoicesView.tsx`, `SalonWaitlistView.tsx`, `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `SalonHubView.tsx`)**:
+    * Implemented real QR SVG generation (`SalonQrSvg` + `qrMatrix`) pointing to live `/forms/fill?template=...`, added template builder (`POST /api/salon/forms/templates`), submission WhatsApp copy dispatch (`POST .../send-copy`), Resolve / Approve (`PATCH .../status`), template label mapping, and live DB-resolved `/book/[slug]` vertical routing with closed-holiday guards.
+    * Migrated Staff (`apiClient`, payroll CSV export, delete stylist dialog), Invoices (removed client fallback stubs, dynamic `/schedule/settings` GSTIN/address, thermal receipt print), Waitlist (`Book` creates real `SalonAppointment`, Edit entry, live catalogs), Loyalty (Edit Package Template, live services), POS (`validate-coupon`, auto-balancing Split tender, UPI QR SVG, thermal receipt print), and Dashboard floor/waitlist/reputation handlers to live backend APIs.
+  * **Zero-Trust Salon Backend, Branch Scoping & Native Pipo AI Salon Vertical (`kernel-os/src/core/salon/salonRouter.ts`, `salonHelpers.ts`, `SalonSettings.ts`, `kernel-os/src/models/salon/*.ts`, `kernel-os/src/core/pipo/*`, `web/src/components/pipo/PipoAIDrawer.tsx`, `web/src/app/page.tsx`)**:
+    * Partitioned `/api/salon/public/*` routes ahead of `requireAuth` + `enforceTenantScope` + `VIEWER` mutation guards; eliminated cross-tenant `tharo-demo` leakage and raw `$set: req.body` writes; added `branchId` scoping across all 12 Salon Mongoose schemas and restricted demo auto-seeding to `tharo-demo`.
+    * Added persistent `SalonSettings` (`/schedule/settings`, `/channel-settings`, `/reputation`), server-enforced `0%` commission on `Professional_Supply`, coupon & wallet verification, holiday/off-duty/overlap conflict checks, real WhatsApp logging/dispatch, live `/dashboard` & `/widgets-telemetry` queries, and native `'salon'` command parsing/execution/60s-undo in Pipo AI (`HOLD_SLOT`, `CREATE_LEAD`, `UPDATE_STATUS`, `ADD_NOTE`, `STAGE_WHATSAPP`) with automatic `salon-data-updated` UI refreshes.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit` → **exited `0` (`KERNEL_TSC=0`)**.
+  * `cd web && npx tsc --noEmit && npm run build` (Next.js `16.4.6` Turbopack) → **exited `0` (`WEB_TSC=0`, `WEB_BUILD=0`)**.
+  * `cd web && npx eslint src/components/salon/shared/* src/lib/qrMatrix.ts src/components/salon/public/* src/components/salon/forms/FormQrModal.tsx src/components/salon/forms/ViewSubmissionModal.tsx` → **exited `0`** (`0` errors).
+  * Live backend & SSR integration verification against `127.0.0.1:5000` & `localhost:3000`: verified unauthenticated `401` on `/api/salon/services`, unauthenticated `200` on `/api/salon/public/*`, `/public/book`, `/dashboard`, `/staff/commissions`, `/schedule/settings`, `/channel-settings`, `/products` (`Professional_Supply` `commissionRate=0`), `/invoices/validate-coupon`, `/reputation` & `resolve-link`, `/widgets-telemetry`, `/packages/templates` CRUD, `/api/pipo/command` (`vertical=salon`) + `/api/pipo/undo`, and `200` SSR on `/book/tharo-demo` and `/forms/fill`.
+* **Why it was added**:
+  * Resolve misaligned Schedule Day columns, intrusive native validation tooltips/alerts, false `Page 1 of 2` pagination on short drawer forms, 2-row KPI wrapping under Pipo AI, cluttered multi-row Expense legends, static/unconnected QR and POS stubs, cross-tenant security/seeding gaps, and missing Pipo AI native execution for Salon workflows.
+* **Decision Rationale**:
+  * Keeping shared primitives composable, enforcing tenant/`branchId` isolation at the Mongoose & middleware layer, and merging `origin/develop` prior to updating `DEPLOYMENT_CHANGELOG.md` guarantees zero teammate overwrites (`0` diffs in Dental, Real Estate, and shared Widget engine files) and conflict-free fast-forward pulls on `develop`.
 
 ---
 

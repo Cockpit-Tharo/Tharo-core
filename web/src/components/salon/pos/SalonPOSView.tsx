@@ -11,7 +11,10 @@ import {
   SalonViewMode,
   SalonViewModeToggle,
   paginateSalonItems,
+  useSalonDynamicPageSize,
+  useSalonWorkspaceMode,
 } from '../shared/SalonToolbarPrimitives';
+import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   CreditCard,
   Plus,
@@ -40,6 +43,12 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonQrSvg } from '../shared/SalonQrSvg';
+import {
+  SalonValidationError,
+  SalonValidationPopover,
+  validateSalonFormContainer,
+} from '../shared/SalonValidationPopover';
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
@@ -54,22 +63,24 @@ import {
 interface SalonPOSViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
+  showKpiWidgets?: boolean;
   onNavigateToChats?: () => void;
   onBack?: () => void;
 }
 
 type CatalogTab = 'all' | 'services' | 'products';
 
-const COUPON_CODES: Record<string, number> = {
-  WELCOME10: 10,
-  VIP20: 20,
-  FESTIVE15: 15,
-  THARO500: 500
+const COUPON_CODES: Record<string, { type: 'fixed' | 'percentage'; value: number }> = {
+  WELCOME10: { type: 'percentage', value: 10 },
+  VIP20: { type: 'percentage', value: 20 },
+  FESTIVE15: { type: 'percentage', value: 15 },
+  THARO500: { type: 'fixed', value: 500 },
 };
 
 export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   tenant,
   isDarkMode,
+  showKpiWidgets = true,
   onNavigateToChats,
   onBack
 }) => {
@@ -94,8 +105,19 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   // Pricing & Discounts
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [appliedCouponMeta, setAppliedCouponMeta] = useState<{
+    code: string;
+    discountType: 'fixed' | 'percentage';
+    value: number;
+  } | null>(null);
+  const [couponValidationError, setCouponValidationError] = useState<SalonValidationError | null>(null);
   const [customDiscountType, setCustomDiscountType] = useState<'percentage' | 'fixed'>('fixed');
   const [customDiscountValue, setCustomDiscountValue] = useState<number>(0);
+  const [salonMeta, setSalonMeta] = useState<{ branchName: string; gstin: string; address: string }>({
+    branchName: tenant?.name || 'Tharo Salon & Spa',
+    gstin: '',
+    address: ''
+  });
 
   // Payment Method
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split'>('upi');
@@ -119,12 +141,21 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
-      const [srvData, prodData, cliData, stData] = await Promise.all([
+      const [srvData, prodData, cliData, stData, settingsData] = await Promise.all([
         apiClient<{ success: boolean; services: SalonService[] }>('/api/salon/services').catch(() => null),
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products').catch(() => null),
         apiClient<{ success: boolean; clients: SalonClient[] }>('/api/salon/clients').catch(() => null),
-        apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null)
+        apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null),
+        apiClient<{ success: boolean; settings?: { branchName?: string; gstin?: string; address?: string } }>('/api/salon/schedule/settings').catch(() => null),
       ]);
+
+      if (settingsData?.settings) {
+        setSalonMeta({
+          branchName: settingsData.settings.branchName || tenant?.name || 'Tharo Salon & Spa',
+          gstin: settingsData.settings.gstin || '',
+          address: settingsData.settings.address || '',
+        });
+      }
 
       if (srvData && srvData.services && srvData.services.length > 0) {
         setServices(srvData.services);
@@ -202,9 +233,27 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     [filteredServices, filteredProducts]
   );
 
+  const retailProducts = useMemo(
+    () => products.filter(p => p.category === 'Retail'),
+    [products]
+  );
+
+  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
+  const { canvasWidth: posCanvasWidth } = useSalonWorkspaceMode(isPosInspectorOpen);
+  const isPosToolbarCompact = posCanvasWidth < 1100 || isPosInspectorOpen;
+  const dynamicPosPageSize = useSalonDynamicPageSize({
+    viewMode: catalogViewMode,
+    isFilterRailDocked: false,
+    isRightInspectorOpen: isPosInspectorOpen,
+    hasKpiRow: showKpiWidgets,
+    tableRowHeight: 56,
+    gridCardHeight: 148,
+    maxGridCols: 3,
+  });
+
   const { pagedItems: paginatedCatalogItems } = useMemo(
-    () => paginateSalonItems(combinedCatalogItems, catalogPage),
-    [combinedCatalogItems, catalogPage]
+    () => paginateSalonItems(combinedCatalogItems, catalogPage, dynamicPosPageSize),
+    [combinedCatalogItems, catalogPage, dynamicPosPageSize]
   );
 
   // Cart Operations
@@ -316,13 +365,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   const discountAmount = useMemo(() => {
     let disc = 0;
-    if (appliedCoupon && COUPON_CODES[appliedCoupon]) {
-      const val = COUPON_CODES[appliedCoupon];
-      if (val <= 100) {
-        disc = (subtotal * val) / 100;
-      } else {
-        disc = val;
-      }
+    if (appliedCouponMeta) {
+      disc =
+        appliedCouponMeta.discountType === 'percentage'
+          ? (subtotal * appliedCouponMeta.value) / 100
+          : appliedCouponMeta.value;
+    } else if (appliedCoupon && COUPON_CODES[appliedCoupon]) {
+      const def = COUPON_CODES[appliedCoupon];
+      disc = def.type === 'percentage' ? (subtotal * def.value) / 100 : def.value;
     } else if (customDiscountValue > 0) {
       if (customDiscountType === 'percentage') {
         disc = (subtotal * customDiscountValue) / 100;
@@ -331,7 +381,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       }
     }
     return Math.min(disc, subtotal);
-  }, [subtotal, appliedCoupon, customDiscountType, customDiscountValue]);
+  }, [subtotal, appliedCoupon, appliedCouponMeta, customDiscountType, customDiscountValue]);
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
   const taxPercentage = 18;
@@ -339,17 +389,90 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const sgstAmount = Math.round((taxableAmount * 0.09) * 100) / 100;
   const totalAmount = Math.round((taxableAmount + cgstAmount + sgstAmount) * 100) / 100;
 
-  // Apply Coupon
-  const handleApplyCoupon = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = couponInput.trim().toUpperCase();
-    if (COUPON_CODES[code]) {
-      setAppliedCoupon(code);
-      showNotification(`Coupon ${code} applied successfully!`);
-      setCouponInput('');
-    } else {
-      showNotification(`Invalid promo code: ${code}`);
+  useEffect(() => {
+    if (paymentMethod === 'split') {
+      const half = Math.round((totalAmount / 2) * 100) / 100;
+      setSplitCashAmount(half);
+      setSplitOnlineAmount(Math.max(0, Math.round((totalAmount - half) * 100) / 100));
     }
+  }, [paymentMethod, totalAmount]);
+
+  // Apply Coupon against backend SalonSettings
+  const handleApplyCoupon = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const err = validateSalonFormContainer(e.currentTarget);
+    if (err) {
+      err.anchorEl?.focus({ preventScroll: true });
+      setCouponValidationError(err);
+      return;
+    }
+    setCouponValidationError(null);
+    const code = couponInput.trim().toUpperCase();
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        coupon?: { code: string; discountType: 'fixed' | 'percentage'; value: number };
+      }>('/api/salon/invoices/validate-coupon', {
+        method: 'POST',
+        body: JSON.stringify({ code, subtotal }),
+      });
+      if (res?.success && res.coupon) {
+        setAppliedCoupon(res.coupon.code);
+        setAppliedCouponMeta(res.coupon);
+        showNotification(`Coupon ${res.coupon.code} applied`);
+        setCouponInput('');
+        return;
+      }
+    } catch (apiErr: any) {
+      const errMsg = String(apiErr?.message || '');
+      if (
+        COUPON_CODES[code] &&
+        !errMsg.toLowerCase().includes('minimum subtotal') &&
+        !errMsg.toLowerCase().includes('invalid')
+      ) {
+        const localDef = COUPON_CODES[code];
+        setAppliedCoupon(code);
+        setAppliedCouponMeta({ code, discountType: localDef.type, value: localDef.value });
+        showNotification(`Coupon ${code} applied`);
+        setCouponInput('');
+        return;
+      }
+      showNotification(errMsg || `Promo code "${code}" is invalid`);
+    }
+  };
+
+  const handlePrintThermalReceipt = (invoice: SalonInvoice) => {
+    if (typeof window === 'undefined') return;
+    const printWin = window.open('', '_blank', 'width=380,height=640');
+    if (!printWin) {
+      window.print();
+      return;
+    }
+    const itemsHtml = (invoice.lineItems || [])
+      .map(
+        (item) =>
+          `<tr><td style="padding:4px 0;">${item.quantity}x ${item.name}</td><td style="text-align:right;padding:4px 0;">₹${Number(item.totalPrice || 0).toLocaleString('en-IN')}</td></tr>`
+      )
+      .join('');
+    printWin.document.write(`<!doctype html><html><head><title>${invoice.invoiceId}</title></head><body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 18px; color: #0f172a; font-size: 12px;">
+      <div style="text-align:center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 10px; margin-bottom: 10px;">
+        <div style="font-size:15px;font-weight:700;">${salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa'}</div>
+        ${salonMeta.address ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${salonMeta.address}</div>` : ''}
+        ${salonMeta.gstin ? `<div style="font-size:10px;color:#475569;margin-top:2px;">GSTIN: ${salonMeta.gstin}</div>` : ''}
+        <div style="font-size:11px;margin-top:6px;">Invoice: ${invoice.invoiceId} | ${new Date(invoice.paidAt || invoice.createdAt || Date.now()).toLocaleString('en-IN')}</div>
+        <div style="font-size:11px;">Client: ${invoice.clientName} (${invoice.clientPhone})</div>
+      </div>
+      <table style="width:100%; border-collapse: collapse; font-size:12px;">${itemsHtml}</table>
+      <div style="border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 8px;">
+        <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${Number(invoice.subtotal || 0).toLocaleString('en-IN')}</span></div>
+        ${invoice.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${Number(invoice.discountAmount).toLocaleString('en-IN')}</span></div>` : ''}
+        <div style="display:flex;justify-content:space-between;"><span>CGST + SGST (18%)</span><span>₹${(Number(invoice.cgstAmount || 0) + Number(invoice.sgstAmount || 0)).toFixed(2)}</span></div>
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px;"><span>Grand Total</span><span>₹${Number(invoice.totalAmount || 0).toLocaleString('en-IN')}</span></div>
+        <div style="font-size:10px;color:#64748b;margin-top:8px;text-align:center;">Settled via ${String(invoice.paymentMethod || 'upi').toUpperCase()}</div>
+      </div>
+      <script>window.onload = function(){ window.print(); };</script>
+    </body></html>`);
+    printWin.document.close();
   };
 
   // Complete Sale
@@ -369,8 +492,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         clientEmail,
         lineItems: cartItems,
         subtotal,
-        discountType: appliedCoupon ? 'percentage' : customDiscountType,
-        discountValue: appliedCoupon ? COUPON_CODES[appliedCoupon] : customDiscountValue,
+        discountType: appliedCouponMeta ? appliedCouponMeta.discountType : customDiscountType,
+        discountValue: appliedCouponMeta ? appliedCouponMeta.value : customDiscountValue,
         discountAmount,
         couponCode: appliedCoupon || undefined,
         taxPercentage,
@@ -397,18 +520,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         // Clear cart
         setCartItems([]);
         setAppliedCoupon(null);
+        setAppliedCouponMeta(null);
         setCustomDiscountValue(0);
-        showNotification(`Bill #${data.invoice.invoiceId} generated successfully!`);
+        showNotification(`Bill #${data.invoice.invoiceId} generated`);
         // Refresh products & broadcast inventory sync so Inventory tab reflects deductions
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
           .then(d => d.success && setProducts(d.products))
           .catch(() => {});
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
         if (payload.lineItems.some((li: any) => li.itemType === 'product')) {
           window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
         }
       }
-    } catch (err) {
-      console.error('POS Checkout error:', err);
+    } catch (err: any) {
+      showNotification(err?.message || 'Checkout failed. Verify client & wallet balance.');
     } finally {
       setIsCheckingOut(false);
     }
@@ -430,7 +555,6 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     }
   };
 
-  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
   const posPanelKey =
     isReceiptModalOpen && completedInvoice
       ? `pos-receipt-${completedInvoice._id}`
@@ -444,8 +568,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   };
 
   return (
-    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -453,6 +576,45 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           <span>{actionSuccessMsg}</span>
         </div>
       )}
+
+      {/* ── POS COUNTER KPI WIDGETS (Full-width & Stationary Above 2-Col Register) ── */}
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Sellable Catalog"
+          value={services.length + retailProducts.length}
+          subtext={`${services.length} services · ${retailProducts.length} retail`}
+          icon={<Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+        />
+        <SalonKpiCard
+          label="Active Cart"
+          value={`₹${totalAmount.toLocaleString('en-IN')}`}
+          subtext={
+            totalCartQuantity > 0
+              ? `${totalCartQuantity} item(s) ready for billing`
+              : 'Tap an item below to start'
+          }
+          icon={<ShoppingBag className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+        />
+        <SalonKpiCard
+          label="Staff On Duty"
+          value={staffList.length}
+          subtext="Line-item commission tracking"
+          icon={<User className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+        />
+        <SalonKpiCard
+          label="GST & Discount"
+          value={`₹${Math.round(cgstAmount + sgstAmount).toLocaleString('en-IN')}`}
+          subtext={
+            discountAmount > 0
+              ? `18% GST · -₹${Math.round(discountAmount).toLocaleString('en-IN')} off`
+              : '18% GST auto-calculated'
+          }
+          icon={<ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+        />
+      </SalonKpiStrip>
+
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3.5 @container">
 
       {/* Mobile Tab Switcher (Catalog vs Cart) */}
       <SalonSegmentedControl
@@ -500,7 +662,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search services or retail products..."
-                className="flex-1 min-w-[170px]"
+                compact={isPosToolbarCompact}
+                className="flex-1 min-w-[140px]"
               />
 
               <SalonSegmentedControl
@@ -517,21 +680,19 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 ]}
               />
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                {filteredServices.length + filteredProducts.length} items
-              </span>
+              {!isPosToolbarCompact && (
+                <span className="hidden @[640px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  {filteredServices.length + filteredProducts.length} items
+                </span>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={combinedCatalogItems.length}
                 currentPage={catalogPage}
+                pageSize={dynamicPosPageSize}
                 onPageChange={setCatalogPage}
-              />
-              <SalonViewModeToggle
-                layoutId="salon-pos-view-mode"
-                value={catalogViewMode}
-                onChange={setCatalogViewMode}
               />
               <SalonToolbarIconButton
                 icon={
@@ -542,6 +703,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 label="Refresh"
                 title="Refresh Catalog"
                 onClick={loadPOSData}
+              />
+              <SalonViewModeToggle
+                layoutId="salon-pos-view-mode"
+                value={catalogViewMode}
+                onChange={setCatalogViewMode}
               />
             </div>
           </SalonToolbarBar>
@@ -942,10 +1108,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </div>
 
             {/* Promo Code Input */}
-            <form onSubmit={handleApplyCoupon} className="flex items-center gap-1.5 pt-1">
+            <form noValidate onSubmit={handleApplyCoupon} className="flex items-center gap-1.5 pt-1">
               <input
                 type="text"
-                placeholder="Promo code (e.g. WELCOME10, VIP20)"
+                required
+                data-field-label="Promo Code"
+                placeholder="Promo code (e.g. WELCOME10, THARO500)"
                 value={couponInput}
                 onChange={e => setCouponInput(e.target.value)}
                 className="flex-1 px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums focus:outline-none"
@@ -966,8 +1134,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setAppliedCoupon(null)}
-                  className="text-slate-400 hover:text-rose-600 text-xs"
+                  onClick={() => {
+                    setAppliedCoupon(null);
+                    setAppliedCouponMeta(null);
+                  }}
+                  className="text-slate-400 hover:text-rose-600 text-xs cursor-pointer"
                 >
                   Remove
                 </button>
@@ -1037,10 +1208,50 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsUPIModalOpen(true)}
-                    className="px-2 py-0.5 rounded-lg bg-teal-600 text-white font-bold text-[10.5px]"
+                    className="px-2 py-0.5 rounded-lg bg-teal-600 text-white font-bold text-[10.5px] cursor-pointer"
                   >
                     Display QR
                   </button>
+                </div>
+              )}
+
+              {/* Split Payment Auto-Balancing Inputs */}
+              {paymentMethod === 'split' && (
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                      Cash (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={totalAmount}
+                      value={splitCashAmount}
+                      onChange={e => {
+                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        setSplitCashAmount(val);
+                        setSplitOnlineAmount(Math.max(0, Math.round((totalAmount - val) * 100) / 100));
+                      }}
+                      className="w-full h-8 px-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs tabular-nums focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                      UPI / Card (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={totalAmount}
+                      value={splitOnlineAmount}
+                      onChange={e => {
+                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        setSplitOnlineAmount(val);
+                        setSplitCashAmount(Math.max(0, Math.round((totalAmount - val) * 100) / 100));
+                      }}
+                      className="w-full h-8 px-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs tabular-nums focus:outline-none"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1094,6 +1305,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         panelKey={posPanelKey}
         onClose={handleClosePosInspector}
         ariaLabel="POS Billing Inspector"
+        size="standard"
       >
       {/* ─────────────────────────────────────────────────────────────────────────────
           POST-CHECKOUT RECEIPT INSPECTOR
@@ -1127,9 +1339,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           {/* Receipt Body */}
           <div className="p-4 space-y-3 tabular-nums text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
               <div className="text-center pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">Tharo Salon &amp; Spa</h4>
+                <h4 className="font-bold text-sm text-slate-900 dark:text-white">{salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa'}</h4>
                 <p className="text-[10px] text-slate-500 font-sans">
-                  GSTIN: 27AABCT1234F1Z0 • Mumbai Flagship
+                  {salonMeta.gstin ? `GSTIN: ${salonMeta.gstin}` : 'GST Invoice'}{salonMeta.address ? ` · ${salonMeta.address}` : ''}
                 </p>
                 <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
                   Client: {completedInvoice.clientName} ({completedInvoice.clientPhone})
@@ -1193,7 +1405,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => showNotification('Opening print dialog...')}
+                  onClick={() => handlePrintThermalReceipt(completedInvoice)}
                   className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1220,7 +1432,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
             <div className="min-w-0">
               <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">Scan & Pay via Any UPI App</h3>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">Google Pay • PhonePe • Paytm • BHIM</p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">Google Pay · PhonePe · Paytm · BHIM</p>
             </div>
             <button
               type="button"
@@ -1232,9 +1444,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </div>
 
           <div className="p-5 flex-1 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
-            <div className="w-48 h-48 mx-auto bg-white p-3 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
-              <QrCode className="w-36 h-36 text-slate-900" />
-              <span className="text-[10px] tabular-nums font-bold text-teal-700 mt-1">
+            <div className="w-52 h-52 mx-auto bg-white p-3 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
+              <SalonQrSvg
+                value={`upi://pay?pa=tharosalon@icici&pn=${encodeURIComponent(salonMeta.branchName || tenant?.name || 'Tharo Salon')}&am=${totalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Salon Checkout')}`}
+                size={156}
+                fgColor="#0f172a"
+                bgColor="#ffffff"
+                accentColor="#0f766e"
+                ariaLabel={`UPI Payment QR for ₹${totalAmount}`}
+              />
+              <span className="text-[10.5px] tabular-nums font-bold text-teal-700 mt-1.5">
                 Amount: ₹{totalAmount.toLocaleString('en-IN')}
               </span>
             </div>
@@ -1250,6 +1469,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
       )}
       </SalonSplitInspector>
+      </div>
+      <SalonValidationPopover
+        error={couponValidationError}
+        onDismiss={() => setCouponValidationError(null)}
+      />
     </div>
   );
 };

@@ -146,6 +146,8 @@ export function useSalonFilterController(
 
   const isInlineDocked = mode === 'docked' && isDockedOpen;
   const isFilterVisible = mode === 'docked' ? isDockedOpen : isOverlayOpen;
+  const isToolbarCompact =
+    mode !== 'docked' || isRightInspectorOpen || canvasWidth < 1040;
 
   return {
     mode,
@@ -154,6 +156,7 @@ export function useSalonFilterController(
     isInlineDocked,
     isOverlayOpen,
     isFilterVisible,
+    isToolbarCompact,
     toggleFilters,
     closeOverlay,
   };
@@ -163,40 +166,67 @@ interface SalonFiltersToggleButtonProps {
   isOpen: boolean;
   onClick: () => void;
   activeCount?: number;
+  compact?: boolean;
+  disabled?: boolean;
+  title?: string;
   className?: string;
 }
 
 /**
- * Standardized Image-3 rounded-full specular Liquid Glass Filters toggle pill
+ * Standardized rounded-full specular Liquid Glass Filters toggle pill
  * shared across all 10 filterable Salon Operations views.
  */
 export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> = ({
   isOpen,
   onClick,
   activeCount = 0,
+  compact = false,
+  disabled = false,
+  title,
   className = '',
 }) => {
+  const effectiveOpen = !disabled && isOpen;
   return (
     <button
       type="button"
       data-salon-filters-toggle="true"
-      onClick={onClick}
-      aria-expanded={isOpen}
-      title={isOpen ? 'Hide Filters Panel' : 'Show Filters Panel'}
-      className={`relative h-8 min-h-[36px] sm:min-h-0 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 select-none ${
-        isOpen || activeCount > 0
-          ? 'bg-[#eef1f6] dark:bg-white/[0.14] border-slate-300/90 dark:border-white/20 text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-          : 'bg-[#f1f4f9]/85 hover:bg-[#e8ecf4] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200'
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      onClick={() => {
+        if (!disabled) onClick();
+      }}
+      aria-expanded={effectiveOpen}
+      title={title || (disabled ? 'No filters available' : effectiveOpen ? 'Hide Filters Panel' : 'Show Filters Panel')}
+      className={`group/filters relative h-8 min-h-[36px] sm:min-h-0 ${
+        compact ? 'px-2.5' : 'px-3'
+      } rounded-full border text-xs font-semibold inline-flex items-center transition-all duration-200 shrink-0 select-none ${
+        disabled
+          ? 'bg-slate-100/80 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/[0.07] text-slate-400 dark:text-zinc-500 opacity-65 cursor-not-allowed'
+          : effectiveOpen || activeCount > 0
+          ? 'bg-[#eef1f6] dark:bg-white/[0.14] border-slate-300/90 dark:border-white/20 text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer'
+          : 'bg-[#f1f4f9]/85 hover:bg-[#e8ecf4] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 cursor-pointer'
       } ${className}`}
     >
-      {isOpen ? (
+      {effectiveOpen ? (
         <PanelLeftClose className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
       ) : (
-        <PanelLeftOpen className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
+        <PanelLeftOpen
+          className={`w-3.5 h-3.5 shrink-0 ${
+            disabled ? 'text-slate-400 dark:text-zinc-500' : 'text-slate-600 dark:text-slate-300'
+          }`}
+        />
       )}
-      <span>Filters</span>
-      {activeCount > 0 && (
-        <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 tabular-nums">
+      <span
+        className={
+          compact
+            ? 'whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover/filters:max-w-[56px] group-hover/filters:opacity-100 group-hover/filters:ml-1.5 group-focus-visible/filters:max-w-[56px] group-focus-visible/filters:opacity-100 group-focus-visible/filters:ml-1.5'
+            : 'ml-1.5'
+        }
+      >
+        Filters
+      </span>
+      {!disabled && activeCount > 0 && (
+        <span className="ml-1 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 tabular-nums">
           {activeCount}
         </span>
       )}
@@ -368,7 +398,7 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
 }) => {
   return (
     <div
-      className={`px-3 sm:px-3.5 py-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex flex-wrap items-center justify-between gap-x-3 gap-y-2 min-w-0 max-w-full @container [&>*:first-child]:min-w-fit [&>*:first-child]:max-w-full [&>*:first-child]:basis-auto ${className}`}
+      className={`px-3 sm:px-3.5 py-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2 min-w-0 max-w-full @container ${className}`}
     >
       {children}
     </div>
@@ -379,23 +409,29 @@ interface SalonToolbarSearchProps {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  compact?: boolean;
   className?: string;
   enableSlashShortcut?: boolean;
   ariaLabel?: string;
 }
 
 /**
- * Compact toolbar search field with clear button and optional `/` keyboard shortcut.
+ * Compact toolbar search field with clear button, optional `/` keyboard shortcut,
+ * and automatic icon-only collapse when drawers constrain toolbar width.
  */
 export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
   value,
   onChange,
   placeholder,
+  compact = false,
   className = '',
   enableSlashShortcut = true,
   ariaLabel,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isCompactExpanded, setIsCompactExpanded] = useState(false);
+
+  const showCollapsedTrigger = compact && !isCompactExpanded && value.trim() === '';
 
   useEffect(() => {
     if (!enableSlashShortcut) return;
@@ -412,33 +448,75 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
         return;
       }
       e.preventDefault();
-      inputRef.current?.focus();
+      if (compact) {
+        setIsCompactExpanded(true);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+      } else {
+        inputRef.current?.focus();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [enableSlashShortcut]);
+  }, [enableSlashShortcut, compact]);
+
+  if (showCollapsedTrigger) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setIsCompactExpanded(true);
+          window.requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+        title={ariaLabel || placeholder}
+        aria-label={ariaLabel || placeholder}
+        className="h-8 w-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+      >
+        <Search className="w-3.5 h-3.5" />
+      </button>
+    );
+  }
 
   return (
-    <div className={`relative min-w-0 ${className}`}>
+    <div
+      className={`relative min-w-0 ${
+        compact ? 'w-36 @[540px]:w-44 shrink-0' : className
+      }`}
+    >
       <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
       <input
         ref={inputRef}
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={() => {
+          if (compact && value.trim() === '') {
+            setIsCompactExpanded(false);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            if (value) onChange('');
+            if (compact) setIsCompactExpanded(false);
+            inputRef.current?.blur();
+          }
+        }}
         placeholder={placeholder}
         aria-label={ariaLabel || placeholder}
         className={`w-full h-8 pl-8 ${
-          value ? 'pr-7' : 'pr-3'
+          value || compact ? 'pr-7' : 'pr-3'
         } rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-sans`}
       />
-      {value && (
+      {(value || compact) && (
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
           <button
             type="button"
-            onClick={() => onChange('')}
-            aria-label="Clear search"
-            title="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onChange('');
+              if (compact) setIsCompactExpanded(false);
+            }}
+            aria-label={value ? 'Clear search' : 'Close search'}
+            title={value ? 'Clear search' : 'Close search'}
             className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-3 h-3" />
@@ -495,7 +573,7 @@ export const SalonToolbarIconButton: React.FC<SalonToolbarIconButtonProps> = ({
           </span>
         )}
       </span>
-      <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[96px] group-hover:opacity-100 group-hover:ml-1.5">
+      <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[120px] group-hover:opacity-100 group-hover:ml-1.5">
         {label}
       </span>
     </button>
@@ -598,6 +676,7 @@ interface SalonToolbarPrimaryButtonProps {
   icon?: React.ReactNode;
   label: string;
   mobileLabel?: string;
+  compact?: boolean;
   onClick: () => void;
   isActive?: boolean;
   disabled?: boolean;
@@ -612,6 +691,7 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
   icon,
   label,
   mobileLabel,
+  compact = false,
   onClick,
   isActive = false,
   disabled = false,
@@ -625,18 +705,24 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
       disabled={disabled}
       title={title || label}
       aria-label={title || label}
-      className={`h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`group/primary h-8 ${
+        compact ? 'min-w-[32px] px-2 hover:px-3 focus-visible:px-3' : 'px-3'
+      } rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center shadow-2xs transition-all duration-200 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
         isActive ? 'ring-2 ring-teal-500/35 ring-offset-1 dark:ring-offset-[#0f172a]' : ''
       } ${className}`}
     >
       {icon}
-      {mobileLabel ? (
+      {compact ? (
+        <span className="whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover/primary:max-w-[160px] group-hover/primary:opacity-100 group-hover/primary:ml-1.5 group-focus-visible/primary:max-w-[160px] group-focus-visible/primary:opacity-100 group-focus-visible/primary:ml-1.5">
+          {label}
+        </span>
+      ) : mobileLabel ? (
         <>
-          <span className="sm:hidden">{mobileLabel}</span>
-          <span className="hidden sm:inline">{label}</span>
+          <span className="sm:hidden ml-1.5 whitespace-nowrap">{mobileLabel}</span>
+          <span className="hidden sm:inline ml-1.5 whitespace-nowrap">{label}</span>
         </>
       ) : (
-        <span>{label}</span>
+        <span className="ml-1.5 whitespace-nowrap">{label}</span>
       )}
     </button>
   );
@@ -709,7 +795,7 @@ export function useSalonDynamicPageSize({
       32
   );
   const toolbarHeight = availableWidth < 580 ? 88 : 48;
-  const chromeHeight = 56 + (hasKpiRow ? 114 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
+  const chromeHeight = 56 + (hasKpiRow ? 98 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
   const availableHeight = Math.max(240, viewportHeight - chromeHeight);
 
   if (viewMode === 'grid') {

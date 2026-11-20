@@ -12,6 +12,7 @@ export interface ISalonStockMovement {
 
 export interface ISalonProduct extends Document {
   tenantId: string;
+  branchId?: string;
   name: string;
   sku: string;
   barcode?: string;
@@ -52,6 +53,7 @@ const SalonStockMovementSchema = new Schema<ISalonStockMovement>(
 const SalonProductSchema = new Schema<ISalonProduct>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     name: { type: String, required: true, trim: true },
     sku: { type: String, required: true, trim: true },
     barcode: { type: String, trim: true },

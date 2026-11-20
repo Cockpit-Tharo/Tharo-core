@@ -53,12 +53,17 @@ import { ViewSubmissionModal } from './ViewSubmissionModal';
 import { DispatchWhatsAppModal } from './DispatchWhatsAppModal';
 import { FormQrModal } from './FormQrModal';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonSelect } from '../shared/SalonSelect';
+import { SalonNoticeToast } from '../shared/SalonConfirmPopover';
 
 interface SalonFormsViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToChats?: () => void;
   onNavigateToSchedule?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 const FORMS_LEFT_RAIL_STORAGE_KEY = 'salon_forms_left_rail_open';
@@ -67,7 +72,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   tenant,
   isDarkMode,
   onNavigateToChats,
-  onNavigateToSchedule
+  onNavigateToSchedule,
+  showKpiWidgets = true,
 }) => {
   const [activeTab, setActiveTab] = useState<'submissions' | 'templates' | 'allergies'>('submissions');
   const [templates, setTemplates] = useState<SalonFormTemplate[]>([]);
@@ -134,13 +140,46 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [activeDispatchTemplate, setActiveDispatchTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeQrTemplate, setActiveQrTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeViewSubmission, setActiveViewSubmission] = useState<SalonFormSubmission | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isCreateTemplateOpen, setIsCreateTemplateOpen] = useState(false);
+  const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState({
+    title: '',
+    category: 'Chemical & Color',
+    estimatedMinutes: 3,
+    requiresPatchTest: false,
+    description: '',
+    fields: [
+      { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as 'boolean' | 'text' | 'select', required: true, options: '' },
+      { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text' as 'boolean' | 'text' | 'select', required: false, options: '' },
+    ],
+  });
+  const [toastMsg, setToastMsg] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
 
   const closeAllFormInspectors = () => {
     setActiveFillTemplate(null);
     setActiveDispatchTemplate(null);
     setActiveQrTemplate(null);
     setActiveViewSubmission(null);
+    setIsCreateTemplateOpen(false);
+  };
+
+  const handleToggleCreateTemplate = () => {
+    const next = !isCreateTemplateOpen;
+    closeAllFormInspectors();
+    if (next) {
+      setTemplateDraft({
+        title: '',
+        category: 'Chemical & Color',
+        estimatedMinutes: 3,
+        requiresPatchTest: false,
+        description: '',
+        fields: [
+          { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean', required: true, options: '' },
+          { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text', required: false, options: '' },
+        ],
+      });
+    }
+    setIsCreateTemplateOpen(next);
   };
 
   const handleToggleFillTemplate = (tpl: SalonFormTemplate) => {
@@ -179,7 +218,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     setActiveQrTemplate(tpl);
   };
 
-  const formsPanelKey = activeFillTemplate
+  const formsPanelKey = isCreateTemplateOpen
+    ? 'form-create-template'
+    : activeFillTemplate
     ? `form-fill-${activeFillTemplate._id}`
     : activeViewSubmission
     ? `form-sub-${activeViewSubmission._id}`
@@ -191,9 +232,56 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const isFormsInspectorOpen = Boolean(formsPanelKey);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
+  const showToast = (msg: string, tone: 'info' | 'success' | 'error' = 'success') => {
+    setToastMsg({ message: msg, tone });
     setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const handleCreateTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!templateDraft.title.trim()) return;
+    setIsCreatingTemplate(true);
+    try {
+      const cleanedFields = templateDraft.fields
+        .filter(f => f.label.trim())
+        .map((f, idx) => ({
+          id: f.id || `field_${idx + 1}`,
+          label: f.label.trim(),
+          type: f.type,
+          required: f.required,
+          options:
+            f.type === 'select'
+              ? f.options
+                  .split(',')
+                  .map(o => o.trim())
+                  .filter(Boolean)
+              : undefined,
+        }));
+      const res = await apiClient<{ success: boolean; template: SalonFormTemplate }>(
+        '/api/salon/forms/templates',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: templateDraft.title.trim(),
+            category: templateDraft.category,
+            estimatedMinutes: Number(templateDraft.estimatedMinutes) || 3,
+            requiresPatchTest: templateDraft.requiresPatchTest,
+            description: templateDraft.description.trim() || `${templateDraft.category} client consent & intake form`,
+            fields: cleanedFields,
+          }),
+        }
+      );
+      if (res?.success && res.template) {
+        setTemplates(prev => [res.template, ...prev]);
+        setIsCreateTemplateOpen(false);
+        showToast(`Created consultation template "${res.template.title}"`, 'success');
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to create form template', 'error');
+    } finally {
+      setIsCreatingTemplate(false);
+    }
   };
 
   const fetchFormsData = useCallback(async () => {
@@ -285,14 +373,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const filterController = useSalonFilterController(
     FORMS_LEFT_RAIL_STORAGE_KEY,
-    false,
+    true,
     isFormsInspectorOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeTab === 'allergies' ? 'table' : viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isFormsInspectorOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 60,
     gridCardHeight: 200,
     maxGridCols: 2,
@@ -328,85 +416,44 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   };
 
   return (
-    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0 animate-in fade-in duration-200">
-      <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
+    <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── 5 SUMMARY METRICS CARDS ── */}
-      <div className="grid gap-3.5 grid-cols-2 @[540px]:grid-cols-3 @[860px]:grid-cols-5 shrink-0">
-        {/* 1. Templates */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Templates</span>
-            <ClipboardList className="w-4 h-4 text-slate-400" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {stats.totalTemplates || templates.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Active Consent Forms</div>
-          </div>
-          <div className="text-[10px] text-teal-600 font-semibold">100% Floor Compliant</div>
-        </div>
-
-        {/* 2. Total Signed */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Total Records</span>
-            <FileCheck2 className="w-4 h-4 text-slate-400" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {stats.totalSubmissions || submissions.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Stored in Client Vault</div>
-          </div>
-          <div className="text-[10px] text-slate-400">Encrypted E-Signatures</div>
-        </div>
-
-        {/* 3. Signed Today */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Signed Today</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              {stats.signedToday}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Completed Consultations</div>
-          </div>
-          <div className="text-[10px] text-emerald-600 font-semibold">+4 vs yesterday</div>
-        </div>
-
-        {/* 4. Pending WhatsApp */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Pending Links</span>
-            <Clock className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-              {stats.pendingSignature}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Awaiting Client Sign</div>
-          </div>
-          <div className="text-[10px] text-amber-600 font-semibold">Sent via WhatsApp</div>
-        </div>
-
-        {/* 5. Flagged Allergies */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Allergy Flags</span>
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="my-2">
-            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
-              {stats.flaggedAllergies}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Requires Precaution</div>
-          </div>
-          <div className="text-[10px] text-rose-600 font-semibold">Pre-Treatment Alert</div>
-        </div>
-      </div>
+      <SalonKpiStrip visible={showKpiWidgets} columns={5}>
+        <SalonKpiCard
+          label="Templates"
+          value={stats.totalTemplates || templates.length}
+          subtext="Active consent · 100% compliant"
+          subtextClassName="text-teal-600 dark:text-teal-400"
+          icon={<ClipboardList className="w-4 h-4 text-slate-400" />}
+        />
+        <SalonKpiCard
+          label="Total Records"
+          value={stats.totalSubmissions || submissions.length}
+          subtext="Stored in client vault"
+          icon={<FileCheck2 className="w-4 h-4 text-slate-400" />}
+        />
+        <SalonKpiCard
+          label="Signed Today"
+          value={<span className="text-emerald-600 dark:text-emerald-400">{stats.signedToday}</span>}
+          subtext="Completed consultations"
+          subtextClassName="text-emerald-600 dark:text-emerald-400"
+          icon={<CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+        />
+        <SalonKpiCard
+          label="Pending Links"
+          value={<span className="text-amber-600 dark:text-amber-400">{stats.pendingSignature}</span>}
+          subtext="Awaiting client sign via WhatsApp"
+          subtextClassName="text-amber-600 dark:text-amber-400"
+          icon={<Clock className="w-4 h-4 text-amber-500" />}
+        />
+        <SalonKpiCard
+          label="Allergy Flags"
+          value={<span className="text-rose-600 dark:text-rose-400">{stats.flaggedAllergies}</span>}
+          subtext="Pre-treatment precaution alert"
+          subtextClassName="text-rose-600 dark:text-rose-400"
+          icon={<AlertTriangle className="w-4 h-4 text-rose-500" />}
+        />
+      </SalonKpiStrip>
 
       {/* ── COLLAPSIBLE LEFT FILTERS RAIL + FORMS WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
@@ -418,12 +465,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             onCloseOverlay={filterController.closeOverlay}
             ariaLabel="Consultation Form Filters and Operations"
           >
-            <div className="w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs overflow-hidden">
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
               {/* Pinned Header + Primary Action + Search */}
               <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                 <div className="flex items-center justify-between gap-2 px-0.5">
                   <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                    Filters &amp; Operations
+                    Filters
                   </h3>
                   <div className="flex items-center gap-1 shrink-0">
                     {(activeFormsFilterCount > 0 || searchQuery.trim() !== '') && (
@@ -446,18 +493,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     </button>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={templates.length === 0}
-                  onClick={() => {
-                    if (templates.length > 0) handleToggleFillTemplate(templates[0]);
-                  }}
-                  className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-50 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Fill Form</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -536,18 +571,20 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Forms Top Command Bar */}
             <SalonToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFormsFilterCount}
+                  compact={filterController.isToolbarCompact}
                 />
 
                 <SalonSegmentedControl
                   layoutId="salon-forms-tabs"
                   ariaLabel="Consultation form sections"
                   equalWidth={false}
-                  className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+                  className="w-fit self-start max-w-full shrink-0"
+                  buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
                   value={activeTab}
                   onChange={setActiveTab}
                   options={[
@@ -566,11 +603,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     value={searchQuery}
                     onChange={setSearchQuery}
                     placeholder="Search client or form..."
-                    className="w-36 @[560px]:w-52 @[760px]:w-56 max-w-full shrink-0"
+                    compact={filterController.isToolbarCompact}
+                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
                   />
                 )}
 
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   {activeTab === 'submissions'
                     ? `${submissions.length} records`
                     : activeTab === 'templates'
@@ -589,7 +627,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                 <SalonListPagination
                   totalItems={
                     activeTab === 'submissions'
@@ -612,13 +650,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     else setAllergiesPage(next);
                   }}
                 />
-                {activeTab !== 'allergies' && (
-                  <SalonViewModeToggle
-                    layoutId="salon-forms-view-mode"
-                    value={viewMode}
-                    onChange={setViewMode}
-                  />
-                )}
                 <SalonToolbarIconButton
                   icon={
                     <RefreshCw
@@ -629,17 +660,28 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   title="Refresh Forms"
                   onClick={fetchFormsData}
                 />
-                {!filterController.isInlineDocked && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="Fill Form"
-                    onClick={() => {
-                      if (templates.length > 0) handleToggleFillTemplate(templates[0]);
-                    }}
-                    disabled={templates.length === 0}
-                    isActive={Boolean(activeFillTemplate)}
+                {activeTab !== 'allergies' && (
+                  <SalonViewModeToggle
+                    layoutId="salon-forms-view-mode"
+                    value={viewMode}
+                    onChange={setViewMode}
                   />
                 )}
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label={activeTab === 'templates' ? 'New Template' : 'Fill Form'}
+                  mobileLabel={activeTab === 'templates' ? 'New' : 'Fill'}
+                  compact={filterController.isToolbarCompact}
+                  onClick={() => {
+                    if (activeTab === 'templates') {
+                      handleToggleCreateTemplate();
+                    } else if (templates.length > 0) {
+                      handleToggleFillTemplate(templates[0]);
+                    }
+                  }}
+                  disabled={activeTab !== 'templates' && templates.length === 0}
+                  isActive={activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)}
+                />
               </div>
             </SalonToolbarBar>
 
@@ -1111,24 +1153,256 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         )}
       </div>
       </div>
-      </div>
-      </MotionConfig>
-
-      {/* ── Toast Floating Notice ── */}
-      {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xl text-xs font-semibold animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-      </div>
 
       <SalonSplitInspector
         isOpen={isFormsInspectorOpen}
         panelKey={formsPanelKey}
         onClose={closeAllFormInspectors}
+        size={activeFillTemplate || activeViewSubmission ? 'wide' : 'compact'}
         ariaLabel="Consultation Form Inspector"
       >
+        {/* 0. Create Consultation Template */}
+        {isCreateTemplateOpen && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    Create Consultation Template
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    Custom digital consent &amp; intake form
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeAllFormInspectors}
+                className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+              >
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+
+            <SalonPagedForm
+              resetKey={`create-form-tpl-${isCreateTemplateOpen}`}
+              onSubmit={handleCreateTemplate}
+              onCancel={closeAllFormInspectors}
+              submitLabel="Create Template"
+              submittingLabel="Saving..."
+              isSubmitting={isCreatingTemplate}
+              blocks={[
+                {
+                  id: 'tpl-title',
+                  content: (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        Form Title *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Keratin Treatment Consent Form"
+                        value={templateDraft.title}
+                        onChange={e => setTemplateDraft(d => ({ ...d, title: e.target.value }))}
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'tpl-meta',
+                  content: (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Category
+                        </label>
+                        <SalonSelect
+                          value={templateDraft.category}
+                          onChange={e => setTemplateDraft(d => ({ ...d, category: e.target.value }))}
+                          className="w-full px-2.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
+                        >
+                          {categories.filter(c => c.id !== 'all').map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Est. Time (mins)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="30"
+                          value={templateDraft.estimatedMinutes}
+                          onChange={e => setTemplateDraft(d => ({ ...d, estimatedMinutes: Number(e.target.value) || 3 }))}
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'tpl-patch-desc',
+                  content: (
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={templateDraft.requiresPatchTest}
+                          onChange={e => setTemplateDraft(d => ({ ...d, requiresPatchTest: e.target.checked }))}
+                          className="rounded border-slate-300 text-teal-600 focus:ring-slate-400"
+                        />
+                        <span>Require 48-hour patch test verification date</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Brief client instruction shown above form..."
+                        value={templateDraft.description}
+                        onChange={e => setTemplateDraft(d => ({ ...d, description: e.target.value }))}
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white resize-none"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'tpl-questions',
+                  content: (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Questionnaire Fields ({templateDraft.fields.length})
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTemplateDraft(d => ({
+                              ...d,
+                              fields: [
+                                ...d.fields,
+                                {
+                                  id: `f_${Date.now().toString(36)}`,
+                                  label: '',
+                                  type: 'text',
+                                  required: false,
+                                  options: '',
+                                },
+                              ],
+                            }))
+                          }
+                          className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          + Add Question
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {templateDraft.fields.map((field, idx) => (
+                          <div
+                            key={field.id}
+                            className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1.5"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                required
+                                placeholder={`Question ${idx + 1} label`}
+                                value={field.label}
+                                onChange={e =>
+                                  setTemplateDraft(d => ({
+                                    ...d,
+                                    fields: d.fields.map((item, i) =>
+                                      i === idx ? { ...item, label: e.target.value } : item
+                                    ),
+                                  }))
+                                }
+                                className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                              />
+                              {templateDraft.fields.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTemplateDraft(d => ({
+                                      ...d,
+                                      fields: d.fields.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  title="Remove field"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <SalonSelect
+                                value={field.type}
+                                onChange={e =>
+                                  setTemplateDraft(d => ({
+                                    ...d,
+                                    fields: d.fields.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, type: e.target.value as 'boolean' | 'text' | 'select' }
+                                        : item
+                                    ),
+                                  }))
+                                }
+                                className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                              >
+                                <option value="boolean">Yes / No Toggle</option>
+                                <option value="text">Text Response</option>
+                                <option value="select">Multiple Choice</option>
+                              </SalonSelect>
+                              <label className="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={field.required}
+                                  onChange={e =>
+                                    setTemplateDraft(d => ({
+                                      ...d,
+                                      fields: d.fields.map((item, i) =>
+                                        i === idx ? { ...item, required: e.target.checked } : item
+                                      ),
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-600"
+                                />
+                                <span>Required</span>
+                              </label>
+                            </div>
+                            {field.type === 'select' && (
+                              <input
+                                type="text"
+                                placeholder="Options (comma separated, e.g. Mild, Moderate, Sensitive)"
+                                value={field.options}
+                                onChange={e =>
+                                  setTemplateDraft(d => ({
+                                    ...d,
+                                    fields: d.fields.map((item, i) =>
+                                      i === idx ? { ...item, options: e.target.value } : item
+                                    ),
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ),
+                },
+              ] satisfies SalonPagedFormBlock[]}
+            />
+          </div>
+        )}
+
         {/* 1. Fill Form Modal (Tablet) */}
         {activeFillTemplate && (
           <FillFormModal
@@ -1143,9 +1417,25 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {activeViewSubmission && (
           <ViewSubmissionModal
             submission={activeViewSubmission}
+            template={templates.find(t => t._id === activeViewSubmission.templateId) || null}
             onClose={closeAllFormInspectors}
-            onSendWhatsApp={() => {
-              showToast(`Copy sent to ${activeViewSubmission.clientPhone} via WhatsApp.`);
+            onStatusChange={(updated) => {
+              setActiveViewSubmission(updated);
+              setSubmissions(prev => prev.map(s => (s._id === updated._id ? updated : s)));
+              fetchFormsData();
+              showToast('Consultation record status updated', 'success');
+              window.dispatchEvent(new CustomEvent('salon-data-updated'));
+            }}
+            onSendWhatsApp={async () => {
+              try {
+                await apiClient(
+                  `/api/salon/forms/submissions/${activeViewSubmission._id}/send-copy`,
+                  { method: 'POST' }
+                );
+                showToast(`Signed consultation copy sent to ${activeViewSubmission.clientPhone} via WhatsApp`, 'success');
+              } catch (err: any) {
+                showToast(err?.message || 'Failed to dispatch signed copy via WhatsApp', 'error');
+              }
             }}
           />
         )}
@@ -1157,6 +1447,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             onClose={closeAllFormInspectors}
             onSuccess={handleFormDispatched}
             tenantId={tenant?.id}
+            tenantName={tenant?.name}
           />
         )}
 
@@ -1164,10 +1455,19 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {activeQrTemplate && (
           <FormQrModal
             template={activeQrTemplate}
+            tenantSlug={tenant?.slug}
             onClose={closeAllFormInspectors}
           />
         )}
       </SalonSplitInspector>
+      </div>
+      </MotionConfig>
+
+      {/* ── Toast Floating Notice ── */}
+      <SalonNoticeToast
+        notice={toastMsg}
+        onDismiss={() => setToastMsg(null)}
+      />
     </div>
   );
 };

@@ -22,6 +22,7 @@ export interface ISalonClientTreatment {
 
 export interface ISalonClient extends Document {
   tenantId: string;
+  branchId?: string;
   name: string;
   phone: string;
   email?: string;
@@ -47,6 +48,7 @@ export interface ISalonClient extends Document {
 const SalonClientSchema = new Schema<ISalonClient>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true, index: true },
     email: { type: String, trim: true, lowercase: true },

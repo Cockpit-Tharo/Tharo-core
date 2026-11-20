@@ -45,14 +45,20 @@ import {
   Award,
   PanelLeftClose
 } from 'lucide-react';
+import { Trash2 as TrashIcon } from 'lucide-react';
+import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
 import { SalonStaff, SalonAttendance, SalonCommissionReport } from '@/types/salon';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 
 interface SalonStaffViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onBack?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 type StaffViewTab = 'roster' | 'attendance' | 'commissions';
@@ -73,7 +79,8 @@ const STAFF_LEFT_RAIL_STORAGE_KEY = 'salon_staff_left_rail_open';
 export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   tenant,
   isDarkMode,
-  onBack
+  onBack,
+  showKpiWidgets = true,
 }) => {
   const [activeTab, setActiveTab] = useState<StaffViewTab>('roster');
   const [staffList, setStaffList] = useState<SalonStaff[]>([]);
@@ -125,9 +132,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   // Fetch Staff
   const fetchStaff = async () => {
     try {
-      const res = await fetch('/api/salon/staff');
-      const data = await res.json();
-      if (data.success && data.staff) {
+      const data = await apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff');
+      if (data?.success && data.staff) {
         setStaffList(data.staff);
       }
     } catch (err) {
@@ -138,9 +144,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   // Fetch Attendance
   const fetchAttendance = async (dateStr: string) => {
     try {
-      const res = await fetch(`/api/salon/attendance?date=${dateStr}`);
-      const data = await res.json();
-      if (data.success && data.records) {
+      const data = await apiClient<{ success: boolean; records: SalonAttendance[] }>(
+        `/api/salon/attendance?date=${encodeURIComponent(dateStr)}`
+      );
+      if (data?.success && data.records) {
         setAttendanceRecords(data.records);
       }
     } catch (err) {
@@ -151,9 +158,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   // Fetch Commissions
   const fetchCommissions = async (monthStr: string) => {
     try {
-      const res = await fetch(`/api/salon/staff/commissions?month=${monthStr}`);
-      const data = await res.json();
-      if (data.success && data.report) {
+      const data = await apiClient<{ success: boolean; report: SalonCommissionReport }>(
+        `/api/salon/staff/commissions?month=${encodeURIComponent(monthStr)}`
+      );
+      if (data?.success && data.report) {
         setCommissionReport(data.report);
       }
     } catch (err) {
@@ -173,9 +181,15 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   useEffect(() => {
     loadAllData();
-    const onStaffUpdated = () => fetchStaff();
+    const onStaffUpdated = () => {
+      loadAllData();
+    };
     window.addEventListener('salon-staff-updated', onStaffUpdated);
-    return () => window.removeEventListener('salon-staff-updated', onStaffUpdated);
+    window.addEventListener('salon-data-updated', onStaffUpdated);
+    return () => {
+      window.removeEventListener('salon-staff-updated', onStaffUpdated);
+      window.removeEventListener('salon-data-updated', onStaffUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -186,9 +200,81 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     fetchCommissions(selectedMonth);
   }, [selectedMonth]);
 
+  const [staffToDelete, setStaffToDelete] = useState<SalonStaff | null>(null);
+  const [isDeletingStaff, setIsDeletingStaff] = useState(false);
+
   const showNotification = (msg: string) => {
     setActionSuccessMsg(msg);
     setTimeout(() => setActionSuccessMsg(null), 3500);
+  };
+
+  const handleDeleteStaff = async () => {
+    if (!staffToDelete) return;
+    setIsDeletingStaff(true);
+    try {
+      const res = await apiClient<{ success: boolean; message?: string }>(
+        `/api/salon/staff/${staffToDelete._id}`,
+        { method: 'DELETE' }
+      );
+      if (res?.success) {
+        setStaffList(prev => prev.filter(s => s._id !== staffToDelete._id));
+        if (editingStaff?._id === staffToDelete._id) {
+          setIsStaffModalOpen(false);
+          setEditingStaff(null);
+        }
+        showNotification(`${staffToDelete.name} removed from active roster`);
+        window.dispatchEvent(new CustomEvent('salon-staff-updated'));
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      }
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to delete stylist');
+    } finally {
+      setIsDeletingStaff(false);
+      setStaffToDelete(null);
+    }
+  };
+
+  const handleExportPayrollCsv = () => {
+    const items = commissionReport?.items || [];
+    if (items.length === 0) {
+      showNotification(`No finalized commission items for ${selectedMonth} yet`);
+      return;
+    }
+    const headers = [
+      'Month',
+      'Stylist',
+      'Role',
+      'Base Salary (INR)',
+      'Service Revenue (INR)',
+      'Product Revenue (INR)',
+      'Gross Revenue (INR)',
+      'Commission Rate (%)',
+      'Commission Earned (INR)',
+      'Total Payout (INR)',
+    ];
+    const rows = items.map((item: any) => [
+      selectedMonth,
+      `"${String(item.staffName || '').replace(/"/g, '""')}"`,
+      `"${String(item.role || '').replace(/"/g, '""')}"`,
+      item.salaryBase ?? 0,
+      item.serviceRevenue ?? 0,
+      item.productRevenue ?? 0,
+      item.grossRevenue ?? 0,
+      item.commissionRate ?? 0,
+      item.commissionEarned ?? 0,
+      item.totalPayout ?? ((item.salaryBase ?? 0) + (item.commissionEarned ?? 0)),
+    ]);
+    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `salon_payroll_${selectedMonth}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showNotification(`Exported ${selectedMonth} payroll CSV (${items.length} stylists)`);
   };
 
   // Open Modal for Add (toggle-to-close)
@@ -257,23 +343,22 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       };
 
       if (editingStaff) {
-        const res = await fetch(`/api/salon/staff/${editingStaff._id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (data.success) {
+        const data = await apiClient<{ success: boolean; message?: string }>(
+          `/api/salon/staff/${editingStaff._id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          }
+        );
+        if (data?.success) {
           showNotification(`Updated profile for ${formData.name}`);
         }
       } else {
-        const res = await fetch('/api/salon/staff', {
+        const data = await apiClient<{ success: boolean; message?: string }>('/api/salon/staff', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
-        if (data.success) {
+        if (data?.success) {
           showNotification(`Added new stylist ${formData.name}`);
         }
       }
@@ -282,8 +367,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       await fetchStaff();
       await fetchCommissions(selectedMonth);
       window.dispatchEvent(new CustomEvent('salon-staff-updated'));
-    } catch (err) {
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: any) {
       console.error('Save staff error:', err);
+      showNotification(err?.message || 'Failed to save stylist profile');
     } finally {
       setIsSubmitting(false);
     }
@@ -292,56 +379,57 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   // Clock In Staff
   const handleClockIn = async (staffId: string, staffName: string) => {
     try {
-      const res = await fetch('/api/salon/attendance/clock-in', {
+      const data = await apiClient<{ success: boolean }>('/api/salon/attendance/clock-in', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ staffId, date: selectedDate })
       });
-      const data = await res.json();
-      if (data.success) {
+      if (data?.success) {
         showNotification(`${staffName} clocked in successfully.`);
         await fetchAttendance(selectedDate);
         await fetchStaff();
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Clock in error:', err);
+      showNotification(err?.message || 'Clock-in failed');
     }
   };
 
   // Clock Out Staff
   const handleClockOut = async (staffId: string, staffName: string) => {
     try {
-      const res = await fetch('/api/salon/attendance/clock-out', {
+      const data = await apiClient<{ success: boolean }>('/api/salon/attendance/clock-out', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ staffId, date: selectedDate })
       });
-      const data = await res.json();
-      if (data.success) {
+      if (data?.success) {
         showNotification(`${staffName} clocked out.`);
         await fetchAttendance(selectedDate);
         await fetchStaff();
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Clock out error:', err);
+      showNotification(err?.message || 'Clock-out failed');
     }
   };
 
   // Quick Attendance Status Override
   const handleUpdateAttendanceStatus = async (recordId: string, newStatus: string) => {
     try {
-      const res = await fetch(`/api/salon/attendance/${recordId}`, {
+      const data = await apiClient<{ success: boolean }>(`/api/salon/attendance/${recordId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })
       });
-      const data = await res.json();
-      if (data.success) {
+      if (data?.success) {
         showNotification('Attendance status updated.');
         await fetchAttendance(selectedDate);
+        await fetchStaff();
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Update attendance status error:', err);
+      showNotification(err?.message || 'Failed to update attendance status');
     }
   };
 
@@ -405,14 +493,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   const filterController = useSalonFilterController(
     STAFF_LEFT_RAIL_STORAGE_KEY,
-    false,
+    true,
     isStaffModalOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeTab === 'roster' ? rosterViewMode : 'table',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isStaffModalOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 210,
     maxGridCols: 3,
@@ -450,11 +538,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   // Overall KPI metrics
   const totalStaffCount = staffList.length;
   const onDutyCount = staffList.filter(s => s.status === 'available' || s.status === 'in_chair').length;
-  const estCommissionPool = commissionReport?.totalCommissionsPayable || 42850;
+  const estCommissionPool = commissionReport?.totalCommissionsPayable ?? 0;
   const avgUtilization = totalStaffCount > 0 ? Math.round((onDutyCount / totalStaffCount) * 100) : 0;
 
   return (
-    <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -463,73 +551,39 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         </div>
       )}
 
-      {/* Split Layout: Staff Workspace (Left) + Right Split Inspector / Mobile Bottom Sheet */}
-      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
-
-      {/* Symmetrical KPI Cards Row (2 cols in narrow pane, 4 cols in wide pane) */}
-      <div className="grid gap-3 grid-cols-2 @[640px]:grid-cols-4 shrink-0">
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Total Team</span>
-            <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {totalStaffCount}
-            </div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              Active salon staff members
-            </div>
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">On Duty Today</span>
-            <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums flex items-baseline gap-1.5">
+      {/* Symmetrical KPI Cards Row (Stationary Full-Width Above Split Workspace) */}
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Total Team"
+          value={totalStaffCount}
+          subtext="Active salon staff members"
+          icon={<Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+        />
+        <SalonKpiCard
+          label="On Duty Today"
+          value={
+            <span className="inline-flex items-baseline gap-1.5">
               <span>{onDutyCount}</span>
               <span className="text-xs font-normal text-slate-500">/ {totalStaffCount}</span>
-            </div>
-            <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
-              Chairs manned &amp; active
-            </div>
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Commission Pool</span>
-            <DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              ₹{estCommissionPool.toLocaleString('en-IN')}
-            </div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              Payable for {selectedMonth}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[96px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Team Utilization</span>
-            <TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {avgUtilization}%
-            </div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              Active station attendance rate
-            </div>
-          </div>
-        </div>
-      </div>
+            </span>
+          }
+          subtext="Chairs manned & active"
+          subtextClassName="text-emerald-600 dark:text-emerald-400"
+          icon={<UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+        />
+        <SalonKpiCard
+          label="Commission Pool"
+          value={`₹${estCommissionPool.toLocaleString('en-IN')}`}
+          subtext={`Payable for ${selectedMonth}`}
+          icon={<DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+        />
+        <SalonKpiCard
+          label="Team Utilization"
+          value={`${avgUtilization}%`}
+          subtext="Active station attendance rate"
+          icon={<TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + STAFF WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
@@ -542,11 +596,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             ariaLabel="Staff Filters and Operations"
           >
             <div className="flex flex-col h-full min-h-0 overflow-hidden">
-                  {/* Pinned Header + Primary Action + Search */}
+                  {/* Pinned Header + Search */}
                   <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                        Filters &amp; Operations
+                        Filters
                       </h3>
                       <div className="flex items-center gap-1 shrink-0">
                         {(activeStaffFilterCount > 0 || searchQuery.trim() !== '') && (
@@ -569,15 +623,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenAdd}
-                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Add Stylist</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -660,40 +705,23 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     )}
 
                     {activeTab === 'commissions' && (
-                      <>
-                        <SalonFilterDisclosureSection
-                          title="Commission Month"
-                          summary={!openFilterSections.month ? selectedMonth : undefined}
-                          isOpen={openFilterSections.month}
-                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, month: !prev.month }))}
-                        >
-                          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-xs font-medium tabular-nums">
-                            <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                            <input
-                              type="month"
-                              aria-label="Select commission month"
-                              value={selectedMonth}
-                              onChange={e => setSelectedMonth(e.target.value)}
-                              className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums w-full"
-                            />
-                          </div>
-                        </SalonFilterDisclosureSection>
-
-                        <SalonFilterDisclosureSection
-                          title="Quick Operations"
-                          isOpen={openFilterSections.operations}
-                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => showNotification('Exporting monthly payroll summary PDF...')}
-                            className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                            <span>Export Monthly Payroll</span>
-                          </button>
-                        </SalonFilterDisclosureSection>
-                      </>
+                      <SalonFilterDisclosureSection
+                        title="Commission Month"
+                        summary={!openFilterSections.month ? selectedMonth : undefined}
+                        isOpen={openFilterSections.month}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, month: !prev.month }))}
+                      >
+                        <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-xs font-medium tabular-nums">
+                          <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <input
+                            type="month"
+                            aria-label="Select commission month"
+                            value={selectedMonth}
+                            onChange={e => setSelectedMonth(e.target.value)}
+                            className="bg-transparent focus:outline-none text-xs text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums w-full"
+                          />
+                        </div>
+                      </SalonFilterDisclosureSection>
                     )}
                   </div>
             </div>
@@ -702,18 +730,20 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Responsive Staff Toolbar */}
             <SalonToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
                   activeCount={activeStaffFilterCount}
+                  compact={filterController.isToolbarCompact}
                 />
 
                 <SalonSegmentedControl
                   layoutId="salon-staff-view-tabs"
                   ariaLabel="Staff workspace views"
                   equalWidth={false}
-                  className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+                  className="w-fit self-start max-w-full shrink-0"
+                  buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
                   value={activeTab}
                   onChange={setActiveTab}
                   options={[
@@ -735,12 +765,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         : 'Search commissions...'
                     }
                     enableSlashShortcut={false}
-                    className="w-36 @[560px]:w-52 @[760px]:w-56 max-w-full shrink-0"
+                    compact={filterController.isToolbarCompact}
+                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
                   />
                 )}
 
                 {activeTab === 'roster' && (
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                     {filteredStaff.length} staff
                   </span>
                 )}
@@ -775,6 +806,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                {activeTab === 'commissions' && (
+                  <SalonToolbarIconButton
+                    icon={<Download className="w-4 h-4 shrink-0" />}
+                    label="Export Monthly Payroll"
+                    title="Export Monthly Payroll CSV"
+                    onClick={handleExportPayrollCsv}
+                  />
+                )}
                 <SalonListPagination
                   totalItems={
                     activeTab === 'roster'
@@ -797,13 +836,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     else setCommissionPage(next);
                   }}
                 />
-                {activeTab === 'roster' && (
-                  <SalonViewModeToggle
-                    layoutId="salon-staff-roster-view-mode"
-                    value={rosterViewMode}
-                    onChange={setRosterViewMode}
-                  />
-                )}
                 <SalonToolbarIconButton
                   icon={
                     <RefreshCw
@@ -814,15 +846,21 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   title="Refresh Staff Data"
                   onClick={loadAllData}
                 />
-                {!filterController.isInlineDocked && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="Add Stylist"
-                    mobileLabel="Add"
-                    onClick={handleOpenAdd}
-                    isActive={isStaffModalOpen}
+                {activeTab === 'roster' && (
+                  <SalonViewModeToggle
+                    layoutId="salon-staff-roster-view-mode"
+                    value={rosterViewMode}
+                    onChange={setRosterViewMode}
                   />
                 )}
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Stylist"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleOpenAdd}
+                  isActive={isStaffModalOpen}
+                />
               </div>
             </SalonToolbarBar>
 
@@ -957,6 +995,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 title="Edit stylist profile"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setStaffToDelete(st)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                title="Delete stylist"
+                              >
+                                <TrashIcon className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -1108,6 +1154,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           title="Edit stylist profile"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStaffToDelete(st)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                          title="Delete stylist"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -1271,14 +1325,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <div>
                 <span className="text-[11px] text-teal-200 font-semibold block">Gross Sales Billed</span>
                 <span className="text-lg font-bold tabular-nums text-white">
-                  ₹{(commissionReport?.totalGrossRevenue || 257400).toLocaleString('en-IN')}
+                  ₹{(commissionReport?.totalGrossRevenue ?? 0).toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div>
                 <span className="text-[11px] text-amber-200 font-semibold block">Total Payable Pool</span>
                 <span className="text-lg font-bold tabular-nums text-amber-300">
-                  ₹{(commissionReport?.totalPayoutPool || 189850).toLocaleString('en-IN')}
+                  ₹{(commissionReport?.totalPayoutPool ?? 0).toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
@@ -1296,8 +1350,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => showNotification('Exporting monthly payroll summary PDF...')}
-                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 transition cursor-pointer"
+                onClick={handleExportPayrollCsv}
+                className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-teal-600" />
                 <span>Export Payroll</span>
@@ -1365,217 +1419,241 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         </div>
       )}
       </div>
-      </div>
-      </MotionConfig>
-
-      {/* Close Left Staff Workspace */}
-      </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
-          ADD / EDIT STAFF INSPECTOR / MOBILE BOTTOM SHEET
+          ADD / EDIT STAFF INSPECTOR / MOBILE BOTTOM SHEET (Opens Below KPIs)
           ───────────────────────────────────────────────────────────────────────────── */}
       <SalonSplitInspector
         isOpen={isStaffModalOpen}
         panelKey={`staff-form-${editingStaff?._id || 'new'}`}
         onClose={() => setIsStaffModalOpen(false)}
+        size="standard"
         ariaLabel="Stylist Profile Form"
       >
           <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <Scissors className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                    {editingStaff ? 'Edit Stylist Profile' : 'Add New Stylist / Team Member'}
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {editingStaff ? 'Edit Stylist Profile' : 'Add New Stylist'}
                   </h3>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Configure staff details, chair assignment, shift hours & commission rate.
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Staff details, chair assignment, shift &amp; commission
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsStaffModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Body */}
-            <form onSubmit={handleSaveStaff} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="grid grid-cols-1 gap-3">
-                {/* Full Name */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Rahul Mehta"
-                    value={formData.name}
-                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                {/* Phone */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone Number *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    placeholder="+91 98111 22334"
-                    value={formData.phone}
-                    onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                {/* Email */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    placeholder="rahul@salon.com"
-                    value={formData.email}
-                    onChange={e => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                {/* Role */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Role / Specialization *
-                  </label>
-                  <SalonSelect
-                    value={formData.role}
-                    onChange={e => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
-                  >
-                    {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-
-                {/* Chair / Station */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Assigned Chair / Station *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Station 1, Spa Room 1, Nail Bar"
-                    value={formData.chairNumber}
-                    onChange={e => setFormData({ ...formData, chairNumber: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                {/* Commission Rate */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Commission Rate (%) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    required
-                    value={formData.commissionRate}
-                    onChange={e => setFormData({ ...formData, commissionRate: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
-                  />
-                </div>
-
-                {/* Base Salary */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Fixed Base Salary (₹/month)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={formData.salaryBase}
-                    onChange={e => setFormData({ ...formData, salaryBase: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
-                  />
-                </div>
-
-                {/* Shift Hours */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">Shift Start</label>
-                    <input
-                      type="time"
-                      value={formData.shiftStart}
-                      onChange={e => setFormData({ ...formData, shiftStart: e.target.value })}
-                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">Shift End</label>
-                    <input
-                      type="time"
-                      value={formData.shiftEnd}
-                      onChange={e => setFormData({ ...formData, shiftEnd: e.target.value })}
-                      className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
-                    />
-                  </div>
-                </div>
-
-                {/* Specialties */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Specialties (Comma Separated)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. French Balayage, Layer Cut, Keratin, Beard Styling"
-                    value={formData.specialties}
-                    onChange={e => setFormData({ ...formData, specialties: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsStaffModalOpen(false)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Saving...' : editingStaff ? 'Update Profile' : 'Save Stylist'}
-                </button>
-              </div>
-            </form>
+            {/* Paged Zero-Scroll Body */}
+            <SalonPagedForm
+              resetKey={`${isStaffModalOpen}-${editingStaff?._id || 'new'}`}
+              onSubmit={handleSaveStaff}
+              onCancel={() => setIsStaffModalOpen(false)}
+              submitLabel={editingStaff ? 'Update Profile' : 'Save Stylist'}
+              submittingLabel="Saving..."
+              isSubmitting={isSubmitting}
+              blocks={[
+                {
+                  id: 'staff-name',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Rahul Mehta"
+                        value={formData.name}
+                        onChange={e => setFormData({ ...formData, name: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-phone',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Phone Number *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        data-salon-phone="true"
+                        placeholder="+91 98111 22334"
+                        value={formData.phone}
+                        onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-email',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Email Address
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="rahul@salon.com"
+                        value={formData.email}
+                        onChange={e => setFormData({ ...formData, email: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-role',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Role / Specialization *
+                      </label>
+                      <SalonSelect
+                        value={formData.role}
+                        onChange={e => setFormData({ ...formData, role: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-chair',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Assigned Chair / Station *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Station 1, Spa Room 1, Nail Bar"
+                        value={formData.chairNumber}
+                        onChange={e => setFormData({ ...formData, chairNumber: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-pay',
+                  content: (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Commission (%) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          required
+                          value={formData.commissionRate}
+                          onChange={e => setFormData({ ...formData, commissionRate: Number(e.target.value) })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Base Salary (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1000"
+                          value={formData.salaryBase}
+                          onChange={e => setFormData({ ...formData, salaryBase: Number(e.target.value) })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-shift',
+                  content: (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-1">Shift Start</label>
+                        <input
+                          type="time"
+                          value={formData.shiftStart}
+                          onChange={e => setFormData({ ...formData, shiftStart: e.target.value })}
+                          className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-1">Shift End</label>
+                        <input
+                          type="time"
+                          value={formData.shiftEnd}
+                          onChange={e => setFormData({ ...formData, shiftEnd: e.target.value })}
+                          className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'staff-specialties',
+                  content: (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Specialties (Comma Separated)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. French Balayage, Layer Cut, Keratin, Beard Styling"
+                        value={formData.specialties}
+                        onChange={e => setFormData({ ...formData, specialties: e.target.value })}
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ),
+                },
+              ] satisfies SalonPagedFormBlock[]}
+            />
           </div>
       </SalonSplitInspector>
-      </div>
+
+      <SalonConfirmDialog
+        open={Boolean(staffToDelete)}
+        title="Remove Stylist From Roster"
+        description={
+          staffToDelete
+            ? `Archive ${staffToDelete.name} (${staffToDelete.role}) from the active schedule and roster? Existing historical invoices stay intact.`
+            : ''
+        }
+        confirmLabel="Remove Stylist"
+        tone="danger"
+        isBusy={isDeletingStaff}
+        onCancel={() => setStaffToDelete(null)}
+        onConfirm={handleDeleteStaff}
+      />
+        </div>
+      </MotionConfig>
     </div>
   );
 };

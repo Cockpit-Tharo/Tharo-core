@@ -1,0 +1,102 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonHoliday {
+  date: string; // YYYY-MM-DD
+  name: string;
+}
+
+export interface ISalonCoupon {
+  code: string;
+  type: 'fixed' | 'percentage';
+  value: number;
+  minSubtotal: number;
+  active: boolean;
+}
+
+export interface ISalonGoogleProfile {
+  businessName: string;
+  placeId: string;
+  rating: number;
+  reviewCount: number;
+  directCount?: number;
+  mapsUrl: string;
+  reviewUrl: string;
+  lastSyncedAt?: Date;
+}
+
+export interface ISalonSettings extends Document {
+  tenantId: string;
+  branchId: string;
+  branchName: string;
+  gstin: string;
+  address: string;
+  holidays: ISalonHoliday[];
+  weeklyOffDays: number[];
+  holidayWorkOverrides: string[];
+  googleProfile: ISalonGoogleProfile;
+  coupons: ISalonCoupon[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const DEFAULT_SALON_COUPONS: ISalonCoupon[] = [
+  { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
+  { code: 'GLOW10', type: 'percentage', value: 10, minSubtotal: 1000, active: true },
+  { code: 'VIP15', type: 'percentage', value: 15, minSubtotal: 2000, active: true },
+  { code: 'VIP20', type: 'percentage', value: 20, minSubtotal: 1000, active: true },
+  { code: 'THARO500', type: 'fixed', value: 500, minSubtotal: 1500, active: true },
+  { code: 'BRIDAL20', type: 'percentage', value: 20, minSubtotal: 5000, active: true },
+];
+
+const SalonCouponSchema = new Schema<ISalonCoupon>(
+  {
+    code: { type: String, required: true, uppercase: true, trim: true },
+    type: { type: String, enum: ['fixed', 'percentage'], default: 'percentage' },
+    value: { type: Number, required: true },
+    minSubtotal: { type: Number, default: 0 },
+    active: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
+const SalonSettingsSchema = new Schema<ISalonSettings>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
+    branchName: { type: String, trim: true, default: 'Main Studio' },
+    gstin: { type: String, trim: true, default: '' },
+    address: { type: String, trim: true, default: '' },
+    holidays: [
+      {
+        date: { type: String, required: true },
+        name: { type: String, required: true, trim: true },
+        _id: false,
+      },
+    ],
+    weeklyOffDays: { type: [Number], default: [] },
+    holidayWorkOverrides: { type: [String], default: [] },
+    googleProfile: {
+      businessName: { type: String, trim: true, default: '' },
+      placeId: { type: String, trim: true, default: '' },
+      rating: { type: Number, default: 0 },
+      reviewCount: { type: Number, default: 0 },
+      directCount: { type: Number, default: 0 },
+      mapsUrl: { type: String, trim: true, default: '' },
+      reviewUrl: { type: String, trim: true, default: '' },
+      lastSyncedAt: { type: Date },
+    },
+    coupons: {
+      type: [SalonCouponSchema],
+      default: DEFAULT_SALON_COUPONS,
+    },
+  },
+  { timestamps: true }
+);
+
+SalonSettingsSchema.index({ tenantId: 1, branchId: 1 }, { unique: true });
+
+export const SalonSettings =
+  mongoose.models.SalonSettings ||
+  mongoose.model<ISalonSettings>('SalonSettings', SalonSettingsSchema);
+
+export default SalonSettings;

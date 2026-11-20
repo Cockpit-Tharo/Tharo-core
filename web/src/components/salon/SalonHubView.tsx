@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Tenant } from '@/types';
 import { SalonSubTab } from '@/types/salon';
 import { apiClient } from '@/lib/api';
@@ -27,7 +27,9 @@ import {
   Globe,
   X,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  PanelTopClose,
+  PanelTopOpen
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
@@ -96,6 +98,18 @@ export interface SalonScopeData {
   points: SalonChartPoint[];
 }
 
+const SALON_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_salon_widgets_visible';
+const SALON_WIDGETS_STORAGE_EVENT = 'tharo-salon-widgets-visible-change';
+const subscribeWidgetsStorage = (callback: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(SALON_WIDGETS_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(SALON_WIDGETS_STORAGE_EVENT, callback);
+  };
+};
+
 export const SalonHubView: React.FC<SalonHubViewProps> = ({
   tenant,
   isDarkMode,
@@ -105,6 +119,26 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   onNavigateToChats
 }) => {
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
+  const showKpiWidgets = useSyncExternalStore(
+    subscribeWidgetsStorage,
+    () => {
+      try {
+        return window.localStorage.getItem(SALON_WIDGETS_VISIBLE_STORAGE_KEY) !== 'false';
+      } catch {
+        return true;
+      }
+    },
+    () => true
+  );
+  const toggleKpiWidgets = () => {
+    const next = !showKpiWidgets;
+    try {
+      window.localStorage.setItem(SALON_WIDGETS_VISIBLE_STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(SALON_WIDGETS_STORAGE_EVENT));
+    } catch {
+      // Ignore storage access restrictions
+    }
+  };
   const localTodayIso = useMemo(() => {
     const d = new Date();
     const y = d.getFullYear();
@@ -120,6 +154,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return `${y}-${m}-${day}`;
   });
   const [scheduleScale, setScheduleScale] = useState<'day' | 'week' | 'month'>('day');
+  const [schedulePrefillClient, setSchedulePrefillClient] = useState<{
+    id?: string;
+    name: string;
+    phone: string;
+  } | null>(null);
 
   const handleShiftHeaderDate = (direction: 'prev' | 'next') => {
     const factor = direction === 'prev' ? -1 : 1;
@@ -334,13 +373,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     }
   }, [timeScope]);
 
-  // Google Profile & Live Review Sync State (Customizable in Trial Mode)
+  // Google Profile & Live Review Sync State
   const [isGoogleConfigOpen, setIsGoogleConfigOpen] = useState(false);
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
-  const [googleBusinessName, setGoogleBusinessName] = useState('Aura Luxury Salon');
-  const [googleRating, setGoogleRating] = useState('4.9');
-  const [googleReviewCount, setGoogleReviewCount] = useState('186');
-  const [directReviewsCount, setDirectReviewsCount] = useState('142');
+  const [googleBusinessName, setGoogleBusinessName] = useState(tenant?.name || 'Salon Branch');
+  const [googleRating, setGoogleRating] = useState('0.0');
+  const [googleReviewCount, setGoogleReviewCount] = useState('0');
+  const [directReviewsCount, setDirectReviewsCount] = useState('0');
   const [isSyncing, setIsSyncing] = useState(false);
   const [isFetchingGoogle, setIsFetchingGoogle] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
@@ -412,53 +451,104 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     { id: 'sty_5', name: 'Meera T.', role: 'Keratin & Blowout', station: 'Station 4', status: 'break', rating: 4.85, completedToday: 2, revenue: '₹1,650' }
   ]);
 
-  const handleUpdateApptStatus = (id: string, newStatus: string) => {
-    setStationQueue(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
+  const handleUpdateApptStatus = async (id: string, newStatus: string) => {
+    setStationQueue(prev => prev.map(item => (item.id === id ? { ...item, status: newStatus } : item)));
+    setLiveSalonWidgets(prev => {
+      if (!prev?.salon_live_floor_queue) return prev;
+      const items = (prev.salon_live_floor_queue.items as Array<Record<string, unknown>> | undefined) || [];
+      return {
+        ...prev,
+        salon_live_floor_queue: {
+          ...prev.salon_live_floor_queue,
+          items: items.map(it => (it.id === id ? { ...it, status: newStatus } : it)),
+        },
+      };
+    });
+
+    const statusMap: Record<string, string> = {
+      confirmed: 'Confirmed',
+      checked_in: 'Checked_In',
+      in_chair: 'In_Chair',
+      completed: 'Completed',
+      cancelled: 'Cancelled',
+      no_show: 'No_Show',
+    };
+    const apiStatus = statusMap[newStatus.toLowerCase()] || newStatus;
+
+    // Persist real Mongo ObjectIds to backend
+    if (/^[0-9a-fA-F]{24}$/.test(id)) {
+      try {
+        await apiClient(`/api/salon/appointments/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: apiStatus }),
+        });
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      } catch (err) {
+        console.warn('Could not persist dashboard appointment status:', err);
+      }
+    }
   };
 
   // Active Lobby Walk-ins for real-time seat assignment
-  const [activeWaitlist, setActiveWaitlist] = useState([
-    {
-      id: 'wl_1',
-      clientName: 'Meenakshi Sundaram',
-      clientPhone: '+91 98201 11223',
-      service: 'Keratin Express Blowout',
-      stylist: 'Meera T.',
-      waitTime: '8m wait'
-    },
-    {
-      id: 'wl_2',
-      clientName: 'Rajesh Kulkarni',
-      clientPhone: '+91 98450 66778',
-      service: 'Classic Scissor Cut & Beard Trim',
-      stylist: 'Station 3 (First Avail)',
-      waitTime: '14m wait'
-    },
-    {
-      id: 'wl_3',
-      clientName: 'Sneha Patel',
-      clientPhone: '+91 99120 33445',
-      service: 'Hydra-Oxygen Facial Glow',
-      stylist: 'Priya N. (Spa Room 1)',
-      waitTime: '22m wait'
-    }
-  ]);
+  const [activeWaitlist, setActiveWaitlist] = useState<Array<{
+    id: string;
+    clientName: string;
+    clientPhone: string;
+    service: string;
+    stylist: string;
+    waitTime: string;
+  }>>([]);
 
-  const handleSeatWaitlistClient = (item: typeof activeWaitlist[0]) => {
-    const newAppt = {
-      id: `appt_wl_${Date.now()}`,
-      clientName: item.clientName,
-      clientPhone: item.clientPhone,
-      service: item.service,
-      stylist: item.stylist.includes('(') ? item.stylist.split('(')[0].trim() : item.stylist,
-      station: item.stylist.includes('Station') ? (item.stylist.match(/Station \d/)?.[0] || 'Station 3') : 'Station 2',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      price: 1250,
-      status: 'in_chair',
-      isVip: false
-    };
-    setStationQueue(prev => [newAppt, ...prev]);
+  const handleSeatWaitlistClient = async (item: typeof activeWaitlist[0]) => {
     setActiveWaitlist(prev => prev.filter(w => w.id !== item.id));
+    setLiveSalonWidgets(prev => {
+      if (!prev?.salon_walkin_waitlist) return prev;
+      const items = (prev.salon_walkin_waitlist.items as Array<Record<string, unknown>> | undefined) || [];
+      const nextItems = items.filter(w => w.id !== item.id);
+      return {
+        ...prev,
+        salon_walkin_waitlist: {
+          ...prev.salon_walkin_waitlist,
+          items: nextItems,
+          currentlyWaiting: nextItems.length,
+          formatted: `${nextItems.length} Waiting`,
+        },
+      };
+    });
+
+    if (/^[0-9a-fA-F]{24}$/.test(item.id)) {
+      try {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const apptRes = await apiClient<{ success: boolean; appointment?: { _id: string } }>(
+          '/api/salon/appointments',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              clientName: item.clientName,
+              clientPhone: item.clientPhone,
+              serviceName: item.service,
+              stylistName: item.stylist.includes('(') ? item.stylist.split('(')[0].trim() : item.stylist,
+              appointmentDate: localTodayIso,
+              startTime: `${hh}:${mm}`,
+              status: 'In_Chair',
+              notes: 'Seated from live lobby waitlist',
+            }),
+          }
+        );
+        await apiClient(`/api/salon/waitlist/${item.id}/status`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: 'Booked',
+            bookedAppointmentId: apptRes?.appointment?._id,
+          }),
+        });
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      } catch (err) {
+        console.warn('Could not seat waitlist client via API:', err);
+      }
+    }
   };
 
   const [lowStockProducts, setLowStockProducts] = useState<Array<{
@@ -506,29 +596,54 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return () => window.removeEventListener('salon-inventory-font-changed', onFontChange);
   }, []);
 
-  // Load saved custom Google Maps URL & stats if present in localStorage
+  // Load saved Google reputation profile from DB
   useEffect(() => {
-    try {
-      const savedUrl = localStorage.getItem('tharo_salon_google_maps_url');
-      const savedName = localStorage.getItem('tharo_salon_google_business_name');
-      const savedRating = localStorage.getItem('tharo_salon_google_rating');
-      const savedCount = localStorage.getItem('tharo_salon_google_review_count');
-      const savedDirect = localStorage.getItem('tharo_salon_google_direct_count');
-
-      if (savedUrl) setGoogleMapsUrl(savedUrl);
-      if (savedName) setGoogleBusinessName(savedName);
-      if (savedRating) setGoogleRating(savedRating);
-      if (savedCount) setGoogleReviewCount(savedCount);
-      if (savedName === 'Lalani Computers') {
-        setDirectReviewsCount('0');
-        try { localStorage.setItem('tharo_salon_google_direct_count', '0'); } catch {}
-      } else if (savedDirect) {
-        setDirectReviewsCount(savedDirect);
-      }
-    } catch {
-      // LocalStorage fallback
-    }
-  }, []);
+    let active = true;
+    apiClient<{
+      success: boolean;
+      reputation?: {
+        mapsUrl?: string;
+        googleMapsUrl?: string;
+        businessName?: string;
+        rating?: number;
+        reviewCount?: number;
+        directCount?: number;
+        placeId?: string;
+      };
+      googleProfile?: {
+        mapsUrl?: string;
+        googleMapsUrl?: string;
+        businessName?: string;
+        rating?: number;
+        reviewCount?: number;
+        directCount?: number;
+        placeId?: string;
+      };
+    }>('/api/salon/reputation')
+      .then(res => {
+        const gp = res?.reputation || res?.googleProfile;
+        if (!active || !gp) return;
+        const resolvedUrl = gp.mapsUrl || gp.googleMapsUrl;
+        if (resolvedUrl) setGoogleMapsUrl(resolvedUrl);
+        setGoogleBusinessName(gp.businessName || tenant?.name || 'Salon Branch');
+        setGoogleRating(String(gp.rating ?? 0));
+        setGoogleReviewCount(String(gp.reviewCount ?? 0));
+        setDirectReviewsCount(String(gp.directCount ?? 0));
+        if (gp.placeId) {
+          setFetchedPlaceInfo({
+            placeId: gp.placeId,
+            businessName: gp.businessName,
+            rating: gp.rating,
+            reviewCount: gp.reviewCount,
+            directCount: gp.directCount,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tenant?.id, tenant?.name]);
 
   const handleAutoFetchGoogleData = async (urlOverride?: string) => {
     const targetUrl = (urlOverride || googleMapsUrl).trim();
@@ -538,77 +653,70 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     try {
       const data = await apiClient<{
         success: boolean;
-        placeId: string;
-        businessName: string;
-        rating: number;
-        reviewCount: number;
-        directCount: number;
-        googleMapsUrl: string;
+        placeId?: string;
+        businessName?: string;
+        rating?: number;
+        reviewCount?: number;
+        directCount?: number;
+        googleMapsUrl?: string;
       }>('/api/salon/reputation/resolve-link', {
         method: 'POST',
         body: JSON.stringify({ url: targetUrl })
       });
 
       if (data && data.success) {
-        setGoogleBusinessName(data.businessName || 'Lalani Computers');
-        setGoogleRating(String(data.rating || 4.6));
-        setGoogleReviewCount(String(data.reviewCount || 21));
-        setDirectReviewsCount(String(data.directCount !== undefined ? data.directCount : 0));
+        const resolvedName = data.businessName || tenant?.name || '';
+        if (resolvedName) setGoogleBusinessName(resolvedName);
+        if (data.rating !== undefined) setGoogleRating(String(data.rating));
+        if (data.reviewCount !== undefined) setGoogleReviewCount(String(data.reviewCount));
+        if (data.directCount !== undefined) setDirectReviewsCount(String(data.directCount));
         setFetchedPlaceInfo({
           placeId: data.placeId,
-          businessName: data.businessName,
+          businessName: resolvedName,
           rating: data.rating,
           reviewCount: data.reviewCount,
-          directCount: data.directCount !== undefined ? data.directCount : 0
+          directCount: data.directCount ?? 0
         });
       }
     } catch {
-      // Fallback for trial links
-      if (
-        targetUrl.includes('CaOykme05A5TEBM') ||
-        targetUrl.includes('LiJWkNDMC3YCfd9Z9') ||
-        targetUrl.includes('jYJN8tzEIokOAwbPX') ||
-        targetUrl.toLowerCase().includes('lalani')
-      ) {
-        setGoogleBusinessName('Lalani Computers');
-        setGoogleRating('4.6');
-        setGoogleReviewCount('22');
-        setDirectReviewsCount('0');
-        setFetchedPlaceInfo({
-          placeId: 'ChIJydj3mtzR5zsRo7KSZ7TkDlM',
-          businessName: 'Lalani Computers',
-          rating: 4.6,
-          reviewCount: 22,
-          directCount: 0
-        });
-      }
+      // Preserve current fields when metadata link could not be unfurled
     } finally {
       setIsFetchingGoogle(false);
     }
   };
 
-  const handleSaveGoogleProfile = () => {
+  const handleSaveGoogleProfile = async () => {
     setIsSyncing(true);
-    setTimeout(() => {
-      try {
-        if (googleMapsUrl) localStorage.setItem('tharo_salon_google_maps_url', googleMapsUrl);
-        if (googleBusinessName) localStorage.setItem('tharo_salon_google_business_name', googleBusinessName);
-        if (googleRating) localStorage.setItem('tharo_salon_google_rating', googleRating);
-        if (googleReviewCount) localStorage.setItem('tharo_salon_google_review_count', googleReviewCount);
-        if (directReviewsCount) localStorage.setItem('tharo_salon_google_direct_count', directReviewsCount);
-      } catch {}
-
-      setIsSyncing(false);
-      setSyncSuccessMsg('Google Business Profile synced successfully!');
+    try {
+      await apiClient('/api/salon/reputation', {
+        method: 'PUT',
+        body: JSON.stringify({
+          mapsUrl: googleMapsUrl.trim(),
+          googleMapsUrl: googleMapsUrl.trim(),
+          businessName: googleBusinessName.trim() || tenant?.name || 'Salon Branch',
+          rating: Number(googleRating) || 0,
+          reviewCount: Number(googleReviewCount) || 0,
+          directCount: Number(directReviewsCount) || 0,
+          placeId: fetchedPlaceInfo?.placeId,
+        }),
+      });
+      setSyncSuccessMsg('Google Business Profile saved and synced');
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
       setTimeout(() => {
         setSyncSuccessMsg(null);
         setIsGoogleConfigOpen(false);
-      }, 1200);
-    }, 400);
+      }, 1100);
+    } catch (err: any) {
+      setSyncSuccessMsg(err?.message || 'Could not save Google profile');
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const handleCopyReviewLink = () => {
-    const linkToCopy = googleMapsUrl.trim() || 'https://tharo.me/review/aura-luxury-salon';
+    const slug = tenant?.slug || tenant?.id || 'salon';
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const linkToCopy = googleMapsUrl.trim() || `${origin}/book/${encodeURIComponent(slug)}`;
     navigator.clipboard?.writeText(linkToCopy);
     setCopiedReviewLink(true);
     setTimeout(() => setCopiedReviewLink(false), 2500);
@@ -619,32 +727,39 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
-      `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}`
-    )
-      .then((res) => {
-        if (active && res?.success && res.telemetry) {
-          setLiveSalonWidgets(res.telemetry);
-        }
-      })
-      .catch(() => {});
+    const loadTelemetry = () => {
+      const branchParam = currentBranch?.id ? `&branchId=${encodeURIComponent(currentBranch.id)}` : '';
+      apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
+        `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}${branchParam}`
+      )
+        .then((res) => {
+          if (active && res?.success && res.telemetry) {
+            setLiveSalonWidgets(res.telemetry);
+          }
+        })
+        .catch(() => {});
+    };
+    loadTelemetry();
+    window.addEventListener('salon-data-updated', loadTelemetry);
     return () => {
       active = false;
+      window.removeEventListener('salon-data-updated', loadTelemetry);
     };
-  }, [timeScope, tenant?.id]);
+  }, [timeScope, tenant?.id, currentBranch?.id]);
+
+  const isDemoTenant = tenant?.id === 'tharo-demo';
 
   const salonLiveData = useMemo(() => {
-    const fallbackBookings = currentScopeData.bookingsRaw;
+    const fallbackBookings = isDemoTenant ? currentScopeData.bookingsRaw : 0;
     const dbBookings = Number((liveSalonWidgets?.salon_total_bookings as { total?: number } | undefined)?.total ?? 0);
     const dbRevenue = Number((liveSalonWidgets?.salon_gross_earnings as { amount?: number } | undefined)?.amount ?? 0);
     const dbExpenses = Number((liveSalonWidgets?.salon_operating_expenses as { amount?: number } | undefined)?.amount ?? 0);
-    const useDbSeries = dbBookings > 0 || dbRevenue > 0;
+    const hasBackendTelemetry = Boolean(liveSalonWidgets);
+    const useDbSeries = !isDemoTenant || dbBookings > 0 || dbRevenue > 0;
 
     return {
       ...(liveSalonWidgets || {}),
-      salon_total_bookings: useDbSeries && liveSalonWidgets?.salon_total_bookings
-        ? liveSalonWidgets.salon_total_bookings
-        : {
+      salon_total_bookings: (hasBackendTelemetry && liveSalonWidgets?.salon_total_bookings) || (useDbSeries ? undefined : {
             total: fallbackBookings,
             formatted: currentScopeData.bookings,
             onTimeRate: currentScopeData.bookingsFulfillment,
@@ -655,75 +770,61 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               cancelled: Math.max(0, Math.round(fallbackBookings * 0.02))
             },
             points: currentScopeData.points
-          },
-      salon_avg_waiting_time: {
-        ...(liveSalonWidgets?.salon_avg_waiting_time || {}),
-        avgMinutes: parseInt(currentScopeData.avgWaitMins, 10) || 14,
-        formatted: currentScopeData.avgWaitMins,
+          }),
+      salon_avg_waiting_time: liveSalonWidgets?.salon_avg_waiting_time || {
+        avgMinutes: isDemoTenant ? parseInt(currentScopeData.avgWaitMins, 10) || 14 : 0,
+        formatted: isDemoTenant ? currentScopeData.avgWaitMins : '0 Mins',
         currentlyWaiting: activeWaitlist.length,
         seatingTarget: currentScopeData.avgWaitStatus,
-        percentage: 78
+        percentage: isDemoTenant ? 78 : 100
       },
-      salon_gross_earnings: useDbSeries && liveSalonWidgets?.salon_gross_earnings
-        ? liveSalonWidgets.salon_gross_earnings
-        : {
-            amount: currentScopeData.revenueRaw,
-            formatted: currentScopeData.revenue,
-            serviceAmount: Math.round(currentScopeData.revenueRaw * 0.8),
-            retailAmount: Math.round(currentScopeData.revenueRaw * 0.2),
-            change: currentScopeData.revGrowth,
-            percentage: parseInt(currentScopeData.marginPct, 10) || 77,
-            points: currentScopeData.points
+      salon_gross_earnings: (hasBackendTelemetry && liveSalonWidgets?.salon_gross_earnings) || {
+            amount: isDemoTenant ? currentScopeData.revenueRaw : 0,
+            formatted: isDemoTenant ? currentScopeData.revenue : '₹ 0',
+            serviceAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.8) : 0,
+            retailAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.2) : 0,
+            change: isDemoTenant ? currentScopeData.revGrowth : 'No activity yet',
+            percentage: isDemoTenant ? (parseInt(currentScopeData.marginPct, 10) || 77) : 0,
+            points: isDemoTenant ? currentScopeData.points : []
           },
-      salon_operating_expenses: dbExpenses > 0 && liveSalonWidgets?.salon_operating_expenses
-        ? liveSalonWidgets.salon_operating_expenses
-        : {
-            amount: currentScopeData.expensesRaw,
-            formatted: currentScopeData.expenses,
-            percentOfGross: currentScopeData.expenseRatio,
-            percentage: Math.round(parseFloat(currentScopeData.expenseRatio) || 23)
+      salon_operating_expenses: (hasBackendTelemetry && liveSalonWidgets?.salon_operating_expenses) || {
+            amount: isDemoTenant ? currentScopeData.expensesRaw : dbExpenses,
+            formatted: isDemoTenant ? currentScopeData.expenses : `₹ ${dbExpenses.toLocaleString('en-IN')}`,
+            percentOfGross: isDemoTenant ? currentScopeData.expenseRatio : '0%',
+            percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.expenseRatio) || 23) : 0
           },
-      salon_net_profit: useDbSeries && liveSalonWidgets?.salon_net_profit
-        ? liveSalonWidgets.salon_net_profit
-        : {
-            amount: currentScopeData.netProfitRaw,
-            formatted: currentScopeData.netProfit,
-            margin: currentScopeData.marginPct,
-            rating: currentScopeData.marginBadge,
-            percentage: Math.round(parseFloat(currentScopeData.marginPct) || 77)
+      salon_net_profit: (hasBackendTelemetry && liveSalonWidgets?.salon_net_profit) || {
+            amount: isDemoTenant ? currentScopeData.netProfitRaw : 0,
+            formatted: isDemoTenant ? currentScopeData.netProfit : '₹ 0',
+            margin: isDemoTenant ? currentScopeData.marginPct : '0%',
+            rating: isDemoTenant ? currentScopeData.marginBadge : 'Optimal',
+            percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.marginPct) || 77) : 0
           },
       salon_live_floor_queue:
-        Array.isArray((liveSalonWidgets?.salon_live_floor_queue as { items?: unknown[] } | undefined)?.items) &&
-        ((liveSalonWidgets?.salon_live_floor_queue as { items?: unknown[] })?.items?.length ?? 0) > 0
-          ? liveSalonWidgets!.salon_live_floor_queue
-          : {
-              formatted: `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair`,
-              occupancyLabel: '75% Floor Occupancy',
-              breakdown: {
-                done: stationQueue.filter((q) => q.status === 'completed').length,
-                inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
-                pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
-                cancelled: 0
-              },
-              items: stationQueue
+        liveSalonWidgets?.salon_live_floor_queue || {
+              formatted: isDemoTenant ? `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair` : '0 In Chair',
+              occupancyLabel: isDemoTenant ? '75% Floor Occupancy' : '0% Floor Occupancy',
+              breakdown: isDemoTenant
+                ? {
+                    done: stationQueue.filter((q) => q.status === 'completed').length,
+                    inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
+                    pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
+                    cancelled: 0
+                  }
+                : { done: 0, inChair: 0, pending: 0, cancelled: 0 },
+              items: isDemoTenant ? stationQueue : []
             },
       salon_walkin_waitlist:
-        Array.isArray((liveSalonWidgets?.salon_walkin_waitlist as { items?: unknown[] } | undefined)?.items) &&
-        ((liveSalonWidgets?.salon_walkin_waitlist as { items?: unknown[] })?.items?.length ?? 0) > 0
-          ? liveSalonWidgets!.salon_walkin_waitlist
-          : {
+        liveSalonWidgets?.salon_walkin_waitlist || {
               formatted: `${activeWaitlist.length} Waiting`,
               currentlyWaiting: activeWaitlist.length,
               items: activeWaitlist
             },
       salon_stylist_leaderboard:
-        Array.isArray((liveSalonWidgets?.salon_stylist_leaderboard as { stylists?: unknown[] } | undefined)?.stylists) &&
-        ((liveSalonWidgets?.salon_stylist_leaderboard as { stylists?: unknown[] })?.stylists?.length ?? 0) > 0
-          ? liveSalonWidgets!.salon_stylist_leaderboard
-          : {
-              formatted: `${stylists.length} Stylists`,
-              activeCount: stylists.length,
-              stylists
+        liveSalonWidgets?.salon_stylist_leaderboard || {
+              formatted: isDemoTenant ? `${stylists.length} Stylists` : '0 Stylists',
+              activeCount: isDemoTenant ? stylists.length : 0,
+              stylists: isDemoTenant ? stylists : []
             },
       salon_retail_product_depletion: {
         lowStockCount: lowStockProducts.length,
@@ -735,25 +836,24 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           status: item.stockLevel === 0 ? 'Out of Stock' : undefined
         }))
       },
-      salon_revenue_expense_trend: useDbSeries && liveSalonWidgets?.salon_revenue_expense_trend
-        ? liveSalonWidgets.salon_revenue_expense_trend
-        : {
-            formatted: currentScopeData.marginPct,
-            netMargin: currentScopeData.marginPct,
-            peakLabel: currentScopeData.recommendationTitle,
-            points: currentScopeData.points
+      salon_revenue_expense_trend: (hasBackendTelemetry && liveSalonWidgets?.salon_revenue_expense_trend) || {
+            formatted: isDemoTenant ? currentScopeData.marginPct : '0%',
+            netMargin: isDemoTenant ? currentScopeData.marginPct : '0%',
+            peakLabel: isDemoTenant ? currentScopeData.recommendationTitle : 'No data yet',
+            points: isDemoTenant ? currentScopeData.points : []
           },
-      salon_google_reputation: {
+      salon_google_reputation: (liveSalonWidgets?.salon_google_reputation as Record<string, unknown> | undefined) || {
         formatted: `${googleRating} / 5.0`,
         rating: googleRating,
         reviewCount: googleReviewCount,
         directFiveStar: directReviewsCount,
-        interceptedCount: directReviewsCount === '0' ? '0 Handled' : '8 Handled',
-        invitesSent: directReviewsCount === '0' ? '0 Sent' : '248 Sent'
+        interceptedCount: '0 Handled',
+        invitesSent: '0 Sent'
       }
     };
   }, [
     liveSalonWidgets,
+    isDemoTenant,
     currentScopeData,
     stationQueue,
     activeWaitlist,
@@ -879,16 +979,40 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             )}
           </div>
 
-          {/* Contextual Action (Dashboard Return shortcut when on sub-modules) */}
+          {/* Contextual Action (Dashboard Return & Widgets Toggle when on sub-modules) */}
           {currentSubTab !== 'dashboard' && (
-            <button
-              type="button"
-              onClick={() => onSubTabChange?.('dashboard')}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-            >
-              <LayoutDashboard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span className="hidden sm:inline">Dashboard</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={toggleKpiWidgets}
+                aria-pressed={showKpiWidgets}
+                title={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
+                aria-label={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 ${
+                  showKpiWidgets
+                    ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    : 'border-teal-600/35 dark:border-teal-500/40 bg-teal-50/70 dark:bg-teal-950/35 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-teal-700 dark:text-teal-300'
+                }`}
+              >
+                {showKpiWidgets ? (
+                  <PanelTopClose className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                ) : (
+                  <PanelTopOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                )}
+                <span className="hidden md:inline">
+                  {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSubTabChange?.('dashboard')}
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span className="hidden sm:inline">Dashboard</span>
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -1055,18 +1179,20 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     </div>
 
                     {/* Automatic Live Detection Card */}
-                    {(googleBusinessName !== 'Aura Luxury Salon' || fetchedPlaceInfo || isFetchingGoogle) && (
+                    {(fetchedPlaceInfo || isFetchingGoogle || googleBusinessName) && (
                       <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 space-y-2.5 animate-in fade-in duration-200">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                             <span className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
-                              Live Google Business Verified
+                              Live Google Business Profile
                             </span>
                           </div>
-                          <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 bg-white/80 dark:bg-black/40 px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800">
-                            {fetchedPlaceInfo?.placeId || 'ChIJydj3mtzR5zsRo7KSZ7TkDlM'}
-                          </span>
+                          {fetchedPlaceInfo?.placeId && (
+                            <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 bg-white/80 dark:bg-black/40 px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800">
+                              {fetchedPlaceInfo.placeId}
+                            </span>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 pt-1 text-center">
@@ -1140,6 +1266,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonServicesView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToSchedule={() => onSubTabChange?.('schedule')}
             onNavigateToChats={onNavigateToChats}
           />
@@ -1150,8 +1277,12 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonClientsView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToChats={onNavigateToChats}
-            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+            onNavigateToSchedule={(client) => {
+              if (client) setSchedulePrefillClient(client);
+              onSubTabChange?.('schedule');
+            }}
           />
         )}
 
@@ -1160,10 +1291,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonScheduleView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             selectedDate={selectedDate}
             onDateChange={setSelectedDate}
             calendarScale={scheduleScale}
             onCalendarScaleChange={setScheduleScale}
+            prefillClient={schedulePrefillClient}
+            onConsumePrefillClient={() => setSchedulePrefillClient(null)}
             onNavigateToChats={onNavigateToChats}
           />
         )}
@@ -1173,6 +1307,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonStaffView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
           />
         )}
 
@@ -1181,6 +1316,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonPOSView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToChats={onNavigateToChats}
           />
         )}
@@ -1190,6 +1326,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonInvoicesView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToPOS={() => onSubTabChange?.('pos')}
             onNavigateToChats={onNavigateToChats}
           />
@@ -1200,6 +1337,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonInventoryView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToPOS={(product) => {
               if (product?._id) {
                 try {
@@ -1217,6 +1355,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonExpensesView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
           />
         )}
 
@@ -1225,6 +1364,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonWaitlistView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToChats={onNavigateToChats}
             onNavigateToSchedule={() => onSubTabChange?.('schedule')}
           />
@@ -1235,6 +1375,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonLoyaltyView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToPOS={() => onSubTabChange?.('pos')}
             onNavigateToChats={onNavigateToChats}
           />
@@ -1245,6 +1386,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           <SalonFormsView
             tenant={tenant}
             isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
             onNavigateToChats={onNavigateToChats}
             onNavigateToSchedule={() => onSubTabChange?.('schedule')}
           />

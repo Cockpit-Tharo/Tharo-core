@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISalonStaff extends Document {
   tenantId: string;
+  branchId?: string;
   name: string;
   phone: string;
   email?: string;
@@ -26,6 +27,7 @@ export interface ISalonStaff extends Document {
 const SalonStaffSchema = new Schema<ISalonStaff>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
     email: { type: String, trim: true, lowercase: true },

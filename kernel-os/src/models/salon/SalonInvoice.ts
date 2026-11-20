@@ -15,6 +15,7 @@ export interface ISalonInvoiceLineItem {
 
 export interface ISalonInvoice extends Document {
   tenantId: string;
+  branchId?: string;
   invoiceId: string; // e.g. "INV-SLN-1001"
   clientId?: string;
   clientName: string;
@@ -64,6 +65,7 @@ const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
 const SalonInvoiceSchema = new Schema<ISalonInvoice>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     invoiceId: { type: String, required: true, index: true },
     clientId: { type: String },
     clientName: { type: String, required: true, trim: true },

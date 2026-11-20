@@ -958,6 +958,7 @@ function HomeContent() {
           onClose={() => setIsPipoOpen(false)}
           onOpen={() => setIsPipoOpen(true)}
           tenantId={tenant?.id}
+          vertical={activeVertical}
           onActionComplete={fetchTenantData}
           isDarkMode={isDarkMode}
         />

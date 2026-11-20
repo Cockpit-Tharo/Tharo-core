@@ -50,6 +50,7 @@ interface PipoAIDrawerProps {
   onClose: () => void;
   onOpen: () => void;
   tenantId?: string;
+  vertical?: string;
   onActionComplete?: () => void;
   isDarkMode?: boolean;
 }
@@ -60,10 +61,24 @@ const STARTER_PROMPTS = [
   'Summarize open follow-ups'
 ];
 
+const SALON_STARTER_PROMPTS = [
+  'Hold haircut slot tomorrow 4 PM',
+  'Add salon client Priya +91 9876543210',
+  'Mark appointment completed for Vikram',
+  'Send WhatsApp booking reminder to Kavita'
+];
+
 const QUICK_PRESETS = [
   'Schedule site visit for tomorrow 11 AM',
   'Move lead to Qualified stage',
   'Draft WhatsApp follow-up reminder'
+];
+
+const SALON_QUICK_PRESETS = [
+  'Hold keratin slot with Meera tomorrow 3 PM',
+  'Add VIP client Ananya +91 9820111223',
+  'Add styling note for hair color 7.1 + 20 Vol',
+  'Send WhatsApp appointment reminder'
 ];
 
 const STORAGE_KEY = 'tharo_pipo_threads';
@@ -80,6 +95,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   onClose,
   onOpen,
   tenantId,
+  vertical,
   onActionComplete,
   isDarkMode = false
 }) => {
@@ -179,11 +195,13 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     try {
       const formData = new FormData();
       formData.append('audio', audioBlob, 'command.webm');
+      if (vertical) formData.append('vertical', vertical);
 
       const response = await fetch('/api/pipo/command', {
         method: 'POST',
         headers: {
-          ...(tenantId ? { 'x-tenant-id': tenantId } : {})
+          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+          ...(vertical ? { 'x-vertical': vertical } : {})
         },
         body: formData
       });
@@ -204,6 +222,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             createdAt: new Date().toISOString()
           }
         );
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -263,9 +282,10 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(tenantId ? { 'x-tenant-id': tenantId } : {})
+          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+          ...(vertical ? { 'x-vertical': vertical } : {})
         },
-        body: JSON.stringify({ transcript: trimmed })
+        body: JSON.stringify({ transcript: trimmed, ...(vertical ? { vertical } : {}) })
       });
       const data = await response.json();
 
@@ -280,6 +300,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           undoToken: data.undoToken,
           createdAt: new Date().toISOString()
         });
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -323,6 +344,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
               }
         );
         persistThreads(nextThreads);
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
         onActionComplete?.();
       }
     } catch {
@@ -513,7 +535,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 <div className="text-[11.5px] font-medium text-slate-400 dark:text-zinc-500">
                   Suggested commands
                 </div>
-                {STARTER_PROMPTS.map((prompt) => (
+                {(vertical === 'salon' ? SALON_STARTER_PROMPTS : STARTER_PROMPTS).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -635,7 +657,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
               Quick Command Templates
             </div>
-            {QUICK_PRESETS.map((preset) => (
+            {(vertical === 'salon' ? SALON_QUICK_PRESETS : QUICK_PRESETS).map((preset) => (
               <button
                 key={preset}
                 type="button"

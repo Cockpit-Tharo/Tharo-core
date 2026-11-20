@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISalonAppointment extends Document {
   tenantId: string;
+  branchId?: string;
   clientName: string;
   clientPhone: string;
   serviceId?: string;
@@ -12,7 +13,8 @@ export interface ISalonAppointment extends Document {
   scheduledTime: Date;
   durationMinutes: number;
   price: number;
-  status: 'pending' | 'confirmed' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  status: 'pending' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  completionProcessed?: boolean;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -21,6 +23,7 @@ export interface ISalonAppointment extends Document {
 const SalonAppointmentSchema = new Schema<ISalonAppointment>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     clientName: { type: String, required: true, trim: true },
     clientPhone: { type: String, required: true, trim: true, index: true },
     serviceId: { type: String, trim: true },
@@ -33,10 +36,11 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
     price: { type: Number, required: true, default: 0 },
     status: {
       type: String,
-      enum: ['pending', 'confirmed', 'in_chair', 'completed', 'cancelled', 'no_show'],
+      enum: ['pending', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'],
       default: 'confirmed',
       index: true
     },
+    completionProcessed: { type: Boolean, default: false },
     notes: { type: String, trim: true }
   },
   {

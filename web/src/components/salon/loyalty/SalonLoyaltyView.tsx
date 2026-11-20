@@ -36,23 +36,29 @@ import {
   X,
   CreditCard,
   DollarSign,
-  PanelLeftClose
+  PanelLeftClose,
+  Edit2
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
   SalonClient,
   SalonPackageTemplate,
   SalonActiveClientPackage,
-  SalonLoyaltySummary
+  SalonLoyaltySummary,
+  SalonService
 } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 
 interface SalonLoyaltyViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToPOS?: () => void;
   onNavigateToChats?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 type LoyaltyTab = 'members' | 'templates' | 'active_packages';
@@ -63,7 +69,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   tenant,
   isDarkMode,
   onNavigateToPOS,
-  onNavigateToChats
+  onNavigateToChats,
+  showKpiWidgets = true,
 }) => {
   const [activeTab, setActiveTab] = useState<LoyaltyTab>('members');
   const [loading, setLoading] = useState(true);
@@ -142,6 +149,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [newTier, setNewTier] = useState<'Platinum' | 'Gold' | 'Silver' | 'None'>('Gold');
 
   const [isCreateTemplateModalOpen, setIsCreateTemplateModalOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<SalonPackageTemplate | null>(null);
+  const [serviceOptions, setServiceOptions] = useState<SalonService[]>([]);
   const [templateForm, setTemplateForm] = useState({
     name: '',
     category: 'Hair Therapy',
@@ -151,7 +160,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     price: 3500,
     originalValue: 4500,
     badgeText: 'Popular Pass',
-    serviceName: 'Hydra-Gloss Keratin Spa & Smoothing'
+    serviceName: ''
   });
 
   const [isSellPackageModalOpen, setIsSellPackageModalOpen] = useState(false);
@@ -161,23 +170,46 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: 'redeem' | 'delete-template';
+    clientId?: string;
+    packageId?: string;
+    clientName?: string;
+    templateId?: string;
+    templateName?: string;
+  } | null>(null);
+  const [isConfirmPending, setIsConfirmPending] = useState(false);
+
+  const showNotice = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    setNotice({ message, tone });
+    setTimeout(() => setNotice(null), 3500);
+  }, []);
 
   const fetchLoyaltyData = useCallback(async () => {
     try {
       setLoading(true);
-      const [sumRes, memRes, templRes, activeRes] = await Promise.all([
+      const [sumRes, memRes, templRes, activeRes, svcRes] = await Promise.allSettled([
         apiClient<{ success: boolean; summary: SalonLoyaltySummary }>('/api/salon/loyalty/summary'),
         apiClient<{ success: boolean; members: SalonClient[] }>(
           `/api/salon/loyalty/members?tier=${selectedTier}&search=${encodeURIComponent(searchQuery)}`
         ),
         apiClient<{ success: boolean; templates: SalonPackageTemplate[] }>('/api/salon/packages/templates'),
-        apiClient<{ success: boolean; activePackages: SalonActiveClientPackage[] }>('/api/salon/packages/active')
+        apiClient<{ success: boolean; activePackages: SalonActiveClientPackage[] }>('/api/salon/packages/active'),
+        apiClient<{ services: SalonService[] }>('/api/salon/services'),
       ]);
 
-      if (sumRes?.summary) setSummary(sumRes.summary);
-      if (memRes?.members) setMembers(memRes.members);
-      if (templRes?.templates) setTemplates(templRes.templates);
-      if (activeRes?.activePackages) setActivePackages(activeRes.activePackages);
+      if (sumRes.status === 'fulfilled' && sumRes.value?.summary) setSummary(sumRes.value.summary);
+      if (memRes.status === 'fulfilled' && memRes.value?.members) setMembers(memRes.value.members);
+      if (templRes.status === 'fulfilled' && templRes.value?.templates) setTemplates(templRes.value.templates);
+      if (activeRes.status === 'fulfilled' && activeRes.value?.activePackages) setActivePackages(activeRes.value.activePackages);
+      if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
+        setServiceOptions(svcRes.value.services);
+        setTemplateForm(prev => ({
+          ...prev,
+          serviceName: prev.serviceName || svcRes.value.services[0]?.name || ''
+        }));
+      }
     } catch (err) {
       console.warn('Could not load loyalty data:', err);
     } finally {
@@ -187,6 +219,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   useEffect(() => {
     fetchLoyaltyData();
+    const onSalonUpdate = () => fetchLoyaltyData();
+    window.addEventListener('salon-data-updated', onSalonUpdate);
+    return () => window.removeEventListener('salon-data-updated', onSalonUpdate);
   }, [fetchLoyaltyData]);
 
   // Handle Points Adjustment
@@ -204,11 +239,16 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           reason: pointsReason
         })
       });
+      showNotice(
+        `${pointsAction === 'credit' ? 'Credited' : 'Redeemed'} ${pointsAmount} points for ${selectedClient.name}`,
+        'success'
+      );
       setIsAdjustPointsModalOpen(false);
       setSelectedClient(null);
       fetchLoyaltyData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Could not adjust points: ${err.message}`);
+      showNotice(err?.message || 'Could not adjust points', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -227,31 +267,44 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           membershipTier: newTier
         })
       });
+      showNotice(`Updated ${selectedClient.name} to ${newTier} tier`, 'success');
       setIsTierModalOpen(false);
       setSelectedClient(null);
       fetchLoyaltyData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Could not update tier: ${err.message}`);
+      showNotice(err?.message || 'Could not update tier', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Handle Create Package Template
-  const handleCreateTemplate = async (e: React.FormEvent) => {
+  // Handle Create / Update Package Template
+  const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!templateForm.name.trim() || !templateForm.price) return;
     try {
       setSubmitting(true);
-      await apiClient('/api/salon/packages/templates', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...templateForm,
-          savingsAmount: Math.max(0, templateForm.originalValue - templateForm.price),
-          servicesIncluded: [{ serviceName: templateForm.serviceName, quantity: templateForm.sessionsCount }]
-        })
-      });
+      const bodyPayload = {
+        ...templateForm,
+        savingsAmount: Math.max(0, templateForm.originalValue - templateForm.price),
+        servicesIncluded: [{ serviceName: templateForm.serviceName || serviceOptions[0]?.name || 'Treatment Session', quantity: templateForm.sessionsCount }]
+      };
+      if (editingTemplate) {
+        await apiClient(`/api/salon/packages/templates/${editingTemplate._id}`, {
+          method: 'PUT',
+          body: JSON.stringify(bodyPayload)
+        });
+        showNotice(`Updated package pass "${templateForm.name}"`, 'success');
+      } else {
+        await apiClient('/api/salon/packages/templates', {
+          method: 'POST',
+          body: JSON.stringify(bodyPayload)
+        });
+        showNotice(`Created package pass "${templateForm.name}"`, 'success');
+      }
       setIsCreateTemplateModalOpen(false);
+      setEditingTemplate(null);
       setTemplateForm({
         name: '',
         category: 'Hair Therapy',
@@ -261,38 +314,63 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         price: 3500,
         originalValue: 4500,
         badgeText: 'Popular Pass',
-        serviceName: 'Hydra-Gloss Keratin Spa & Smoothing'
+        serviceName: serviceOptions[0]?.name || ''
       });
       fetchLoyaltyData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Failed to create template: ${err.message}`);
+      showNotice(err?.message || 'Failed to save template', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Handle Redeem Session
-  const handleRedeemSession = async (clientId: string, packageId: string, clientName: string) => {
-    if (!confirm(`Redeem 1 package session for ${clientName}?`)) return;
-    try {
-      await apiClient('/api/salon/packages/redeem', {
-        method: 'POST',
-        body: JSON.stringify({ clientId, packageId })
-      });
-      fetchLoyaltyData();
-    } catch (err: any) {
-      alert(`Could not redeem session: ${err.message}`);
-    }
+  // Handle Redeem Session (via confirm dialog)
+  const handleRedeemSession = (clientId: string, packageId: string, clientName: string) => {
+    setConfirmAction({
+      kind: 'redeem',
+      clientId,
+      packageId,
+      clientName,
+    });
   };
 
-  // Handle Delete Template
-  const handleDeleteTemplate = async (templateId: string) => {
-    if (!confirm('Are you sure you want to delete this package template?')) return;
+  // Handle Delete Template (via confirm dialog)
+  const handleDeleteTemplate = (templateId: string, templateName?: string) => {
+    setConfirmAction({
+      kind: 'delete-template',
+      templateId,
+      templateName,
+    });
+  };
+
+  const handleExecuteConfirmAction = async () => {
+    if (!confirmAction) return;
+    setIsConfirmPending(true);
     try {
-      await apiClient(`/api/salon/packages/templates/${templateId}`, { method: 'DELETE' });
+      if (confirmAction.kind === 'redeem' && confirmAction.clientId && confirmAction.packageId) {
+        await apiClient('/api/salon/packages/redeem', {
+          method: 'POST',
+          body: JSON.stringify({ clientId: confirmAction.clientId, packageId: confirmAction.packageId })
+        });
+        showNotice(`Redeemed 1 package session for ${confirmAction.clientName || 'client'}`, 'success');
+      } else if (confirmAction.kind === 'delete-template' && confirmAction.templateId) {
+        await apiClient(`/api/salon/packages/templates/${confirmAction.templateId}`, {
+          method: 'DELETE'
+        });
+        if (editingTemplate?._id === confirmAction.templateId) {
+          setIsCreateTemplateModalOpen(false);
+          setEditingTemplate(null);
+        }
+        showNotice(`Deleted package template${confirmAction.templateName ? ` "${confirmAction.templateName}"` : ''}`, 'info');
+      }
+      setConfirmAction(null);
       fetchLoyaltyData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Could not delete template: ${err.message}`);
+      showNotice(err?.message || 'Action failed', 'error');
+    } finally {
+      setIsConfirmPending(false);
     }
   };
 
@@ -306,11 +384,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         method: 'POST',
         body: JSON.stringify(sellForm)
       });
+      showNotice('Assigned package pass and recorded revenue', 'success');
       setIsSellPackageModalOpen(false);
       setSellForm({ clientId: '', templateId: '' });
       fetchLoyaltyData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Could not assign package: ${err.message}`);
+      showNotice(err?.message || 'Could not assign package', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -320,6 +400,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     setIsAdjustPointsModalOpen(false);
     setIsTierModalOpen(false);
     setIsCreateTemplateModalOpen(false);
+    setEditingTemplate(null);
     setIsSellPackageModalOpen(false);
   };
 
@@ -353,9 +434,39 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   };
 
   const handleToggleCreateTemplate = () => {
-    const next = !isCreateTemplateModalOpen;
+    const next = !(isCreateTemplateModalOpen && !editingTemplate);
     closeAllLoyaltyInspectors();
+    if (next) {
+      setTemplateForm({
+        name: '',
+        category: 'Hair Therapy',
+        description: '',
+        sessionsCount: 3,
+        validityDays: 90,
+        price: 3500,
+        originalValue: 4500,
+        badgeText: 'Popular Pass',
+        serviceName: serviceOptions[0]?.name || ''
+      });
+    }
     setIsCreateTemplateModalOpen(next);
+  };
+
+  const handleOpenEditTemplate = (tmpl: SalonPackageTemplate) => {
+    closeAllLoyaltyInspectors();
+    setEditingTemplate(tmpl);
+    setTemplateForm({
+      name: tmpl.name,
+      category: tmpl.category || 'Hair Therapy',
+      description: tmpl.description || '',
+      sessionsCount: tmpl.sessionsCount || 3,
+      validityDays: tmpl.validityDays || 90,
+      price: tmpl.price,
+      originalValue: (tmpl.price || 0) + (tmpl.savingsAmount || 0),
+      badgeText: tmpl.badgeText || 'Popular Pass',
+      serviceName: tmpl.servicesIncluded?.[0]?.serviceName || serviceOptions[0]?.name || ''
+    });
+    setIsCreateTemplateModalOpen(true);
   };
 
   const loyaltyPanelKey = isAdjustPointsModalOpen && selectedClient
@@ -363,11 +474,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     : isTierModalOpen && selectedClient
     ? `loyalty-tier-${selectedClient._id}`
     : isCreateTemplateModalOpen
-    ? 'loyalty-create-template'
+    ? `loyalty-template-${editingTemplate?._id || 'new'}`
     : isSellPackageModalOpen
     ? 'loyalty-sell-package'
     : null;
 
+  const isTemplatesTab = activeTab === 'templates';
   const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
   const activeLoyaltyFilterCount =
     activeTab === 'members'
@@ -377,7 +489,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       : 0;
   const filterController = useSalonFilterController(
     LOYALTY_LEFT_RAIL_STORAGE_KEY,
-    false,
+    true,
     isLoyaltyInspectorOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
@@ -387,9 +499,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         : activeTab === 'templates'
         ? templatesViewMode
         : passesViewMode,
-    isFilterRailDocked: filterController.isInlineDocked,
+    isFilterRailDocked: !isTemplatesTab && filterController.isInlineDocked,
     isRightInspectorOpen: isLoyaltyInspectorOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 205,
     maxGridCols: 3,
@@ -425,88 +537,59 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   };
 
   return (
-    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0 animate-in fade-in duration-200">
-      <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
+    <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── Metric Bento Grid (4 Cards) ── */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-2 @[640px]:grid-cols-4 shrink-0">
-        {/* Total Points Outstanding */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Points Outstanding</span>
-            <Sparkles className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            {summary.totalPointsOutstanding.toLocaleString()} pts
-          </div>
-          <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-            Active rewards balance
-          </div>
-        </div>
-
-        {/* Prepaid Wallet Balance */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Client Wallet Balances</span>
-            <DollarSign className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
-            ₹{summary.totalWalletBalance.toLocaleString()}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-            Pre-deposited store credit
-          </div>
-        </div>
-
-        {/* Membership Tiers Distribution */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Active Memberships</span>
-            <Crown className="w-4 h-4 text-purple-500" />
-          </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {summary.tierCounts.Platinum + summary.tierCounts.Gold + summary.tierCounts.Silver}
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Points Outstanding"
+          value={`${summary.totalPointsOutstanding.toLocaleString()} pts`}
+          subtext="Active rewards balance"
+          subtextClassName="text-teal-600 dark:text-teal-400"
+          icon={<Sparkles className="w-4 h-4 text-amber-500" />}
+        />
+        <SalonKpiCard
+          label="Client Wallet Balances"
+          value={<span className="text-emerald-600 dark:text-emerald-400">₹{summary.totalWalletBalance.toLocaleString()}</span>}
+          subtext="Pre-deposited store credit"
+          icon={<DollarSign className="w-4 h-4 text-emerald-500" />}
+        />
+        <SalonKpiCard
+          label="Active Memberships"
+          value={
+            <span className="inline-flex items-baseline gap-2">
+              <span>{summary.tierCounts.Platinum + summary.tierCounts.Gold + summary.tierCounts.Silver}</span>
+              <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+                {summary.tierCounts.Platinum} Platinum
+              </span>
             </span>
-            <span className="text-xs text-purple-600 dark:text-purple-400 font-bold tabular-nums">
-              ({summary.tierCounts.Platinum} Platinum)
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5">
-            {summary.tierCounts.Gold} Gold · {summary.tierCounts.Silver} Silver
-          </div>
-        </div>
-
-        {/* Active Client Packages */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Active Packages</span>
-            <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div className="text-2xl font-bold text-teal-600 dark:text-teal-400 tabular-nums mt-1">
-            {summary.activePackagesCount}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5">
-            Across {summary.templatesCount} package templates
-          </div>
-        </div>
-      </div>
+          }
+          subtext={`${summary.tierCounts.Gold} Gold · ${summary.tierCounts.Silver} Silver`}
+          icon={<Crown className="w-4 h-4 text-purple-500" />}
+        />
+        <SalonKpiCard
+          label="Active Packages"
+          value={<span className="text-teal-600 dark:text-teal-400">{summary.activePackagesCount}</span>}
+          subtext={`Across ${summary.templatesCount} package templates`}
+          icon={<Layers className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + LOYALTY WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
-            isDockedOpen={filterController.isDockedOpen}
-            isOverlayOpen={filterController.isOverlayOpen}
+            isDockedOpen={!isTemplatesTab && filterController.isDockedOpen}
+            isOverlayOpen={!isTemplatesTab && filterController.isOverlayOpen}
             onCloseOverlay={filterController.closeOverlay}
             ariaLabel="Loyalty Filters and Operations"
           >
             <div className="flex flex-col h-full min-h-0 overflow-hidden">
-                  {/* Pinned Header + Primary Action + Search */}
+                  {/* Pinned Header + Search */}
                   <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                        Filters &amp; Operations
+                        Filters
                       </h3>
                       <div className="flex items-center gap-1 shrink-0">
                         {(activeLoyaltyFilterCount > 0 || searchQuery.trim() !== '') && (
@@ -529,15 +612,6 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleCreateTemplate}
-                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span>New Package</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -632,20 +706,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </SalonFilterDisclosureSection>
                     )}
 
-                    <SalonFilterDisclosureSection
-                      title="Quick Operations"
-                      isOpen={openFilterSections.operations}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
-                    >
-                      <button
-                        type="button"
-                        onClick={handleToggleSellPackage}
-                        className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
-                      >
-                        <Gift className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                        <span>Sell Package to Client</span>
-                      </button>
-                    </SalonFilterDisclosureSection>
+                    {activeTab === 'templates' && (
+                      <div className="py-8 px-3 text-center text-xs text-slate-500 dark:text-slate-400 select-none">
+                        No filters
+                      </div>
+                    )}
                   </div>
                 </div>
           </SalonAdaptiveFilterDrawer>
@@ -653,10 +718,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
                 <SalonFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
+                  isOpen={!isTemplatesTab && filterController.isFilterVisible}
+                  disabled={isTemplatesTab}
+                  compact={filterController.isToolbarCompact}
+                  title={isTemplatesTab ? 'No filters available on Templates' : undefined}
+                  onClick={() => {
+                    if (!isTemplatesTab) filterController.toggleFilters();
+                  }}
                   activeCount={activeLoyaltyFilterCount}
                 />
 
@@ -664,7 +734,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   layoutId="salon-loyalty-tabs"
                   ariaLabel="Loyalty and package views"
                   equalWidth={false}
-                  className="w-fit self-start max-w-full overflow-x-auto scrollbar-none shrink-0"
+                  className="w-fit self-start max-w-full shrink-0"
+                  buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
                   value={activeTab}
                   onChange={setActiveTab}
                   options={[
@@ -674,7 +745,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ]}
                 />
 
-                {!filterController.isInlineDocked && (
+                {(!filterController.isInlineDocked || isTemplatesTab) && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
@@ -686,30 +757,38 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         : 'Search passes, client...'
                     }
                     enableSlashShortcut={false}
-                    className="w-36 @[560px]:w-52 @[760px]:w-56 max-w-full shrink-0"
+                    compact={filterController.isToolbarCompact}
+                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
                   />
                 )}
 
                 {activeTab === 'members' && (
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                     {members.length} members
                   </span>
                 )}
 
                 {activeTab === 'templates' && (
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                     {filteredTemplates.length} templates
                   </span>
                 )}
 
                 {activeTab === 'active_packages' && (
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                     {filteredActivePackages.length} passes
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <SalonToolbarIconButton
+                  icon={<Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />}
+                  label="Sell Package to Client"
+                  title="Sell Package to Client"
+                  onClick={handleToggleSellPackage}
+                  isActive={isSellPackageModalOpen}
+                />
                 <SalonListPagination
                   totalItems={
                     activeTab === 'members'
@@ -732,6 +811,16 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     else setPassesPage(next);
                   }}
                 />
+                <SalonToolbarIconButton
+                  icon={
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    />
+                  }
+                  label="Refresh"
+                  title="Refresh Loyalty Data"
+                  onClick={fetchLoyaltyData}
+                />
                 <SalonViewModeToggle
                   layoutId="salon-loyalty-view-mode"
                   value={
@@ -747,34 +836,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     else setPassesViewMode(next);
                   }}
                 />
-                <SalonToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh Loyalty Data"
-                  onClick={fetchLoyaltyData}
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="New Package"
+                  mobileLabel="New"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleToggleCreateTemplate}
+                  isActive={isCreateTemplateModalOpen}
                 />
-                {!filterController.isInlineDocked && (
-                  <>
-                    <SalonToolbarIconButton
-                      icon={<Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />}
-                      label="Sell Package"
-                      title="Sell Package to Client"
-                      onClick={handleToggleSellPackage}
-                      isActive={isSellPackageModalOpen}
-                    />
-                    <SalonToolbarPrimaryButton
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                      label="New Package"
-                      mobileLabel="New"
-                      onClick={handleToggleCreateTemplate}
-                      isActive={isCreateTemplateModalOpen}
-                    />
-                  </>
-                )}
               </div>
             </SalonToolbarBar>
 
@@ -1071,7 +1140,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteTemplate(tmpl._id)}
+                            onClick={() => handleOpenEditTemplate(tmpl)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                            title="Edit package template"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTemplate(tmpl._id, tmpl.name)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                             title="Delete package template"
                           >
@@ -1098,14 +1175,24 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80">
                     {tmpl.badgeText || tmpl.category}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTemplate(tmpl._id)}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
-                    title="Delete package template"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditTemplate(tmpl)}
+                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                      title="Edit package template"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTemplate(tmpl._id, tmpl.name)}
+                      className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                      title="Delete package template"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <h3 className="font-extrabold text-sm text-slate-900 dark:text-white mt-2 leading-tight">
@@ -1348,111 +1435,117 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         </div>
       )}
       </div>
-      </div>
-      </MotionConfig>
-      </div>
 
       <SalonSplitInspector
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
+        size={isCreateTemplateModalOpen ? 'standard' : 'compact'}
         ariaLabel="Loyalty Inspector"
       >
       {/* ── Modal: Adjust Points ── */}
       {isAdjustPointsModalOpen && selectedClient && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Adjust Loyalty Points</h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Adjust Loyalty Points</h3>
             </div>
             <button
               type="button"
               onClick={closeAllLoyaltyInspectors}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <form onSubmit={handleAdjustPoints} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
-                <div className="text-slate-400 tabular-nums text-[11px]">{selectedClient.phone}</div>
-                <div className="mt-1 text-amber-600 dark:text-amber-400 font-bold">
-                  Current Balance: {selectedClient.loyaltyPoints || 0} pts
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPointsAction('credit')}
-                  className={`flex-1 py-1.5 rounded-xl font-bold transition ${
-                    pointsAction === 'credit'
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  + Credit (Add)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPointsAction('debit')}
-                  className={`flex-1 py-1.5 rounded-xl font-bold transition ${
-                    pointsAction === 'debit'
-                      ? 'bg-rose-600 text-white shadow-2xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  - Debit (Redeem)
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Points Amount
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={pointsAmount}
-                  onChange={e => setPointsAmount(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums font-bold text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Audit Reason / Note
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={pointsReason}
-                  onChange={e => setPointsReason(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={closeAllLoyaltyInspectors}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
-                >
-                  {submitting ? 'Updating...' : 'Update Balance'}
-                </button>
-              </div>
-            </form>
+          <SalonPagedForm
+            resetKey={`adjust-points-${selectedClient._id}-${isAdjustPointsModalOpen}`}
+            onSubmit={handleAdjustPoints}
+            onCancel={closeAllLoyaltyInspectors}
+            submitLabel="Update Balance"
+            submittingLabel="Updating..."
+            isSubmitting={submitting}
+            blocks={[
+              {
+                id: 'points-client-card',
+                content: (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-xs">
+                    <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
+                    <div className="text-slate-400 tabular-nums text-[11px]">{selectedClient.phone}</div>
+                    <div className="mt-1 text-amber-600 dark:text-amber-400 font-bold">
+                      Current Balance: {selectedClient.loyaltyPoints || 0} pts
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'points-action',
+                content: (
+                  <div className="flex items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setPointsAction('credit')}
+                      className={`flex-1 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                        pointsAction === 'credit'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      + Credit (Add)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPointsAction('debit')}
+                      className={`flex-1 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                        pointsAction === 'debit'
+                          ? 'bg-rose-600 text-white shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      - Debit (Redeem)
+                    </button>
+                  </div>
+                ),
+              },
+              {
+                id: 'points-amount',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Points Amount *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={pointsAmount}
+                      onChange={e => setPointsAmount(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums font-bold text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                ),
+              },
+              {
+                id: 'points-reason',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Audit Reason / Note *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={pointsReason}
+                      onChange={e => setPointsReason(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
 
@@ -1460,58 +1553,59 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {isTierModalOpen && selectedClient && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-purple-500" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Assign Membership Tier</h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <Crown className="w-4 h-4 text-purple-500 shrink-0" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Assign Membership Tier</h3>
             </div>
             <button
               type="button"
               onClick={closeAllLoyaltyInspectors}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <form onSubmit={handleUpdateTier} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
-                <div className="text-slate-400 tabular-nums text-[11px]">{selectedClient.phone}</div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Select Membership Tier
-                </label>
-                <SalonSelect
-                  value={newTier}
-                  onChange={e => setNewTier(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-bold cursor-pointer"
-                >
-                  <option value="Platinum">👑 Platinum Tier (Highest privilege, 25% discount, complimentary valet)</option>
-                  <option value="Gold">🌟 Gold Tier (Priority bookings, 15% discount, free blowout)</option>
-                  <option value="Silver">✨ Silver Tier (10% discount on retail products)</option>
-                  <option value="None">Standard / Non-member</option>
-                </SalonSelect>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={closeAllLoyaltyInspectors}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold cursor-pointer"
-                >
-                  {submitting ? 'Saving...' : 'Save Tier'}
-                </button>
-              </div>
-            </form>
+          <SalonPagedForm
+            resetKey={`tier-${selectedClient._id}-${isTierModalOpen}`}
+            onSubmit={handleUpdateTier}
+            onCancel={closeAllLoyaltyInspectors}
+            submitLabel="Save Tier"
+            submittingLabel="Saving..."
+            isSubmitting={submitting}
+            submitButtonClassName="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            blocks={[
+              {
+                id: 'tier-client',
+                content: (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-xs">
+                    <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
+                    <div className="text-slate-400 tabular-nums text-[11px]">{selectedClient.phone}</div>
+                  </div>
+                ),
+              },
+              {
+                id: 'tier-select',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Select Membership Tier
+                    </label>
+                    <SalonSelect
+                      value={newTier}
+                      onChange={e => setNewTier(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-bold text-xs cursor-pointer"
+                    >
+                      <option value="Platinum">Platinum Tier (25% discount, complimentary valet)</option>
+                      <option value="Gold">Gold Tier (Priority bookings, 15% discount, free blowout)</option>
+                      <option value="Silver">Silver Tier (10% discount on retail products)</option>
+                      <option value="None">Standard / Non-member</option>
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
 
@@ -1519,161 +1613,186 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {isCreateTemplateModalOpen && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <Gift className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Create Reusable Package Pass</h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <Gift className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                {editingTemplate ? 'Edit Package Pass' : 'Create Reusable Package Pass'}
+              </h3>
             </div>
             <button
               type="button"
               onClick={closeAllLoyaltyInspectors}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <form onSubmit={handleCreateTemplate} className="p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Package Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Bridal Glow VIP Pass (5 Sessions)"
-                  value={templateForm.name}
-                  onChange={e => setTemplateForm({ ...templateForm, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Category
-                  </label>
-                  <SalonSelect
-                    value={templateForm.category}
-                    onChange={e => setTemplateForm({ ...templateForm, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
-                  >
-                    <option value="Hair Therapy">Hair Therapy</option>
-                    <option value="Bridal & Wellness">Bridal & Wellness</option>
-                    <option value="Men's Grooming">Men's Grooming</option>
-                    <option value="Spa & Aesthetics">Spa & Aesthetics</option>
-                  </SalonSelect>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Badge Callout
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Popular Pass"
-                    value={templateForm.badgeText}
-                    onChange={e => setTemplateForm({ ...templateForm, badgeText: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Total Sessions Included
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={templateForm.sessionsCount}
-                    onChange={e => setTemplateForm({ ...templateForm, sessionsCount: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Validity (Days)
-                  </label>
-                  <input
-                    type="number"
-                    min="15"
-                    value={templateForm.validityDays}
-                    onChange={e => setTemplateForm({ ...templateForm, validityDays: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Offer Price (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    value={templateForm.price}
-                    onChange={e => setTemplateForm({ ...templateForm, price: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums font-bold text-teal-600 dark:text-teal-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Individual Retail Value (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={templateForm.originalValue}
-                    onChange={e => setTemplateForm({ ...templateForm, originalValue: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Primary Service
-                </label>
-                <input
-                  type="text"
-                  value={templateForm.serviceName}
-                  onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Package Description
-                </label>
-                <textarea
-                  rows={2}
-                  value={templateForm.description}
-                  onChange={e => setTemplateForm({ ...templateForm, description: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={closeAllLoyaltyInspectors}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
-                >
-                  {submitting ? 'Creating...' : 'Create Package'}
-                </button>
-              </div>
-            </form>
+          <SalonPagedForm
+            resetKey={`create-tpl-${isCreateTemplateModalOpen}-${editingTemplate?._id || 'new'}`}
+            onSubmit={handleSaveTemplate}
+            onCancel={closeAllLoyaltyInspectors}
+            submitLabel={editingTemplate ? 'Save Changes' : 'Create Package'}
+            submittingLabel={editingTemplate ? 'Saving...' : 'Creating...'}
+            isSubmitting={submitting}
+            blocks={[
+              {
+                id: 'tpl-name',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Package Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Bridal Glow VIP Pass (5 Sessions)"
+                      value={templateForm.name}
+                      onChange={e => setTemplateForm({ ...templateForm, name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    />
+                  </div>
+                ),
+              },
+              {
+                id: 'tpl-category-badge',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Category
+                      </label>
+                      <SalonSelect
+                        value={templateForm.category}
+                        onChange={e => setTemplateForm({ ...templateForm, category: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value="Hair Therapy">Hair Therapy</option>
+                        <option value="Bridal & Wellness">Bridal &amp; Wellness</option>
+                        <option value="Men's Grooming">Men&apos;s Grooming</option>
+                        <option value="Spa & Aesthetics">Spa &amp; Aesthetics</option>
+                      </SalonSelect>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Callout Label
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Popular Pass"
+                        value={templateForm.badgeText}
+                        onChange={e => setTemplateForm({ ...templateForm, badgeText: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'tpl-sessions-validity',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Sessions Included
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={templateForm.sessionsCount}
+                        onChange={e => setTemplateForm({ ...templateForm, sessionsCount: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Validity (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min="15"
+                        value={templateForm.validityDays}
+                        onChange={e => setTemplateForm({ ...templateForm, validityDays: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'tpl-pricing',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Offer Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        value={templateForm.price}
+                        onChange={e => setTemplateForm({ ...templateForm, price: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums font-bold text-xs text-teal-600 dark:text-teal-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Retail Value (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={templateForm.originalValue}
+                        onChange={e => setTemplateForm({ ...templateForm, originalValue: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'tpl-service',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Primary Service
+                    </label>
+                    <SalonSelect
+                      value={templateForm.serviceName}
+                      onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white cursor-pointer"
+                    >
+                      <option value="">Select treatment</option>
+                      {templateForm.serviceName &&
+                        !serviceOptions.some(s => s.name === templateForm.serviceName) && (
+                          <option value={templateForm.serviceName}>{templateForm.serviceName}</option>
+                        )}
+                      {serviceOptions.map(s => (
+                        <option key={s._id} value={s.name}>
+                          {s.name} · ₹{s.price}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+              {
+                id: 'tpl-description',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Package Description
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={templateForm.description}
+                      onChange={e => setTemplateForm({ ...templateForm, description: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white resize-none"
+                    />
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
 
@@ -1681,78 +1800,104 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {isSellPackageModalOpen && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <Gift className="w-4 h-4 text-amber-500" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Enroll Client in Package Pass</h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <Gift className="w-4 h-4 text-amber-500 shrink-0" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Enroll Client in Package Pass</h3>
             </div>
             <button
               type="button"
               onClick={closeAllLoyaltyInspectors}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <form onSubmit={handleSellPackage} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Select Client *
-                </label>
-                <SalonSelect
-                  required
-                  value={sellForm.clientId}
-                  onChange={e => setSellForm({ ...sellForm, clientId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer font-bold"
-                >
-                  <option value="">-- Choose Client --</option>
-                  {members.map(m => (
-                    <option key={m._id} value={m._id}>
-                      {m.name} ({m.phone}) - {m.membershipTier} Tier
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Select Package Template *
-                </label>
-                <SalonSelect
-                  required
-                  value={sellForm.templateId}
-                  onChange={e => setSellForm({ ...sellForm, templateId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer font-bold"
-                >
-                  <option value="">-- Choose Package Definition --</option>
-                  {templates.map(t => (
-                    <option key={t._id} value={t._id}>
-                      {t.name} (₹{t.price.toLocaleString()} • {t.sessionsCount} Sessions • {t.validityDays}d)
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={closeAllLoyaltyInspectors}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
-                >
-                  {submitting ? 'Enrolling...' : 'Confirm Enrollment'}
-                </button>
-              </div>
-            </form>
+          <SalonPagedForm
+            resetKey={`sell-pkg-${isSellPackageModalOpen}`}
+            onSubmit={handleSellPackage}
+            onCancel={closeAllLoyaltyInspectors}
+            submitLabel="Confirm Enrollment"
+            submittingLabel="Enrolling..."
+            isSubmitting={submitting}
+            blocks={[
+              {
+                id: 'sell-client',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Select Client *
+                    </label>
+                    <SalonSelect
+                      required
+                      value={sellForm.clientId}
+                      onChange={e => setSellForm({ ...sellForm, clientId: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
+                    >
+                      <option value="">Choose Client</option>
+                      {members.map(m => (
+                        <option key={m._id} value={m._id}>
+                          {m.name} ({m.phone}) · {m.membershipTier} Tier
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+              {
+                id: 'sell-template',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Select Package Template *
+                    </label>
+                    <SalonSelect
+                      required
+                      value={sellForm.templateId}
+                      onChange={e => setSellForm({ ...sellForm, templateId: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
+                    >
+                      <option value="">Choose Package Definition</option>
+                      {templates.map(t => (
+                        <option key={t._id} value={t._id}>
+                          {t.name} (₹{t.price.toLocaleString()} · {t.sessionsCount} Sessions · {t.validityDays}d)
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
       </SalonSplitInspector>
+
+      <SalonConfirmDialog
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.kind === 'redeem'
+            ? 'Redeem Package Session'
+            : 'Delete Package Template'
+        }
+        description={
+          confirmAction?.kind === 'redeem'
+            ? `Redeem 1 treatment session from ${confirmAction.clientName || 'this client'}'s pass?`
+            : `Delete package template${confirmAction?.templateName ? ` "${confirmAction.templateName}"` : ''}? Active client passes issued earlier remain valid.`
+        }
+        confirmLabel={confirmAction?.kind === 'redeem' ? 'Redeem Session' : 'Delete Template'}
+        tone={confirmAction?.kind === 'delete-template' ? 'danger' : 'primary'}
+        isBusy={isConfirmPending}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleExecuteConfirmAction}
+      />
+
+      <SalonNoticeToast
+        notice={notice}
+        onDismiss={() => setNotice(null)}
+      />
+      </div>
+      </MotionConfig>
     </div>
   );
 };

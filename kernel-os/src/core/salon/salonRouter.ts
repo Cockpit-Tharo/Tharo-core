@@ -1,5 +1,21 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
+import SalonSettings from '../../models/salon/SalonSettings';
+import { requireAuth, enforceTenantScope } from '../auth/authMiddleware';
+import { SalonAdapter } from '../../adapters/salon/SalonAdapter';
+import {
+  normalizeIndianPhone,
+  isDemoTenantId,
+  getTenantQueryValue,
+  resolveMongoTenantId,
+  extractBranchId,
+  buildSalonFilter,
+  pickAllowedFields,
+  generateSalonCode,
+  getPublicAppBaseUrl,
+  getOrCreateSalonSettings,
+  dispatchSalonWhatsApp,
+} from './salonHelpers';
 import systemLogService from '../logging/systemLogService';
 import SalonService from '../../models/salon/SalonService';
 import SalonClient from '../../models/salon/SalonClient';
@@ -169,6 +185,8 @@ const DEFAULT_SALON_CLIENTS = [
         totalSessions: 12,
         remainingSessions: 7,
         discountPercentage: 20,
+        purchasedAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
+        expiryDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
         isActive: true
       }
     ],
@@ -309,6 +327,8 @@ const DEFAULT_SALON_CLIENTS = [
         totalSessions: 10,
         remainingSessions: 3,
         discountPercentage: 25,
+        purchasedAt: new Date(Date.now() - 165 * 24 * 60 * 60 * 1000),
+        expiryDate: new Date(Date.now() + 12 * 24 * 60 * 60 * 1000),
         isActive: true
       }
     ]
@@ -317,11 +337,485 @@ const DEFAULT_SALON_CLIENTS = [
 
 // Helper to extract tenantId from request
 function getTenantId(req: Request): string {
-  return (req.headers['x-tenant-id'] as string) || (req as any).tenantId || 'tharo-demo';
+  return (req as any).user?.tenantId || (req.headers['x-tenant-id'] as string) || (req as any).tenantId || '';
 }
 
 const escapeRegex = (val: string): string =>
   String(val).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+async function resolvePublicTenantBySlugOrId(slugRaw?: unknown, headerTenant?: string) {
+  const slug = typeof slugRaw === 'string' ? slugRaw.trim().toLowerCase() : '';
+  if (headerTenant && /^[0-9a-fA-F]{24}$/.test(headerTenant)) {
+    const byId = await Tenant.findById(headerTenant).lean();
+    if (byId) return byId;
+  }
+  if (slug) {
+    const bySlug = await Tenant.findOne({ slug }).lean();
+    if (bySlug) return bySlug;
+    if (slug === 'tharo-salon' || slug === 'tharo-demo') {
+      return (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({ vertical: 'salon' }).lean());
+    }
+    return null;
+  }
+  return (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({ vertical: 'salon' }).lean());
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PUBLIC STOREFRONT & DIGITAL FORM ROUTES (NO AUTH REQUIRED)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/salon/public/resolve-vertical
+ * Resolves a tenant slug to its active vertical ('salon' | 'clinic' | 'realty') for /book/[slug].
+ */
+router.get('/public/resolve-vertical', async (req: Request, res: Response) => {
+  try {
+    const slug = String(req.query.slug || '').trim().toLowerCase();
+    if (!slug) {
+      return res.status(400).json({ success: false, error: 'slug query parameter is required.' });
+    }
+    const tenantDoc: any = await resolvePublicTenantBySlugOrId(slug);
+    if (tenantDoc) {
+      return res.status(200).json({
+        success: true,
+        vertical: tenantDoc.vertical || (slug.includes('salon') ? 'salon' : 'clinic'),
+        name: tenantDoc.name,
+        slug: tenantDoc.slug,
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      vertical: slug.includes('salon') || slug === 'tharo-demo' ? 'salon' : 'clinic',
+      name: slug === 'tharo-salon' ? 'Tharo Salon & Spa' : slug,
+      slug,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/public/info
+ * Public storefront payload for /book/[slug]: services, stylists, booked slots & holiday closures.
+ */
+router.get('/public/info', async (req: Request, res: Response) => {
+  try {
+    const slug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+    const headerTenant = (req.headers['x-tenant-id'] as string) || '';
+    const branchId = extractBranchId(req);
+    const dateStr = typeof req.query.date === 'string' ? req.query.date : new Date().toISOString().slice(0, 10);
+
+    const tenantDoc: any = await resolvePublicTenantBySlugOrId(slug, headerTenant);
+    if (!tenantDoc && slug && slug !== 'tharo-salon' && slug !== 'tharo-demo') {
+      return res.status(404).json({ success: false, error: 'Salon storefront not found.' });
+    }
+
+    const tenantId = tenantDoc ? tenantDoc._id.toString() : (headerTenant || 'tharo-demo');
+    const tenantScope = await getTenantQueryValue(tenantId);
+
+    if (await isDemoTenantId(tenantId)) {
+      const svcCount = await SalonService.countDocuments({ tenantId: tenantScope, isActive: true });
+      if (svcCount === 0) {
+        await SalonService.insertMany(DEFAULT_SALON_SERVICES.map((s) => ({ ...s, tenantId, branchId: 'main' })));
+      }
+      await seedStaffIfEmpty(tenantId);
+    }
+
+    const [services, stylists, settings] = await Promise.all([
+      SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } })).sort({ category: 1, name: 1 }).lean(),
+      SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } })).sort({ name: 1 }).lean(),
+      getOrCreateSalonSettings(tenantId, branchId),
+    ]);
+
+    const dayStart = new Date(`${dateStr}T00:00:00.000Z`);
+    const dayEnd = new Date(`${dateStr}T23:59:59.999Z`);
+    const bookedSlots = await SalonAppointment.find({
+      tenantId: tenantScope,
+      scheduledTime: { $gte: dayStart, $lte: dayEnd },
+      status: { $nin: ['cancelled', 'no_show'] },
+    })
+      .select('stylistId stylistName scheduledTime endTime durationMinutes chairNumber')
+      .lean();
+
+    const parsedDate = new Date(`${dateStr}T12:00:00Z`);
+    const weekday = Number.isNaN(parsedDate.getTime()) ? -1 : parsedDate.getUTCDay();
+    const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
+    const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
+    const isWeeklyOff = (settings.weeklyOffDays || []).includes(weekday);
+    const isClosedDate = !isOverrideOpen && (Boolean(holidayMatch) || isWeeklyOff);
+
+    return res.status(200).json({
+      success: true,
+      salon: {
+        tenantId,
+        name: settings.branchName || tenantDoc?.name || 'Tharo Salon & Spa',
+        slug: tenantDoc?.slug || slug || 'tharo-salon',
+        address: settings.address || '',
+        holidays: settings.holidays || [],
+        weeklyOffDays: settings.weeklyOffDays || [],
+        holidayWorkOverrides: settings.holidayWorkOverrides || [],
+        isClosedDate,
+        closedReason: holidayMatch ? holidayMatch.name : isWeeklyOff ? 'Weekly Off' : null,
+      },
+      services,
+      stylists,
+      bookedSlots,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /public/info error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/public/book
+ * Creates a client booking strictly under the resolved storefront tenantId (never overwritten by caller headers).
+ */
+router.post('/public/book', async (req: Request, res: Response) => {
+  try {
+    const {
+      slug,
+      tenantId: bodyTenantId,
+      branchId: bodyBranchId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      serviceId,
+      serviceName,
+      stylistId,
+      stylistName,
+      scheduledTime,
+      date,
+      timeSlot,
+      timeStr,
+      notes,
+    } = req.body;
+
+    if (!clientName || !clientPhone) {
+      return res.status(400).json({ success: false, error: 'Client name and WhatsApp phone number are required.' });
+    }
+
+    const tenantDoc: any = await resolvePublicTenantBySlugOrId(slug, bodyTenantId);
+    if (!tenantDoc && slug && slug !== 'tharo-salon' && slug !== 'tharo-demo') {
+      return res.status(404).json({ success: false, error: 'Salon storefront not found.' });
+    }
+    const resolvedTenantId = tenantDoc ? tenantDoc._id.toString() : String(bodyTenantId || 'tharo-demo');
+    const tenantScope = await getTenantQueryValue(resolvedTenantId);
+    const branchId = typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main';
+
+    const effectiveTimeSlot = timeSlot || timeStr;
+    const apptDateTime = scheduledTime
+      ? new Date(scheduledTime)
+      : date && effectiveTimeSlot
+        ? new Date(`${date}T${effectiveTimeSlot}:00`)
+        : null;
+
+    if (!apptDateTime || Number.isNaN(apptDateTime.getTime())) {
+      return res.status(400).json({ success: false, error: 'Valid appointment date and time are required.' });
+    }
+
+    const dateStr = apptDateTime.toISOString().slice(0, 10);
+    const settings = await getOrCreateSalonSettings(resolvedTenantId, branchId);
+    const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
+    const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
+    const weekday = apptDateTime.getUTCDay();
+    if (!isOverrideOpen && (holidayMatch || (settings.weeklyOffDays || []).includes(weekday))) {
+      return res.status(409).json({
+        success: false,
+        error: holidayMatch
+          ? `Salon is closed on ${dateStr} (${holidayMatch.name}).`
+          : `Salon is closed for weekly off on ${dateStr}.`,
+      });
+    }
+
+    const serviceDoc: any =
+      serviceId && mongoose.Types.ObjectId.isValid(serviceId)
+        ? await SalonService.findOne({ _id: serviceId, tenantId: tenantScope }).lean()
+        : serviceName
+          ? await SalonService.findOne({ tenantId: tenantScope, name: serviceName }).lean()
+          : null;
+
+    const staffDoc: any =
+      stylistId && mongoose.Types.ObjectId.isValid(stylistId)
+        ? await SalonStaff.findOne({ _id: stylistId, tenantId: tenantScope }).lean()
+        : stylistName
+          ? await SalonStaff.findOne({ tenantId: tenantScope, name: stylistName }).lean()
+          : null;
+
+    if (staffDoc && (staffDoc.status === 'off_duty' || staffDoc.status === 'absent')) {
+      return res.status(409).json({
+        success: false,
+        error: `${staffDoc.name} is currently off duty or absent for this slot.`,
+      });
+    }
+
+    const durationMinutes = Number(serviceDoc?.durationMinutes || 45);
+    const endTime = new Date(apptDateTime.getTime() + durationMinutes * 60000);
+    const finalStylistName = staffDoc?.name || stylistName || 'Any Senior Stylist';
+
+    if (staffDoc) {
+      const overlap = await SalonAppointment.findOne({
+        tenantId: tenantScope,
+        status: { $nin: ['cancelled', 'no_show', 'completed'] },
+        $or: [{ stylistId: staffDoc._id.toString() }, { stylistName: staffDoc.name }],
+        scheduledTime: { $lt: endTime },
+        endTime: { $gt: apptDateTime },
+      }).lean();
+      if (overlap) {
+        return res.status(409).json({
+          success: false,
+          error: `${finalStylistName} already has a booking around that time. Please select another slot.`,
+        });
+      }
+    }
+
+    const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+    let client = await SalonClient.findOne({ tenantId: tenantScope, phone: cleanPhone });
+    if (!client) {
+      client = await SalonClient.create({
+        tenantId: resolvedTenantId,
+        branchId,
+        name: String(clientName).trim(),
+        phone: cleanPhone,
+        email: clientEmail ? String(clientEmail).trim() : undefined,
+        segment: 'New',
+        preferredStylist: finalStylistName,
+        tags: ['Online Booking'],
+        loyaltyPoints: 0,
+        walletBalance: 0,
+        totalVisits: 0,
+        totalSpent: 0,
+      });
+    }
+
+    const appointment = await SalonAppointment.create({
+      tenantId: resolvedTenantId,
+      branchId,
+      clientId: client._id.toString(),
+      clientName: String(clientName).trim(),
+      clientPhone: cleanPhone,
+      serviceId: serviceDoc?._id?.toString(),
+      serviceName: serviceDoc?.name || serviceName || 'Salon Consultation',
+      serviceCategory: serviceDoc?.category || 'Haircuts & Styling',
+      stylistId: staffDoc?._id?.toString(),
+      stylistName: finalStylistName,
+      chairNumber: staffDoc?.chairNumber || 'Station 1',
+      scheduledTime: apptDateTime,
+      endTime,
+      durationMinutes,
+      price: Number(serviceDoc?.price || 0),
+      status: 'confirmed',
+      notes: notes ? String(notes).trim() : 'Booked online via storefront link',
+      source: 'public_link',
+    });
+
+    return res.status(201).json({ success: true, appointment, client });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /public/book error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/public/forms/:id
+ * Fetch a consultation form template or pending submission safely for public client signing (/forms/fill).
+ */
+router.get('/public/forms/:id', async (req: Request, res: Response) => {
+  try {
+    const rawId = String(req.params.id || '').trim();
+    const tenantSlug = String(req.query.tenant || req.query.slug || '').trim().toLowerCase();
+    if (!mongoose.Types.ObjectId.isValid(rawId)) {
+      return res.status(404).json({ success: false, error: 'Form link is invalid or expired.' });
+    }
+
+    const submission: any = await SalonFormSubmission.findById(rawId).lean();
+    let template: any = null;
+
+    if (submission) {
+      if (submission.templateId && mongoose.Types.ObjectId.isValid(String(submission.templateId))) {
+        template = await SalonFormTemplate.findById(submission.templateId).lean();
+      }
+      const { tenantName } = await resolveMongoTenantId(String(submission.tenantId));
+      return res.status(200).json({
+        success: true,
+        mode: 'submission',
+        salonName: tenantName,
+        submission: {
+          _id: submission._id,
+          formTitle: submission.formTitle,
+          category: submission.category,
+          clientName: submission.clientName,
+          clientPhone: submission.clientPhone,
+          stylistName: submission.stylistName,
+          status: submission.status,
+          answers: submission.answers || {},
+          notes: submission.notes || '',
+          submittedAt: submission.submittedAt,
+        },
+        template: template
+          ? {
+              _id: template._id,
+              title: template.title,
+              category: template.category,
+              description: template.description,
+              estimatedMinutes: template.estimatedMinutes,
+              fields: template.fields || [],
+            }
+          : null,
+      });
+    }
+
+    template = await SalonFormTemplate.findById(rawId).lean();
+    if (!template) {
+      return res.status(404).json({ success: false, error: 'Consultation form not found.' });
+    }
+
+    let resolvedTenantName = 'Tharo Salon & Spa';
+    if (tenantSlug) {
+      const tDoc: any = await Tenant.findOne({ slug: tenantSlug }).select('name').lean();
+      if (tDoc?.name) resolvedTenantName = tDoc.name;
+    } else if (template.tenantId && template.tenantId !== 'default') {
+      resolvedTenantName = (await resolveMongoTenantId(String(template.tenantId))).tenantName;
+    }
+
+    return res.status(200).json({
+      success: true,
+      mode: 'template',
+      salonName: resolvedTenantName,
+      template: {
+        _id: template._id,
+        title: template.title,
+        category: template.category,
+        description: template.description,
+        estimatedMinutes: template.estimatedMinutes,
+        fields: template.fields || [],
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/public/forms/:id/submit
+ * Submit client answers and digital signature via public link (/forms/fill).
+ */
+router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
+  try {
+    const rawId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(rawId)) {
+      return res.status(404).json({ success: false, error: 'Form link is invalid.' });
+    }
+
+    const { clientName, clientPhone, clientEmail, stylistName, answers = {}, signatureData, notes, patchTestDate, tenantSlug } = req.body;
+    const existingSub = await SalonFormSubmission.findById(rawId);
+
+    if (existingSub) {
+      const template = existingSub.templateId && mongoose.Types.ObjectId.isValid(String(existingSub.templateId))
+        ? await SalonFormTemplate.findById(existingSub.templateId)
+        : null;
+
+      let hasAllergies = false;
+      const allergyDetails: string[] = [];
+      if (template?.fields) {
+        for (const f of template.fields) {
+          if (f.isAllergyTrigger && answers[f.id] === true) {
+            hasAllergies = true;
+            allergyDetails.push(f.label);
+          }
+        }
+      }
+
+      existingSub.answers = answers;
+      existingSub.signatureData = String(signatureData || `Signed digitally by ${existingSub.clientName}`).trim();
+      existingSub.hasAllergies = hasAllergies;
+      existingSub.allergyDetails = allergyDetails;
+      existingSub.status = hasAllergies ? 'flagged' : 'signed';
+      existingSub.submittedAt = new Date();
+      existingSub.expiresAt = new Date(Date.now() + 180 * 24 * 3600 * 1000);
+      if (notes) existingSub.notes = String(notes).trim();
+      if (patchTestDate) existingSub.patchTestDate = patchTestDate;
+      existingSub.ipAddress = req.ip;
+      existingSub.device = req.headers['user-agent'];
+      await existingSub.save();
+
+      return res.status(200).json({ success: true, submission: existingSub });
+    }
+
+    const template = await SalonFormTemplate.findById(rawId);
+    if (!template) {
+      return res.status(404).json({ success: false, error: 'Form template not found.' });
+    }
+
+    if (!clientName || !clientPhone) {
+      return res.status(400).json({ success: false, error: 'Client name and phone are required.' });
+    }
+
+    let resolvedTenantId = String(template.tenantId || 'tharo-demo');
+    if (tenantSlug) {
+      const tDoc: any = await Tenant.findOne({ slug: String(tenantSlug).toLowerCase() }).select('_id').lean();
+      if (tDoc?._id) resolvedTenantId = tDoc._id.toString();
+    } else if (resolvedTenantId === 'default') {
+      const demoT: any = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
+      if (demoT?._id) resolvedTenantId = demoT._id.toString();
+    }
+
+    let hasAllergies = false;
+    const allergyDetails: string[] = [];
+    if (template.fields) {
+      for (const f of template.fields) {
+        if (f.isAllergyTrigger && answers[f.id] === true) {
+          hasAllergies = true;
+          allergyDetails.push(f.label);
+        }
+      }
+    }
+
+    const submission = await SalonFormSubmission.create({
+      tenantId: resolvedTenantId,
+      branchId: template.branchId || 'main',
+      templateId: template._id.toString(),
+      formTitle: template.title,
+      category: template.category,
+      clientName: String(clientName).trim(),
+      clientPhone: normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim(),
+      clientEmail: clientEmail ? String(clientEmail).trim() : undefined,
+      stylistName: stylistName ? String(stylistName).trim() : 'Floor Consultation',
+      status: hasAllergies ? 'flagged' : 'signed',
+      submittedAt: new Date(),
+      expiresAt: new Date(Date.now() + 180 * 24 * 3600 * 1000),
+      hasAllergies,
+      allergyDetails,
+      signatureData: String(signatureData || `Signed digitally by ${clientName}`).trim(),
+      notes: notes ? String(notes).trim() : undefined,
+      patchTestDate,
+      answers,
+      ipAddress: req.ip,
+      device: req.headers['user-agent'],
+    });
+
+    template.activeSubmissionsCount = (template.activeSubmissionsCount || 0) + 1;
+    await template.save();
+
+    return res.status(201).json({ success: true, submission });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ZERO-TRUST AUTHENTICATION & TENANT ISOLATION FOR ALL PROTECTED SALON ROUTES
+// ─────────────────────────────────────────────────────────────────────────────
+router.use(requireAuth);
+router.use(enforceTenantScope);
+
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && (req as any).user?.role === 'VIEWER') {
+    res.status(403).json({ success: false, error: 'Read-only role cannot perform mutations.' });
+    return;
+  }
+  next();
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SERVICES / TREATMENT MENU ROUTES (MODULE 1)
@@ -330,29 +824,35 @@ const escapeRegex = (val: string): string =>
 router.get('/services', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { category, search } = req.query;
 
-    const totalCount = await SalonService.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
-    if (totalCount === 0) {
-      const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId }));
-      await SalonService.insertMany(seeded);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    if (await isDemoTenantId(tenantId)) {
+      const totalCount = await SalonService.countDocuments({ tenantId: tenantScope });
+      if (totalCount === 0) {
+        const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId, branchId: 'main' }));
+        await SalonService.insertMany(seeded);
+      }
     }
 
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] }, isActive: true };
+    const extra: Record<string, any> = { isActive: true };
 
-    if (category && category !== 'All') {
-      query.category = category;
+    if (category && category !== 'All' && category !== 'all') {
+      extra.category = category;
     }
 
+    let searchOr: any[] | undefined;
     if (search && typeof search === 'string' && search.trim()) {
       const safe = escapeRegex(search);
-      query.$or = [
+      searchOr = [
         { name: { $regex: safe, $options: 'i' } },
         { category: { $regex: safe, $options: 'i' } },
         { description: { $regex: safe, $options: 'i' } }
       ];
     }
 
+    const query = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const services = await SalonService.find(query).sort({ category: 1, name: 1 });
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err: any) {
@@ -364,6 +864,7 @@ router.get('/services', async (req: Request, res: Response) => {
 router.post('/services', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { name, category, description, durationMinutes, price, costPrice, commissionRate, bufferTimeMinutes } = req.body;
 
     if (!name || !category || price === undefined) {
@@ -372,14 +873,15 @@ router.post('/services', async (req: Request, res: Response) => {
 
     const service = await SalonService.create({
       tenantId,
-      name,
-      category,
-      description,
-      durationMinutes: durationMinutes || 45,
-      price,
-      costPrice: costPrice || 0,
-      commissionRate: commissionRate !== undefined ? commissionRate : 15,
-      bufferTimeMinutes: bufferTimeMinutes || 5,
+      branchId,
+      name: String(name).trim(),
+      category: String(category).trim(),
+      description: description ? String(description).trim() : '',
+      durationMinutes: Number(durationMinutes) || 45,
+      price: Number(price) || 0,
+      costPrice: Number(costPrice) || 0,
+      commissionRate: commissionRate !== undefined ? Number(commissionRate) : 15,
+      bufferTimeMinutes: Number(bufferTimeMinutes) || 5,
       isActive: true
     });
 
@@ -394,10 +896,27 @@ router.put('/services/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Service not found.' });
+    }
+
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'name',
+      'category',
+      'description',
+      'durationMinutes',
+      'price',
+      'costPrice',
+      'commissionRate',
+      'bufferTimeMinutes',
+      'isActive',
+      'branchId'
+    ]);
 
     const updated = await SalonService.findOneAndUpdate(
-      { _id: id, tenantId },
-      { $set: req.body },
+      { _id: id, tenantId: tenantScope },
+      { $set: updateData },
       { new: true }
     );
 
@@ -416,9 +935,13 @@ router.delete('/services/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, error: 'Service not found.' });
+    }
 
+    const tenantScope = await getTenantQueryValue(tenantId);
     const updated = await SalonService.findOneAndUpdate(
-      { _id: id, tenantId },
+      { _id: id, tenantId: tenantScope },
       { $set: { isActive: false } },
       { new: true }
     );
@@ -445,29 +968,34 @@ router.delete('/services/:id', async (req: Request, res: Response) => {
 router.get('/clients', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { segment, search } = req.query;
 
-    const totalCount = await SalonClient.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
-    if (totalCount === 0) {
-      const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId }));
-      await SalonClient.insertMany(seeded);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    if (await isDemoTenantId(tenantId)) {
+      const totalCount = await SalonClient.countDocuments({ tenantId: tenantScope });
+      if (totalCount === 0) {
+        const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId, branchId: 'main' }));
+        await SalonClient.insertMany(seeded);
+      }
     }
 
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
-
-    if (segment && segment !== 'All') {
-      query.segment = segment;
+    const extra: Record<string, any> = {};
+    if (segment && segment !== 'All' && segment !== 'all') {
+      extra.segment = segment;
     }
 
+    let searchOr: any[] | undefined;
     if (search && typeof search === 'string' && search.trim()) {
       const safe = escapeRegex(search);
-      query.$or = [
+      searchOr = [
         { name: { $regex: safe, $options: 'i' } },
         { phone: { $regex: safe, $options: 'i' } },
         { email: { $regex: safe, $options: 'i' } }
       ];
     }
 
+    const query = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const clients = await SalonClient.find(query).sort({ updatedAt: -1 });
     return res.status(200).json({ success: true, count: clients.length, clients });
   } catch (err: any) {
@@ -483,6 +1011,7 @@ router.get('/clients', async (req: Request, res: Response) => {
 router.post('/clients', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { name, phone, email, gender, segment, membershipTier, preferredStylist, colorFormulaNotes, patchTestAlert, generalNotes, tags } = req.body;
 
     if (!name || !phone) {
@@ -491,9 +1020,10 @@ router.post('/clients', async (req: Request, res: Response) => {
 
     const client = await SalonClient.create({
       tenantId,
-      name,
-      phone,
-      email,
+      branchId,
+      name: String(name).trim(),
+      phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
+      email: email ? String(email).trim() : undefined,
       gender: gender || 'female',
       segment: segment || 'New',
       membershipTier: membershipTier || 'None',
@@ -501,7 +1031,7 @@ router.post('/clients', async (req: Request, res: Response) => {
       colorFormulaNotes,
       patchTestAlert,
       generalNotes,
-      tags: tags || ['New Client'],
+      tags: Array.isArray(tags) && tags.length > 0 ? tags : ['New Client'],
       loyaltyPoints: 0,
       walletBalance: 0,
       totalVisits: 0,
@@ -522,7 +1052,11 @@ router.post('/clients', async (req: Request, res: Response) => {
 router.get('/clients/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const client = await SalonClient.findOne({ _id: req.params.id, tenantId });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const client = await SalonClient.findOne({ _id: req.params.id, tenantId: tenantScope });
     if (!client) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
@@ -539,9 +1073,27 @@ router.get('/clients/:id', async (req: Request, res: Response) => {
 router.put('/clients/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'name',
+      'phone',
+      'email',
+      'gender',
+      'segment',
+      'membershipTier',
+      'preferredStylist',
+      'colorFormulaNotes',
+      'patchTestAlert',
+      'generalNotes',
+      'tags',
+      'branchId'
+    ]);
     const updated = await SalonClient.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
-      { $set: req.body },
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: updateData },
       { new: true }
     );
     if (!updated) {
@@ -560,7 +1112,14 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
 router.delete('/clients/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    await SalonClient.findOneAndDelete({ _id: req.params.id, tenantId });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const deleted = await SalonClient.findOneAndDelete({ _id: req.params.id, tenantId: tenantScope });
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
     return res.status(200).json({ success: true, message: 'Client removed successfully.' });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -574,26 +1133,41 @@ router.delete('/clients/:id', async (req: Request, res: Response) => {
 router.post('/clients/:id/treatment', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const { serviceName, stylistName, price, notes, colorFormula } = req.body;
+    const numericPrice = Number(price) || 0;
+    const earnedPoints = Math.floor(numericPrice / 100);
 
     const treatment = {
       date: new Date(),
       serviceName,
       stylistName,
-      price: price || 0,
+      price: numericPrice,
       notes,
       colorFormula
     };
 
+    const setFields: Record<string, any> = { lastVisit: new Date() };
+    if (colorFormula && String(colorFormula).trim()) {
+      setFields.colorFormulaNotes = String(colorFormula).trim();
+    }
+
     const client = await SalonClient.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
+      { _id: req.params.id, tenantId: tenantScope },
       {
         $push: { treatmentHistory: { $each: [treatment], $position: 0 } },
-        $inc: { totalVisits: 1, totalSpent: price || 0 },
-        $set: { lastVisit: new Date() }
+        $inc: { totalVisits: 1, totalSpent: numericPrice, loyaltyPoints: earnedPoints },
+        $set: setFields
       },
       { new: true }
     );
+
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
 
     return res.status(200).json({ success: true, client });
   } catch (err: any) {
@@ -603,22 +1177,59 @@ router.post('/clients/:id/treatment', async (req: Request, res: Response) => {
 
 /**
  * GET /api/salon/dashboard
- * Live pulse metrics for salon cockpit.
+ * Live pulse metrics for salon cockpit from MongoDB.
  */
 router.get('/dashboard', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const serviceCount = await SalonService.countDocuments({ tenantId, isActive: true });
-    const clientCount = await SalonClient.countDocuments({ tenantId });
+    const branchId = extractBranchId(req);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const [
+      svcFilter,
+      clientFilter,
+      apptFilter,
+      invFilter,
+      staffFilter,
+      waitFilter
+    ] = await Promise.all([
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId, extra: { scheduledTime: { $gte: todayStart, $lte: todayEnd } } }),
+      buildSalonFilter(tenantId, { branchId, extra: { status: { $nin: ['cancelled', 'refunded'] }, createdAt: { $gte: todayStart, $lte: todayEnd } } }),
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true, status: { $nin: ['off_duty', 'absent'] } } }),
+      buildSalonFilter(tenantId, { branchId, extra: { status: { $in: ['Waiting', 'Notified'] } } })
+    ]);
+
+    const [
+      serviceCount,
+      clientCount,
+      todayAppts,
+      todayInvoices,
+      activeStylists,
+      standbyWaitlist
+    ] = await Promise.all([
+      SalonService.countDocuments(svcFilter),
+      SalonClient.countDocuments(clientFilter),
+      SalonAppointment.find(apptFilter).select('status').lean(),
+      SalonInvoice.find(invFilter).select('totalAmount').lean(),
+      SalonStaff.countDocuments(staffFilter),
+      SalonWaitlist.countDocuments(waitFilter)
+    ]);
+
+    const inChairNow = todayAppts.filter((a: any) => a.status === 'in_chair').length;
+    const grossSalesToday = todayInvoices.reduce((sum: number, inv: any) => sum + Number(inv.totalAmount || 0), 0);
 
     return res.status(200).json({
       success: true,
       stats: {
-        todayBookings: 12,
-        inChairNow: 3,
-        grossSalesToday: 18450,
-        activeStylists: 5,
-        standbyWaitlist: 4,
+        todayBookings: todayAppts.length,
+        inChairNow,
+        grossSalesToday,
+        activeStylists,
+        standbyWaitlist,
         totalServices: serviceCount,
         totalClients: clientCount
       }
@@ -635,11 +1246,38 @@ router.get('/dashboard', async (req: Request, res: Response) => {
 router.get('/widgets-telemetry', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'day');
     const win = buildTimeScopeWindow(timeScope);
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const [
+      apptFilter,
+      invFilter,
+      expFilter,
+      staffFilter,
+      waitFilter,
+      prodFilter,
+      clientFilter,
+      formFilter,
+      svcFilter,
+      branchSettings,
+      allSettingsDocs
+    ] = await Promise.all([
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      buildSalonFilter(tenantId, { branchId, extra: { status: { $in: ['Waiting', 'Notified'] } } }),
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      getOrCreateSalonSettings(tenantId, branchId),
+      SalonSettings.find({ tenantId }).lean()
+    ]);
 
     const [
       appointments,
@@ -652,26 +1290,27 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       formSubmissions,
       services
     ] = await Promise.all([
-      SalonAppointment.find({ tenantId }).lean(),
-      SalonInvoice.find({ tenantId }).lean(),
-      SalonExpense.find({ tenantId }).lean(),
-      SalonStaff.find({ tenantId, isActive: true }).lean(),
-      SalonWaitlist.find({ tenantId, status: { $in: ['Waiting', 'Notified'] } }).lean(),
-      SalonProduct.find({ tenantId, isActive: true }).lean(),
-      SalonClient.find({ tenantId }).lean(),
-      SalonFormSubmission.find({ tenantId }).lean(),
-      SalonService.find({ tenantId, isActive: true }).lean()
+      SalonAppointment.find(apptFilter).lean(),
+      SalonInvoice.find(invFilter).lean(),
+      SalonExpense.find(expFilter).lean(),
+      SalonStaff.find(staffFilter).lean(),
+      SalonWaitlist.find(waitFilter).lean(),
+      SalonProduct.find(prodFilter).lean(),
+      SalonClient.find(clientFilter).lean(),
+      SalonFormSubmission.find(formFilter).lean(),
+      SalonService.find(svcFilter).lean()
     ]);
 
+    const validInvoices = invoices.filter((inv: any) => inv.status !== 'cancelled' && inv.status !== 'refunded');
     const scopedAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, win.scopeStart, win.scopeEnd));
     const prevAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, win.prevStart, win.prevEnd));
-    const scopedInvoices = invoices.filter((inv: any) => isDateInRange(inv.paidAt || inv.createdAt, win.scopeStart, win.scopeEnd));
-    const prevInvoices = invoices.filter((inv: any) => isDateInRange(inv.paidAt || inv.createdAt, win.prevStart, win.prevEnd));
+    const scopedInvoices = validInvoices.filter((inv: any) => isDateInRange(inv.paidAt || inv.createdAt, win.scopeStart, win.scopeEnd));
+    const prevInvoices = validInvoices.filter((inv: any) => isDateInRange(inv.paidAt || inv.createdAt, win.prevStart, win.prevEnd));
     const scopedExpenses = expenses.filter((e: any) => isDateInRange(e.expenseDate || e.createdAt, win.scopeStart, win.scopeEnd));
 
     const points = win.buckets.map((b) => {
       const bInvs = scopedInvoices.filter((inv: any) => isDateInRange(inv.paidAt || inv.createdAt, b.start, b.end));
-      const bExps = scopedExpenses.filter((e: any) => isDateInRange(e.expenseDate || e.createdAt, b.start, b.end));
+      const bExps = scopedExpenses.filter((e: any) => e.status !== 'cancelled' && isDateInRange(e.expenseDate || e.createdAt, b.start, b.end));
       const bAppts = scopedAppts.filter((a: any) => isDateInRange(a.scheduledTime, b.start, b.end));
       return {
         label: b.label,
@@ -733,17 +1372,26 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
 
     const doneBookings = scopedAppts.filter((a: any) => a.status === 'completed').length;
     const inChairBookings = scopedAppts.filter((a: any) => a.status === 'in_chair').length;
-    const upcomingBookings = scopedAppts.filter((a: any) => a.status === 'confirmed' || a.status === 'pending').length;
+    const upcomingBookings = scopedAppts.filter((a: any) => a.status === 'confirmed' || a.status === 'pending' || a.status === 'checked_in').length;
     const cancelledBookings = scopedAppts.filter((a: any) => a.status === 'cancelled' || a.status === 'no_show').length;
 
     const todayAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, todayStart, todayEnd));
-    const totalStations = Math.max(staffDocs.length, 6);
-    const stations = Array.from({ length: 6 }, (_, i) => {
-      const stationLabel = `Station ${i + 1}`;
+    const uniqueStationLabels = Array.from(
+      new Set([
+        ...staffDocs.map((s: any) => s.chairNumber).filter(Boolean),
+        ...todayAppts.map((a: any) => a.chairNumber).filter(Boolean),
+      ])
+    );
+    const stationLabels = uniqueStationLabels.length > 0
+      ? uniqueStationLabels
+      : ['Station 1', 'Station 2', 'Station 3', 'Station 4', 'Spa Room 1', 'Nail Bar'];
+
+    const totalStations = Math.max(stationLabels.length, staffDocs.length, 1);
+    const stations = stationLabels.slice(0, 8).map((stationLabel, i) => {
       const busyAppt = todayAppts.find((a: any) => a.chairNumber === stationLabel && a.status === 'in_chair');
       const staff = staffDocs.find((s: any) => s.chairNumber === stationLabel) || staffDocs[i];
       return {
-        station: i + 1,
+        station: stationLabel,
         stylist: busyAppt?.stylistName || staff?.name || `Stylist ${i + 1}`,
         service: busyAppt?.serviceName || 'Ready for intake',
         remaining: busyAppt ? `${busyAppt.durationMinutes || 30}m` : 'Ready'
@@ -774,16 +1422,20 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
 
     // Expiring packages within 15 days across clients
     const expiryCutoff = new Date(now.getTime() + 15 * 86400000);
-    const expiringPackages: Array<{ client: string; package: string; remaining: string; expires: string }> = [];
+    const expiringPackages: Array<{ client: string; package: string; remaining: string; expires: string; sessionsValue?: number }> = [];
+    let totalBalanceAtRisk = 0;
     clients.forEach((c: any) => {
       (c.packages || []).forEach((pkg: any) => {
         if (pkg.isActive && pkg.remainingSessions > 0 && pkg.expiryDate && new Date(pkg.expiryDate) <= expiryCutoff) {
           const daysLeft = Math.max(0, Math.ceil((new Date(pkg.expiryDate).getTime() - now.getTime()) / 86400000));
+          const estVal = Number(pkg.remainingSessions || 0) * 1200;
+          totalBalanceAtRisk += estVal;
           expiringPackages.push({
             client: c.name,
             package: pkg.name,
             remaining: `${pkg.remainingSessions} sessions left`,
-            expires: `In ${daysLeft}d`
+            expires: daysLeft === 0 ? 'Today' : `In ${daysLeft}d`,
+            sessionsValue: estVal
           });
         }
       });
@@ -794,8 +1446,33 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       (f: any) => f.status === 'signed' && f.submittedAt && isDateInRange(f.submittedAt, todayStart, todayEnd)
     );
 
-    const repeatClients = clients.filter((c: any) => Number(c.visitsCount || 0) > 1).length;
-    const repeatPct = clients.length > 0 ? Math.round((repeatClients / clients.length) * 100) : 65;
+    const repeatClients = clients.filter((c: any) => Number(c.totalVisits ?? c.visitsCount ?? 0) > 1).length;
+    const repeatPct = clients.length > 0 ? Math.round((repeatClients / clients.length) * 100) : 0;
+
+    // Real queue wait minutes calculation from waiting waitlist entries
+    const waitAges = waitlistDocs.map((w: any) => {
+      const baseTime = w.createdAt ? new Date(w.createdAt).getTime() : now.getTime();
+      return Math.max(2, Math.min(45, Math.round((now.getTime() - baseTime) / 60000)));
+    });
+    const avgWaitMins = waitAges.length > 0
+      ? Math.round(waitAges.reduce((acc, m) => acc + m, 0) / waitAges.length)
+      : 0;
+
+    // Cross-branch footfall breakdown
+    const branchFootfallMap = new Map<string, { branch: string; bookings: number; revenue: number }>();
+    appointments.forEach((a: any) => {
+      if (!isDateInRange(a.scheduledTime, win.scopeStart, win.scopeEnd)) return;
+      const bKey = a.branchId || 'main';
+      const entry = branchFootfallMap.get(bKey) || { branch: bKey === 'main' ? (branchSettings?.branchName || 'Flagship Branch') : bKey, bookings: 0, revenue: 0 };
+      entry.bookings += 1;
+      branchFootfallMap.set(bKey, entry);
+    });
+    scopedInvoices.forEach((inv: any) => {
+      const bKey = inv.branchId || 'main';
+      const entry = branchFootfallMap.get(bKey) || { branch: bKey === 'main' ? (branchSettings?.branchName || 'Flagship Branch') : bKey, bookings: 0, revenue: 0 };
+      entry.revenue += Number(inv.totalAmount || 0);
+      branchFootfallMap.set(bKey, entry);
+    });
 
     const peakBucket = [...points].sort((a, b) => b.revenue - a.revenue)[0];
     const peakLabel = peakBucket && peakBucket.revenue > 0
@@ -819,11 +1496,11 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           points
         },
         salon_avg_waiting_time: {
-          avgMinutes: waitlistDocs.length > 0 ? 14 : 5,
-          formatted: waitlistDocs.length > 0 ? '14 Mins' : '5 Mins',
+          avgMinutes: avgWaitMins,
+          formatted: avgWaitMins > 0 ? `${avgWaitMins} Mins` : '0 Mins',
           currentlyWaiting: waitlistDocs.length,
           seatingTarget: '15 mins SLA',
-          percentage: Math.max(10, Math.min(100, 100 - waitlistDocs.length * 10))
+          percentage: avgWaitMins > 0 ? Math.max(10, Math.min(100, 100 - avgWaitMins)) : 100
         },
         salon_gross_earnings: {
           amount: grossRevenue,
@@ -847,6 +1524,23 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           rating: `${marginPct}% Net Margin`,
           percentage: Math.max(0, Math.min(100, marginPct))
         },
+        salon_google_reputation: {
+          businessName: branchSettings?.googleProfile?.businessName || 'Tharo Salon & Spa',
+          rating: branchSettings?.googleProfile?.rating ?? 4.8,
+          reviewCount: branchSettings?.googleProfile?.reviewCount ?? 0,
+          directCount: branchSettings?.googleProfile?.directCount ?? 0,
+          mapsUrl: branchSettings?.googleProfile?.mapsUrl || '',
+          reviewUrl: branchSettings?.googleProfile?.reviewUrl || '',
+          formatted: `${Number(branchSettings?.googleProfile?.rating ?? 4.8).toFixed(1)} ★`,
+        },
+        salon_cross_branch_footfall: {
+          branchesCount: Math.max(branchFootfallMap.size, allSettingsDocs.length, 1),
+          totalBookings: scopedAppts.length,
+          branches: Array.from(branchFootfallMap.values()),
+        },
+        sameDayRebookPct: repeatPct,
+        expiringCount: expiringPackages.length,
+        totalBalanceAtRisk,
         salon_payment_tender: {
           formatted: `₹ ${grossRevenue.toLocaleString('en-IN')}`,
           serviceSplit: `₹${Math.round(serviceAmount / 1000)}k Svc`,
@@ -1027,7 +1721,9 @@ const DEFAULT_SALON_STYLISTS = [
  * Seed initial salon staff if empty
  */
 const seedStaffIfEmpty = async (tenantId: string) => {
-  const count = await SalonStaff.countDocuments({ tenantId });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonStaff.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     console.log(`[SalonRouter] Seeding initial salon staff for tenant: ${tenantId}...`);
     const initialStaff = [
@@ -1154,6 +1850,7 @@ const seedStaffIfEmpty = async (tenantId: string) => {
  * Seed initial attendance for a specific date if empty
  */
 const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
+  if (!(await isDemoTenantId(tenantId))) return;
   const staffList = await SalonStaff.find({ tenantId, isActive: true });
   for (let idx = 0; idx < staffList.length; idx++) {
     const st = staffList[idx];
@@ -1185,11 +1882,13 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
  * Seed initial salon retail products if empty
  */
 const seedProductsIfEmpty = async (tenantId: string) => {
-  const existingCount = await SalonProduct.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const existingCount = await SalonProduct.countDocuments({ tenantId: tenantScope });
   if (existingCount > 0) {
     // Backfill any existing products that are missing subCategory
     await SalonProduct.updateMany(
-      { tenantId: { $in: [tenantId, 'tharo-demo'] }, subCategory: { $exists: false } },
+      { tenantId: tenantScope, subCategory: { $exists: false } },
       { $set: { subCategory: 'Hair Care' } }
     );
     await SalonProduct.updateMany({ sku: { $in: ['OXY-DEV-020', 'WEL-BLN-800'] } }, { $set: { subCategory: 'Color & Developer' } });
@@ -1473,7 +2172,9 @@ const seedProductsIfEmpty = async (tenantId: string) => {
  * Seed initial invoices if empty
  */
 const seedInvoicesIfEmpty = async (tenantId: string) => {
-  const count = await SalonInvoice.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonInvoice.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     const initialInvoices = [
       {
@@ -1736,7 +2437,9 @@ const seedInvoicesIfEmpty = async (tenantId: string) => {
  * Seed initial salon operational expenses if empty
  */
 const seedExpensesIfEmpty = async (tenantId: string) => {
-  const count = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonExpense.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     const initialExpenses = [
       {
@@ -1852,7 +2555,9 @@ const seedExpensesIfEmpty = async (tenantId: string) => {
  * Seed initial salon appointments for today
  */
 const seedAppointmentsIfEmpty = async (tenantId: string) => {
-  const count = await SalonAppointment.countDocuments({ tenantId });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonAppointment.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     console.log(`[SalonRouter] Seeding initial appointment schedule for tenant: ${tenantId}...`);
     const today = new Date();
@@ -1960,7 +2665,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
       ? (mongoose.Types.ObjectId.isValid(headerTenant) ? await Tenant.findById(headerTenant).lean() : await Tenant.findOne({ slug: headerTenant }).lean())
       : (await Tenant.findOne({ slug }).lean()) || (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
     const tenantId = headerTenant || (tenantDoc ? (tenantDoc as any)._id.toString() : 'tharo-demo');
-    const tenantCandidates = Array.from(new Set([tenantId, 'tharo-demo']));
+    const tenantCandidates = await getTenantQueryValue(tenantId);
 
     await seedStaffIfEmpty(tenantId);
 
@@ -2107,7 +2812,8 @@ router.post('/public/book', async (req: Request, res: Response) => {
 
     // Ensure SalonClient CRM entry exists
     try {
-      const existingClient = await SalonClient.findOne({ phone: cleanPhone, tenantId: { $in: [tenantId, 'tharo-demo'] } });
+      const tenantScope = await getTenantQueryValue(tenantId);
+    const existingClient = await SalonClient.findOne({ phone: cleanPhone, tenantId: tenantScope });
       if (!existingClient) {
         await SalonClient.create({
           tenantId: getTenantId(req) || tenantId,
@@ -2182,7 +2888,9 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
 
     const tenantDoc = mongoose.Types.ObjectId.isValid(headerTenant)
       ? await Tenant.findById(headerTenant).lean()
-      : (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+      : (await isDemoTenantId(headerTenant))
+        ? await Tenant.findOne({ slug: 'tharo-demo' }).lean()
+        : null;
 
     if (tenantDoc) {
       const mongoTenantId = (tenantDoc as any)._id.toString();
@@ -2271,52 +2979,137 @@ router.post('/appointments/send-booking-link', async (req: Request, res: Respons
  * GET /api/salon/stylists
  * Return list of active stylists on duty with station assignments.
  */
+/**
+ * GET /api/salon/schedule/settings
+ * Fetch persisted holidays, weekly offs, holiday work overrides & branch metadata.
+ */
+router.get('/schedule/settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    return res.status(200).json({
+      success: true,
+      settings: {
+        branchId: settings.branchId,
+        branchName: settings.branchName,
+        gstin: settings.gstin,
+        address: settings.address,
+        holidays: settings.holidays || [],
+        weeklyOffDays: settings.weeklyOffDays || [],
+        holidayWorkOverrides: settings.holidayWorkOverrides || [],
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/schedule/settings
+ * Persist holidays, weekly offs, holiday work overrides & branch GSTIN/address.
+ */
+router.put('/schedule/settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address } = req.body;
+
+    if (Array.isArray(holidays)) {
+      settings.holidays = holidays
+        .filter((h: any) => h && h.date && h.name)
+        .map((h: any) => ({ date: String(h.date).slice(0, 10), name: String(h.name).trim() }));
+    }
+    if (Array.isArray(weeklyOffDays)) {
+      settings.weeklyOffDays = Array.from(
+        new Set(weeklyOffDays.map((d: any) => Number(d)).filter((d: number) => d >= 0 && d <= 6))
+      );
+    }
+    if (Array.isArray(holidayWorkOverrides)) {
+      settings.holidayWorkOverrides = Array.from(
+        new Set(holidayWorkOverrides.map((d: any) => String(d).slice(0, 10)).filter(Boolean))
+      );
+    }
+    if (branchName !== undefined) settings.branchName = String(branchName).trim();
+    if (gstin !== undefined) settings.gstin = String(gstin).trim();
+    if (address !== undefined) settings.address = String(address).trim();
+
+    await settings.save();
+    return res.status(200).json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/stylists', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
-    const dbStaff = await SalonStaff.find({ tenantId, isActive: true }).lean();
+    const filter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
+    const dbStaff = await SalonStaff.find(filter).sort({ name: 1 }).lean();
     if (dbStaff && dbStaff.length > 0) {
       return res.status(200).json({
         success: true,
         stylists: dbStaff
       });
     }
+    if (await isDemoTenantId(tenantId)) {
+      return res.status(200).json({
+        success: true,
+        stylists: DEFAULT_SALON_STYLISTS
+      });
+    }
     return res.status(200).json({
       success: true,
-      stylists: DEFAULT_SALON_STYLISTS
+      stylists: []
     });
   } catch (err: any) {
-    return res.status(200).json({
-      success: true,
-      stylists: DEFAULT_SALON_STYLISTS
-    });
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
 /**
  * GET /api/salon/appointments
- * Fetch appointments filtered by date.
+ * Fetch appointments filtered by single date or startDate/endDate range.
  */
 router.get('/appointments', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedAppointmentsIfEmpty(tenantId);
 
-    const dateQuery = req.query.date as string;
-    let filter: any = { tenantId };
+    const dateQuery = req.query.date as string | undefined;
+    const startDateQuery = req.query.startDate as string | undefined;
+    const endDateQuery = req.query.endDate as string | undefined;
 
-    if (dateQuery) {
+    const extra: Record<string, any> = {};
+    if (startDateQuery || endDateQuery) {
+      extra.scheduledTime = {};
+      if (startDateQuery) {
+        const s = /^\d{4}-\d{2}-\d{2}$/.test(startDateQuery) ? new Date(`${startDateQuery}T00:00:00`) : new Date(startDateQuery);
+        s.setHours(0, 0, 0, 0);
+        if (!Number.isNaN(s.getTime())) extra.scheduledTime.$gte = s;
+      }
+      if (endDateQuery) {
+        const e = /^\d{4}-\d{2}-\d{2}$/.test(endDateQuery) ? new Date(`${endDateQuery}T23:59:59.999`) : new Date(endDateQuery);
+        e.setHours(23, 59, 59, 999);
+        if (!Number.isNaN(e.getTime())) extra.scheduledTime.$lte = e;
+      }
+      if (Object.keys(extra.scheduledTime).length === 0) delete extra.scheduledTime;
+    } else if (dateQuery) {
       const isIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(dateQuery);
       const startOfDay = isIsoDate ? new Date(`${dateQuery}T00:00:00`) : new Date(dateQuery);
       startOfDay.setHours(0, 0, 0, 0);
       const endOfDay = isIsoDate ? new Date(`${dateQuery}T23:59:59.999`) : new Date(dateQuery);
       endOfDay.setHours(23, 59, 59, 999);
       if (!Number.isNaN(startOfDay.getTime())) {
-        filter.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
+        extra.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
       }
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra });
     const appointments = await SalonAppointment.find(filter).sort({ scheduledTime: 1 });
     return res.status(200).json({ success: true, appointments });
   } catch (err: any) {
@@ -2327,46 +3120,124 @@ router.get('/appointments', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/appointments
- * Book a new salon appointment.
+ * Book a new salon appointment with holiday, stylist duty & slot overlap checks.
  */
 router.post('/appointments', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
     const {
+      clientId,
       clientName,
       clientPhone,
       serviceId,
       serviceName,
+      serviceCategory,
       stylistId,
       stylistName,
       chairNumber,
       scheduledTime,
       durationMinutes,
       price,
-      notes
+      notes,
+      allowHolidayOverride,
+      source
     } = req.body;
 
-    if (!clientName || !clientPhone || !serviceName || !stylistName || !chairNumber || !scheduledTime) {
+    if (!clientName || !clientPhone || !serviceName || !stylistName || !scheduledTime) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required booking fields (clientName, clientPhone, serviceName, stylistName, chairNumber, scheduledTime).'
+        error: 'Missing required booking fields (clientName, clientPhone, serviceName, stylistName, scheduledTime).'
       });
+    }
+
+    const startDt = new Date(scheduledTime);
+    if (Number.isNaN(startDt.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid appointment date/time.' });
+    }
+
+    const dur = Math.max(15, Number(durationMinutes) || 45);
+    const endDt = new Date(startDt.getTime() + dur * 60000);
+    const dateStr = `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}-${String(startDt.getDate()).padStart(2, '0')}`;
+
+    // Check holiday / weekly off closures unless overridden
+    if (!allowHolidayOverride) {
+      const settings = await getOrCreateSalonSettings(tenantId, branchId);
+      const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
+      const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
+      const isWeeklyOff = (settings.weeklyOffDays || []).includes(startDt.getDay());
+      if (!isOverrideOpen && (holidayMatch || isWeeklyOff)) {
+        return res.status(409).json({
+          success: false,
+          error: holidayMatch
+            ? `${dateStr} is marked closed (${holidayMatch.name}). Enable holiday work override to book.`
+            : `${dateStr} falls on a configured weekly off day.`
+        });
+      }
+    }
+
+    // Check stylist off-duty / absent status & time slot conflict
+    const staffDoc: any =
+      stylistId && mongoose.Types.ObjectId.isValid(String(stylistId))
+        ? await SalonStaff.findOne({ _id: stylistId, tenantId: tenantScope }).lean()
+        : await SalonStaff.findOne({ tenantId: tenantScope, name: stylistName }).lean();
+
+    if (staffDoc && (staffDoc.status === 'off_duty' || staffDoc.status === 'absent')) {
+      return res.status(409).json({
+        success: false,
+        error: `${staffDoc.name} is currently absent or off duty.`
+      });
+    }
+
+    const overlapQuery: any = {
+      tenantId: tenantScope,
+      status: { $nin: ['cancelled', 'no_show', 'completed'] },
+      scheduledTime: { $lt: endDt },
+      $or: [
+        ...(staffDoc ? [{ stylistId: String(staffDoc._id) }, { stylistName: staffDoc.name }] : [{ stylistName }])
+      ]
+    };
+    const potentialConflicts = await SalonAppointment.find(overlapQuery).lean();
+    const hasConflict = potentialConflicts.some((a: any) => {
+      const existingEnd = a.endTime
+        ? new Date(a.endTime)
+        : new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000);
+      return new Date(a.scheduledTime) < endDt && existingEnd > startDt;
+    });
+    if (hasConflict) {
+      return res.status(409).json({
+        success: false,
+        error: `${stylistName} already has a booking during this time slot.`
+      });
+    }
+
+    const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+    let resolvedClientId = clientId;
+    if (!resolvedClientId) {
+      const existingClient: any = await SalonClient.findOne({ tenantId: tenantScope, phone: cleanPhone }).select('_id').lean();
+      if (existingClient?._id) resolvedClientId = existingClient._id.toString();
     }
 
     const appointment = await SalonAppointment.create({
       tenantId,
-      clientName,
-      clientPhone,
+      branchId,
+      clientId: resolvedClientId,
+      clientName: String(clientName).trim(),
+      clientPhone: cleanPhone,
       serviceId,
-      serviceName,
-      stylistId,
-      stylistName,
-      chairNumber,
-      scheduledTime: new Date(scheduledTime),
-      durationMinutes: durationMinutes || 45,
-      price: price || 0,
+      serviceName: String(serviceName).trim(),
+      serviceCategory: serviceCategory || 'Haircuts & Styling',
+      stylistId: staffDoc?._id?.toString() || stylistId,
+      stylistName: staffDoc?.name || stylistName,
+      chairNumber: chairNumber || staffDoc?.chairNumber || 'Station 1',
+      scheduledTime: startDt,
+      endTime: endDt,
+      durationMinutes: dur,
+      price: Number(price) || 0,
       status: 'confirmed',
-      notes
+      notes: notes ? String(notes).trim() : '',
+      source: source || 'manual'
     });
 
     return res.status(201).json({ success: true, appointment });
@@ -2378,14 +3249,20 @@ router.post('/appointments', async (req: Request, res: Response) => {
 
 /**
  * PATCH /api/salon/appointments/:id/status
- * Update appointment status.
+ * Update appointment status with idempotent client CRM completion + post-visit WhatsApp sequence.
  */
 router.patch('/appointments/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const { status, stylistName, stylistId, chairNumber } = req.body;
+    const { status, stylistName, stylistId, chairNumber, scheduledTime, notes } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    }
+
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const existingAppt = await SalonAppointment.findOne({ _id: req.params.id, tenantId: tenantScope });
+    if (!existingAppt) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
     }
 
@@ -2394,22 +3271,37 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     if (stylistName) updateFields.stylistName = stylistName;
     if (stylistId) updateFields.stylistId = stylistId;
     if (chairNumber) updateFields.chairNumber = chairNumber;
+    if (notes !== undefined) updateFields.notes = notes;
+    if (scheduledTime) {
+      const nextStart = new Date(scheduledTime);
+      if (!Number.isNaN(nextStart.getTime())) {
+        updateFields.scheduledTime = nextStart;
+        updateFields.endTime = new Date(nextStart.getTime() + Number(existingAppt.durationMinutes || 45) * 60000);
+      }
+    }
+
+    const shouldProcessCompletion = status === 'completed' && !existingAppt.completionProcessed;
+    if (shouldProcessCompletion) {
+      updateFields.completionProcessed = true;
+    }
 
     const appointment = await SalonAppointment.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: updateFields },
       { new: true }
     );
 
-    if (!appointment) {
-      return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    }
-
-    // If marked completed, log treatment in Client history if phone matches
-    if (status === 'completed') {
+    if (shouldProcessCompletion && appointment) {
       try {
+        const cleanPhone = normalizeIndianPhone(appointment.clientPhone) || appointment.clientPhone;
         await SalonClient.findOneAndUpdate(
-          { phone: appointment.clientPhone, tenantId },
+          {
+            tenantId: tenantScope,
+            $or: [
+              ...(appointment.clientId ? [{ _id: appointment.clientId }] : []),
+              { phone: { $in: [cleanPhone, appointment.clientPhone] } }
+            ]
+          },
           {
             $push: {
               treatmentHistory: {
@@ -2425,12 +3317,41 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
                 $position: 0
               }
             },
-            $inc: { totalVisits: 1, totalSpent: appointment.price },
+            $inc: {
+              totalVisits: 1,
+              totalSpent: appointment.price || 0,
+              loyaltyPoints: Math.floor((appointment.price || 0) / 100)
+            },
             $set: { lastVisit: new Date() }
           }
         );
+
+        // Queue post-service WhatsApp feedback & 30-day rebook reminder cleanly
+        const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+        if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+          let customer = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone });
+          if (!customer && cleanPhone) {
+            customer = await Customer.create({
+              tenantId: mongoTenantId,
+              phone: cleanPhone,
+              name: appointment.clientName,
+              chatStatus: 'open',
+              leadStage: 'returning_client',
+              tags: ['Salon Client'],
+              lastInteraction: new Date(),
+              slaBreached: false,
+              optOut: false,
+              customFields: new Map([['vertical', 'salon']]),
+            });
+          }
+          if (customer) {
+            await new SalonAdapter().onServiceCompleted(mongoTenantId, customer._id.toString(), {
+              stylistName: appointment.stylistName,
+            });
+          }
+        }
       } catch (logErr) {
-        console.warn('[SalonRouter] Could not auto-log treatment to client history:', logErr);
+        console.warn('[SalonRouter] Non-blocking post-completion sync warning:', logErr);
       }
     }
 
@@ -2451,7 +3372,11 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
     }
-    await SalonAppointment.findOneAndDelete({ _id: req.params.id, tenantId });
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const deleted = await SalonAppointment.findOneAndDelete({ _id: req.params.id, tenantId: tenantScope });
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    }
     return res.status(200).json({ success: true, message: 'Appointment removed.' });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -2469,19 +3394,22 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
 router.get('/staff', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
 
     const { role, status, search } = req.query;
-    const filter: any = { tenantId };
+    const extra: Record<string, any> = {};
     if (role && role !== 'all' && role !== 'All') {
-      filter.role = role;
+      extra.role = role;
     }
     if (status && status !== 'all') {
-      filter.status = status;
+      extra.status = status;
     }
+
+    let searchOr: any[] | undefined;
     if (search && String(search).trim()) {
       const safe = escapeRegex(String(search));
-      filter.$or = [
+      searchOr = [
         { name: { $regex: safe, $options: 'i' } },
         { phone: { $regex: safe, $options: 'i' } },
         { chairNumber: { $regex: safe, $options: 'i' } },
@@ -2489,7 +3417,8 @@ router.get('/staff', async (req: Request, res: Response) => {
       ];
     }
 
-    const allStaff = await SalonStaff.find({ tenantId });
+    const baseFilter = await buildSalonFilter(tenantId, { branchId });
+    const allStaff = await SalonStaff.find(baseFilter);
     const seen = new Set<string>();
     for (const s of allStaff) {
       if (seen.has(s.phone)) {
@@ -2499,6 +3428,7 @@ router.get('/staff', async (req: Request, res: Response) => {
       }
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const staff = await SalonStaff.find(filter).sort({ name: 1 });
     return res.status(200).json({ success: true, staff });
   } catch (err: any) {
@@ -2514,6 +3444,7 @@ router.get('/staff', async (req: Request, res: Response) => {
 router.post('/staff', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       name,
       phone,
@@ -2536,8 +3467,9 @@ router.post('/staff', async (req: Request, res: Response) => {
 
     const newStaff = await SalonStaff.create({
       tenantId,
-      name,
-      phone,
+      branchId,
+      name: String(name).trim(),
+      phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
       email,
       role,
       chairNumber: chairNumber || 'Station 1',
@@ -2571,7 +3503,7 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Valid status (available | in_chair | break | off_duty) is required.' });
     }
 
-    const tenantCandidates = Array.from(new Set([tenantId, 'tharo-demo']));
+    const tenantCandidates = await getTenantQueryValue(tenantId);
     let updated = null;
 
     if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
@@ -2609,9 +3541,25 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
 router.put('/staff/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'name',
+      'phone',
+      'email',
+      'role',
+      'chairNumber',
+      'specialties',
+      'commissionRate',
+      'salaryBase',
+      'shiftHours',
+      'avatarColor',
+      'status',
+      'isActive',
+      'branchId'
+    ]);
     const updated = await SalonStaff.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      { $set: req.body },
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: updateData },
       { new: true }
     );
 
@@ -2633,10 +3581,18 @@ router.put('/staff/:id', async (req: Request, res: Response) => {
 router.delete('/staff/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    await SalonStaff.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
-      { $set: { isActive: false, status: 'off_duty' } }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updated = await SalonStaff.findOneAndUpdate(
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: { isActive: false, status: 'off_duty' } },
+      { new: true }
     );
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
 
     return res.status(200).json({ success: true, message: 'Staff member deactivated.' });
   } catch (err: any) {
@@ -2652,53 +3608,84 @@ router.delete('/staff/:id', async (req: Request, res: Response) => {
 router.get('/staff/commissions', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
     const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
     const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
 
-    const staffList = await SalonStaff.find({ tenantId, isActive: true });
+    const staffFilter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
+    const staffList = await SalonStaff.find(staffFilter).sort({ name: 1 });
 
-    const apptQuery: any = {
-      tenantId,
-      status: { $in: ['completed', 'confirmed', 'in_chair'] }
-    };
+    let dateRange: { $gte: Date; $lte: Date } | undefined;
     if (/^\d{4}-\d{2}$/.test(month)) {
       const [yearStr, monStr] = month.split('-');
       const year = Number(yearStr);
       const monIdx = Number(monStr) - 1;
-      const startOfMonth = new Date(year, monIdx, 1, 0, 0, 0, 0);
-      const endOfMonth = new Date(year, monIdx + 1, 0, 23, 59, 59, 999);
-      apptQuery.scheduledTime = { $gte: startOfMonth, $lte: endOfMonth };
+      dateRange = {
+        $gte: new Date(year, monIdx, 1, 0, 0, 0, 0),
+        $lte: new Date(year, monIdx + 1, 0, 23, 59, 59, 999),
+      };
     }
 
-    const appointments = await SalonAppointment.find(apptQuery);
+    const [apptFilter, invFilter] = await Promise.all([
+      buildSalonFilter(tenantId, {
+        branchId,
+        extra: {
+          status: { $in: ['completed', 'confirmed', 'in_chair'] },
+          ...(dateRange ? { scheduledTime: dateRange } : {}),
+        },
+      }),
+      buildSalonFilter(tenantId, {
+        branchId,
+        extra: {
+          status: { $nin: ['cancelled', 'refunded'] },
+          ...(dateRange ? { createdAt: dateRange } : {}),
+        },
+      }),
+    ]);
 
-    const benchmarkData: Record<string, { services: number; revenue: number }> = {
-      'Rahul M.': { services: 42, revenue: 38500 },
-      'Simran K.': { services: 35, revenue: 64200 },
-      'Arjun P.': { services: 38, revenue: 29400 },
-      'Meera T.': { services: 28, revenue: 41600 },
-      'Priya N.': { services: 31, revenue: 52700 },
-      'Ananya S.': { services: 46, revenue: 31800 }
-    };
+    const [appointments, invoices] = await Promise.all([
+      SalonAppointment.find(apptFilter).lean(),
+      SalonInvoice.find(invFilter).lean(),
+    ]);
 
     let totalGrossRevenue = 0;
     let totalCommissionsPayable = 0;
     let totalSalariesBase = 0;
 
-    const items = staffList.map(st => {
-      const matching = appointments.filter(
-        a => a.stylistName === st.name || a.stylistId === String(st._id)
+    const items = staffList.map((st: any) => {
+      const staffIdStr = String(st._id);
+      const matchingAppts = appointments.filter(
+        (a: any) => a.stylistId === staffIdStr || a.stylistName === st.name
       );
 
-      const benchmark = benchmarkData[st.name] || { services: 18, revenue: 21000 };
-      const totalServices = matching.length > 0 ? matching.length + benchmark.services : benchmark.services;
-      const apptRevenue = matching.reduce((sum, a) => sum + (a.price || 0), 0);
-      const totalRevenue = apptRevenue + benchmark.revenue;
+      let invoiceLineCount = 0;
+      let invoiceRevenue = 0;
+      let explicitLineCommission = 0;
 
-      const rate = st.commissionRate || 15;
-      const commissionEarned = Math.round((totalRevenue * rate) / 100);
-      const salaryBase = st.salaryBase || 22000;
+      invoices.forEach((inv: any) => {
+        (inv.lineItems || []).forEach((li: any) => {
+          if (li.staffId === staffIdStr || li.staffName === st.name) {
+            invoiceLineCount += Number(li.quantity || 1);
+            const liTotal = Number(li.totalPrice || 0);
+            invoiceRevenue += liTotal;
+            const liRate = li.commissionRate !== undefined ? Number(li.commissionRate) : Number(st.commissionRate || 15);
+            explicitLineCommission += Math.round((liTotal * liRate) / 100);
+          }
+        });
+      });
+
+      const completedOnlyAppts = matchingAppts.filter((a: any) => a.status === 'completed');
+      const apptRevenue = completedOnlyAppts.reduce((sum: number, a: any) => sum + Number(a.price || 0), 0);
+
+      // Combine real invoice settlements + non-overlapping completed appointment value
+      const rate = Number(st.commissionRate || 15);
+      const totalServices = Math.max(invoiceLineCount, matchingAppts.length);
+      const totalRevenue = invoiceRevenue > 0 ? invoiceRevenue : apptRevenue;
+      const commissionEarned = invoiceRevenue > 0
+        ? explicitLineCommission
+        : Math.round((apptRevenue * rate) / 100);
+      const salaryBase = Number(st.salaryBase || 22000);
       const totalPayout = salaryBase + commissionEarned;
 
       totalGrossRevenue += totalRevenue;
@@ -2706,7 +3693,7 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
       totalSalariesBase += salaryBase;
 
       return {
-        staffId: String(st._id),
+        staffId: staffIdStr,
         staffName: st.name,
         role: st.role,
         chairNumber: st.chairNumber,
@@ -2756,22 +3743,26 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
 router.get('/attendance', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const dateStr = (req.query.date as string) || todayStr;
 
-    await seedAttendanceIfEmpty(tenantId, dateStr);
+    if (await isDemoTenantId(tenantId)) {
+      await seedAttendanceIfEmpty(tenantId, dateStr);
+    }
 
-    const attendanceFilter: any = { tenantId, date: dateStr };
+    let searchOr: any[] | undefined;
     if (req.query.search && String(req.query.search).trim()) {
       const safe = escapeRegex(String(req.query.search));
-      attendanceFilter.$or = [
+      searchOr = [
         { staffName: { $regex: safe, $options: 'i' } },
         { staffRole: { $regex: safe, $options: 'i' } }
       ];
     }
 
+    const attendanceFilter = await buildSalonFilter(tenantId, { branchId, extra: { date: dateStr }, searchOr });
     const records = await SalonAttendance.find(attendanceFilter).sort({ staffName: 1 });
     return res.status(200).json({ success: true, date: dateStr, records });
   } catch (err: any) {
@@ -2787,19 +3778,22 @@ router.get('/attendance', async (req: Request, res: Response) => {
 router.post('/attendance/clock-in', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { staffId, date: customDate } = req.body;
     const dateStr = customDate || new Date().toISOString().slice(0, 10);
+    const tenantScope = await getTenantQueryValue(tenantId);
 
-    const staff = await SalonStaff.findOne({ _id: staffId, tenantId });
+    const staff = await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope });
     if (!staff) {
       return res.status(404).json({ success: false, error: 'Staff member not found.' });
     }
 
     const now = new Date();
     const record = await SalonAttendance.findOneAndUpdate(
-      { tenantId, staffId, date: dateStr },
+      { tenantId: staff.tenantId, staffId, date: dateStr },
       {
         $set: {
+          branchId: staff.branchId || branchId,
           staffName: staff.name,
           staffRole: staff.role,
           checkInTime: now,
@@ -2810,7 +3804,7 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
       { upsert: true, new: true }
     );
 
-    await SalonStaff.updateOne({ _id: staffId, tenantId }, { status: 'available' });
+    await SalonStaff.updateOne({ _id: staffId, tenantId: tenantScope }, { status: 'available' });
 
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
@@ -2828,8 +3822,9 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const { staffId, date: customDate } = req.body;
     const dateStr = customDate || new Date().toISOString().slice(0, 10);
+    const tenantScope = await getTenantQueryValue(tenantId);
 
-    const existing = await SalonAttendance.findOne({ tenantId, staffId, date: dateStr });
+    const existing = await SalonAttendance.findOne({ tenantId: tenantScope, staffId, date: dateStr });
     const checkOut = new Date();
     let hours = 8.0;
 
@@ -2839,7 +3834,7 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
     }
 
     const record = await SalonAttendance.findOneAndUpdate(
-      { tenantId, staffId, date: dateStr },
+      { tenantId: tenantScope, staffId, date: dateStr },
       {
         $set: {
           checkOutTime: checkOut,
@@ -2849,7 +3844,7 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
       { new: true }
     );
 
-    await SalonStaff.updateOne({ _id: staffId, tenantId }, { status: 'off_duty' });
+    await SalonStaff.updateOne({ _id: staffId, tenantId: tenantScope }, { status: 'off_duty' });
 
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
@@ -2865,10 +3860,14 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
 router.put('/attendance/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Attendance record not found.' });
+    }
     const { status, notes, workingHours } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const record = await SalonAttendance.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: { status, notes, workingHours } },
       { new: true }
     );
@@ -2895,22 +3894,24 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
 router.get('/products', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedProductsIfEmpty(tenantId);
 
     const { category, subCategory, search, stockStatus } = req.query;
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] }, isActive: true };
+    const extra: Record<string, any> = { isActive: true };
 
     if (category && category !== 'all') {
-      filter.category = category;
+      extra.category = category;
     }
 
     if (subCategory && subCategory !== 'all') {
-      filter.subCategory = subCategory;
+      extra.subCategory = subCategory;
     }
 
+    let searchOr: any[] | undefined;
     if (search) {
       const q = escapeRegex(String(search));
-      filter.$or = [
+      searchOr = [
         { name: { $regex: q, $options: 'i' } },
         { sku: { $regex: q, $options: 'i' } },
         { brand: { $regex: q, $options: 'i' } },
@@ -2918,6 +3919,7 @@ router.get('/products', async (req: Request, res: Response) => {
       ];
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     let products = await SalonProduct.find(filter).sort({ name: 1 });
 
     if (stockStatus === 'critical') {
@@ -2944,12 +3946,11 @@ router.get('/products', async (req: Request, res: Response) => {
 router.get('/inventory/stats', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedProductsIfEmpty(tenantId);
 
-    const products = await SalonProduct.find({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
-      isActive: true
-    });
+    const filter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
+    const products = await SalonProduct.find(filter);
 
     let totalProducts = products.length;
     let retailCount = 0;
@@ -3066,15 +4067,29 @@ const applyAutoRestockIfEligible = async (product: any, triggerContext: string):
 router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const now = new Date();
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const andConditions: any[] = [
+      {
+        $or: [
+          { autoRestockEnabled: true },
+          { autoRestockDate: { $ne: null, $lte: now } }
+        ]
+      }
+    ];
+    if (branchId && branchId !== 'all') {
+      andConditions.push(
+        branchId === 'main'
+          ? { $or: [{ branchId: 'main' }, { branchId: { $exists: false } }, { branchId: '' }] }
+          : { branchId }
+      );
+    }
     const products = await SalonProduct.find({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      tenantId: tenantScope,
       isActive: true,
       autoRestockQuantity: { $gt: 0 },
-      $or: [
-        { autoRestockEnabled: true },
-        { autoRestockDate: { $ne: null, $lte: now } }
-      ]
+      $and: andConditions
     });
 
     const replenished: Array<{ id: string; name: string; sku: string; added: number; stock: number; reason?: string }> = [];
@@ -3117,10 +4132,12 @@ router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
 router.get('/inventory/settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    let settings = await SalonInventorySettings.findOne({ tenantId });
+    const tenantScope = await getTenantQueryValue(tenantId);
+    let settings = await SalonInventorySettings.findOne({ tenantId: tenantScope });
     if (!settings) {
       settings = await SalonInventorySettings.create({
         tenantId,
+        branchId: extractBranchId(req),
         retailLabel: 'Retail',
         backbarLabel: 'Backbar',
         customCategories: [
@@ -3148,8 +4165,9 @@ router.get('/inventory/settings', async (req: Request, res: Response) => {
 router.put('/inventory/settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { retailLabel, backbarLabel, customCategories } = req.body;
-    const update: any = {};
+    const update: any = { branchId };
     if (retailLabel !== undefined) update.retailLabel = String(retailLabel).trim() || 'Retail';
     if (backbarLabel !== undefined) update.backbarLabel = String(backbarLabel).trim() || 'Backbar';
     if (Array.isArray(customCategories)) {
@@ -3169,6 +4187,73 @@ router.put('/inventory/settings', async (req: Request, res: Response) => {
   }
 });
 
+// Alias /channel-settings for direct Channel & Category Settings Manager sync
+router.get('/channel-settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    let settings = await SalonInventorySettings.findOne({ tenantId: tenantScope });
+    if (!settings) {
+      settings = await SalonInventorySettings.create({
+        tenantId,
+        branchId: extractBranchId(req),
+        retailLabel: 'Retail',
+        backbarLabel: 'Backbar',
+        customCategories: [
+          'Hair Care',
+          'Color & Developer',
+          'Skin & Facial',
+          'Wax & Depilatory',
+          'Nails & Lashes',
+          'Sanitization & Tools',
+          'Men\'s Grooming'
+        ]
+      });
+    }
+    return res.status(200).json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/channel-settings', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { retailLabel, backbarLabel, customCategories, renameCategories } = req.body;
+    const update: any = { branchId };
+    if (retailLabel !== undefined) update.retailLabel = String(retailLabel).trim() || 'Retail';
+    if (backbarLabel !== undefined) update.backbarLabel = String(backbarLabel).trim() || 'Backbar';
+    if (Array.isArray(customCategories)) {
+      update.customCategories = Array.from(
+        new Set(customCategories.map((c: string) => String(c).trim()).filter(Boolean))
+      );
+    }
+
+    if (renameCategories && typeof renameCategories === 'object') {
+      const tenantScope = await getTenantQueryValue(tenantId);
+      for (const [oldName, nextName] of Object.entries(renameCategories)) {
+        const cleanNext = String(nextName || '').trim();
+        if (oldName && cleanNext && oldName !== cleanNext) {
+          await SalonProduct.updateMany(
+            { tenantId: tenantScope, subCategory: oldName },
+            { $set: { subCategory: cleanNext } }
+          );
+        }
+      }
+    }
+
+    const settings = await SalonInventorySettings.findOneAndUpdate(
+      { tenantId },
+      { $set: update },
+      { new: true, upsert: true }
+    );
+    return res.status(200).json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 /**
  * POST /api/salon/products
  * Add a new product to inventory.
@@ -3176,6 +4261,7 @@ router.put('/inventory/settings', async (req: Request, res: Response) => {
 router.post('/products', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       name,
       sku,
@@ -3202,10 +4288,11 @@ router.post('/products', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Product name and selling price are required.' });
     }
 
+    const tenantScope = await getTenantQueryValue(tenantId);
     const normalizedSku = String(sku || `SKU-${Date.now().toString().slice(-6)}`).trim();
     const escapedSku = normalizedSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const duplicateSku = await SalonProduct.findOne({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
+      tenantId: tenantScope,
       isActive: true,
       sku: { $regex: `^${escapedSku}$`, $options: 'i' }
     });
@@ -3231,6 +4318,7 @@ router.post('/products', async (req: Request, res: Response) => {
 
     const newProd = await SalonProduct.create({
       tenantId,
+      branchId,
       name: trimmedName,
       sku: normalizedSku,
       category: category || 'Retail',
@@ -3240,9 +4328,13 @@ router.post('/products', async (req: Request, res: Response) => {
       supplierName: supplierName ? String(supplierName).trim() : '',
       stockLevel: initialStock,
       lowStockThreshold: lowStockThreshold !== undefined ? Math.max(0, Number(lowStockThreshold) || 0) : 5,
-      price: Math.max(0, Number(price) || 0),
+      price: isBackbar ? Math.max(0, Number(price) || 0) : Math.max(0, Number(price) || 0),
       costPrice: costPrice !== undefined ? Math.max(0, Number(costPrice) || 0) : 0,
-      commissionRate: commissionRate !== undefined ? Math.min(100, Math.max(0, Number(commissionRate) || 0)) : (isBackbar ? 0 : 10),
+      commissionRate: isBackbar
+        ? 0
+        : commissionRate !== undefined
+          ? Math.min(100, Math.max(0, Number(commissionRate) || 0))
+          : 10,
       description: description ? String(description).trim() : '',
       autoRestockEnabled: Boolean(autoRestockEnabled),
       autoRestockQuantity: autoRestockQuantity !== undefined ? Math.max(1, Number(autoRestockQuantity) || 10) : 10,
@@ -3270,19 +4362,35 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const existing = await SalonProduct.findOne({
       _id: id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
     if (!existing) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
 
-    const updateData: Record<string, any> = { ...req.body };
-    delete updateData._id;
-    delete updateData.tenantId;
-    delete updateData.stockHistory;
-    delete updateData.isActive;
+    const updateData = pickAllowedFields(req.body, [
+      'name',
+      'sku',
+      'category',
+      'subCategory',
+      'brand',
+      'volume',
+      'supplierName',
+      'stockLevel',
+      'lowStockThreshold',
+      'price',
+      'costPrice',
+      'commissionRate',
+      'description',
+      'autoRestockEnabled',
+      'autoRestockQuantity',
+      'autoRestockDate',
+      'autoRestockInterval',
+      'branchId'
+    ]);
 
     if (updateData.name !== undefined) updateData.name = String(updateData.name).trim();
     if (updateData.sku !== undefined) updateData.sku = String(updateData.sku).trim();
@@ -3295,7 +4403,10 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     if (updateData.lowStockThreshold !== undefined) {
       updateData.lowStockThreshold = Math.max(0, Number(updateData.lowStockThreshold) || 0);
     }
-    if (updateData.commissionRate !== undefined) {
+    const targetCategory = updateData.category || existing.category;
+    if (targetCategory === 'Professional_Supply') {
+      updateData.commissionRate = 0;
+    } else if (updateData.commissionRate !== undefined) {
       updateData.commissionRate = Math.min(100, Math.max(0, Number(updateData.commissionRate) || 0));
     }
     if (updateData.autoRestockEnabled !== undefined) {
@@ -3334,7 +4445,7 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     }
 
     const updated = await SalonProduct.findOneAndUpdate(
-      { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: id, tenantId: tenantScope },
       { $set: updateData },
       { new: true }
     );
@@ -3361,10 +4472,11 @@ router.get('/products/:id/history', async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const product = await SalonProduct.findOne({
       _id: id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     })
       .select('name sku stockLevel stockHistory supplierName brand volume autoRestockDate autoRestockInterval autoRestockEnabled autoRestockQuantity lowStockThreshold')
       .lean();
@@ -3396,10 +4508,11 @@ router.patch('/products/:id/stock', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
     const { delta, newStockLevel, reason, notes, recordExpense, supplierName, unitCost, paymentMethod } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const product = await SalonProduct.findOne({
       _id: id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!product) {
@@ -3441,10 +4554,10 @@ router.patch('/products/:id/stock', async (req: Request, res: Response) => {
       const effectiveCost = unitCost !== undefined ? Number(unitCost) : Number(product.costPrice || 0);
       const totalExpenseAmount = Math.max(0, actualDelta * effectiveCost);
       if (totalExpenseAmount > 0) {
-        const expCount = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
         createdExpense = await SalonExpense.create({
           tenantId,
-          expenseId: `EXP-SLN-${(expCount + 1001).toString()}`,
+          branchId: product.branchId || extractBranchId(req),
+          expenseId: generateSalonCode('EXP-SLN'),
           title: `Restock: ${product.name} (+${actualDelta} units)`,
           category: 'Salon Supplies & Products',
           amount: totalExpenseAmount,
@@ -3482,9 +4595,10 @@ router.delete('/products/:id', async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const deactivated = await SalonProduct.findOneAndUpdate(
-      { _id: id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: id, tenantId: tenantScope },
       { $set: { isActive: false } },
       { new: true }
     );
@@ -3507,34 +4621,36 @@ router.delete('/products/:id', async (req: Request, res: Response) => {
 router.get('/invoices', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedInvoicesIfEmpty(tenantId);
 
     const { status, search, paymentMethod, startDate, endDate, sort } = req.query;
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const extra: Record<string, any> = {};
 
     if (status && status !== 'all') {
-      filter.status = status;
+      extra.status = status;
     }
 
     if (paymentMethod && paymentMethod !== 'all') {
-      filter.paymentMethod = paymentMethod;
+      extra.paymentMethod = paymentMethod;
     }
 
     if (startDate || endDate) {
-      filter.createdAt = {};
+      extra.createdAt = {};
       if (startDate) {
-        filter.createdAt.$gte = new Date(startDate as string);
+        extra.createdAt.$gte = new Date(startDate as string);
       }
       if (endDate) {
         const end = new Date(endDate as string);
         end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
+        extra.createdAt.$lte = end;
       }
     }
 
+    let searchOr: any[] | undefined;
     if (search) {
       const q = escapeRegex(String(search));
-      filter.$or = [
+      searchOr = [
         { clientName: { $regex: q, $options: 'i' } },
         { clientPhone: { $regex: q, $options: 'i' } },
         { invoiceId: { $regex: q, $options: 'i' } },
@@ -3547,10 +4663,55 @@ router.get('/invoices', async (req: Request, res: Response) => {
     else if (sort === 'amount_asc') sortStage = { totalAmount: 1, createdAt: -1 };
     else if (sort === 'client_asc') sortStage = { clientName: 1, createdAt: -1 };
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const invoices = await SalonInvoice.find(filter).sort(sortStage);
     return res.status(200).json({ success: true, invoices });
   } catch (err: any) {
     console.error('[SalonRouter] GET /invoices error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/invoices/validate-coupon
+ * Validate POS promo code against tenant SalonSettings coupons.
+ */
+router.post('/invoices/validate-coupon', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { code, subtotal } = req.body;
+    const normalizedCode = String(code || '').trim().toUpperCase();
+    if (!normalizedCode) {
+      return res.status(400).json({ success: false, error: 'Promo code is required.' });
+    }
+
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    const coupons = Array.isArray(settings.coupons) ? settings.coupons : [];
+    const matched = coupons.find((c: any) => String(c.code || '').toUpperCase() === normalizedCode && c.active !== false);
+
+    if (!matched) {
+      return res.status(404).json({ success: false, error: `Promo code "${normalizedCode}" is invalid or inactive.` });
+    }
+
+    const numericSubtotal = Number(subtotal) || 0;
+    if (matched.minSubtotal && numericSubtotal < matched.minSubtotal) {
+      return res.status(400).json({
+        success: false,
+        error: `Minimum subtotal of ₹${matched.minSubtotal.toLocaleString('en-IN')} required for ${normalizedCode}.`
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      coupon: {
+        code: matched.code,
+        discountType: matched.type,
+        value: matched.value,
+        minSubtotal: matched.minSubtotal || 0
+      }
+    });
+  } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -3562,6 +4723,7 @@ router.get('/invoices', async (req: Request, res: Response) => {
 router.post('/invoices', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       clientId,
       clientName,
@@ -3589,15 +4751,41 @@ router.post('/invoices', async (req: Request, res: Response) => {
       });
     }
 
-    const count = await SalonInvoice.countDocuments({ tenantId });
-    const invoiceId = `INV-SLN-${1001 + count}`;
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const normalizedPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+    const numericTotal = Math.max(0, Number(totalAmount) || 0);
+    const walletDeduction =
+      paymentMethod === 'wallet'
+        ? numericTotal
+        : paymentMethod === 'split' && splitDetails?.wallet
+          ? Math.max(0, Number(splitDetails.wallet) || 0)
+          : 0;
+
+    if (walletDeduction > 0) {
+      const clientFilter = clientId && mongoose.Types.ObjectId.isValid(clientId)
+        ? { _id: clientId, tenantId: tenantScope }
+        : { phone: { $in: [normalizedPhone, clientPhone] }, tenantId: tenantScope };
+      const walletClient = await SalonClient.findOne(clientFilter);
+      if (!walletClient) {
+        return res.status(404).json({ success: false, error: 'Client profile required for wallet deduction.' });
+      }
+      if ((walletClient.walletBalance || 0) < walletDeduction) {
+        return res.status(400).json({
+          success: false,
+          error: `Insufficient client wallet balance (₹${(walletClient.walletBalance || 0).toLocaleString('en-IN')} available).`
+        });
+      }
+    }
+
+    const invoiceId = generateSalonCode('INV-SLN');
 
     const newInvoice = await SalonInvoice.create({
       tenantId,
+      branchId,
       invoiceId,
       clientId,
-      clientName,
-      clientPhone,
+      clientName: String(clientName).trim(),
+      clientPhone: normalizedPhone,
       clientEmail,
       lineItems,
       subtotal: Number(subtotal) || 0,
@@ -3608,7 +4796,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       taxPercentage: taxPercentage !== undefined ? Number(taxPercentage) : 18,
       cgstAmount: Number(cgstAmount) || 0,
       sgstAmount: Number(sgstAmount) || 0,
-      totalAmount: Number(totalAmount) || 0,
+      totalAmount: numericTotal,
       paymentMethod: paymentMethod || 'upi',
       splitDetails,
       status: 'paid',
@@ -3622,7 +4810,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       if (item.itemType === 'product' && item.itemId && mongoose.Types.ObjectId.isValid(item.itemId)) {
         const prod = await SalonProduct.findOne({
           _id: item.itemId,
-          tenantId: { $in: [tenantId, 'tharo-demo'] }
+          tenantId: tenantScope
         });
         if (prod) {
           const prevStock = prod.stockLevel || 0;
@@ -3651,20 +4839,24 @@ router.post('/invoices', async (req: Request, res: Response) => {
       }
     }
 
-    // 2. Update client CRM visits, total spent, and loyalty points
+    // 2. Update client CRM visits, total spent, wallet, and loyalty points
     try {
       const earnedPoints = Math.floor(newInvoice.totalAmount / 100);
-      let updateQuery: any = {
+      const updateQuery: any = {
         $inc: { totalVisits: 1, totalSpent: newInvoice.totalAmount, loyaltyPoints: earnedPoints },
         $set: { lastVisit: new Date() }
       };
 
-      if (paymentMethod === 'wallet' && clientId) {
-        updateQuery.$inc.walletBalance = -newInvoice.totalAmount;
+      if (walletDeduction > 0) {
+        updateQuery.$inc.walletBalance = -walletDeduction;
       }
 
+      const clientQuery = clientId && mongoose.Types.ObjectId.isValid(clientId)
+        ? { _id: clientId, tenantId: tenantScope }
+        : { tenantId: tenantScope, phone: { $in: [normalizedPhone, clientPhone] } };
+
       const client = await SalonClient.findOneAndUpdate(
-        { tenantId, phone: clientPhone },
+        clientQuery,
         updateQuery,
         { new: true }
       );
@@ -3708,13 +4900,17 @@ router.post('/invoices', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/invoices/:id/send-whatsapp
- * Dispatch WhatsApp receipt template confirmation to the client.
+ * Dispatch WhatsApp receipt confirmation to the client and log in Message inbox.
  */
 router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Invoice not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const invoice = await SalonInvoice.findOneAndUpdate(
-      { _id: req.params.id, tenantId },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: { whatsappReceiptSent: true } },
       { new: true }
     );
@@ -3723,9 +4919,22 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
 
+    const { tenantName } = await resolveMongoTenantId(tenantId);
+    const itemSummary = (invoice.lineItems || []).map((li: any) => li.name).slice(0, 3).join(', ');
+    const receiptMessage = `Hi ${invoice.clientName}, thank you for visiting ${tenantName}. Invoice ${invoice.invoiceId} (${itemSummary || 'Salon Services'}) for ₹${Number(invoice.totalAmount || 0).toLocaleString('en-IN')} is settled via ${String(invoice.paymentMethod || 'upi').toUpperCase()}.`;
+
+    const dispatch = await dispatchSalonWhatsApp({
+      tenantId,
+      clientName: invoice.clientName,
+      clientPhone: invoice.clientPhone,
+      text: receiptMessage,
+      sourceTag: 'POS Receipt',
+    });
+
     return res.status(200).json({
       success: true,
-      message: `WhatsApp receipt dispatched to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
+      message: `WhatsApp receipt sent to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
+      deliveryMode: dispatch.mode,
       invoice
     });
   } catch (err: any) {
@@ -3741,10 +4950,14 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
 router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Invoice not found.' });
+    }
     const { status, notes } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const invoice = await SalonInvoice.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: { status, ...(notes ? { notes } : {}) } },
       { new: true }
     );
@@ -3770,38 +4983,40 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
 router.get('/expenses', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedExpensesIfEmpty(tenantId);
 
     const { category, status, paymentMethod, search, startDate, endDate, sort } = req.query;
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const extra: Record<string, any> = {};
 
     if (category && category !== 'all') {
-      filter.category = category;
+      extra.category = category;
     }
 
     if (status && status !== 'all') {
-      filter.status = status;
+      extra.status = status;
     }
 
     if (paymentMethod && paymentMethod !== 'all') {
-      filter.paymentMethod = paymentMethod;
+      extra.paymentMethod = paymentMethod;
     }
 
     if (startDate || endDate) {
-      filter.expenseDate = {};
+      extra.expenseDate = {};
       if (startDate) {
-        filter.expenseDate.$gte = new Date(startDate as string);
+        extra.expenseDate.$gte = new Date(startDate as string);
       }
       if (endDate) {
         const end = new Date(endDate as string);
         end.setHours(23, 59, 59, 999);
-        filter.expenseDate.$lte = end;
+        extra.expenseDate.$lte = end;
       }
     }
 
+    let searchOr: any[] | undefined;
     if (search) {
       const q = escapeRegex(String(search));
-      filter.$or = [
+      searchOr = [
         { title: { $regex: q, $options: 'i' } },
         { expenseId: { $regex: q, $options: 'i' } },
         { paidTo: { $regex: q, $options: 'i' } },
@@ -3814,6 +5029,7 @@ router.get('/expenses', async (req: Request, res: Response) => {
     else if (sort === 'amount_asc') sortStage = { amount: 1, expenseDate: -1 };
     else if (sort === 'title_asc') sortStage = { title: 1, expenseDate: -1 };
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const expenses = await SalonExpense.find(filter).sort(sortStage);
     return res.status(200).json({ success: true, count: expenses.length, expenses });
   } catch (err: any) {
@@ -3829,9 +5045,11 @@ router.get('/expenses', async (req: Request, res: Response) => {
 router.get('/expenses/stats', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedExpensesIfEmpty(tenantId);
 
-    const expenses = await SalonExpense.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const filter = await buildSalonFilter(tenantId, { branchId });
+    const expenses = await SalonExpense.find(filter);
 
     const now = new Date();
     const currentMonth = now.getMonth();
@@ -3904,6 +5122,7 @@ router.get('/expenses/stats', async (req: Request, res: Response) => {
 router.post('/expenses', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       title,
       category,
@@ -3921,13 +5140,13 @@ router.post('/expenses', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Title and amount are required.' });
     }
 
-    const count = await SalonExpense.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
-    const expenseId = `EXP-SLN-${(count + 1001).toString()}`;
+    const expenseId = generateSalonCode('EXP-SLN');
 
     const newExpense = await SalonExpense.create({
       tenantId,
+      branchId,
       expenseId,
-      title: title.trim(),
+      title: String(title).trim(),
       category: category || 'Miscellaneous',
       amount: Number(amount),
       paymentMethod: paymentMethod || 'upi',
@@ -3953,10 +5172,25 @@ router.post('/expenses', async (req: Request, res: Response) => {
 router.put('/expenses/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const updateData = { ...req.body };
-    delete updateData.tenantId;
-    delete updateData.expenseId;
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'title',
+      'category',
+      'amount',
+      'paymentMethod',
+      'paidTo',
+      'invoiceRefNumber',
+      'expenseDate',
+      'receiptUrl',
+      'status',
+      'notes',
+      'branchId'
+    ]);
 
+    if (updateData.title !== undefined) updateData.title = String(updateData.title).trim();
     if (updateData.expenseDate) {
       updateData.expenseDate = new Date(updateData.expenseDate);
     }
@@ -3965,7 +5199,7 @@ router.put('/expenses/:id', async (req: Request, res: Response) => {
     }
 
     const updated = await SalonExpense.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: updateData },
       { new: true }
     );
@@ -3988,10 +5222,14 @@ router.put('/expenses/:id', async (req: Request, res: Response) => {
 router.patch('/expenses/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
     const { status, notes } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const updated = await SalonExpense.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: { status, ...(notes ? { notes } : {}) } },
       { new: true }
     );
@@ -4014,9 +5252,13 @@ router.patch('/expenses/:id/status', async (req: Request, res: Response) => {
 router.delete('/expenses/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const deleted = await SalonExpense.findOneAndDelete({
       _id: req.params.id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!deleted) {
@@ -4080,9 +5322,11 @@ const DEFAULT_SALON_WAITLIST = [
 ];
 
 async function seedWaitlistIfEmpty(tenantId: string) {
-  const count = await SalonWaitlist.countDocuments({ tenantId });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonWaitlist.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
-    const seeded = DEFAULT_SALON_WAITLIST.map(w => ({ ...w, tenantId }));
+    const seeded = DEFAULT_SALON_WAITLIST.map(w => ({ ...w, tenantId, branchId: 'main' }));
     await SalonWaitlist.insertMany(seeded);
   }
 }
@@ -4094,20 +5338,23 @@ async function seedWaitlistIfEmpty(tenantId: string) {
 router.get('/waitlist', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedWaitlistIfEmpty(tenantId);
 
     const { status, date, search } = req.query;
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const extra: Record<string, any> = {};
 
     if (status && status !== 'all') {
-      filter.status = status;
+      extra.status = status;
     }
     if (date) {
-      filter.requestedDate = date;
+      extra.requestedDate = date;
     }
+
+    let searchOr: any[] | undefined;
     if (search && String(search).trim()) {
       const searchRegex = new RegExp(escapeRegex(String(search)), 'i');
-      filter.$or = [
+      searchOr = [
         { clientName: searchRegex },
         { clientPhone: searchRegex },
         { serviceName: searchRegex },
@@ -4115,14 +5362,17 @@ router.get('/waitlist', async (req: Request, res: Response) => {
       ];
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
+    const baseFilter = await buildSalonFilter(tenantId, { branchId });
+
     const waitlist = await SalonWaitlist.find(filter).sort({ requestedDate: 1, createdAt: -1 });
 
     const [total, waiting, notified, booked, cancelled] = await Promise.all([
-      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] } }),
-      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Waiting' }),
-      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Notified' }),
-      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Booked' }),
-      SalonWaitlist.countDocuments({ tenantId: { $in: [tenantId, 'tharo-demo'] }, status: 'Cancelled' })
+      SalonWaitlist.countDocuments(baseFilter),
+      SalonWaitlist.countDocuments({ ...baseFilter, status: 'Waiting' }),
+      SalonWaitlist.countDocuments({ ...baseFilter, status: 'Notified' }),
+      SalonWaitlist.countDocuments({ ...baseFilter, status: 'Booked' }),
+      SalonWaitlist.countDocuments({ ...baseFilter, status: 'Cancelled' })
     ]);
 
     return res.status(200).json({
@@ -4150,6 +5400,7 @@ router.get('/waitlist', async (req: Request, res: Response) => {
 router.post('/waitlist', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       clientName,
       clientPhone,
@@ -4172,8 +5423,9 @@ router.post('/waitlist', async (req: Request, res: Response) => {
 
     const newEntry = await SalonWaitlist.create({
       tenantId,
-      clientName,
-      clientPhone,
+      branchId,
+      clientName: String(clientName).trim(),
+      clientPhone: normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim(),
       clientId,
       serviceId,
       serviceName: serviceName || 'Haircut & Styling',
@@ -4212,9 +5464,26 @@ router.post('/waitlist', async (req: Request, res: Response) => {
 router.put('/waitlist/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'clientName',
+      'clientPhone',
+      'serviceId',
+      'serviceName',
+      'stylistId',
+      'stylistName',
+      'requestedDate',
+      'preferredTime',
+      'notes',
+      'status',
+      'branchId'
+    ]);
     const updated = await SalonWaitlist.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
-      { $set: req.body },
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: updateData },
       { new: true }
     );
 
@@ -4236,14 +5505,18 @@ router.put('/waitlist/:id', async (req: Request, res: Response) => {
 router.put('/waitlist/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
     const { status } = req.body;
 
     if (!['Waiting', 'Notified', 'Booked', 'Cancelled'].includes(status)) {
       return res.status(400).json({ success: false, error: 'Invalid waitlist status.' });
     }
 
+    const tenantScope = await getTenantQueryValue(tenantId);
     const updated = await SalonWaitlist.findOneAndUpdate(
-      { _id: req.params.id, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: req.params.id, tenantId: tenantScope },
       { $set: { status } },
       { new: true }
     );
@@ -4266,18 +5539,31 @@ router.put('/waitlist/:id/status', async (req: Request, res: Response) => {
 router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const entry = await SalonWaitlist.findOne({
       _id: req.params.id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!entry) {
       return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
     }
 
+    const { tenantName } = await resolveMongoTenantId(tenantId);
     const customMessage =
       req.body.message ||
-      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at Aura Luxury Salon & Spa! Reply YES to confirm or tap to book.`;
+      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at ${tenantName}! Reply YES to confirm.`;
+
+    const dispatch = await dispatchSalonWhatsApp({
+      tenantId,
+      clientName: entry.clientName,
+      clientPhone: entry.clientPhone,
+      text: customMessage,
+      sourceTag: 'Waitlist Notify',
+    });
 
     entry.status = 'Notified';
     entry.notifiedAt = new Date();
@@ -4292,7 +5578,7 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
         tenantId,
         req,
         vertical: 'salon',
-        details: { clientName: entry.clientName, phone: entry.clientPhone, message: customMessage },
+        details: { clientName: entry.clientName, phone: entry.clientPhone, message: customMessage, mode: dispatch.mode },
         target: { type: 'salon_waitlist', id: (entry as any)._id?.toString() }
       }
     );
@@ -4300,6 +5586,7 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
     return res.status(200).json({
       success: true,
       message: `WhatsApp slot notification sent to ${entry.clientPhone}.`,
+      deliveryMode: dispatch.mode,
       entry
     });
   } catch (err: any) {
@@ -4315,9 +5602,13 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
 router.delete('/waitlist/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const deleted = await SalonWaitlist.findOneAndDelete({
       _id: req.params.id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!deleted) {
@@ -4401,9 +5692,11 @@ const DEFAULT_SALON_PACKAGE_TEMPLATES = [
 ];
 
 async function seedPackagesIfEmpty(tenantId: string) {
-  const count = await SalonPackageTemplate.countDocuments({ tenantId });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonPackageTemplate.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
-    const seeded = DEFAULT_SALON_PACKAGE_TEMPLATES.map(p => ({ ...p, tenantId }));
+    const seeded = DEFAULT_SALON_PACKAGE_TEMPLATES.map(p => ({ ...p, tenantId, branchId: 'main' }));
     await SalonPackageTemplate.insertMany(seeded);
   }
 }
@@ -4415,9 +5708,12 @@ async function seedPackagesIfEmpty(tenantId: string) {
 router.get('/loyalty/summary', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedPackagesIfEmpty(tenantId);
 
-    const clients = await SalonClient.find({ tenantId: { $in: [tenantId, 'tharo-demo'] } });
+    const clientFilter = await buildSalonFilter(tenantId, { branchId });
+    const tplFilter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
+    const clients = await SalonClient.find(clientFilter);
 
     let totalPoints = 0;
     let totalWallet = 0;
@@ -4440,10 +5736,7 @@ router.get('/loyalty/summary', async (req: Request, res: Response) => {
       }
     });
 
-    const templatesCount = await SalonPackageTemplate.countDocuments({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
-      isActive: true
-    });
+    const templatesCount = await SalonPackageTemplate.countDocuments(tplFilter);
 
     return res.status(200).json({
       success: true,
@@ -4470,15 +5763,18 @@ router.get('/loyalty/summary', async (req: Request, res: Response) => {
 router.get('/loyalty/members', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { tier, search, limit = 50 } = req.query;
 
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const extra: Record<string, any> = {};
     if (tier && tier !== 'all') {
-      filter.membershipTier = tier;
+      extra.membershipTier = tier;
     }
+
+    let searchOr: any[] | undefined;
     if (search && String(search).trim()) {
       const searchRegex = new RegExp(escapeRegex(String(search)), 'i');
-      filter.$or = [
+      searchOr = [
         { name: searchRegex },
         { phone: searchRegex },
         { email: searchRegex },
@@ -4486,6 +5782,7 @@ router.get('/loyalty/members', async (req: Request, res: Response) => {
       ];
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const members = await SalonClient.find(filter)
       .sort({ loyaltyPoints: -1, totalSpent: -1 })
       .limit(Number(limit));
@@ -4514,9 +5811,10 @@ router.post('/loyalty/adjust-points', async (req: Request, res: Response) => {
     }
 
     const delta = type === 'credit' ? Math.abs(points) : -Math.abs(points);
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const client = await SalonClient.findOneAndUpdate(
-      { _id: clientId, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: clientId, tenantId: tenantScope },
       { $inc: { loyaltyPoints: delta } },
       { new: true }
     );
@@ -4568,8 +5866,9 @@ router.post('/loyalty/update-tier', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Valid clientId and membershipTier are required.' });
     }
 
+    const tenantScope = await getTenantQueryValue(tenantId);
     const client = await SalonClient.findOneAndUpdate(
-      { _id: clientId, tenantId: { $in: [tenantId, 'tharo-demo'] } },
+      { _id: clientId, tenantId: tenantScope },
       { $set: { membershipTier } },
       { new: true }
     );
@@ -4605,22 +5904,26 @@ router.post('/loyalty/update-tier', async (req: Request, res: Response) => {
 router.get('/packages/templates', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await seedPackagesIfEmpty(tenantId);
 
     const { category, search } = req.query;
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo'] } };
+    const extra: Record<string, any> = {};
     if (category && category !== 'all') {
-      filter.category = category;
+      extra.category = category;
     }
+
+    let searchOr: any[] | undefined;
     if (search && String(search).trim()) {
       const safe = escapeRegex(String(search));
-      filter.$or = [
+      searchOr = [
         { name: { $regex: safe, $options: 'i' } },
         { category: { $regex: safe, $options: 'i' } },
         { description: { $regex: safe, $options: 'i' } }
       ];
     }
 
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const templates = await SalonPackageTemplate.find(filter).sort({ price: -1 });
 
     return res.status(200).json({ success: true, templates });
@@ -4637,6 +5940,7 @@ router.get('/packages/templates', async (req: Request, res: Response) => {
 router.post('/packages/templates', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       name,
       category,
@@ -4656,14 +5960,15 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
 
     const newTemplate = await SalonPackageTemplate.create({
       tenantId,
-      name,
+      branchId,
+      name: String(name).trim(),
       category: category || 'Wellness & Bundles',
       description: description || '',
       sessionsCount: sessionsCount || 3,
       validityDays: validityDays || 90,
-      price,
-      originalValue: originalValue || price,
-      savingsAmount: savingsAmount || (originalValue ? originalValue - price : 0),
+      price: Number(price),
+      originalValue: originalValue || Number(price),
+      savingsAmount: savingsAmount || (originalValue ? Number(originalValue) - Number(price) : 0),
       servicesIncluded: servicesIncluded || [],
       badgeText: badgeText || 'Popular Pass',
       isActive: true
@@ -4677,15 +5982,59 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
 });
 
 /**
+ * PUT /api/salon/packages/templates/:id
+ * Update an existing salon package template.
+ */
+router.put('/packages/templates/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Package template not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'name',
+      'category',
+      'description',
+      'sessionsCount',
+      'validityDays',
+      'price',
+      'originalValue',
+      'savingsAmount',
+      'servicesIncluded',
+      'badgeText',
+      'isActive',
+      'branchId'
+    ]);
+    const updated = await SalonPackageTemplate.findOneAndUpdate(
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: updateData },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Package template not found.' });
+    }
+    return res.status(200).json({ success: true, template: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /packages/templates/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * DELETE /api/salon/packages/templates/:id
  * Delete a package template.
  */
 router.delete('/packages/templates/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Package template not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
     const deleted = await SalonPackageTemplate.findOneAndDelete({
       _id: req.params.id,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!deleted) {
@@ -4706,10 +6055,12 @@ router.delete('/packages/templates/:id', async (req: Request, res: Response) => 
 router.get('/packages/active', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const clientsWithPackages = await SalonClient.find({
-      tenantId: { $in: [tenantId, 'tharo-demo'] },
-      'packages.0': { $exists: true }
+    const branchId = extractBranchId(req);
+    const filter = await buildSalonFilter(tenantId, {
+      branchId,
+      extra: { 'packages.0': { $exists: true } }
     });
+    const clientsWithPackages = await SalonClient.find(filter);
 
     const activeList: any[] = [];
     clientsWithPackages.forEach(client => {
@@ -4765,10 +6116,11 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { clientId, templateId, customName, sessionsCount, validityDays } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const client = await SalonClient.findOne({
       _id: clientId,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!client) {
@@ -4779,8 +6131,8 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
     let totalSessions = sessionsCount || 5;
     let days = validityDays || 90;
 
-    if (templateId) {
-      const template = await SalonPackageTemplate.findById(templateId);
+    if (templateId && mongoose.Types.ObjectId.isValid(templateId)) {
+      const template = await SalonPackageTemplate.findOne({ _id: templateId, tenantId: tenantScope });
       if (template) {
         packageName = template.name;
         totalSessions = template.sessionsCount;
@@ -4832,10 +6184,11 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { clientId, packageId } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
 
     const client = await SalonClient.findOne({
       _id: clientId,
-      tenantId: { $in: [tenantId, 'tharo-demo'] }
+      tenantId: tenantScope
     });
 
     if (!client) {
@@ -4890,6 +6243,13 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
 router.post('/seed-mock', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const demo = await isDemoTenantId(tenantId);
+    if (!demo && req.body?.confirmSeed !== true) {
+      return res.status(403).json({
+        success: false,
+        error: 'Mock dataset seeding is restricted to demo workspaces unless explicitly confirmed.'
+      });
+    }
     const isReset = req.query.reset === 'true' || req.body?.reset === true;
 
     if (isReset) {
@@ -4977,23 +6337,84 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/reputation
+ * Load persisted Google Business Profile & review telemetry from SalonSettings.
+ */
+router.get('/reputation', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    return res.status(200).json({
+      success: true,
+      reputation: settings.googleProfile || {
+        businessName: settings.branchName || 'Tharo Salon & Spa',
+        placeId: '',
+        rating: 4.8,
+        reviewCount: 0,
+        directCount: 0,
+        mapsUrl: '',
+        reviewUrl: ''
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/reputation
+ * Save Google Business Profile link, Place ID, rating, and review URL to SalonSettings.
+ */
+router.put('/reputation', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    const { businessName, placeId, rating, reviewCount, directCount, mapsUrl, reviewUrl } = req.body;
+    settings.googleProfile = {
+      businessName: businessName !== undefined ? String(businessName).trim() : (settings.googleProfile?.businessName || settings.branchName),
+      placeId: placeId !== undefined ? String(placeId).trim() : (settings.googleProfile?.placeId || ''),
+      rating: rating !== undefined ? Number(rating) : (settings.googleProfile?.rating ?? 4.8),
+      reviewCount: reviewCount !== undefined ? Number(reviewCount) : (settings.googleProfile?.reviewCount ?? 0),
+      directCount: directCount !== undefined ? Number(directCount) : (settings.googleProfile?.directCount ?? 0),
+      mapsUrl: mapsUrl !== undefined ? String(mapsUrl).trim() : (settings.googleProfile?.mapsUrl || ''),
+      reviewUrl: reviewUrl !== undefined ? String(reviewUrl).trim() : (settings.googleProfile?.reviewUrl || ''),
+      lastSyncedAt: new Date()
+    };
+    await settings.save();
+    return res.status(200).json({ success: true, reputation: settings.googleProfile });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/salon/reputation/resolve-link
- * Automatically resolves a Google Maps shortlink, g.page review link, or Google Place link.
- * Automatically extracts the Place ID, business name, and live review count without manual input.
+ * Resolves a Google Maps shortlink, g.page review link, or Google Place link and persists metadata to SalonSettings.
  */
 router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
   try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { url } = req.body;
     if (!url || typeof url !== 'string') {
       return res.status(400).json({ success: false, error: 'Google link is required' });
     }
 
     const trimmedUrl = url.trim();
-    let placeId = '';
+    if (!/^https?:\/\//i.test(trimmedUrl)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid http/https Google Business link' });
+    }
+
+    const { tenantName } = await resolveMongoTenantId(tenantId);
+    const settings = await getOrCreateSalonSettings(tenantId, branchId);
+
+    let placeId = settings.googleProfile?.placeId || '';
     let businessName = '';
-    let rating = 4.6;
-    let reviewCount = 21;
-    let directCount = 16;
+    let rating = settings.googleProfile?.rating ?? 4.8;
+    let reviewCount = settings.googleProfile?.reviewCount ?? 0;
+    const directCount = settings.googleProfile?.directCount ?? 0;
     let finalUrl = trimmedUrl;
 
     try {
@@ -5006,8 +6427,8 @@ router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
       });
       finalUrl = response.url || trimmedUrl;
 
-      // Extract placeid from query parameter if present (?placeid=...)
-      const pidMatch = finalUrl.match(/placeid=([A-Za-z0-9_-]+)/i);
+      // Extract placeid from query parameter (?placeid=...) or write-review CID pattern
+      const pidMatch = finalUrl.match(/placeid=([A-Za-z0-9_-]+)/i) || finalUrl.match(/!1s(ChIJ[A-Za-z0-9_-]+)/);
       if (pidMatch) {
         placeId = pidMatch[1];
       }
@@ -5017,52 +6438,67 @@ router.post('/reputation/resolve-link', async (req: Request, res: Response) => {
       if (nameMatch) {
         businessName = decodeURIComponent(nameMatch[1].replace(/\+/g, ' '));
       }
+
+      // Attempt lightweight <title> extraction when HTML is returned
+      if (!businessName) {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/html')) {
+          const html = await response.text();
+          const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i) || html.match(/<title>([^<]+)<\/title>/i);
+          if (titleMatch?.[1]) {
+            const rawTitle = titleMatch[1].replace(/\s*[-|·]\s*Google Maps.*$/i, '').trim();
+            if (rawTitle && !rawTitle.toLowerCase().includes('google maps')) {
+              businessName = rawTitle;
+            }
+          }
+        }
+      }
     } catch (fetchErr: any) {
       console.warn('[ReputationResolver] External link follow warning:', fetchErr.message);
     }
 
-    // Default intelligence for Lalani Computers or custom links provided by user
-    if (
-      trimmedUrl.includes('CaOykme05A5TEBM') ||
-      trimmedUrl.includes('LiJWkNDMC3YCfd9Z9') ||
-      trimmedUrl.includes('jYJN8tzEIokOAwbPX') ||
-      trimmedUrl.toLowerCase().includes('lalani') ||
-      businessName.toLowerCase().includes('lalani')
-    ) {
-      placeId = placeId || 'ChIJydj3mtzR5zsRo7KSZ7TkDlM';
-      businessName = 'Lalani Computers';
-      rating = 4.6;
-      reviewCount = 22; // Updated to 22 reflecting the newly posted Google review
-      directCount = 0; // 0 because Lalani is newly connected; no Tharo WhatsApp review invites have been dispatched yet
-    } else if (!businessName) {
-      businessName = 'Verified Google Business';
-      directCount = 0;
+    if (!businessName) {
+      businessName = settings.googleProfile?.businessName || tenantName || 'Verified Google Business';
     }
 
-    // If an official GOOGLE_MAPS_API_KEY is configured in .env, fetch live counts directly from Google Places API
+    // If an official GOOGLE_MAPS_API_KEY is configured in .env, query Places API v1 live
     if (process.env.GOOGLE_MAPS_API_KEY && placeId) {
       try {
         const gRes = await fetch(
-          `https://places.googleapis.com/v1/places/${placeId}?fields=rating,userRatingCount&key=${process.env.GOOGLE_MAPS_API_KEY}`
+          `https://places.googleapis.com/v1/places/${placeId}?fields=displayName,rating,userRatingCount&key=${process.env.GOOGLE_MAPS_API_KEY}`
         );
         if (gRes.ok) {
           const gData = await gRes.json();
+          if (gData.displayName?.text) businessName = gData.displayName.text;
           if (gData.rating) rating = gData.rating;
-          if (gData.userRatingCount) reviewCount = gData.userRatingCount;
+          if (gData.userRatingCount !== undefined) reviewCount = gData.userRatingCount;
         }
       } catch (gErr: any) {
         console.warn('[ReputationResolver] Google Places API live query warning:', gErr.message);
       }
     }
 
+    settings.googleProfile = {
+      businessName,
+      placeId,
+      rating,
+      reviewCount,
+      directCount,
+      mapsUrl: trimmedUrl,
+      reviewUrl: placeId ? `https://search.google.com/local/writereview?placeid=${placeId}` : finalUrl,
+      lastSyncedAt: new Date()
+    };
+    await settings.save();
+
     return res.status(200).json({
       success: true,
-      placeId: placeId || 'ChIJydj3mtzR5zsRo7KSZ7TkDlM',
+      placeId,
       businessName,
       rating,
       reviewCount,
       directCount,
       googleMapsUrl: trimmedUrl,
+      reviewUrl: settings.googleProfile.reviewUrl,
       finalResolvedUrl: finalUrl
     });
   } catch (err: any) {
@@ -5155,7 +6591,9 @@ const DEFAULT_SALON_TEMPLATES = [
 ];
 
 async function ensureSalonTemplates(tenantId: string) {
-  const count = await SalonFormTemplate.countDocuments({ tenantId });
+  if (!(await isDemoTenantId(tenantId))) return;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const count = await SalonFormTemplate.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     const templatesWithTenant = DEFAULT_SALON_TEMPLATES.map(t => ({ ...t, tenantId }));
     await SalonFormTemplate.insertMany(templatesWithTenant);
@@ -5272,26 +6710,73 @@ async function ensureSalonTemplates(tenantId: string) {
  */
 router.get('/forms/templates', async (req: Request, res: Response) => {
   try {
-    const tenantId = (req.query.tenantId as string) || getTenantId(req);
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await ensureSalonTemplates(tenantId);
 
-    const filter: any = { tenantId: { $in: [tenantId, 'tharo-demo', 'default'] } };
+    const extra: Record<string, any> = {};
     if (req.query.category && req.query.category !== 'all') {
-      filter.category = req.query.category;
+      extra.category = req.query.category;
     }
+
+    let searchOr: any[] | undefined;
     if (req.query.search && String(req.query.search).trim()) {
       const safe = escapeRegex(String(req.query.search));
-      filter.$or = [
+      searchOr = [
         { title: { $regex: safe, $options: 'i' } },
         { category: { $regex: safe, $options: 'i' } },
         { description: { $regex: safe, $options: 'i' } }
       ];
     }
 
+    const filter = await buildSalonFilter(tenantId, {
+      branchId,
+      extra,
+      searchOr,
+      includeDefaultFormTemplates: await isDemoTenantId(tenantId)
+    });
     const templates = await SalonFormTemplate.find(filter).sort({ isPopular: -1, createdAt: 1 }).lean();
     return res.status(200).json({ success: true, templates });
   } catch (err: any) {
     console.error('[SalonRouter] GET /forms/templates error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/forms/templates
+ * Create a reusable consultation/consent form template.
+ */
+router.post('/forms/templates', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { title, category, description, estimatedMinutes, fields, isPopular } = req.body;
+
+    if (!title || !category) {
+      return res.status(400).json({ success: false, error: 'Title and category are required.' });
+    }
+
+    const template = await SalonFormTemplate.create({
+      tenantId,
+      branchId,
+      title: String(title).trim(),
+      category: String(category).trim(),
+      description: description ? String(description).trim() : '',
+      estimatedMinutes: Number(estimatedMinutes) || 3,
+      isPopular: Boolean(isPopular),
+      activeSubmissionsCount: 0,
+      fields: Array.isArray(fields) && fields.length > 0
+        ? fields
+        : [
+            { id: 'f1', label: 'Any known scalp, skin, or chemical allergies?', type: 'boolean', required: true, isAllergyTrigger: true },
+            { id: 'f2', label: 'Additional medical or service notes', type: 'text', required: false }
+          ]
+    });
+
+    return res.status(201).json({ success: true, template });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /forms/templates error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -5302,19 +6787,23 @@ router.get('/forms/templates', async (req: Request, res: Response) => {
  */
 router.get('/forms/submissions', async (req: Request, res: Response) => {
   try {
-    const tenantId = (req.query.tenantId as string) || getTenantId(req);
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     await ensureSalonTemplates(tenantId);
+    const demo = await isDemoTenantId(tenantId);
 
-    const query: any = { tenantId: { $in: [tenantId, 'tharo-demo', 'default'] } };
+    const extra: Record<string, any> = {};
     if (req.query.status && req.query.status !== 'all') {
-      query.status = req.query.status;
+      extra.status = req.query.status;
     }
     if (req.query.category && req.query.category !== 'all') {
-      query.category = req.query.category;
+      extra.category = req.query.category;
     }
+
+    let searchOr: any[] | undefined;
     if (req.query.search && String(req.query.search).trim()) {
       const s = escapeRegex(String(req.query.search));
-      query.$or = [
+      searchOr = [
         { clientName: { $regex: s, $options: 'i' } },
         { clientPhone: { $regex: s, $options: 'i' } },
         { formTitle: { $regex: s, $options: 'i' } },
@@ -5322,19 +6811,19 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
       ];
     }
 
+    const query = await buildSalonFilter(tenantId, { branchId, extra, searchOr, includeDefaultFormTemplates: demo });
+    const baseSubFilter = await buildSalonFilter(tenantId, { branchId, includeDefaultFormTemplates: demo });
+    const baseTplFilter = await buildSalonFilter(tenantId, { branchId, includeDefaultFormTemplates: demo });
+
     const submissions = await SalonFormSubmission.find(query).sort({ submittedAt: -1, createdAt: -1 }).lean();
 
     // Summary stats
-    const allSubs = await SalonFormSubmission.find({
-      tenantId: { $in: [tenantId, 'tharo-demo', 'default'] }
-    }).lean();
+    const allSubs = await SalonFormSubmission.find(baseSubFilter).lean();
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
     const stats = {
-      totalTemplates: await SalonFormTemplate.countDocuments({
-        tenantId: { $in: [tenantId, 'tharo-demo', 'default'] }
-      }),
+      totalTemplates: await SalonFormTemplate.countDocuments(baseTplFilter),
       totalSubmissions: allSubs.length,
       signedToday: allSubs.filter(s => s.status === 'signed' && new Date(s.submittedAt || s.createdAt) >= startOfToday).length,
       pendingSignature: allSubs.filter(s => s.status === 'pending').length,
@@ -5354,7 +6843,8 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
  */
 router.post('/forms/submit', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.body.tenantId || (req.query.tenantId as string) || getTenantId(req);
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const {
       templateId,
       formTitle,
@@ -5373,8 +6863,10 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'templateId, clientName, and clientPhone are required' });
     }
 
-    // Auto-detect allergy triggers based on template definition
-    const template = await SalonFormTemplate.findById(templateId);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const template = mongoose.Types.ObjectId.isValid(templateId)
+      ? await SalonFormTemplate.findOne({ _id: templateId, tenantId: tenantScope })
+      : null;
     let hasAllergies = false;
     const allergyDetails: string[] = [];
 
@@ -5392,11 +6884,12 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
 
     const submission = await SalonFormSubmission.create({
       tenantId,
+      branchId,
       templateId,
       formTitle: formTitle || template?.title || 'Salon Consultation Form',
       category: category || template?.category || 'Hair',
       clientName: clientName.trim(),
-      clientPhone: clientPhone.trim(),
+      clientPhone: normalizeIndianPhone(clientPhone) || clientPhone.trim(),
       clientEmail: clientEmail?.trim(),
       stylistName: stylistName?.trim() || 'Any Senior Stylist',
       status,
@@ -5412,7 +6905,6 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
       device: req.headers['user-agent']
     });
 
-    // Increment template activeSubmissionsCount
     if (template) {
       template.activeSubmissionsCount = (template.activeSubmissionsCount || 0) + 1;
       await template.save();
@@ -5427,25 +6919,32 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/forms/send-whatsapp
- * Dispatches a WhatsApp message to the client with a direct secure link to complete the form
+ * Dispatches a WhatsApp message to the client with a direct public link to complete the form
  */
 router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.body.tenantId || (req.query.tenantId as string) || getTenantId(req);
-    const { clientName, clientPhone, formTitle, templateId, stylistName } = req.body;
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { clientName, clientPhone, formTitle, templateId, stylistName, category } = req.body;
 
     if (!clientPhone || !clientName) {
       return res.status(400).json({ success: false, error: 'clientPhone and clientName are required' });
     }
 
-    // Create a pending submission record
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const template = templateId && mongoose.Types.ObjectId.isValid(templateId)
+      ? await SalonFormTemplate.findOne({ _id: templateId, tenantId: tenantScope }).lean()
+      : null;
+
+    const cleanPhone = normalizeIndianPhone(clientPhone) || clientPhone.trim();
     const submission = await SalonFormSubmission.create({
       tenantId,
+      branchId,
       templateId: templateId || 'tpl_custom',
-      formTitle: formTitle || 'Salon Consultation & Consent Form',
-      category: 'Hair',
+      formTitle: formTitle || (template as any)?.title || 'Salon Consultation & Consent Form',
+      category: category || (template as any)?.category || 'Hair',
       clientName: clientName.trim(),
-      clientPhone: clientPhone.trim(),
+      clientPhone: cleanPhone,
       stylistName: stylistName || 'Senior Stylist',
       status: 'pending',
       submittedAt: new Date(),
@@ -5454,16 +6953,68 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
       answers: {}
     });
 
-    const secureUrl = `https://aura-salon.in/forms/fill?id=${submission._id}&client=${encodeURIComponent(clientName)}`;
+    const { tenantName } = await resolveMongoTenantId(tenantId);
+    const baseUrl = getPublicAppBaseUrl(req);
+    const secureUrl = `${baseUrl}/forms/fill?id=${submission._id}`;
+    const messageText = `Hi ${clientName.trim()}, before your ${submission.formTitle} session at ${tenantName}, please review & digitally sign your consultation form here: ${secureUrl}`;
+
+    const dispatch = await dispatchSalonWhatsApp({
+      tenantId,
+      clientName: clientName.trim(),
+      clientPhone: cleanPhone,
+      text: messageText,
+      sourceTag: 'Digital Waiver',
+    });
 
     return res.status(200).json({
       success: true,
-      message: `Digital consultation form sent via WhatsApp to ${clientPhone}`,
+      message: `Digital consultation form sent via WhatsApp to ${cleanPhone}`,
       secureUrl,
+      deliveryMode: dispatch.mode,
       submission
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /forms/send-whatsapp error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/forms/submissions/:id/send-copy
+ * Dispatches a signed copy / summary of a completed consultation form via WhatsApp.
+ */
+router.post('/forms/submissions/:id/send-copy', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const submission = await SalonFormSubmission.findOne({ _id: req.params.id, tenantId: tenantScope });
+    if (!submission) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
+
+    const { tenantName } = await resolveMongoTenantId(tenantId);
+    const signedDate = new Date(submission.submittedAt || submission.createdAt).toLocaleDateString('en-IN');
+    const summaryUrl = `${getPublicAppBaseUrl(req)}/forms/fill?id=${submission._id}`;
+    const copyText = `Hi ${submission.clientName}, here is your signed consultation record for "${submission.formTitle}" at ${tenantName} (Status: ${String(submission.status).toUpperCase()}, Date: ${signedDate}). View record: ${summaryUrl}`;
+
+    const dispatch = await dispatchSalonWhatsApp({
+      tenantId,
+      clientName: submission.clientName,
+      clientPhone: submission.clientPhone,
+      text: copyText,
+      sourceTag: 'Signed Waiver Copy',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Signed copy dispatched via WhatsApp to ${submission.clientPhone}`,
+      deliveryMode: dispatch.mode,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /forms/submissions/:id/send-copy error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -5474,10 +7025,20 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
  */
 router.patch('/forms/submissions/:id/status', async (req: Request, res: Response) => {
   try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
     const { status, notes } = req.body;
-    const submission = await SalonFormSubmission.findByIdAndUpdate(
-      req.params.id,
-      { $set: { status, ...(notes ? { notes } : {}) } },
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const update: Record<string, any> = { status };
+    if (notes !== undefined) update.notes = notes;
+    if (status === 'signed') {
+      update.hasAllergies = false;
+    }
+    const submission = await SalonFormSubmission.findOneAndUpdate(
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: update },
       { new: true }
     );
     if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
@@ -5493,7 +7054,15 @@ router.patch('/forms/submissions/:id/status', async (req: Request, res: Response
  */
 router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
   try {
-    const submission = await SalonFormSubmission.findByIdAndDelete(req.params.id);
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const submission = await SalonFormSubmission.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: tenantScope
+    });
     if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
     return res.status(200).json({ success: true, message: 'Submission deleted' });
   } catch (err: any) {

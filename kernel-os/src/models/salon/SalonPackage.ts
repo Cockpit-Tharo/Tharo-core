@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISalonPackageTemplate extends Document {
   tenantId: string;
+  branchId?: string;
   name: string;
   category: string;
   description: string;
@@ -20,6 +21,7 @@ export interface ISalonPackageTemplate extends Document {
 const SalonPackageTemplateSchema = new Schema<ISalonPackageTemplate>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     name: { type: String, required: true },
     category: { type: String, default: 'Bridal & Wellness' },
     description: { type: String, default: '' },

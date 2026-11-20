@@ -6,23 +6,25 @@ import {
   QrCode,
   Printer,
   Copy,
-  Check,
-  Smartphone,
-  Sparkles
+  Check
 } from 'lucide-react';
 import { SalonFormTemplate } from '@/types/salon';
+import { SalonQrSvg } from '../shared/SalonQrSvg';
 
 interface FormQrModalProps {
   template: SalonFormTemplate;
+  tenantSlug?: string;
   onClose: () => void;
 }
 
 export const FormQrModal: React.FC<FormQrModalProps> = ({
   template,
+  tenantSlug,
   onClose
 }) => {
   const [copied, setCopied] = React.useState(false);
-  const formUrl = `https://aura-salon.in/forms/scan?template=${template._id}`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const formUrl = `${origin}/forms/fill?template=${encodeURIComponent(template._id)}${tenantSlug ? `&tenant=${encodeURIComponent(tenantSlug)}` : ''}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(formUrl);
@@ -60,63 +62,7 @@ export const FormQrModal: React.FC<FormQrModalProps> = ({
         {/* QR Code Container */}
         <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center space-y-3">
           <div className="p-3 bg-white rounded-xl shadow-md border border-slate-200">
-            {/* Visual SVG QR Code Matrix */}
-            <svg
-              className="w-40 h-40"
-              viewBox="0 0 100 100"
-              fill="currentColor"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              {/* Corner Position Detection Squares */}
-              <rect x="5" y="5" width="26" height="26" fill="#0f172a" rx="2" />
-              <rect x="9" y="9" width="18" height="18" fill="#ffffff" rx="1" />
-              <rect x="13" y="13" width="10" height="10" fill="#008069" rx="1" />
-
-              <rect x="69" y="5" width="26" height="26" fill="#0f172a" rx="2" />
-              <rect x="73" y="9" width="18" height="18" fill="#ffffff" rx="1" />
-              <rect x="77" y="13" width="10" height="10" fill="#008069" rx="1" />
-
-              <rect x="5" y="69" width="26" height="26" fill="#0f172a" rx="2" />
-              <rect x="9" y="73" width="18" height="18" fill="#ffffff" rx="1" />
-              <rect x="13" y="77" width="10" height="10" fill="#008069" rx="1" />
-
-              {/* Data Blocks Matrix */}
-              <rect x="36" y="8" width="6" height="6" fill="#0f172a" />
-              <rect x="46" y="14" width="6" height="6" fill="#0f172a" />
-              <rect x="56" y="8" width="6" height="6" fill="#0f172a" />
-              <rect x="38" y="24" width="6" height="6" fill="#008069" />
-              <rect x="50" y="24" width="6" height="6" fill="#0f172a" />
-
-              <rect x="8" y="38" width="6" height="6" fill="#0f172a" />
-              <rect x="18" y="44" width="6" height="6" fill="#008069" />
-              <rect x="28" y="38" width="6" height="6" fill="#0f172a" />
-
-              {/* Center Tharo Salon Emblem */}
-              <circle cx="50" cy="50" r="11" fill="#008069" />
-              <text
-                x="50"
-                y="54"
-                textAnchor="middle"
-                fontSize="11"
-                fill="#ffffff"
-                fontWeight="bold"
-                fontFamily="sans-serif"
-              >
-                ✂
-              </text>
-
-              <rect x="68" y="38" width="6" height="6" fill="#0f172a" />
-              <rect x="78" y="48" width="6" height="6" fill="#0f172a" />
-              <rect x="88" y="40" width="6" height="6" fill="#008069" />
-
-              <rect x="36" y="68" width="6" height="6" fill="#0f172a" />
-              <rect x="48" y="74" width="6" height="6" fill="#008069" />
-              <rect x="58" y="68" width="6" height="6" fill="#0f172a" />
-              <rect x="40" y="86" width="6" height="6" fill="#0f172a" />
-              <rect x="54" y="84" width="6" height="6" fill="#0f172a" />
-              <rect x="74" y="72" width="6" height="6" fill="#0f172a" />
-              <rect x="84" y="84" width="6" height="6" fill="#008069" />
-            </svg>
+            <SalonQrSvg value={formUrl} size={172} />
           </div>
 
           <div className="space-y-1">

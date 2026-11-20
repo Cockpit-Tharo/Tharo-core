@@ -72,7 +72,7 @@ export function SalonSegmentedControl<T extends string>({
                 title={opt.title ?? (typeof opt.label === 'string' ? opt.label : undefined)}
                 onClick={() => onChange(opt.value)}
                 className={`relative h-[28px] ${
-                  equalWidth ? 'px-1.5' : 'px-3'
+                  equalWidth ? 'px-1.5 min-w-0 overflow-hidden' : 'px-3 shrink-0'
                 } rounded-full text-[11.5px] tracking-normal whitespace-nowrap text-center transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70 dark:focus-visible:ring-white/35 tabular-nums inline-flex items-center justify-center ${
                   isSelected
                     ? `font-semibold ${activeText}`

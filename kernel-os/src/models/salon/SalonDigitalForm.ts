@@ -12,6 +12,7 @@ export interface ISalonFormField {
 
 export interface ISalonFormTemplate extends Document {
   tenantId: string;
+  branchId?: string;
   title: string;
   category: 'Hair' | 'Chemical & Color' | 'Skin & Spa' | 'Nails & Lashes' | 'Body & Massage';
   description: string;
@@ -27,6 +28,7 @@ export interface ISalonFormTemplate extends Document {
 
 export interface ISalonFormSubmission extends Document {
   tenantId: string;
+  branchId?: string;
   templateId: string;
   formTitle: string;
   category: 'Hair' | 'Chemical & Color' | 'Skin & Spa' | 'Nails & Lashes' | 'Body & Massage';
@@ -69,6 +71,7 @@ const SalonFormFieldSchema = new Schema(
 const SalonFormTemplateSchema = new Schema<ISalonFormTemplate>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     title: { type: String, required: true },
     category: {
       type: String,
@@ -90,6 +93,7 @@ const SalonFormTemplateSchema = new Schema<ISalonFormTemplate>(
 const SalonFormSubmissionSchema = new Schema<ISalonFormSubmission>(
   {
     tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     templateId: { type: String, required: true, index: true },
     formTitle: { type: String, required: true },
     category: {

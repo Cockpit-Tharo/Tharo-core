@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   X,
   FileCheck2,
@@ -8,29 +8,84 @@ import {
   Share2,
   AlertTriangle,
   CheckCircle2,
-  User,
-  Phone,
-  Mail,
-  Calendar,
-  Clock,
   ShieldCheck,
-  Scissors
+  Scissors,
+  RefreshCw
 } from 'lucide-react';
-import { SalonFormSubmission } from '@/types/salon';
+import { SalonFormSubmission, SalonFormTemplate } from '@/types/salon';
+import { apiClient } from '@/lib/api';
 
 interface ViewSubmissionModalProps {
   submission: SalonFormSubmission;
+  template?: SalonFormTemplate | null;
   onClose: () => void;
-  onSendWhatsApp?: () => void;
+  onSendWhatsApp?: () => Promise<void> | void;
+  onStatusChange?: (updated: SalonFormSubmission) => void;
 }
+
+const humanizeFieldKey = (key: string): string => {
+  const cleaned = key
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : 'Response';
+};
 
 export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
   submission,
+  template,
   onClose,
-  onSendWhatsApp
+  onSendWhatsApp,
+  onStatusChange,
 }) => {
+  const [isSendingCopy, setIsSendingCopy] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const fieldLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    (template?.fields || []).forEach(f => {
+      if (f.id && f.label) map.set(f.id, f.label);
+    });
+    return map;
+  }, [template]);
+
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleApproveOrResolve = async () => {
+    setIsUpdatingStatus(true);
+    setLocalError(null);
+    try {
+      const res = await apiClient<{ success: boolean; submission: SalonFormSubmission }>(
+        `/api/salon/forms/submissions/${submission._id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'signed' }),
+        }
+      );
+      if (res?.success && res.submission) {
+        onStatusChange?.(res.submission);
+      }
+    } catch (err: unknown) {
+      setLocalError(err instanceof Error ? err.message : 'Could not update consultation status');
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleTriggerSendCopy = async () => {
+    if (!onSendWhatsApp) return;
+    setIsSendingCopy(true);
+    setLocalError(null);
+    try {
+      await onSendWhatsApp();
+    } catch (err: unknown) {
+      setLocalError(err instanceof Error ? err.message : 'Failed to send copy via WhatsApp');
+    } finally {
+      setIsSendingCopy(false);
+    }
   };
 
   return (
@@ -169,7 +224,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                   <div key={key} className="p-3.5 flex items-start justify-between gap-3 text-xs">
                     <div className="text-slate-700 dark:text-slate-300 font-medium">
                       <span className="text-slate-400 mr-2 font-mono">{idx + 1}.</span>
-                      <span>Item #{key}</span>
+                      <span>{fieldLabelMap.get(key) || humanizeFieldKey(key)}</span>
                     </div>
                     <div className="font-bold shrink-0">
                       {typeof val === 'boolean' ? (
@@ -230,7 +285,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 />
               ) : (
                 <div className="font-serif italic text-base font-bold text-teal-800 dark:text-teal-200">
-                  {submission.signatureData || 'Kavita Sundaram'}
+                  {submission.signatureData || submission.clientName || 'Client Verified'}
                 </div>
               )}
             </div>
@@ -240,23 +295,49 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               <div className="text-right">Audit ID: #{submission._id.slice(-8).toUpperCase()}</div>
             </div>
           </div>
+          {localError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
+              {localError}
+            </div>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-900/40">
+        <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            Encrypted in Tharo Salon Core Storage Vault
+            Encrypted in Salon Records Vault
           </div>
 
           <div className="flex items-center gap-2">
+            {submission.status !== 'signed' && (
+              <button
+                type="button"
+                disabled={isUpdatingStatus}
+                onClick={handleApproveOrResolve}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isUpdatingStatus ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>{submission.status === 'flagged' ? 'Resolve & Approve' : 'Mark Signed'}</span>
+              </button>
+            )}
+
             {onSendWhatsApp && (
               <button
                 type="button"
-                onClick={onSendWhatsApp}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                disabled={isSendingCopy}
+                onClick={handleTriggerSendCopy}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Send Copy via WhatsApp</span>
+                {isSendingCopy ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSendingCopy ? 'Sending...' : 'Send Copy via WhatsApp'}</span>
               </button>
             )}
 

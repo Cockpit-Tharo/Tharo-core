@@ -31,7 +31,7 @@ export interface PipoExecutionResult {
   success: boolean;
   action: PipoActionType;
   summary: string;
-  affectedModel: 'Customer' | 'Appointment' | 'Message' | 'Tenant';
+  affectedModel: 'Customer' | 'Appointment' | 'Message' | 'Tenant' | 'SalonClient' | 'SalonAppointment';
   affectedId?: string;
   undoToken?: string;
   stagedPayload?: any;

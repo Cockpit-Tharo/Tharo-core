@@ -11,11 +11,20 @@ export const SALON_INSPECTOR_SPRING = {
   mass: 0.85,
 } as const;
 
+export type SalonInspectorSize = 'compact' | 'standard' | 'wide';
+
+const SALON_INSPECTOR_SIZE_MAP: Record<SalonInspectorSize, string> = {
+  compact: 'w-[288px] xl:w-[316px] max-w-[38vw]',
+  standard: 'w-[320px] xl:w-[356px] max-w-[42vw]',
+  wide: 'w-[348px] xl:w-[392px] max-w-[44vw]',
+};
+
 interface SalonSplitInspectorProps {
   isOpen: boolean;
   panelKey: string | null;
   onClose: () => void;
   ariaLabel?: string;
+  size?: SalonInspectorSize;
   widthClassName?: string;
   heightClassName?: string;
   children: React.ReactNode;
@@ -26,10 +35,12 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   panelKey,
   onClose,
   ariaLabel = 'Inspector Panel',
-  widthClassName = 'w-[324px] xl:w-[364px] 2xl:w-[400px]',
-  heightClassName = 'max-h-[calc(100dvh-14.25rem)]',
+  size = 'standard',
+  widthClassName,
+  heightClassName = 'h-full max-h-full',
   children,
 }) => {
+  const resolvedWidthClass = widthClassName || SALON_INSPECTOR_SIZE_MAP[size];
   const [isMounted, setIsMounted] = useState(false);
   const [isDesktopLg, setIsDesktopLg] = useState(true);
   const dragControls = useDragControls();
@@ -73,14 +84,14 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
               animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
               exit={{ width: 0, opacity: 0, marginLeft: 0 }}
               transition={SALON_INSPECTOR_SPRING}
-              className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-30"
+              className="hidden lg:flex lg:flex-col h-full min-h-0 shrink-0 overflow-hidden z-30"
             >
               <motion.div
                 initial={{ x: 28, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: 28, opacity: 0 }}
                 transition={SALON_INSPECTOR_SPRING}
-                className={`${widthClassName} max-w-[46vw] ${heightClassName} flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
+                className={`${resolvedWidthClass} ${heightClassName} flex flex-col rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
               >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div

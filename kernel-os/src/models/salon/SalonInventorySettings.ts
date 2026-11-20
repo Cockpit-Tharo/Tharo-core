@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISalonInventorySettings extends Document {
   tenantId: string;
+  branchId?: string;
   retailLabel: string;
   backbarLabel: string;
   customCategories: string[];
@@ -12,6 +13,7 @@ export interface ISalonInventorySettings extends Document {
 const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
   {
     tenantId: { type: String, required: true, unique: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
     retailLabel: { type: String, trim: true, default: 'Retail' },
     backbarLabel: { type: String, trim: true, default: 'Backbar' },
     customCategories: {

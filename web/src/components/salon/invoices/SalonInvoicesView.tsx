@@ -50,10 +50,11 @@ import {
   PanelLeftClose
 } from 'lucide-react';
 import { Tenant } from '@/types';
-import { SalonInvoice, SalonCartItem, SalonService } from '@/types/salon';
+import { SalonInvoice, SalonCartItem, SalonService, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
-import { SALON_STYLISTS } from '../schedule/SalonScheduleView';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 
 interface SalonInvoicesViewProps {
   tenant: Tenant | null;
@@ -61,25 +62,26 @@ interface SalonInvoicesViewProps {
   onNavigateToPOS?: () => void;
   onNavigateToChats?: () => void;
   onBack?: () => void;
+  showKpiWidgets?: boolean;
 }
 
-const DEFAULT_SERVICES: Array<{ id: string; name: string; price: number; category: string }> = [
-  { id: 'srv_1', name: 'Basic Haircut & Wash', price: 550, category: 'Haircuts & Styling' },
-  { id: 'srv_2', name: 'Beard Sculpt & Organic Spa', price: 450, category: 'Grooming' },
-  { id: 'srv_3', name: 'Keratin Protein Infusion', price: 2800, category: 'Keratin & Hair Spa' },
-  { id: 'srv_4', name: 'D-Tan Radiance Facial', price: 1200, category: 'Skin & Facials' },
-  { id: 'srv_5', name: 'Luxury Spa Pedicure', price: 850, category: 'Nails & Manicure' },
-  { id: 'srv_6', name: 'Global Hair Color & Balayage', price: 3500, category: 'Hair Color' }
-];
-
 const INVOICES_LEFT_RAIL_STORAGE_KEY = 'salon_invoices_left_rail_open';
+
+const escapeThermalHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   tenant,
   isDarkMode,
   onNavigateToPOS,
   onNavigateToChats,
-  onBack
+  onBack,
+  showKpiWidgets = true,
 }) => {
   // State
   const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
@@ -95,7 +97,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     dateRange: true,
     status: true,
     payment: true,
-    operations: true,
+    sort: true,
   });
 
   // Modal & Inspector State
@@ -104,25 +106,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [isNewBillOpen, setIsNewBillOpen] = useState<boolean>(false);
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastIsError, setToastIsError] = useState<boolean>(false);
 
   // New POS Bill Form State
-  const [availableServices, setAvailableServices] = useState<Array<{ id: string; name: string; price: number; category: string }>>(DEFAULT_SERVICES);
-  const [billClientName, setBillClientName] = useState<string>('Walk-in Guest');
-  const [billClientPhone, setBillClientPhone] = useState<string>('+91 98000 12345');
-  const [billItems, setBillItems] = useState<SalonCartItem[]>([
-    {
-      id: 'init_item_1',
-      itemId: 'srv_1',
-      itemType: 'service',
-      name: 'Basic Haircut & Wash',
-      category: 'Haircuts & Styling',
-      quantity: 1,
-      unitPrice: 550,
-      totalPrice: 550,
-      staffId: 'Rahul M.',
-      staffName: 'Rahul M.'
-    }
-  ]);
+  const [availableServices, setAvailableServices] = useState<Array<{ id: string; name: string; price: number; category: string }>>([]);
+  const [availableStylists, setAvailableStylists] = useState<Array<{ id: string; name: string }>>([]);
+  const [branchMeta, setBranchMeta] = useState<{ gstin?: string; address?: string; branchName?: string }>({});
+  const [billClientName, setBillClientName] = useState<string>('');
+  const [billClientPhone, setBillClientPhone] = useState<string>('');
+  const [billItems, setBillItems] = useState<SalonCartItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
   const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'split' | 'wallet'>('upi');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
@@ -130,12 +122,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [billNotes, setBillNotes] = useState<string>('');
   const [isCreatingBill, setIsCreatingBill] = useState<boolean>(false);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, isError = false) => {
+    setToastIsError(isError);
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Fetch Invoices
+  // Fetch Invoices & Reference Catalogs
   const fetchInvoices = async () => {
     setIsLoading(true);
     try {
@@ -150,24 +143,57 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
   };
 
+  const fetchCatalogContext = async () => {
+    const [svcRes, staffRes, settingsRes] = await Promise.allSettled([
+      apiClient<{ services: SalonService[] }>('/api/salon/services'),
+      apiClient<{ staff: SalonStaff[] }>('/api/salon/staff'),
+      apiClient<{
+        settings?: { gstin?: string; address?: string; branchName?: string };
+        gstin?: string;
+        address?: string;
+        branchName?: string;
+      }>('/api/salon/schedule/settings'),
+    ]);
+    if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
+      setAvailableServices(
+        svcRes.value.services.map(s => ({
+          id: s._id,
+          name: s.name,
+          price: s.price,
+          category: s.category
+        }))
+      );
+    }
+    if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
+      setAvailableStylists(
+        staffRes.value.staff
+          .filter(s => s.isActive !== false)
+          .map(s => ({ id: s._id, name: s.name }))
+      );
+    }
+    if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+      const s = settingsRes.value.settings || settingsRes.value;
+      setBranchMeta({
+        gstin: s.gstin || '',
+        address: s.address || '',
+        branchName: s.branchName || '',
+      });
+    }
+  };
+
   useEffect(() => {
     fetchInvoices();
-    apiClient<{ services: SalonService[] }>('/api/salon/services')
-      .then(res => {
-        if (res && res.services && res.services.length > 0) {
-          setAvailableServices(
-            res.services.map(s => ({
-              id: s._id,
-              name: s.name,
-              price: s.price,
-              category: s.category
-            }))
-          );
-        }
-      })
-      .catch(() => {
-        // Fallback to DEFAULT_SERVICES
-      });
+    fetchCatalogContext();
+    const handleSalonUpdate = () => {
+      fetchInvoices();
+      fetchCatalogContext();
+    };
+    window.addEventListener('salon-data-updated', handleSalonUpdate);
+    window.addEventListener('salon-staff-updated', fetchCatalogContext);
+    return () => {
+      window.removeEventListener('salon-data-updated', handleSalonUpdate);
+      window.removeEventListener('salon-staff-updated', fetchCatalogContext);
+    };
   }, []);
 
   // Filtered & Sorted Invoices
@@ -402,6 +428,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             : item
         );
       }
+      const defaultStylist = availableStylists[0];
       return [
         ...prev,
         {
@@ -413,8 +440,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           quantity: 1,
           unitPrice: srv.price,
           totalPrice: srv.price,
-          staffId: SALON_STYLISTS[0]?.name || 'Rahul M.',
-          staffName: SALON_STYLISTS[0]?.name || 'Rahul M.'
+          staffId: defaultStylist?.id || 'floor_staff',
+          staffName: defaultStylist?.name || 'Floor Staff'
         }
       ];
     });
@@ -440,9 +467,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const handleUpdateItemStaff = (cartItemId: string, staffName: string) => {
+    const matched = availableStylists.find(s => s.name === staffName || s.id === staffName);
     setBillItems(prev =>
       prev.map(item =>
-        item.id === cartItemId ? { ...item, staffId: staffName, staffName } : item
+        item.id === cartItemId
+          ? {
+              ...item,
+              staffId: matched?.id || staffName || 'floor_staff',
+              staffName: matched?.name || staffName || 'Floor Staff'
+            }
+          : item
       )
     );
   };
@@ -503,68 +537,69 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setIsNewBillOpen(false);
         setActiveInvoice(res.invoice);
         setIsDetailModalOpen(true);
-        showToast(`Bill #${res.invoice.invoiceId} generated successfully!`);
+        setBillItems([]);
+        setBillNotes('');
+        setBillDiscountValue(0);
+        setBillClientName('');
+        setBillClientPhone('');
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        showToast(`Bill #${res.invoice.invoiceId} generated successfully`);
       } else {
-        const fallbackInv: SalonInvoice = {
-          _id: `inv_${Date.now()}`,
-          tenantId: tenant?.id || 'tharo-demo',
-          invoiceId: `INV-SLN-${1000 + invoices.length + 1}`,
-          clientName: billClientName.trim(),
-          clientPhone: billClientPhone.trim(),
-          lineItems: billItems,
-          subtotal: billSubtotal,
-          discountType: 'fixed',
-          discountValue: billDiscountAmount,
-          discountAmount: billDiscountAmount,
-          taxPercentage: billTaxRate,
-          cgstAmount: billCGST,
-          sgstAmount: billSGST,
-          totalAmount: billTotalAmount,
-          paymentMethod: billPaymentMethod,
-          status: 'paid',
-          paidAt: new Date().toISOString(),
-          notes: billNotes.trim() || `POS counter bill via ${billPaymentMethod.toUpperCase()}`,
-          whatsappReceiptSent: false,
-          createdAt: new Date().toISOString()
-        };
-        setInvoices(prev => [fallbackInv, ...prev]);
-        setIsNewBillOpen(false);
-        setActiveInvoice(fallbackInv);
-        setIsDetailModalOpen(true);
-        showToast(`Bill #${fallbackInv.invoiceId} generated successfully!`);
+        showToast('Unable to generate invoice. Please retry.', true);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to create invoice via API:', err);
-      const fallbackInv: SalonInvoice = {
-        _id: `inv_${Date.now()}`,
-        tenantId: tenant?.id || 'tharo-demo',
-        invoiceId: `INV-SLN-${1000 + invoices.length + 1}`,
-        clientName: billClientName.trim(),
-        clientPhone: billClientPhone.trim(),
-        lineItems: billItems,
-        subtotal: billSubtotal,
-        discountType: 'fixed',
-        discountValue: billDiscountAmount,
-        discountAmount: billDiscountAmount,
-        taxPercentage: billTaxRate,
-        cgstAmount: billCGST,
-        sgstAmount: billSGST,
-        totalAmount: billTotalAmount,
-        paymentMethod: billPaymentMethod,
-        status: 'paid',
-        paidAt: new Date().toISOString(),
-        notes: billNotes.trim() || `POS counter bill via ${billPaymentMethod.toUpperCase()}`,
-        whatsappReceiptSent: false,
-        createdAt: new Date().toISOString()
-      };
-      setInvoices(prev => [fallbackInv, ...prev]);
-      setIsNewBillOpen(false);
-      setActiveInvoice(fallbackInv);
-      setIsDetailModalOpen(true);
-      showToast(`Bill #${fallbackInv.invoiceId} generated successfully!`);
+      showToast(err?.message || 'Failed to generate invoice. Please check your connection.', true);
     } finally {
       setIsCreatingBill(false);
     }
+  };
+
+  const handlePrintThermalReceipt = (invoice: SalonInvoice) => {
+    const popup = window.open('', '_blank', 'width=360,height=640');
+    if (!popup) {
+      showToast('Opening browser print dialog...');
+      window.print();
+      return;
+    }
+    const itemsHtml = (invoice.lineItems || [])
+      .map(
+        it => `
+        <tr>
+          <td style="padding:4px 0;">${escapeThermalHtml(it.name)} x${it.quantity || 1}<div style="font-size:10px;color:#555;">${escapeThermalHtml(it.staffName || 'Floor Staff')}</div></td>
+          <td style="padding:4px 0;text-align:right;white-space:nowrap;">₹${(it.totalPrice || 0).toLocaleString('en-IN')}</td>
+        </tr>`
+      )
+      .join('');
+    const storeName = escapeThermalHtml(tenant?.name || branchMeta.branchName || 'Salon Branch');
+    const storeGstin = branchMeta.gstin ? `GSTIN: ${escapeThermalHtml(branchMeta.gstin)} · SAC: 999721` : 'SAC: 999721';
+    const storeAddress = branchMeta.address ? `<div>${escapeThermalHtml(branchMeta.address)}</div>` : '';
+    popup.document.write(`<!doctype html><html><head><title>${escapeThermalHtml(invoice.invoiceId)}</title></head>
+      <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width:300px; margin:16px auto; font-size:12px; color:#111;">
+        <div style="text-align:center; border-bottom:1px dashed #999; padding-bottom:8px; margin-bottom:8px;">
+          <strong style="font-size:14px;">${storeName}</strong>
+          <div style="font-size:10px;color:#555;margin-top:2px;">${storeGstin}</div>
+          ${storeAddress}
+        </div>
+        <div style="font-size:11px; margin-bottom:8px;">
+          <div><strong>Invoice:</strong> ${escapeThermalHtml(invoice.invoiceId)}</div>
+          <div><strong>Client:</strong> ${escapeThermalHtml(invoice.clientName)} (${escapeThermalHtml(invoice.clientPhone)})</div>
+          <div><strong>Paid via:</strong> ${escapeThermalHtml(invoice.paymentMethod.toUpperCase())}</div>
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:11px; border-top:1px dashed #999; border-bottom:1px dashed #999;">
+          <tbody>${itemsHtml}</tbody>
+        </table>
+        <div style="margin-top:8px; font-size:11px;">
+          <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${(invoice.subtotal || 0).toLocaleString('en-IN')}</span></div>
+          ${invoice.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${invoice.discountAmount.toLocaleString('en-IN')}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;"><span>CGST (9%)</span><span>₹${(invoice.cgstAmount || 0).toLocaleString('en-IN')}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>SGST (9%)</span><span>₹${(invoice.sgstAmount || 0).toLocaleString('en-IN')}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;border-top:1px solid #ccc;padding-top:4px;margin-top:4px;"><span>Total Paid</span><span>₹${(invoice.totalAmount || 0).toLocaleString('en-IN')}</span></div>
+        </div>
+        <div style="text-align:center;font-size:10px;color:#666;margin-top:12px;">Thank you for visiting ${storeName}</div>
+        <script>window.onload = function() { window.print(); };</script>
+      </body></html>`);
+    popup.document.close();
   };
 
   const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
@@ -577,7 +612,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isInvoiceInspectorOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
     gridCardHeight: 205,
     maxGridCols: 3,
@@ -608,79 +643,55 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   return (
-    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0 animate-in fade-in duration-200">
-      <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
+    <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-teal-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
-          <CheckCircle2 className="w-4 h-4 text-white" />
+        <div
+          className={`fixed top-5 right-5 z-50 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 ${
+            toastIsError ? 'bg-rose-600' : 'bg-teal-600'
+          }`}
+        >
+          {toastIsError ? (
+            <AlertCircle className="w-4 h-4 text-white" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-white" />
+          )}
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* ── TOP KPI PULSE CARDS ── */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-2 @[640px]:grid-cols-4 shrink-0">
-        {/* Card 1: Gross Sales */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Gross Invoiced</span>
-            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-            ₹{metrics.totalBilled.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold tabular-nums">
-            <Check className="w-3 h-3" />
-            <span>Across {metrics.count} bills</span>
-          </p>
-        </div>
-
-        {/* Card 2: GST Collected */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">GST Collected (18%)</span>
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-            ₹{metrics.totalTax.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-slate-400 tabular-nums">
-            CGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST: ₹{Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}
-          </p>
-        </div>
-
-        {/* Card 3: Digital Payments Share */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Digital / UPI Share</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <QrCode className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-            {metrics.digitalShare}%
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">UPI, Card & Split settlement</p>
-        </div>
-
-        {/* Card 4: Average Bill Value */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Avg Ticket Size</span>
-            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Sparkles className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-            ₹{metrics.avgBill.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Per salon transaction</p>
-        </div>
-      </div>
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Gross Invoiced"
+          value={`₹${metrics.totalBilled.toLocaleString('en-IN')}`}
+          subtext={`Across ${metrics.count} bills`}
+          subtextClassName="text-emerald-600 dark:text-emerald-400"
+          icon={<DollarSign className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          iconContainerClassName="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center"
+        />
+        <SalonKpiCard
+          label="GST Collected (18%)"
+          value={`₹${metrics.totalTax.toLocaleString('en-IN')}`}
+          subtext={`CGST: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}`}
+          icon={<ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          iconContainerClassName="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center"
+        />
+        <SalonKpiCard
+          label="Digital / UPI Share"
+          value={`${metrics.digitalShare}%`}
+          subtext="UPI, Card & Split settlement"
+          icon={<QrCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          iconContainerClassName="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center"
+        />
+        <SalonKpiCard
+          label="Avg Ticket Size"
+          value={`₹${metrics.avgBill.toLocaleString('en-IN')}`}
+          subtext="Per salon transaction"
+          icon={<Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+          iconContainerClassName="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 flex items-center justify-center"
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN INVOICES WORKSPACE ── */}
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
@@ -696,7 +707,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                        Filters &amp; Operations
+                        Filters
                       </h3>
                       <div className="flex items-center gap-1 shrink-0">
                         {(activeInvoiceFilterCount > 0 || invoiceSort !== 'date_desc' || searchQuery.trim() !== '') && (
@@ -719,15 +730,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenNewBill}
-                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span>New Bill</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -841,37 +843,46 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
 
-                    {/* Sort always visible */}
-                    <div className="space-y-1.5 pt-0.5">
-                      <div className="px-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-400">
-                        Sort
-                      </div>
-                      <SalonSelect
-                        aria-label="Sort invoices"
-                        value={invoiceSort}
-                        onChange={e => setInvoiceSort(e.target.value as 'date_desc' | 'amount_desc' | 'amount_asc' | 'client_asc')}
-                        className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200 cursor-pointer"
-                      >
-                        <option value="date_desc">Sort: Newest First</option>
-                        <option value="amount_desc">Sort: Amount High to Low</option>
-                        <option value="amount_asc">Sort: Amount Low to High</option>
-                        <option value="client_asc">Sort: Client A to Z</option>
-                      </SalonSelect>
-                    </div>
-
                     <SalonFilterDisclosureSection
-                      title="Quick Operations"
-                      isOpen={openFilterSections.operations}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
+                      title="Sort"
+                      summary={
+                        !openFilterSections.sort
+                          ? invoiceSort === 'amount_desc'
+                            ? 'Amount High to Low'
+                            : invoiceSort === 'amount_asc'
+                            ? 'Amount Low to High'
+                            : invoiceSort === 'client_asc'
+                            ? 'Client A to Z'
+                            : 'Newest First'
+                          : undefined
+                      }
+                      isOpen={openFilterSections.sort}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
                     >
-                      <button
-                        type="button"
-                        onClick={handleExportCSV}
-                        className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                        <span>Export Invoices CSV</span>
-                      </button>
+                      <div className="space-y-0.5">
+                        {([
+                          { value: 'date_desc', label: 'Newest First' },
+                          { value: 'amount_desc', label: 'Amount High to Low' },
+                          { value: 'amount_asc', label: 'Amount Low to High' },
+                          { value: 'client_asc', label: 'Client A to Z' },
+                        ] as const).map(opt => {
+                          const active = invoiceSort === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setInvoiceSort(opt.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </SalonFilterDisclosureSection>
                   </div>
           </div>
@@ -885,6 +896,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 isOpen={filterController.isFilterVisible}
                 onClick={filterController.toggleFilters}
                 activeCount={activeInvoiceFilterCount}
+                compact={filterController.isToolbarCompact}
               />
 
               {!filterController.isInlineDocked && (
@@ -893,11 +905,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   onChange={setSearchQuery}
                   placeholder="Search invoice #, client, item..."
                   enableSlashShortcut={false}
-                  className="w-36 @[560px]:w-52 @[760px]:w-64 max-w-full shrink-0"
+                  compact={filterController.isToolbarCompact}
+                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
                 />
               )}
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                 {filteredInvoices.length} {filteredInvoices.length === 1 ? 'invoice' : 'invoices'}
               </span>
 
@@ -913,16 +926,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <SalonToolbarIconButton
+                icon={<Download className="w-4 h-4 shrink-0" />}
+                label="Export Invoices CSV"
+                title="Export Invoices CSV"
+                onClick={handleExportCSV}
+              />
               <SalonListPagination
                 totalItems={filteredInvoices.length}
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
-              />
-              <SalonViewModeToggle
-                layoutId="salon-invoices-view-mode"
-                value={viewMode}
-                onChange={setViewMode}
               />
               <SalonToolbarIconButton
                 icon={
@@ -935,23 +949,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 onClick={fetchInvoices}
                 disabled={isLoading}
               />
-              {!filterController.isInlineDocked && (
-                <>
-                  <SalonToolbarIconButton
-                    icon={<Download className="w-4 h-4 shrink-0" />}
-                    label="Export CSV"
-                    title="Export Invoices CSV"
-                    onClick={handleExportCSV}
-                  />
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="New Bill"
-                    mobileLabel="New"
-                    onClick={handleOpenNewBill}
-                    isActive={isNewBillOpen}
-                  />
-                </>
-              )}
+              <SalonViewModeToggle
+                layoutId="salon-invoices-view-mode"
+                value={viewMode}
+                onChange={setViewMode}
+              />
+              <SalonToolbarPrimaryButton
+                icon={<Plus className="w-3.5 h-3.5" />}
+                label="New Bill"
+                mobileLabel="New"
+                compact={filterController.isToolbarCompact}
+                onClick={handleOpenNewBill}
+                isActive={isNewBillOpen}
+              />
             </div>
           </SalonToolbarBar>
 
@@ -1389,8 +1399,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       )}
       </div>
       </div>
-      </div>
-      </div>
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           IN-PLACE SPLIT INSPECTOR: NEW POS BILL DRAWER & TAX INVOICE RECEIPT
@@ -1403,7 +1411,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setIsNewBillOpen(false);
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
-        widthClassName={isNewBillOpen ? 'w-[360px] xl:w-[420px] 2xl:w-[460px]' : 'w-[324px] xl:w-[364px] 2xl:w-[400px]'}
+        size={isNewBillOpen ? 'wide' : 'standard'}
       >
         {isNewBillOpen ? (
           <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -1444,276 +1452,283 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </div>
             </div>
 
-            {/* Scrollable Form Body */}
-            <div className="p-4 flex-1 overflow-y-auto overscroll-contain space-y-4 text-xs">
-              {/* Client Info Section */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Client Details</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBillClientName('Walk-in Guest');
-                      setBillClientPhone('+91 98000 12345');
-                    }}
-                    className="text-[10px] text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                  >
-                    Set Walk-in
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="relative">
-                    <User className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={billClientName}
-                      onChange={e => setBillClientName(e.target.value)}
-                      placeholder="Client Name"
-                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                    />
-                  </div>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={billClientPhone}
-                      onChange={e => setBillClientPhone(e.target.value)}
-                      placeholder="Phone (+91)"
-                      className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Service & Product Selector */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services & Items</label>
-                  <span className="text-[10px] text-slate-400">{billItems.length} items added</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <SalonSelect
-                    value={selectedServiceToAdd}
-                    onChange={e => {
-                      if (e.target.value) handleAddItem(e.target.value);
-                    }}
-                    className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  >
-                    <option value="">+ Add service to bill...</option>
-                    {availableServices.map(srv => (
-                      <option key={srv.id} value={srv.id}>
-                        {srv.name} • ₹{srv.price}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-
-                {/* Line Items List */}
-                <div className="space-y-2">
-                  {billItems.length === 0 ? (
-                    <div className="py-6 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
-                      <p className="text-xs text-slate-500">No items on bill</p>
-                      <p className="text-[10px] text-slate-400">Select a service above to start billing</p>
-                    </div>
-                  ) : (
-                    billItems.map(item => (
-                      <div
-                        key={item.id}
-                        className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                              {item.name}
-                            </p>
-                            <p className="text-[10px] text-slate-400">
-                              ₹{item.unitPrice.toLocaleString('en-IN')} each
-                            </p>
-                          </div>
-                          <span className="font-bold text-xs text-slate-900 dark:text-white tabular-nums">
-                            ₹{item.totalPrice.toLocaleString('en-IN')}
-                          </span>
+            {/* Paged Zero-Scroll POS Bill Form */}
+            <SalonPagedForm
+              resetKey={`new-bill-${isNewBillOpen}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleCreateBill();
+              }}
+              onCancel={() => setIsNewBillOpen(false)}
+              submitLabel="Create & Settle Bill"
+              submittingLabel="Settling Bill..."
+              isSubmitting={isCreatingBill}
+              submitDisabled={billItems.length === 0}
+              submitIcon={<Check className="w-3.5 h-3.5" />}
+              blocks={[
+                {
+                  id: 'bill-client',
+                  content: (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Client Details</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBillClientName('Walk-in Guest');
+                            setBillClientPhone('+91 98000 12345');
+                          }}
+                          className="text-[10px] text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          Set Walk-in
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="relative">
+                          <User className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            required
+                            value={billClientName}
+                            onChange={e => setBillClientName(e.target.value)}
+                            placeholder="Client Name"
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
                         </div>
-
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 dark:border-slate-800 text-[11px]">
-                          {/* Stylist Selector */}
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-400">Stylist:</span>
-                            <SalonSelect
-                              value={item.staffName || ''}
-                              onChange={e => handleUpdateItemStaff(item.id, e.target.value)}
-                              className="px-1.5 py-0.5 rounded border border-slate-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-300 focus:outline-none"
-                            >
-                              {SALON_STYLISTS.map(s => (
-                                <option key={s.id} value={s.name}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </SalonSelect>
-                          </div>
-
-                          {/* Quantity Controls & Delete */}
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center border border-slate-200/80 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800">
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateItemQty(item.id, -1)}
-                                className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
-                              >
-                                <Minus className="w-2.5 h-2.5" />
-                              </button>
-                              <span className="px-2 py-0.5 text-[11px] tabular-nums font-semibold text-slate-800 dark:text-slate-200 min-w-[20px] text-center">
-                                {item.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateItemQty(item.id, 1)}
-                                className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
-                              >
-                                <Plus className="w-2.5 h-2.5" />
-                              </button>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(item.id)}
-                              className="p-1 text-slate-400 hover:text-red-600 transition"
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                        <div className="relative">
+                          <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            required
+                            data-salon-phone="true"
+                            value={billClientPhone}
+                            onChange={e => setBillClientPhone(e.target.value)}
+                            placeholder="Phone (+91)"
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                          />
                         </div>
                       </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Discount & GST Controls */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={billApplyGST}
-                      onChange={e => setBillApplyGST(e.target.checked)}
-                      className="rounded border-slate-300 text-teal-600 focus:ring-slate-400"
-                    />
-                    <span>Apply 18% GST (9% CGST + 9% SGST)</span>
-                  </label>
-                  <span className="text-[11px] tabular-nums text-slate-500">
-                    ₹{(billCGST + billSGST).toLocaleString('en-IN')}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/50 dark:border-slate-800">
-                  <span className="text-[11px] text-slate-600 dark:text-slate-300">Discount (₹):</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={billDiscountValue || ''}
-                    onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
-                    placeholder="0"
-                    className="w-24 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-right tabular-nums text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Payment Method Selector */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Settlement Method</label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(['upi', 'cash', 'card', 'split'] as const).map(method => (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setBillPaymentMethod(method)}
-                      className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
-                        billPaymentMethod === method
-                          ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {method}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Bill Notes (Optional) */}
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-500">Notes (Optional)</label>
-                <input
-                  type="text"
-                  value={billNotes}
-                  onChange={e => setBillNotes(e.target.value)}
-                  placeholder="e.g. Counter discount or appointment ref"
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              {/* Financial Calculation Breakdown */}
-              <div className="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                <div className="flex justify-between text-[11px] text-slate-500">
-                  <span>Subtotal</span>
-                  <span className="tabular-nums">₹{billSubtotal.toLocaleString('en-IN')}</span>
-                </div>
-                {billDiscountAmount > 0 && (
-                  <div className="flex justify-between text-[11px] text-emerald-600 dark:text-emerald-400">
-                    <span>Discount</span>
-                    <span className="tabular-nums">-₹{billDiscountAmount.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-                {billApplyGST && (
-                  <>
-                    <div className="flex justify-between text-[10px] text-slate-400">
-                      <span>CGST (9%)</span>
-                      <span className="tabular-nums">₹{billCGST.toLocaleString('en-IN')}</span>
                     </div>
-                    <div className="flex justify-between text-[10px] text-slate-400">
-                      <span>SGST (9%)</span>
-                      <span className="tabular-nums">₹{billSGST.toLocaleString('en-IN')}</span>
-                    </div>
-                  </>
-                )}
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-baseline">
-                  <span className="font-bold text-xs text-slate-900 dark:text-white">Total Amount</span>
-                  <span className="font-extrabold text-base text-slate-900 dark:text-white tabular-nums">
-                    ₹{billTotalAmount.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-            </div>
+                  ),
+                },
+                {
+                  id: 'bill-items',
+                  content: (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services &amp; Items</label>
+                        <span className="text-[10px] text-slate-400">{billItems.length} items added</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <SalonSelect
+                          value={selectedServiceToAdd}
+                          onChange={e => {
+                            if (e.target.value) handleAddItem(e.target.value);
+                          }}
+                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        >
+                          <option value="">+ Add service to bill...</option>
+                          {availableServices.map(srv => (
+                            <option key={srv.id} value={srv.id}>
+                              {srv.name} · ₹{srv.price}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
 
-            {/* Sticky Drawer Footer */}
-            <div className="p-4 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-2 bg-white/95 dark:bg-[#14151a]/95 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsNewBillOpen(false)}
-                className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleCreateBill}
-                disabled={isCreatingBill || billItems.length === 0}
-                className="flex-[2] py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
-              >
-                {isCreatingBill ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Settling Bill...</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Create & Settle Bill</span>
-                  </>
-                )}
-              </button>
-            </div>
+                      <div className="space-y-2">
+                        {billItems.length === 0 ? (
+                          <div className="py-5 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
+                            <p className="text-xs text-slate-500">No items on bill</p>
+                            <p className="text-[10px] text-slate-400">Select a service above to start billing</p>
+                          </div>
+                        ) : (
+                          billItems.map(item => (
+                            <div
+                              key={item.id}
+                              className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                                    {item.name}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400">
+                                    ₹{item.unitPrice.toLocaleString('en-IN')} each
+                                  </p>
+                                </div>
+                                <span className="font-bold text-xs text-slate-900 dark:text-white tabular-nums">
+                                  ₹{item.totalPrice.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 dark:border-slate-800 text-[11px]">
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[10px] text-slate-400">Stylist:</span>
+                                  <SalonSelect
+                                    value={item.staffName || ''}
+                                    onChange={e => handleUpdateItemStaff(item.id, e.target.value)}
+                                    className="px-1.5 py-0.5 rounded border border-slate-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-300 focus:outline-none"
+                                  >
+                                    {availableStylists.length > 0 ? (
+                                      availableStylists.map(s => (
+                                        <option key={s.id} value={s.name}>
+                                          {s.name}
+                                        </option>
+                                      ))
+                                    ) : (
+                                      <option value="Floor Staff">Floor Staff</option>
+                                    )}
+                                  </SalonSelect>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <div className="flex items-center border border-slate-200/80 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateItemQty(item.id, -1)}
+                                      className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
+                                    >
+                                      <Minus className="w-2.5 h-2.5" />
+                                    </button>
+                                    <span className="px-2 py-0.5 text-[11px] tabular-nums font-semibold text-slate-800 dark:text-slate-200 min-w-[20px] text-center">
+                                      {item.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateItemQty(item.id, 1)}
+                                      className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveItem(item.id)}
+                                    className="p-1 text-slate-400 hover:text-red-600 transition"
+                                    title="Remove item"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'bill-discount-gst',
+                  content: (
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={billApplyGST}
+                            onChange={e => setBillApplyGST(e.target.checked)}
+                            className="rounded border-slate-300 text-teal-600 focus:ring-slate-400"
+                          />
+                          <span>Apply 18% GST (9% CGST + 9% SGST)</span>
+                        </label>
+                        <span className="text-[11px] tabular-nums text-slate-500">
+                          ₹{(billCGST + billSGST).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/50 dark:border-slate-800">
+                        <span className="text-[11px] text-slate-600 dark:text-slate-300">Discount (₹):</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={billDiscountValue || ''}
+                          onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
+                          placeholder="0"
+                          className="w-24 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-right tabular-nums text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'bill-settlement-method',
+                  content: (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Settlement Method</label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(['upi', 'cash', 'card', 'split'] as const).map(method => (
+                          <button
+                            key={method}
+                            type="button"
+                            onClick={() => setBillPaymentMethod(method)}
+                            className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
+                              billPaymentMethod === method
+                                ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {method}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'bill-notes',
+                  content: (
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-500">Notes (Optional)</label>
+                      <input
+                        type="text"
+                        value={billNotes}
+                        onChange={e => setBillNotes(e.target.value)}
+                        placeholder="e.g. Counter discount or appointment ref"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'bill-breakdown',
+                  content: (
+                    <div className="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>Subtotal</span>
+                        <span className="tabular-nums">₹{billSubtotal.toLocaleString('en-IN')}</span>
+                      </div>
+                      {billDiscountAmount > 0 && (
+                        <div className="flex justify-between text-[11px] text-emerald-600 dark:text-emerald-400">
+                          <span>Discount</span>
+                          <span className="tabular-nums">-₹{billDiscountAmount.toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {billApplyGST && (
+                        <>
+                          <div className="flex justify-between text-[10px] text-slate-400">
+                            <span>CGST (9%)</span>
+                            <span className="tabular-nums">₹{billCGST.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="flex justify-between text-[10px] text-slate-400">
+                            <span>SGST (9%)</span>
+                            <span className="tabular-nums">₹{billSGST.toLocaleString('en-IN')}</span>
+                          </div>
+                        </>
+                      )}
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-baseline">
+                        <span className="font-bold text-xs text-slate-900 dark:text-white">Total Amount</span>
+                        <span className="font-extrabold text-base text-slate-900 dark:text-white tabular-nums">
+                          ₹{billTotalAmount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  ),
+                },
+              ] satisfies SalonPagedFormBlock[]}
+            />
           </div>
         ) : isDetailModalOpen && activeInvoice ? (
           <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -1747,14 +1762,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               {/* Salon Clinic Header */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-center space-y-1">
                 <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  {tenant?.name || 'Tharo Salon & Spa Flagship'}
+                  {tenant?.name || branchMeta.branchName || 'Salon Branch'}
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  GSTIN: <span className="tabular-nums font-semibold">32AABCT9981K1Z2</span> • SAC: 999721
+                  {branchMeta.gstin ? (
+                    <>
+                      GSTIN: <span className="tabular-nums font-semibold">{branchMeta.gstin}</span> ·{' '}
+                    </>
+                  ) : null}
+                  SAC: 999721
                 </p>
-                <p className="text-[10px] text-slate-400">
-                  Mavoor Road, Kozhikode, Kerala • Helpline: +91 98765 43210
-                </p>
+                {branchMeta.address && (
+                  <p className="text-[10px] text-slate-400">{branchMeta.address}</p>
+                )}
               </div>
 
               {/* Client & Billing Meta Info */}
@@ -1875,10 +1895,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    showToast('Opening thermal print dialog...');
-                    window.print();
-                  }}
+                  onClick={() => handlePrintThermalReceipt(activeInvoice)}
                   className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1897,6 +1914,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
         ) : null}
       </SalonSplitInspector>
+      </div>
     </div>
   );
 };

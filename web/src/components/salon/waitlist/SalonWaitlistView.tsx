@@ -33,18 +33,23 @@ import {
   User,
   AlertCircle,
   X,
-  PanelLeftClose
+  PanelLeftClose,
+  Edit2
 } from 'lucide-react';
 import { Tenant } from '@/types';
-import { SalonWaitlistEntry, SalonWaitlistStats } from '@/types/salon';
+import { SalonWaitlistEntry, SalonWaitlistStats, SalonService, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 
 interface SalonWaitlistViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToChats?: () => void;
   onNavigateToSchedule?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 const WAITLIST_LEFT_RAIL_STORAGE_KEY = 'salon_waitlist_left_rail_open';
@@ -53,7 +58,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   tenant,
   isDarkMode,
   onNavigateToChats,
-  onNavigateToSchedule
+  onNavigateToSchedule,
+  showKpiWidgets = true,
 }) => {
   const [waitlist, setWaitlist] = useState<SalonWaitlistEntry[]>([]);
   const [stats, setStats] = useState<SalonWaitlistStats>({
@@ -79,23 +85,55 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     setCurrentPage(1);
   }, [searchQuery, selectedStatus, selectedDate]);
 
-  // Modals
+  // Modals & Popovers
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<SalonWaitlistEntry | null>(null);
   const [isNotifyModalOpen, setIsNotifyModalOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<SalonWaitlistEntry | null>(null);
+  const [entryToDelete, setEntryToDelete] = useState<SalonWaitlistEntry | null>(null);
+  const [isDeletingEntry, setIsDeletingEntry] = useState(false);
+  const [bookingEntryId, setBookingEntryId] = useState<string | null>(null);
   const [customNotifyMsg, setCustomNotifyMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+
+  const showNotice = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    setNotice({ message, tone });
+    setTimeout(() => setNotice(null), 3600);
+  }, []);
+
+  // Live Services & Stylists Catalogs
+  const [serviceCatalog, setServiceCatalog] = useState<SalonService[]>([]);
+  const [stylistCatalog, setStylistCatalog] = useState<SalonStaff[]>([]);
 
   // Form State
   const [formData, setFormData] = useState({
     clientName: '',
     clientPhone: '',
-    serviceName: 'Precision Layer Cut & Blow Dry',
+    serviceName: '',
     stylistName: 'Any Available Senior Stylist',
     requestedDate: new Date().toISOString().split('T')[0],
     preferredTime: 'Morning (10:00 AM - 1:00 PM)',
     notes: ''
   });
+
+  const fetchCatalogs = useCallback(async () => {
+    const [svcRes, staffRes] = await Promise.allSettled([
+      apiClient<{ services: SalonService[] }>('/api/salon/services'),
+      apiClient<{ staff: SalonStaff[] }>('/api/salon/staff'),
+    ]);
+    if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
+      const svcs = svcRes.value.services;
+      setServiceCatalog(svcs);
+      setFormData(prev => ({
+        ...prev,
+        serviceName: prev.serviceName || svcs[0]?.name || ''
+      }));
+    }
+    if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
+      setStylistCatalog(staffRes.value.staff.filter(s => s.isActive !== false));
+    }
+  }, []);
 
   const fetchWaitlist = useCallback(async () => {
     try {
@@ -121,45 +159,124 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
   useEffect(() => {
     fetchWaitlist();
-  }, [fetchWaitlist]);
+    fetchCatalogs();
+    const handleSalonUpdate = () => {
+      fetchWaitlist();
+      fetchCatalogs();
+    };
+    window.addEventListener('salon-data-updated', handleSalonUpdate);
+    return () => window.removeEventListener('salon-data-updated', handleSalonUpdate);
+  }, [fetchWaitlist, fetchCatalogs]);
 
-  const handleCreateEntry = async (e: React.FormEvent) => {
+  const handleOpenEditEntry = (entry: SalonWaitlistEntry) => {
+    setIsNotifyModalOpen(false);
+    setSelectedEntry(null);
+    setEditingEntry(entry);
+    setFormData({
+      clientName: entry.clientName,
+      clientPhone: entry.clientPhone,
+      serviceName: entry.serviceName || serviceCatalog[0]?.name || '',
+      stylistName: entry.stylistName || 'Any Available Senior Stylist',
+      requestedDate: entry.requestedDate,
+      preferredTime: entry.preferredTime || 'Morning (10:00 AM - 1:00 PM)',
+      notes: entry.notes || '',
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.clientName.trim() || !formData.clientPhone.trim() || !formData.requestedDate) return;
 
     try {
       setSubmitting(true);
-      await apiClient('/api/salon/waitlist', {
-        method: 'POST',
-        body: JSON.stringify(formData)
-      });
+      if (editingEntry) {
+        await apiClient(`/api/salon/waitlist/${editingEntry._id}`, {
+          method: 'PUT',
+          body: JSON.stringify(formData)
+        });
+        showNotice(`Updated standby entry for ${formData.clientName}`, 'success');
+      } else {
+        await apiClient('/api/salon/waitlist', {
+          method: 'POST',
+          body: JSON.stringify(formData)
+        });
+        showNotice(`${formData.clientName} added to standby queue`, 'success');
+      }
       setIsAddModalOpen(false);
+      setEditingEntry(null);
       setFormData({
         clientName: '',
         clientPhone: '',
-        serviceName: 'Precision Layer Cut & Blow Dry',
+        serviceName: serviceCatalog[0]?.name || '',
         stylistName: 'Any Available Senior Stylist',
         requestedDate: new Date().toISOString().split('T')[0],
         preferredTime: 'Morning (10:00 AM - 1:00 PM)',
         notes: ''
       });
       fetchWaitlist();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Could not add to waitlist: ${err.message}`);
+      showNotice(err?.message || 'Could not save waitlist entry', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleUpdateStatus = async (id: string, status: 'Waiting' | 'Notified' | 'Booked' | 'Cancelled') => {
+  const handleBookFromWaitlist = async (entry: SalonWaitlistEntry) => {
+    setBookingEntryId(entry._id);
     try {
-      await apiClient(`/api/salon/waitlist/${id}/status`, {
+      const lowerTime = (entry.preferredTime || '').toLowerCase();
+      const startTime = lowerTime.includes('afternoon')
+        ? '14:00'
+        : lowerTime.includes('evening')
+        ? '17:30'
+        : '10:00';
+      const matchedSvc = serviceCatalog.find(
+        s => s.name.toLowerCase() === (entry.serviceName || '').toLowerCase()
+      ) || serviceCatalog[0];
+      const matchedStylist =
+        stylistCatalog.find(s => s.name.toLowerCase() === (entry.stylistName || '').toLowerCase()) ||
+        stylistCatalog[0];
+
+      const apptRes = await apiClient<{ success: boolean; appointment?: { _id: string } }>(
+        '/api/salon/appointments',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            clientName: entry.clientName,
+            clientPhone: entry.clientPhone,
+            serviceName: entry.serviceName || matchedSvc?.name || 'Salon Consultation',
+            serviceId: matchedSvc?._id,
+            servicePrice: matchedSvc?.price ?? 0,
+            durationMinutes: matchedSvc?.durationMinutes ?? 45,
+            stylistId: matchedStylist?._id,
+            stylistName:
+              entry.stylistName && !entry.stylistName.toLowerCase().includes('any')
+                ? entry.stylistName
+                : matchedStylist?.name || 'Senior Stylist',
+            appointmentDate: entry.requestedDate,
+            startTime,
+            status: 'Confirmed',
+            notes: entry.notes ? `From Waitlist: ${entry.notes}` : 'Converted from Standby Waitlist',
+          })
+        }
+      );
+
+      await apiClient(`/api/salon/waitlist/${entry._id}/status`, {
         method: 'PUT',
-        body: JSON.stringify({ status })
+        body: JSON.stringify({
+          status: 'Booked',
+          bookedAppointmentId: apptRes?.appointment?._id,
+        })
       });
+      showNotice(`Booked ${entry.clientName} for ${entry.requestedDate} at ${startTime}`, 'success');
       fetchWaitlist();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Failed to update status: ${err.message}`);
+      showNotice(err?.message || 'Could not convert waitlist entry to appointment', 'error');
+    } finally {
+      setBookingEntryId(null);
     }
   };
 
@@ -169,9 +286,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       return;
     }
     setIsAddModalOpen(false);
+    setEditingEntry(null);
     setSelectedEntry(entry);
     setCustomNotifyMsg(
-      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at Aura Luxury Salon & Spa! Reply YES to confirm booking.`
+      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at ${tenant?.name || 'our salon'}! Reply YES to confirm booking.`
     );
     setIsNotifyModalOpen(true);
   };
@@ -186,35 +304,43 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       });
       setIsNotifyModalOpen(false);
       setSelectedEntry(null);
+      showNotice(`WhatsApp slot alert sent to ${selectedEntry.clientName}`, 'success');
       fetchWaitlist();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Notification dispatch failed: ${err.message}`);
+      showNotice(err?.message || 'Notification dispatch failed', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteEntry = async (id: string) => {
-    if (!confirm('Are you sure you want to remove this client from the waitlist?')) return;
+  const confirmRemoveWaitlistEntry = async () => {
+    if (!entryToDelete) return;
+    setIsDeletingEntry(true);
     try {
-      await apiClient(`/api/salon/waitlist/${id}`, { method: 'DELETE' });
+      await apiClient(`/api/salon/waitlist/${entryToDelete._id}`, { method: 'DELETE' });
+      showNotice(`${entryToDelete.clientName} removed from waitlist`, 'info');
+      setEntryToDelete(null);
       fetchWaitlist();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {
-      alert(`Removal failed: ${err.message}`);
+      showNotice(err?.message || 'Removal failed', 'error');
+    } finally {
+      setIsDeletingEntry(false);
     }
   };
 
   const isWaitlistInspectorOpen = isAddModalOpen || (isNotifyModalOpen && Boolean(selectedEntry));
   const filterController = useSalonFilterController(
     WAITLIST_LEFT_RAIL_STORAGE_KEY,
-    false,
+    true,
     isWaitlistInspectorOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isWaitlistInspectorOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 60,
     gridCardHeight: 195,
     maxGridCols: 3,
@@ -240,66 +366,37 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   };
 
   return (
-    <div className="flex items-start lg:items-stretch lg:flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden min-w-0 animate-in fade-in duration-200">
-      <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
+    <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── Metric Bento Grid (4 Cards) ── */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-2 @[640px]:grid-cols-4 shrink-0">
-        {/* Total In Queue */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Total In Queue</span>
-            <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            {stats.total}
-          </div>
-          <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1 mt-0.5">
-            <span>Active requests</span>
-          </div>
-        </div>
-
-        {/* Awaiting Slot */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Standby Waiting</span>
-            <AlertCircle className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-1">
-            {stats.waiting}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-            Ready for slot opening
-          </div>
-        </div>
-
-        {/* Notified via WhatsApp */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Notified WhatsApp</span>
-            <Send className="w-4 h-4 text-sky-500" />
-          </div>
-          <div className="text-2xl font-bold text-sky-600 dark:text-sky-400 tabular-nums mt-1">
-            {stats.notified}
-          </div>
-          <div className="text-[11px] text-sky-600 dark:text-sky-400 font-semibold mt-0.5">
-            Awaiting client confirmation
-          </div>
-        </div>
-
-        {/* Successfully Booked */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Converted &amp; Booked</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
-            {stats.booked}
-          </div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums mt-0.5">
-            {stats.fillRate}% Slot fill rate
-          </div>
-        </div>
-      </div>
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Total In Queue"
+          value={stats.total}
+          subtext="Active requests"
+          subtextClassName="text-teal-600 dark:text-teal-400"
+          icon={<Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+        />
+        <SalonKpiCard
+          label="Standby Waiting"
+          value={<span className="text-amber-600 dark:text-amber-400">{stats.waiting}</span>}
+          subtext="Ready for slot opening"
+          icon={<AlertCircle className="w-4 h-4 text-amber-500" />}
+        />
+        <SalonKpiCard
+          label="Notified WhatsApp"
+          value={<span className="text-sky-600 dark:text-sky-400">{stats.notified}</span>}
+          subtext="Awaiting client confirmation"
+          subtextClassName="text-sky-600 dark:text-sky-400"
+          icon={<Send className="w-4 h-4 text-sky-500" />}
+        />
+        <SalonKpiCard
+          label="Converted & Booked"
+          value={<span className="text-emerald-600 dark:text-emerald-400">{stats.booked}</span>}
+          subtext={`${stats.fillRate}% Slot fill rate`}
+          subtextClassName="text-emerald-600 dark:text-emerald-400"
+          icon={<CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + WAITLIST WORKSPACE ── */}
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
@@ -311,11 +408,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           ariaLabel="Waitlist Filters and Operations"
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-                  {/* Pinned Header + Primary Action + Search */}
+                  {/* Pinned Header + Search */}
                   <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                        Filters &amp; Operations
+                        Filters
                       </h3>
                       <div className="flex items-center gap-1 shrink-0">
                         {(activeWaitlistFilterCount > 0 || searchQuery.trim() !== '') && (
@@ -338,18 +435,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsNotifyModalOpen(false);
-                        setIsAddModalOpen(prev => !prev);
-                      }}
-                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Add to Waitlist</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -427,11 +512,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
           {/* Unified Responsive Toolbar */}
           <SalonToolbarBar className="shrink-0 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
               <SalonFiltersToggleButton
                 isOpen={filterController.isFilterVisible}
                 onClick={filterController.toggleFilters}
                 activeCount={activeWaitlistFilterCount}
+                compact={filterController.isToolbarCompact}
               />
 
               {!filterController.isInlineDocked && (
@@ -440,11 +526,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   onChange={setSearchQuery}
                   placeholder="Search client, service, stylist..."
                   enableSlashShortcut={false}
-                  className="w-36 @[560px]:w-52 @[760px]:w-64 max-w-full shrink-0"
+                  compact={filterController.isToolbarCompact}
+                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
                 />
               )}
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                 {waitlist.length} in queue
               </span>
 
@@ -466,11 +553,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
               />
-              <SalonViewModeToggle
-                layoutId="salon-waitlist-view-mode"
-                value={viewMode}
-                onChange={setViewMode}
-              />
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -481,18 +563,36 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 title="Refresh Waitlist"
                 onClick={fetchWaitlist}
               />
-              {!filterController.isInlineDocked && (
-                <SalonToolbarPrimaryButton
-                  icon={<UserPlus className="w-3.5 h-3.5" />}
-                  label="Add to Waitlist"
-                  mobileLabel="Add"
-                  onClick={() => {
-                    setIsNotifyModalOpen(false);
-                    setIsAddModalOpen(prev => !prev);
-                  }}
-                  isActive={isAddModalOpen}
-                />
-              )}
+              <SalonViewModeToggle
+                layoutId="salon-waitlist-view-mode"
+                value={viewMode}
+                onChange={setViewMode}
+              />
+              <SalonToolbarPrimaryButton
+                icon={<UserPlus className="w-3.5 h-3.5" />}
+                label="Add to Waitlist"
+                mobileLabel="Add"
+                compact={filterController.isToolbarCompact}
+                onClick={() => {
+                  setIsNotifyModalOpen(false);
+                  if (isAddModalOpen && editingEntry) {
+                    setEditingEntry(null);
+                    setFormData({
+                      clientName: '',
+                      clientPhone: '',
+                      serviceName: serviceCatalog[0]?.name || '',
+                      stylistName: 'Any Available Senior Stylist',
+                      requestedDate: new Date().toISOString().split('T')[0],
+                      preferredTime: 'Morning (10:00 AM - 1:00 PM)',
+                      notes: ''
+                    });
+                    return;
+                  }
+                  setEditingEntry(null);
+                  setIsAddModalOpen(prev => !prev);
+                }}
+                isActive={isAddModalOpen}
+              />
             </div>
           </SalonToolbarBar>
 
@@ -575,16 +675,25 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
-                      onClick={() => handleUpdateStatus(entry._id, 'Booked')}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                      disabled={bookingEntryId === entry._id}
+                      onClick={() => handleBookFromWaitlist(entry)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Book</span>
+                      <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => handleDeleteEntry(entry._id)}
+                    onClick={() => handleOpenEditEntry(entry)}
+                    title="Edit waitlist entry"
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEntryToDelete(entry)}
                     title="Remove from waitlist"
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                   >
@@ -703,18 +812,28 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         {entry.status !== 'Booked' && (
                           <button
                             type="button"
-                            onClick={() => handleUpdateStatus(entry._id, 'Booked')}
-                            title="Mark slot confirmed and booked"
-                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                            disabled={bookingEntryId === entry._id}
+                            onClick={() => handleBookFromWaitlist(entry)}
+                            title="Create confirmed appointment and mark Booked"
+                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3 h-3" />
-                            <span>Book</span>
+                            <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                           </button>
                         )}
 
                         <button
                           type="button"
-                          onClick={() => handleDeleteEntry(entry._id)}
+                          onClick={() => handleOpenEditEntry(entry)}
+                          title="Edit waitlist entry"
+                          className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setEntryToDelete(entry)}
                           title="Remove from queue"
                           className="p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                         >
@@ -801,17 +920,27 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
-                      onClick={() => handleUpdateStatus(entry._id, 'Booked')}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center gap-1"
+                      disabled={bookingEntryId === entry._id}
+                      onClick={() => handleBookFromWaitlist(entry)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center gap-1 disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Book</span>
+                      <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                     </button>
                   )}
 
                   <button
                     type="button"
-                    onClick={() => handleDeleteEntry(entry._id)}
+                    onClick={() => handleOpenEditEntry(entry)}
+                    className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700"
+                    title="Edit waitlist entry"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEntryToDelete(entry)}
                     className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -823,8 +952,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         </div>
         </>
         )}
-      </div>
-      </div>
       </div>
       </div>
 
@@ -841,6 +968,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           setIsAddModalOpen(false);
           setIsNotifyModalOpen(false);
         }}
+        size="compact"
         ariaLabel="Waitlist Inspector"
       >
       {/* ── Modal: Add Client to Waitlist ── */}
@@ -851,132 +979,176 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                 <UserPlus className="w-4 h-4" />
               </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Add Client to Standby Waitlist</h3>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                {editingEntry ? 'Edit Standby Waitlist Entry' : 'Add Client to Standby Waitlist'}
+              </h3>
             </div>
             <button
               type="button"
-              onClick={() => setIsAddModalOpen(false)}
+              onClick={() => {
+                setIsAddModalOpen(false);
+                setEditingEntry(null);
+              }}
               className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <form onSubmit={handleCreateEntry} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Client Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Meera Kapoor"
-                  value={formData.clientName}
-                  onChange={e => setFormData({ ...formData, clientName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
+          <SalonPagedForm
+            resetKey={`waitlist-add-${isAddModalOpen}-${editingEntry?._id || 'new'}`}
+            onSubmit={handleSaveEntry}
+            onCancel={() => {
+              setIsAddModalOpen(false);
+              setEditingEntry(null);
+            }}
+            submitLabel={editingEntry ? 'Save Waitlist Entry' : 'Add to Standby Queue'}
+            submittingLabel={editingEntry ? 'Saving...' : 'Adding...'}
+            isSubmitting={submitting}
+            blocks={[
+              {
+                id: 'wl-name',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Client Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Meera Kapoor"
+                      value={formData.clientName}
+                      onChange={e => setFormData({ ...formData, clientName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                    />
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-phone',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      WhatsApp Phone Number *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      data-salon-phone="true"
+                      placeholder="+91 98765 43210"
+                      value={formData.clientPhone}
+                      onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                    />
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-date-slot',
+                content: (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Requested Date *
+                      </label>
+                      <SalonDatePicker
+                        required
+                        value={formData.requestedDate}
+                        onChange={e => setFormData({ ...formData, requestedDate: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                      />
+                    </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  WhatsApp Phone Number *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+91 98765 43210"
-                  value={formData.clientPhone}
-                  onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Requested Date *
-                  </label>
-                  <SalonDatePicker
-                    required
-                    value={formData.requestedDate}
-                    onChange={e => setFormData({ ...formData, requestedDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Preferred Time Slot
-                  </label>
-                  <SalonSelect
-                    value={formData.preferredTime}
-                    onChange={e => setFormData({ ...formData, preferredTime: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  >
-                    <option value="Morning (10:00 AM - 1:00 PM)">Morning (10 AM - 1 PM)</option>
-                    <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1 PM - 5 PM)</option>
-                    <option value="Evening (5:00 PM - 8:30 PM)">Evening (5 PM - 8:30 PM)</option>
-                    <option value="Any Available Time">Any Available Time</option>
-                  </SalonSelect>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Desired Treatment / Service
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. French Balayage, Hydra-Gloss Spa"
-                  value={formData.serviceName}
-                  onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Requested Stylist
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Zoya Khan or Any Senior Stylist"
-                  value={formData.stylistName}
-                  onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Notes & Special Instructions
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Needs consultation patch test first, will arrive with friend..."
-                  value={formData.notes}
-                  onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-2xs transition cursor-pointer"
-                >
-                  {submitting ? 'Adding...' : 'Add to Standby Queue'}
-                </button>
-              </div>
-            </form>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Preferred Slot
+                      </label>
+                      <SalonSelect
+                        value={formData.preferredTime}
+                        onChange={e => setFormData({ ...formData, preferredTime: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                      >
+                        <option value="Morning (10:00 AM - 1:00 PM)">Morning (10 AM - 1 PM)</option>
+                        <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1 PM - 5 PM)</option>
+                        <option value="Evening (5:00 PM - 8:30 PM)">Evening (5 PM - 8 PM)</option>
+                        <option value="Any Available Time">Any Available Time</option>
+                      </SalonSelect>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-service',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Desired Treatment / Service
+                    </label>
+                    <SalonSelect
+                      value={formData.serviceName}
+                      onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                    >
+                      <option value="">Select treatment</option>
+                      {formData.serviceName &&
+                        !serviceCatalog.some(s => s.name === formData.serviceName) && (
+                          <option value={formData.serviceName}>{formData.serviceName}</option>
+                        )}
+                      {serviceCatalog.map(s => (
+                        <option key={s._id} value={s.name}>
+                          {s.name} · ₹{s.price}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-stylist',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Requested Stylist
+                    </label>
+                    <SalonSelect
+                      value={formData.stylistName}
+                      onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                    >
+                      <option value="Any Available Senior Stylist">Any Available Senior Stylist</option>
+                      {formData.stylistName &&
+                        formData.stylistName !== 'Any Available Senior Stylist' &&
+                        !stylistCatalog.some(s => s.name === formData.stylistName) && (
+                          <option value={formData.stylistName}>{formData.stylistName}</option>
+                        )}
+                      {stylistCatalog.map(st => (
+                        <option key={st._id} value={st.name}>
+                          {st.name} ({st.role})
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-notes',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Notes &amp; Special Instructions
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="e.g. Needs consultation patch test first..."
+                      value={formData.notes}
+                      onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs resize-none"
+                    />
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
 
@@ -999,56 +1171,80 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             </button>
           </div>
 
-          <div className="p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Recipient:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{selectedEntry.clientName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Phone:</span>
-                  <span className="tabular-nums text-teal-600 dark:text-teal-400 font-bold">{selectedEntry.clientPhone}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Opening:</span>
-                  <span className="text-slate-700 dark:text-slate-300 font-semibold">{selectedEntry.serviceName} with {selectedEntry.stylistName}</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  WhatsApp Message Preview
-                </label>
-                <textarea
-                  rows={4}
-                  value={customNotifyMsg}
-                  onChange={e => setCustomNotifyMsg(e.target.value)}
-                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-sans text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsNotifyModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSendWhatsAppNotification}
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{submitting ? 'Dispatching...' : 'Dispatch WhatsApp Alert'}</span>
-                </button>
-              </div>
-            </div>
+          <SalonPagedForm
+            resetKey={`waitlist-notify-${selectedEntry._id}-${isNotifyModalOpen}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSendWhatsAppNotification();
+            }}
+            onCancel={() => setIsNotifyModalOpen(false)}
+            submitLabel="Dispatch WhatsApp Alert"
+            submittingLabel="Dispatching..."
+            isSubmitting={submitting}
+            submitIcon={<Send className="w-3.5 h-3.5" />}
+            submitButtonClassName="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-2xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+            blocks={[
+              {
+                id: 'wl-notify-summary',
+                content: (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-1 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Recipient</span>
+                      <span className="font-bold text-slate-900 dark:text-white truncate">{selectedEntry.clientName}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Phone</span>
+                      <span className="tabular-nums text-teal-600 dark:text-teal-400 font-bold">{selectedEntry.clientPhone}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Opening</span>
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold truncate">{selectedEntry.serviceName}</span>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-notify-message',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      WhatsApp Message Preview
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={customNotifyMsg}
+                      onChange={e => setCustomNotifyMsg(e.target.value)}
+                      className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-sans text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    />
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
       </SalonSplitInspector>
+
+      <SalonConfirmDialog
+        open={Boolean(entryToDelete)}
+        title="Remove From Standby Queue"
+        description={
+          entryToDelete
+            ? `Remove ${entryToDelete.clientName} (${entryToDelete.serviceName}) from the standby waitlist?`
+            : ''
+        }
+        confirmLabel="Remove"
+        tone="danger"
+        isBusy={isDeletingEntry}
+        onCancel={() => setEntryToDelete(null)}
+        onConfirm={confirmRemoveWaitlistEntry}
+      />
+
+      <SalonNoticeToast
+        notice={notice}
+        onDismiss={() => setNotice(null)}
+      />
+      </div>
     </div>
   );
 };

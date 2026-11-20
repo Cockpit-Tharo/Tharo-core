@@ -22,11 +22,15 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
   try {
     // 1. Resolve Tenant Context
     let tenantId = (req as any).user?.tenantId || req.headers['x-tenant-id'];
-    let tenant = tenantId ? await Tenant.findById(tenantId) : null;
-    if (!tenant) {
+    let tenant = tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))
+      ? await Tenant.findById(tenantId)
+      : tenantId
+      ? await Tenant.findOne({ slug: String(tenantId) })
+      : null;
+    if (!tenant && !tenantId) {
       tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
     }
-    if (!tenant) {
+    if (!tenant && (!tenantId || String(tenantId) === 'tharo-demo')) {
       tenant = await Tenant.create({
         name: 'Tharo Flagship Clinic & Salon',
         slug: 'tharo-demo',
@@ -38,18 +42,12 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       });
     }
     if (!tenant) {
-      tenant = await Tenant.create({
-        name: 'Tharo Flagship Clinic & Salon',
-        slug: 'tharo-demo',
-        vertical: 'clinic',
-        planTier: 'enterprise',
-        billingStatus: 'active',
-        pipoUsage: { tasksUsed: 0, quota: 1000 },
-        wallet: { balance: 1450.50, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 },
-      });
+      res.status(404).json({ error: 'Tenant not found.' });
+      return;
     }
     tenantId = tenant._id.toString();
-    const vertical = tenant?.vertical || 'clinic';
+    const vertical = String(req.body?.vertical || req.headers['x-vertical'] || tenant?.vertical || 'clinic').toLowerCase();
+    const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || 'main').trim() || 'main';
 
     // 2. Check Pipo Task Quota
     const tasksUsed = tenant?.pipoUsage?.tasksUsed ?? 0;
@@ -68,7 +66,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     let transcript = '';
 
     if (req.file) {
-      transcript = await transcribeAudioWithGroq(req.file.buffer, req.file.originalname);
+      transcript = await transcribeAudioWithGroq(req.file.buffer, req.file.originalname, vertical);
     } else if (req.body?.transcript) {
       transcript = req.body.transcript.trim();
     }
@@ -82,7 +80,13 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     const parsedCommand = await parsePipoVoiceIntent(transcript, vertical);
 
     // 5. Execute CRM Mutation
-    const result = await executePipoCommand(tenantId.toString(), parsedCommand, (req as any).user?.userId);
+    const result = await executePipoCommand(
+      tenantId.toString(),
+      parsedCommand,
+      (req as any).user?.userId,
+      vertical,
+      branchId
+    );
 
     // 6. Atomically Increment Quota Usage
     await Tenant.updateOne(
@@ -158,11 +162,15 @@ router.post('/undo', async (req: Request, res: Response): Promise<void> => {
 router.get('/quota', async (req: Request, res: Response): Promise<void> => {
   try {
     let tenantId = (req as any).user?.tenantId || req.headers['x-tenant-id'];
-    let tenant = tenantId ? await Tenant.findById(tenantId) : null;
-    if (!tenant) {
+    let tenant = tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))
+      ? await Tenant.findById(tenantId)
+      : tenantId
+      ? await Tenant.findOne({ slug: String(tenantId) })
+      : null;
+    if (!tenant && !tenantId) {
       tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
     }
-    if (!tenant) {
+    if (!tenant && (!tenantId || String(tenantId) === 'tharo-demo')) {
       tenant = await Tenant.create({
         name: 'Tharo Flagship Clinic & Salon',
         slug: 'tharo-demo',

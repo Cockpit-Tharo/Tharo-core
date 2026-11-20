@@ -4,6 +4,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
@@ -54,6 +57,7 @@ interface SalonExpensesViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onBack?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 const CATEGORY_COLORS: Record<SalonExpenseCategory, { bg: string; text: string; border: string; dot: string }> = {
@@ -131,7 +135,8 @@ const EXPENSES_LEFT_RAIL_STORAGE_KEY = 'salon_expenses_left_rail_open';
 export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   tenant,
   isDarkMode,
-  onBack
+  onBack,
+  showKpiWidgets = true,
 }) => {
   // State
   const [expenses, setExpenses] = useState<SalonExpense[]>([]);
@@ -148,7 +153,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     category: true,
     status: true,
     payment: true,
-    operations: true,
+    sort: true,
   });
 
   // Modal State
@@ -164,8 +169,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isModalOpen,
-    hasKpiRow: true,
-    extraTopOffset: 68,
+    hasKpiRow: showKpiWidgets,
+    extraTopOffset: 54,
     tableRowHeight: 60,
     gridCardHeight: 195,
     maxGridCols: 3,
@@ -445,23 +450,33 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     }
   };
 
-  // Delete Expense
-  const handleDeleteExpense = async (expense: SalonExpense) => {
-    if (!confirm(`Are you sure you want to delete ${expense.expenseId} ("${expense.title}")?`)) {
-      return;
-    }
+  const [deleteTargetExpense, setDeleteTargetExpense] = useState<SalonExpense | null>(null);
+  const [isDeletingExpense, setIsDeletingExpense] = useState<boolean>(false);
+  const [hoveredOutflowCat, setHoveredOutflowCat] = useState<string | null>(null);
+
+  // Delete Expense (inline Tahoe confirmation)
+  const handleDeleteExpense = (expense: SalonExpense) => {
+    setDeleteTargetExpense(expense);
+  };
+
+  const confirmDeleteExpense = async () => {
+    if (!deleteTargetExpense) return;
+    setIsDeletingExpense(true);
     try {
       const res = await apiClient<{ success: boolean; message: string }>(
-        `/api/salon/expenses/${expense._id}`,
+        `/api/salon/expenses/${deleteTargetExpense._id}`,
         { method: 'DELETE' }
       );
       if (res && res.success) {
-        showToast(`Expense #${expense.expenseId} removed.`);
-        setExpenses(prev => prev.filter(e => e._id !== expense._id));
+        showToast(`Expense #${deleteTargetExpense.expenseId} removed.`);
+        setExpenses(prev => prev.filter(e => e._id !== deleteTargetExpense._id));
+        setDeleteTargetExpense(null);
         fetchData();
       }
     } catch (err: any) {
       showToast(err.message || 'Failed to delete expense.');
+    } finally {
+      setIsDeletingExpense(false);
     }
   };
 
@@ -527,7 +542,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200">
+    <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container animate-in fade-in duration-200">
+      <SalonConfirmDialog
+        open={Boolean(deleteTargetExpense)}
+        title="Delete Expense Record"
+        description={`Are you sure you want to delete ${deleteTargetExpense?.expenseId || ''} ("${deleteTargetExpense?.title || ''}")?`}
+        confirmLabel="Delete"
+        isBusy={isDeletingExpense}
+        onConfirm={confirmDeleteExpense}
+        onCancel={() => setDeleteTargetExpense(null)}
+      />
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 bg-teal-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -536,72 +560,36 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         </div>
       )}
 
-      {/* Split Layout: Expenses Ledger (Left) + Right Split Inspector / Mobile Sheet */}
-      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-4 @container">
-
-      {/* ── 4 KPI PULSE CARDS ── */}
-      <div className="grid gap-3.5 grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-4 shrink-0">
-        {/* Card 1: Monthly Total Expenses */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>This Month Outflow</span>
-            <Receipt className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            ₹{(stats?.monthlyTotal || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums mt-0.5 flex items-center justify-between">
-            <span>All-time: ₹{(stats?.totalExpenses || 0).toLocaleString('en-IN')}</span>
-            <span className="font-semibold text-rose-600 dark:text-rose-400">{stats?.totalCount || 0} Bills</span>
-          </div>
-        </div>
-
-        {/* Card 2: Top Expense Category */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Top Cost Driver</span>
-            <TrendingUp className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="text-base font-bold text-slate-900 dark:text-white mt-1 truncate" title={stats?.topCategory || 'N/A'}>
-            {stats?.topCategory || 'Rent & Lease'}
-          </div>
-          <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold tabular-nums mt-0.5">
-            ₹{(stats?.topCategoryAmount || 0).toLocaleString('en-IN')}{' '}
-            <span className="text-slate-400 font-normal">
-              ({stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend)
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Petty Cash Outflow */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Petty Cash Drawer</span>
-            <Coins className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            ₹{(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-            Hospitality, laundry &amp; cash tips
-          </div>
-        </div>
-
-        {/* Card 4: Pending Vendor Bills */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between min-h-[105px]">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
-            <span>Pending Invoices</span>
-            <Clock className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            ₹{(stats?.pendingExpenses || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold tabular-nums mt-0.5">
-            {stats?.pendingCount || 0} Bills due for vendor clearance
-          </div>
-        </div>
-      </div>
+      {/* ── 4 KPI PULSE CARDS (Stationary Full-Width Above Lower Workspace) ── */}
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="This Month Outflow"
+          value={`₹${(stats?.monthlyTotal || 0).toLocaleString('en-IN')}`}
+          subtext={`All-time: ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} · ${stats?.totalCount || 0} bills`}
+          icon={<Receipt className="w-4 h-4 text-rose-500" />}
+        />
+        <SalonKpiCard
+          label="Top Cost Driver"
+          value={stats?.topCategory || 'Rent & Lease'}
+          subtext={`₹${(stats?.topCategoryAmount || 0).toLocaleString('en-IN')} · ${stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend`}
+          subtextClassName="text-indigo-600 dark:text-indigo-400"
+          icon={<TrendingUp className="w-4 h-4 text-indigo-500" />}
+        />
+        <SalonKpiCard
+          label="Petty Cash Drawer"
+          value={`₹${(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}`}
+          subtext="Hospitality, laundry & cash tips"
+          subtextClassName="text-emerald-600 dark:text-emerald-400"
+          icon={<Coins className="w-4 h-4 text-emerald-500" />}
+        />
+        <SalonKpiCard
+          label="Pending Invoices"
+          value={`₹${(stats?.pendingExpenses || 0).toLocaleString('en-IN')}`}
+          subtext={`${stats?.pendingCount || 0} bills due for vendor clearance`}
+          subtextClassName="text-amber-600 dark:text-amber-400"
+          icon={<Clock className="w-4 h-4 text-amber-500" />}
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN EXPENSE LEDGER ── */}
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
@@ -613,11 +601,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           ariaLabel="Expense Filters and Operations"
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-                  {/* Pinned Header + Primary Action + Search */}
+                  {/* Pinned Header + Search */}
                   <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                        Filters &amp; Operations
+                        Filters
                       </h3>
                       <div className="flex items-center gap-1 shrink-0">
                         {(activeExpenseFilterCount > 0 || expenseSort !== 'date_desc' || searchQuery.trim() !== '') && (
@@ -640,15 +628,6 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenAddModal}
-                      className="w-full h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Log Expense</span>
-                    </button>
 
                     <SalonToolbarSearch
                       value={searchQuery}
@@ -771,37 +750,46 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
 
-                    {/* Sort always visible */}
-                    <div className="space-y-1.5 pt-0.5">
-                      <div className="px-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-400">
-                        Sort
-                      </div>
-                      <SalonSelect
-                        aria-label="Sort expenses"
-                        value={expenseSort}
-                        onChange={e => setExpenseSort(e.target.value as 'date_desc' | 'amount_desc' | 'amount_asc' | 'title_asc')}
-                        className="w-full h-8 px-2.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200 cursor-pointer"
-                      >
-                        <option value="date_desc">Sort: Newest First</option>
-                        <option value="amount_desc">Sort: Amount High to Low</option>
-                        <option value="amount_asc">Sort: Amount Low to High</option>
-                        <option value="title_asc">Sort: Title A to Z</option>
-                      </SalonSelect>
-                    </div>
-
                     <SalonFilterDisclosureSection
-                      title="Quick Operations"
-                      isOpen={openFilterSections.operations}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, operations: !prev.operations }))}
+                      title="Sort"
+                      summary={
+                        !openFilterSections.sort
+                          ? expenseSort === 'amount_desc'
+                            ? 'Amount High to Low'
+                            : expenseSort === 'amount_asc'
+                            ? 'Amount Low to High'
+                            : expenseSort === 'title_asc'
+                            ? 'Title A to Z'
+                            : 'Newest First'
+                          : undefined
+                      }
+                      isOpen={openFilterSections.sort}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
                     >
-                      <button
-                        type="button"
-                        onClick={handleExportCSV}
-                        className="w-full min-h-[32px] px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                        <span>Export Expense CSV</span>
-                      </button>
+                      <div className="space-y-0.5">
+                        {([
+                          { value: 'date_desc', label: 'Newest First' },
+                          { value: 'amount_desc', label: 'Amount High to Low' },
+                          { value: 'amount_asc', label: 'Amount Low to High' },
+                          { value: 'title_asc', label: 'Title A to Z' },
+                        ] as const).map(opt => {
+                          const active = expenseSort === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setExpenseSort(opt.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </SalonFilterDisclosureSection>
                   </div>
           </div>
@@ -815,6 +803,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 isOpen={filterController.isFilterVisible}
                 onClick={filterController.toggleFilters}
                 activeCount={activeExpenseFilterCount}
+                compact={filterController.isToolbarCompact}
               />
 
               {!filterController.isInlineDocked && (
@@ -823,11 +812,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   onChange={setSearchQuery}
                   placeholder="Search expense, vendor, bill #..."
                   enableSlashShortcut={false}
-                  className="w-36 @[560px]:w-52 @[760px]:w-64 max-w-full shrink-0"
+                  compact={filterController.isToolbarCompact}
+                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
                 />
               )}
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                 {filteredExpenses.length} {filteredExpenses.length === 1 ? 'expense' : 'expenses'}
               </span>
 
@@ -843,16 +833,17 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <SalonToolbarIconButton
+                icon={<Download className="w-4 h-4 shrink-0" />}
+                label="Export Expense CSV"
+                title="Export Expenses CSV"
+                onClick={handleExportCSV}
+              />
               <SalonListPagination
                 totalItems={filteredExpenses.length}
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
-              />
-              <SalonViewModeToggle
-                layoutId="salon-expenses-view-mode"
-                value={viewMode}
-                onChange={setViewMode}
               />
               <SalonToolbarIconButton
                 icon={
@@ -864,85 +855,134 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 title="Refresh Expenses"
                 onClick={fetchData}
               />
-              {!filterController.isInlineDocked && (
-                <>
-                  <SalonToolbarIconButton
-                    icon={<Download className="w-4 h-4 shrink-0" />}
-                    label="Export CSV"
-                    title="Export Expenses CSV"
-                    onClick={handleExportCSV}
-                  />
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="Log Expense"
-                    mobileLabel="Log"
-                    onClick={handleOpenAddModal}
-                    isActive={isModalOpen && !editingExpense}
-                  />
-                </>
-              )}
+              <SalonViewModeToggle
+                layoutId="salon-expenses-view-mode"
+                value={viewMode}
+                onChange={setViewMode}
+              />
+              <SalonToolbarPrimaryButton
+                icon={<Plus className="w-3.5 h-3.5" />}
+                label="Log Expense"
+                mobileLabel="Log"
+                compact={filterController.isToolbarCompact}
+                onClick={handleOpenAddModal}
+                isActive={isModalOpen && !editingExpense}
+              />
             </div>
           </SalonToolbarBar>
 
-      {/* ── CATEGORY DISTRIBUTION PROGRESS BAR ── */}
-      {stats && stats.categoryBreakdown && Object.keys(stats.categoryBreakdown).length > 0 && (
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3 shrink-0">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                Salon Outflow Distribution by Category
-              </h3>
+      {/* ── SLIM SINGLE-ROW CATEGORY DISTRIBUTION BAR ── */}
+      {stats && stats.categoryBreakdown && Object.keys(stats.categoryBreakdown).length > 0 && (() => {
+        const sortedEntries = Object.entries(stats.categoryBreakdown)
+          .filter(([, amt]) => Number(amt) > 0)
+          .sort((a, b) => Number(b[1]) - Number(a[1]));
+        const total = Math.max(Number(stats.totalExpenses) || sortedEntries.reduce((s, [, v]) => s + Number(v), 0), 1);
+        const hoveredAmt = hoveredOutflowCat ? stats.categoryBreakdown[hoveredOutflowCat] : null;
+        const activeCatAmt = selectedCategory !== 'all' ? stats.categoryBreakdown[selectedCategory] : null;
+        const focusCat = hoveredOutflowCat || (selectedCategory !== 'all' ? selectedCategory : null);
+        const focusAmt = hoveredOutflowCat ? hoveredAmt : activeCatAmt;
+        const focusPct = focusCat && focusAmt !== null && focusAmt !== undefined
+          ? ((Number(focusAmt) / total) * 100).toFixed(1)
+          : null;
+
+        return (
+          <div className="px-4 py-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <PieChart className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  Outflow Distribution by Category
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 text-[11px] min-w-0">
+                {focusCat && focusAmt !== null && focusAmt !== undefined ? (
+                  <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums truncate max-w-[260px]">
+                    {focusCat} · ₹{Number(focusAmt).toLocaleString('en-IN')} ({focusPct}%)
+                  </span>
+                ) : (
+                  <span className="text-slate-400 font-medium hidden sm:inline">
+                    Click segment to filter
+                  </span>
+                )}
+                {selectedCategory !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
-            <span className="text-[11px] text-slate-400 font-medium">Click category to filter list</span>
-          </div>
 
-          {/* Segmented Bar */}
-          <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
-            {Object.entries(stats.categoryBreakdown).map(([cat, amt]) => {
-              const pct = stats.totalExpenses > 0 ? (amt / stats.totalExpenses) * 100 : 0;
-              if (pct < 1) return null;
-              const color = CATEGORY_COLORS[cat as SalonExpenseCategory] || CATEGORY_COLORS['Miscellaneous'];
-              return (
-                <div
-                  key={cat}
-                  style={{ width: `${pct}%` }}
-                  className={`h-full ${color.dot} transition-all duration-300 hover:opacity-85 cursor-pointer`}
-                  title={`${cat}: ₹${amt.toLocaleString('en-IN')} (${pct.toFixed(1)}%)`}
-                  onClick={() => setSelectedCategory(selectedCategory === cat ? 'all' : cat)}
-                />
-              );
-            })}
-          </div>
+            {/* Proportional Interactive Bar */}
+            <div
+              className="h-2.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex"
+              onMouseLeave={() => setHoveredOutflowCat(null)}
+            >
+              {sortedEntries.map(([cat, amt]) => {
+                const pct = (Number(amt) / total) * 100;
+                const color = CATEGORY_COLORS[cat as SalonExpenseCategory] || CATEGORY_COLORS['Miscellaneous'];
+                const isSelected = selectedCategory === cat;
+                const isDimmed = (selectedCategory !== 'all' && !isSelected) || (hoveredOutflowCat && hoveredOutflowCat !== cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    style={{ width: `${pct}%`, minWidth: '5px' }}
+                    className={`h-full ${color.dot} transition-all duration-200 cursor-pointer focus:outline-none ${
+                      isDimmed ? 'opacity-35' : 'opacity-100'
+                    }`}
+                    title={`${cat}: ₹${Number(amt).toLocaleString('en-IN')} (${pct.toFixed(1)}%)`}
+                    aria-label={`Filter by ${cat}: ₹${Number(amt).toLocaleString('en-IN')} (${pct.toFixed(1)}%)`}
+                    onMouseEnter={() => setHoveredOutflowCat(cat)}
+                    onFocus={() => setHoveredOutflowCat(cat)}
+                    onBlur={() => setHoveredOutflowCat(null)}
+                    onClick={() => setSelectedCategory(isSelected ? 'all' : cat)}
+                  />
+                );
+              })}
+            </div>
 
-          {/* Legend Badges */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {Object.entries(stats.categoryBreakdown).map(([cat, amt]) => {
-              const color = CATEGORY_COLORS[cat as SalonExpenseCategory] || CATEGORY_COLORS['Miscellaneous'];
-              const isSelected = selectedCategory === cat;
-              const pct = stats.totalExpenses > 0 ? Math.round((amt / stats.totalExpenses) * 100) : 0;
-
-              return (
-                <button
-                  type="button"
-                  key={cat}
-                  onClick={() => setSelectedCategory(isSelected ? 'all' : cat)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                    isSelected
-                      ? 'ring-2 ring-teal-500 shadow-xs ' + color.bg + ' ' + color.text + ' ' + color.border
-                      : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-xs ${color.dot}`} />
-                  <span>{cat}</span>
-                  <span className="tabular-nums text-slate-400 dark:text-slate-500">₹{amt.toLocaleString('en-IN')}</span>
-                  <span className="text-[10px] text-slate-400">({pct}%)</span>
-                </button>
-              );
-            })}
+            {/* Clean Inline Top-3 Summary Row */}
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
+              <div className="flex items-center gap-2.5 truncate min-w-0">
+                {sortedEntries.slice(0, 3).map(([cat, amt], idx) => {
+                  const color = CATEGORY_COLORS[cat as SalonExpenseCategory] || CATEGORY_COLORS['Miscellaneous'];
+                  const pct = Math.round((Number(amt) / total) * 100);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(selectedCategory === cat ? 'all' : cat)}
+                      className={`inline-flex items-center gap-1.5 hover:text-slate-800 dark:hover:text-slate-200 transition cursor-pointer shrink-0 ${
+                        selectedCategory === cat ? 'text-teal-700 dark:text-teal-300 font-semibold' : ''
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-xs shrink-0 ${color.dot}`} />
+                      <span className="truncate max-w-[140px]">{cat}</span>
+                      <span className="tabular-nums text-slate-400 dark:text-slate-500">{pct}%</span>
+                      {idx < Math.min(sortedEntries.length, 3) - 1 && (
+                        <span className="text-slate-300 dark:text-slate-700 ml-1">·</span>
+                      )}
+                    </button>
+                  );
+                })}
+                {sortedEntries.length > 3 && (
+                  <span className="text-[10.5px] text-slate-400 dark:text-slate-500 shrink-0">
+                    +{sortedEntries.length - 3} more
+                  </span>
+                )}
+              </div>
+              <span className="text-[10.5px] font-medium tabular-nums text-slate-400 shrink-0">
+                Total ₹{total.toLocaleString('en-IN')}
+              </span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── EXPENSES DATA TABLE ── */}
       <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
@@ -1322,213 +1362,205 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       )}
       </div>
       </div>
-      </div>
 
-      {/* Close Left Expenses Ledger */}
-      </div>
-
-      {/* ── LOG / EDIT EXPENSE INSPECTOR / MOBILE SHEET ── */}
+      {/* ── LOG / EDIT EXPENSE INSPECTOR / MOBILE SHEET (Opens Below KPIs) ── */}
       <SalonSplitInspector
         isOpen={isModalOpen}
         panelKey={`expense-form-${editingExpense?._id || 'new'}`}
         onClose={() => setIsModalOpen(false)}
+        size="standard"
         ariaLabel="Expense Form Inspector"
       >
           <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
             <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <Receipt className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {editingExpense ? `Edit Expense (#${editingExpense.expenseId})` : 'Log Salon Operational Expense'}
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {editingExpense ? `Edit Expense (#${editingExpense.expenseId})` : 'Log Salon Expense'}
                   </h3>
-                  <p className="text-[11px] text-slate-400">Track supplies, commercial power, rent, and petty cash</p>
+                  <p className="text-[11px] text-slate-400 truncate">Track supplies, power, rent &amp; petty cash</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Body Form */}
-            <form onSubmit={handleSaveExpense} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              {/* Title */}
-              <div>
-                <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Expense Title / Purpose *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.title}
-                  onChange={e => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Commercial 3-Phase Electric, L'Oréal Restock"
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
+            {/* Paged Zero-Scroll Expense Form */}
+            <SalonPagedForm
+              resetKey={`${isModalOpen}-${editingExpense?._id || 'new'}`}
+              onSubmit={handleSaveExpense}
+              onCancel={() => setIsModalOpen(false)}
+              submitLabel={editingExpense ? 'Update Expense' : 'Save Expense'}
+              submittingLabel="Saving..."
+              isSubmitting={isSubmitting}
+              submitIcon={<Check className="w-3.5 h-3.5" />}
+              blocks={[
+                {
+                  id: 'expense-title',
+                  content: (
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Expense Title / Purpose *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={formData.title}
+                        onChange={e => setFormData({ ...formData, title: e.target.value })}
+                        placeholder="e.g. Commercial 3-Phase Electric, L'Oréal Restock"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'expense-category-amount',
+                  content: (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Category *
+                        </label>
+                        <SalonSelect
+                          value={formData.category}
+                          onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        >
+                          {EXPENSE_CATEGORIES.map(cat => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
 
-              {/* Category & Amount */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Category *
-                  </label>
-                  <SalonSelect
-                    value={formData.category}
-                    onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  >
-                    {EXPENSE_CATEGORIES.map(cat => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Amount (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          step="1"
+                          value={formData.amount}
+                          onChange={e => setFormData({ ...formData, amount: e.target.value })}
+                          placeholder="e.g. 18500"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'expense-vendor-ref',
+                  content: (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Paid To / Vendor Name
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.paidTo}
+                          onChange={e => setFormData({ ...formData, paidTo: e.target.value })}
+                          placeholder="e.g. L'Oréal Distributor, MSEDCL"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
 
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Amount (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    step="1"
-                    value={formData.amount}
-                    onChange={e => setFormData({ ...formData, amount: e.target.value })}
-                    placeholder="e.g. 18500"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Invoice / Receipt Ref #
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.invoiceRefNumber}
+                          onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
+                          placeholder="e.g. LOR-DIST-7721"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'expense-payment-date-status',
+                  content: (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Payment Mode
+                        </label>
+                        <SalonSelect
+                          value={formData.paymentMethod}
+                          onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        >
+                          <option value="upi">UPI / QR</option>
+                          <option value="bank_transfer">Bank Transfer</option>
+                          <option value="card">Card Swipe</option>
+                          <option value="petty_cash">Petty Cash</option>
+                          <option value="cash">Cash</option>
+                        </SalonSelect>
+                      </div>
 
-              {/* Vendor & Bill Ref */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Paid To / Vendor Name
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.paidTo}
-                    onChange={e => setFormData({ ...formData, paidTo: e.target.value })}
-                    placeholder="e.g. L'Oréal Distributor, MSEDCL"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Expense Date
+                        </label>
+                        <SalonDatePicker
+                          value={formData.expenseDate}
+                          onChange={e => setFormData({ ...formData, expenseDate: e.target.value })}
+                          className="w-full px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        />
+                      </div>
 
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Invoice / Receipt Ref #
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.invoiceRefNumber}
-                    onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
-                    placeholder="e.g. LOR-DIST-7721"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Payment Method, Date & Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Payment Mode
-                  </label>
-                  <SalonSelect
-                    value={formData.paymentMethod}
-                    onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  >
-                    <option value="upi">UPI / QR</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="card">Card Swipe</option>
-                    <option value="petty_cash">Petty Cash</option>
-                    <option value="cash">Cash</option>
-                  </SalonSelect>
-                </div>
-
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Expense Date
-                  </label>
-                  <SalonDatePicker
-                    value={formData.expenseDate}
-                    onChange={e => setFormData({ ...formData, expenseDate: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Payment Status
-                  </label>
-                  <SalonSelect
-                    value={formData.status}
-                    onChange={e => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  >
-                    <option value="paid">Paid</option>
-                    <option value="pending">Pending</option>
-                    <option value="cancelled">Cancelled</option>
-                  </SalonSelect>
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Notes / Audit Remarks
-                </label>
-                <textarea
-                  rows={2}
-                  value={formData.notes}
-                  onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  placeholder="Optional details, terms, vendor agreement notes..."
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
-                />
-              </div>
-              </div>
-
-              {/* Modal Actions */}
-              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{editingExpense ? 'Update Expense' : 'Save Expense'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+                      <div>
+                        <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Payment Status
+                        </label>
+                        <SalonSelect
+                          value={formData.status}
+                          onChange={e => setFormData({ ...formData, status: e.target.value as any })}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        >
+                          <option value="paid">Paid</option>
+                          <option value="pending">Pending</option>
+                          <option value="cancelled">Cancelled</option>
+                        </SalonSelect>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'expense-notes',
+                  content: (
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Notes / Audit Remarks
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={formData.notes}
+                        onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                        placeholder="Optional details, terms, vendor agreement notes..."
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                      />
+                    </div>
+                  ),
+                },
+              ] satisfies SalonPagedFormBlock[]}
+            />
           </div>
       </SalonSplitInspector>
       </div>

@@ -65,6 +65,14 @@ import {
 import { Tenant } from '@/types';
 import { SalonProduct, SalonStockMovement, SalonInventorySettings } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import {
+  SalonValidationError,
+  SalonValidationPopover,
+  validateSalonFormContainer,
+} from '../shared/SalonValidationPopover';
+import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 
 export type SalonInventoryFont = string;
 
@@ -145,6 +153,7 @@ interface SalonInventoryViewProps {
   onNavigateToPOS?: (product?: SalonProduct) => void;
   onNavigateToExpenses?: () => void;
   onBack?: () => void;
+  showKpiWidgets?: boolean;
 }
 
 interface InventoryStats {
@@ -214,6 +223,14 @@ const getStockVisualState = (stockLevel: number, lowStockThreshold: number) => {
   };
 };
 
+type InventoryInspectorSize = 'compact' | 'standard' | 'wide';
+
+const INVENTORY_INSPECTOR_WIDTH: Record<InventoryInspectorSize, string> = {
+  compact: 'w-[288px] xl:w-[304px] 2xl:w-[320px]',
+  standard: 'w-[320px] xl:w-[344px] 2xl:w-[364px]',
+  wide: 'w-[348px] xl:w-[376px] 2xl:w-[396px]',
+};
+
 interface InventoryPanelContainerProps {
   isOpen: boolean;
   panelKey: string | null;
@@ -221,6 +238,7 @@ interface InventoryPanelContainerProps {
   isMounted: boolean;
   fontClass: string;
   fontFamily: string;
+  size?: InventoryInspectorSize;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -232,6 +250,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
   isMounted,
   fontClass,
   fontFamily,
+  size = 'standard',
   onClose,
   children,
 }) => {
@@ -255,7 +274,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 28, opacity: 0 }}
               transition={INSPECTOR_SPRING}
-              className="w-[376px] xl:w-[424px] h-full min-h-0 flex flex-col rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden"
+              className={`${INVENTORY_INSPECTOR_WIDTH[size]} h-full min-h-0 flex flex-col rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
@@ -336,7 +355,8 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
 export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   tenant,
   onNavigateToPOS,
-  onNavigateToExpenses
+  onNavigateToExpenses,
+  showKpiWidgets = true,
 }) => {
   // Data States
   const [products, setProducts] = useState<SalonProduct[]>([]);
@@ -347,6 +367,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
   // Filters, Sort & View States
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isInlineSearchExpanded, setIsInlineSearchExpanded] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'Retail' | 'Professional_Supply'>('all');
   const [selectedStockFilter, setSelectedStockFilter] = useState<
     'all' | 'critical' | 'low_stock' | 'out_of_stock' | 'in_stock'
@@ -362,12 +383,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     channel: true,
     stockStatus: true,
     categories: true,
-    brandAuto: true,
-    operations: true,
+    brand: true,
+    automation: true,
+    sort: true,
   });
 
   const toggleRailSection = (
-    key: 'channel' | 'stockStatus' | 'categories' | 'brandAuto' | 'operations'
+    key: 'channel' | 'stockStatus' | 'categories' | 'brand' | 'automation' | 'sort'
   ) => {
     setOpenRailSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
@@ -846,7 +868,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isAnyModalActive,
-    hasKpiRow: true,
+    hasKpiRow: showKpiWidgets,
     tableRowHeight: 64,
     gridCardHeight: 190,
     maxGridCols: 3,
@@ -912,6 +934,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       target
     );
   };
+
+  const [channelValidationError, setChannelValidationError] = useState<SalonValidationError | null>(null);
+  const [deleteTargetProduct, setDeleteTargetProduct] = useState<SalonProduct | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState<boolean>(false);
 
   // Form States - Product Add/Edit
   const [productForm, setProductForm] = useState({
@@ -1017,7 +1043,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       }
 
       const res = await apiClient<{ success: boolean; settings: SalonInventorySettings }>(
-        `/api/salon/inventory/settings?tenantId=${tenantId}`
+        `/api/salon/channel-settings?tenantId=${tenantId}`
       );
       if (res?.success && res.settings) {
         const fresh = {
@@ -1033,8 +1059,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     } catch {}
   };
 
-  const handleSaveChannelSettings = async (e: React.FormEvent) => {
+  const handleSaveChannelSettings = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const err = validateSalonFormContainer(e.currentTarget);
+    if (err) {
+      err.anchorEl?.focus({ preventScroll: true });
+      setChannelValidationError(err);
+      return;
+    }
+    setChannelValidationError(null);
+
     const finalRetail = channelForm.retailLabel.trim() || 'Retail';
     const finalBackbar = channelForm.backbarLabel.trim() || 'Backbar';
     const finalCats = channelForm.customCategories.length > 0 ? channelForm.customCategories : DEFAULT_CATEGORIES;
@@ -1050,7 +1084,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       localStorage.setItem(`tharo_salon_channel_settings_${tenantId}`, JSON.stringify(payload));
 
       const res = await apiClient<{ success: boolean; settings: SalonInventorySettings }>(
-        `/api/salon/inventory/settings?tenantId=${tenantId}`,
+        `/api/salon/channel-settings?tenantId=${tenantId}`,
         {
           method: 'PUT',
           body: JSON.stringify(payload)
@@ -1937,14 +1971,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
-  // Delete / Deactivate Product
-  const handleDeleteProduct = async (product: SalonProduct, e?: React.MouseEvent) => {
+  // Delete / Deactivate Product (inline Tahoe confirmation)
+  const handleDeleteProduct = (product: SalonProduct, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setOpenRowMenuId(null);
-    if (!confirm(`Remove "${product.name}" from active inventory?`)) {
-      return;
-    }
+    setDeleteTargetProduct(product);
+  };
 
+  const confirmDeleteProduct = async () => {
+    if (!deleteTargetProduct) return;
+    const product = deleteTargetProduct;
+    setIsDeletingProduct(true);
     setActionLoading(true);
     try {
       await apiClient(`/api/salon/products/${product._id}?tenantId=${tenantId}`, {
@@ -1954,6 +1991,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       if (inspectProduct?._id === product._id) {
         setInspectProduct(null);
       }
+      setDeleteTargetProduct(null);
       playInventorySound('close', isSoundEnabled);
       await fetchInventory(true);
       broadcastInventoryChange();
@@ -1961,6 +1999,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       console.error('[SalonInventoryView] Delete error:', err);
       setStatusMessage({ type: 'error', text: 'Failed to deactivate product.' });
     } finally {
+      setIsDeletingProduct(false);
       setActionLoading(false);
     }
   };
@@ -2044,9 +2083,22 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className={`space-y-3.5 sm:space-y-4 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
+      className={`@container space-y-3.5 sm:space-y-4 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
       style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
     >
+      <SalonValidationPopover
+        error={channelValidationError}
+        onDismiss={() => setChannelValidationError(null)}
+      />
+      <SalonConfirmDialog
+        open={Boolean(deleteTargetProduct)}
+        title="Remove Inventory Item"
+        description={`Deactivate "${deleteTargetProduct?.name || 'this item'}" from active salon inventory?`}
+        confirmLabel="Remove"
+        isBusy={isDeletingProduct}
+        onConfirm={confirmDeleteProduct}
+        onCancel={() => setDeleteTargetProduct(null)}
+      />
       {/* Toast Notification */}
       {statusMessage && (
         <div
@@ -2074,41 +2126,76 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </div>
       )}
 
-      {/* Split Layout Shell (Left Workspace + Right Desktop Inspector) */}
-      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3.5">
-
-      {/* ── KPI SUMMARY CARDS (Pinned above list on desktop) ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5 shrink-0 p-0.5">
-        <button
-          type="button"
+      {/* ── KPI SUMMARY CARDS (Pinned full-width & stationary above lower split workspace) ── */}
+      <SalonKpiStrip visible={showKpiWidgets}>
+        <SalonKpiCard
+          label="Active SKUs"
+          value={computedStats.totalProducts}
+          subtext={`${computedStats.retailCount} ${channelSettings.retailLabel || 'Retail'} · ${computedStats.supplyCount} ${channelSettings.backbarLabel || 'Backbar'}`}
+          icon={<Boxes className="w-3.5 h-3.5 text-slate-400" />}
+          isActive={selectedCategory === 'all' && selectedStockFilter === 'all' && selectedAutoFilter === 'all'}
           onClick={() => {
             setSelectedCategory('all');
             setSelectedStockFilter('all');
             playInventorySound('toggle', isSoundEnabled);
           }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer ${
-            selectedCategory === 'all' && selectedStockFilter === 'all' && selectedAutoFilter === 'all'
-              ? 'ring-2 ring-slate-900/15 dark:ring-white/20'
-              : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Active SKUs
-            </span>
-            <Boxes className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {computedStats.totalProducts}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {computedStats.retailCount} {channelSettings.retailLabel || 'Retail'} • {computedStats.supplyCount} {channelSettings.backbarLabel || 'Backbar'}
-          </p>
-        </button>
-
-        <button
-          type="button"
+        />
+        <SalonKpiCard
+          label={`${channelSettings.retailLabel || 'Retail'} Value`}
+          value={`₹${computedStats.totalRetailValue.toLocaleString('en-IN')}`}
+          subtext={`Margin: ₹${computedStats.potentialMargin.toLocaleString('en-IN')}`}
+          icon={<TrendingUp className="w-3.5 h-3.5 text-slate-400" />}
+          isActive={selectedCategory === 'Retail'}
+          className="md:order-2"
+          onClick={() => {
+            setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
+            playInventorySound('toggle', isSoundEnabled);
+          }}
+        />
+        <SalonKpiCard
+          label="Stock Cost"
+          value={`₹${computedStats.totalCostValue.toLocaleString('en-IN')}`}
+          subtext={onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
+          icon={<Archive className="w-3.5 h-3.5 text-slate-400" />}
+          isActive={selectedCategory === 'Professional_Supply'}
+          className="md:order-3"
+          onClick={() => {
+            playInventorySound('toggle', isSoundEnabled);
+            if (onNavigateToExpenses) {
+              onNavigateToExpenses();
+            } else {
+              setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
+            }
+          }}
+        />
+        <SalonKpiCard
+          label="Attention Needed"
+          value={
+            computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
+              <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
+            ) : (
+              <span className="inline-flex items-baseline gap-2 flex-wrap">
+                {computedStats.lowStockCount > 0 && (
+                  <span className="text-amber-600 dark:text-amber-400">{computedStats.lowStockCount} Low</span>
+                )}
+                {computedStats.outOfStockCount > 0 && (
+                  <span className="text-rose-600 dark:text-rose-400">{computedStats.outOfStockCount} Out</span>
+                )}
+              </span>
+            )
+          }
+          subtext="Tap to filter stock level"
+          icon={
+            <ShieldAlert
+              className={`w-3.5 h-3.5 ${
+                computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
+                  ? 'text-amber-500 dark:text-amber-400'
+                  : 'text-slate-400'
+              }`}
+            />
+          }
+          isActive={selectedStockFilter === 'critical'}
+          className="md:order-4"
           onClick={() => {
             playInventorySound('toggle', isSoundEnabled);
             if (selectedStockFilter === 'critical') {
@@ -2119,99 +2206,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               setSelectedStockFilter('in_stock');
             }
           }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-4 ${
-            selectedStockFilter === 'critical'
-              ? 'ring-2 ring-slate-800/20 dark:ring-white/20 shadow-sm'
-              : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Attention Needed
-            </span>
-            <ShieldAlert
-              className={`w-3.5 h-3.5 shrink-0 ${
-                computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
-                  ? 'text-amber-500 dark:text-amber-400'
-                  : 'text-slate-400'
-              }`}
-            />
-          </div>
-          <div className="text-sm sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono flex items-center flex-wrap gap-1.5 min-h-[24px] sm:min-h-[28px]">
-            {computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
-              <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
-            ) : (
-              <>
-                {computedStats.lowStockCount > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400 font-extrabold">
-                    {computedStats.lowStockCount} Low
-                  </span>
-                )}
-                {computedStats.outOfStockCount > 0 && (
-                  <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/80 font-bold dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60">
-                    {computedStats.outOfStockCount} Out
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            Tap to filter stock level
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
-            playInventorySound('toggle', isSoundEnabled);
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-2 ${
-            selectedCategory === 'Retail' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              {channelSettings.retailLabel || 'Retail'} Value
-            </span>
-            <TrendingUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
-            ₹{computedStats.totalRetailValue.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            Margin: ₹{computedStats.potentialMargin.toLocaleString('en-IN')}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            playInventorySound('toggle', isSoundEnabled);
-            if (onNavigateToExpenses) {
-              onNavigateToExpenses();
-            } else {
-              setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
-            }
-          }}
-          className={`text-left p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 active:scale-[0.98] transition space-y-0.5 sm:space-y-1 cursor-pointer md:order-3 ${
-            selectedCategory === 'Professional_Supply' ? 'ring-2 ring-slate-900/15 dark:ring-white/20' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              Stock Cost
-            </span>
-            <Archive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white font-mono truncate">
-            ₹{computedStats.totalCostValue.toLocaleString('en-IN')}
-          </p>
-          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
-          </p>
-        </button>
-      </div>
+        />
+      </SalonKpiStrip>
 
       {/* ── ADAPTIVE WORKSPACE: Unified Left Filter Drawer + Main Catalog Column ── */}
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
@@ -2228,7 +2224,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             <div className="px-3 pt-3 pb-2.5 space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2 px-1">
                 <span className="text-[13px] font-semibold text-slate-900 dark:text-white tracking-normal">
-                  Filters &amp; Operations
+                  Filters
                 </span>
                 <div className="flex items-center gap-1.5 -mr-1">
                   {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
@@ -2260,19 +2256,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </button>
                 </div>
               </div>
-
-              {/* Full-width Primary CTA */}
-              <button
-                type="button"
-                onClick={handleOpenCreateModal}
-                className={`w-full h-9 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer active:scale-[0.99] ${
-                  isProductModalOpen && !editingProduct ? 'ring-2 ring-[#0f766e]/35 ring-offset-1 ring-offset-[#eef1f6] dark:ring-offset-[#14161c]' : ''
-                }`}
-                title={isProductModalOpen && !editingProduct ? 'Close Add Product' : 'Add New Product SKU'}
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>Add Product</span>
-              </button>
 
               {/* Full-width Search Input */}
               <div className="relative">
@@ -2423,17 +2406,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         ? `All (${selectedCategory === 'all' ? products.length : selectedCategory === 'Retail' ? computedStats.retailCount : computedStats.supplyCount})`
                         : `${selectedSubCategory} (${subCategoryCounts[selectedSubCategory] || 0})`
                     }
-                    headerAction={
-                      <button
-                        type="button"
-                        onClick={() => handleOpenAddCategoryModal()}
-                        className="text-[11.5px] font-semibold text-[#0f766e] dark:text-teal-300 hover:underline transition-colors cursor-pointer flex items-center gap-0.5 px-1"
-                        title="Add New Category and assign salon products"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Add</span>
-                      </button>
-                    }
                   >
                     <button
                       type="button"
@@ -2476,131 +2448,135 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     })}
                   </SalonFilterDisclosureSection>
 
-                  {/* 4. Brand & Automation */}
+                  {/* 4. Brand */}
                   <SalonFilterDisclosureSection
-                    title="Brand & Automation"
-                    isOpen={openRailSections.brandAuto}
-                    onToggle={() => toggleRailSection('brandAuto')}
+                    title="Brand"
+                    isOpen={openRailSections.brand}
+                    onToggle={() => toggleRailSection('brand')}
+                    summary={selectedBrand !== 'all' ? selectedBrand : `All (${uniqueBrands.length})`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBrand('all');
+                        playInventorySound('toggle', isSoundEnabled);
+                      }}
+                      className={getFilterRowClass(selectedBrand === 'all')}
+                    >
+                      <span className="truncate">All Brands</span>
+                      <span className={getFilterCountClass(selectedBrand === 'all')}>
+                        {products.length}
+                      </span>
+                    </button>
+                    {uniqueBrands.map((b) => {
+                      const count = products.filter((p) => (p.brand || '').trim() === b).length;
+                      const isSelected = selectedBrand === b;
+                      return (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBrand(b);
+                            playInventorySound('toggle', isSoundEnabled);
+                          }}
+                          className={getFilterRowClass(isSelected)}
+                          title={`Filter by ${b} (${count} items)`}
+                        >
+                          <span className="truncate">{b}</span>
+                          <span className={getFilterCountClass(isSelected)}>
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </SalonFilterDisclosureSection>
+
+                  {/* 5. Restock Mode */}
+                  <SalonFilterDisclosureSection
+                    title="Restock Mode"
+                    isOpen={openRailSections.automation}
+                    onToggle={() => toggleRailSection('automation')}
                     summary={
-                      selectedBrand !== 'all'
-                        ? selectedBrand
-                        : selectedAutoFilter !== 'all'
-                        ? selectedAutoFilter === 'auto'
-                          ? 'Auto Only'
-                          : 'Manual'
+                      selectedAutoFilter === 'auto'
+                        ? 'Auto Only'
+                        : selectedAutoFilter === 'without_auto'
+                        ? 'Manual'
                         : 'All'
                     }
                   >
-                    <div className="space-y-1.5 pt-0.5 pb-0.5">
-                      <SalonSelect
-                        aria-label="Filter by brand"
-                        value={selectedBrand}
-                        onChange={(e) => setSelectedBrand(e.target.value)}
-                        className="w-full h-8 px-2.5 rounded-xl text-[12px] bg-white/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer font-medium shadow-2xs"
-                      >
-                        <option value="all">Brand: All ({uniqueBrands.length})</option>
-                        {uniqueBrands.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </SalonSelect>
-
-                      <SalonSelect
-                        aria-label="Filter by automation"
-                        value={selectedAutoFilter}
-                        onChange={(e) => setSelectedAutoFilter(e.target.value as 'all' | 'auto' | 'without_auto')}
-                        className="w-full h-8 px-2.5 rounded-xl text-[12px] bg-white/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer font-medium shadow-2xs"
-                      >
-                        <option value="all">Automation: All</option>
-                        <option value="auto">Auto Set Only</option>
-                        <option value="without_auto">Without Auto (Manual)</option>
-                      </SalonSelect>
-                    </div>
-                  </SalonFilterDisclosureSection>
-
-                  {/* 5. Sort (Always Visible) */}
-                  <div className="space-y-1">
-                    <span className="text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 block px-2.5 py-1">
-                      Sort
-                    </span>
-                    <div className="space-y-0.5">
-                      {[
-                        { id: 'name' as const, label: 'Name (A–Z)' },
-                        { id: 'stock_asc' as const, label: 'Lowest Stock First' },
-                        { id: 'value_desc' as const, label: 'Highest Stock Value' },
-                      ].map((opt) => (
+                    {[
+                      { id: 'all' as const, label: 'All Modes', count: products.length },
+                      {
+                        id: 'auto' as const,
+                        label: 'Auto Set Only',
+                        count: products.filter((p) => Boolean(p.autoRestockEnabled)).length,
+                      },
+                      {
+                        id: 'without_auto' as const,
+                        label: 'Without Auto (Manual)',
+                        count: products.filter((p) => !p.autoRestockEnabled).length,
+                      },
+                    ].map((opt) => {
+                      const isActive = selectedAutoFilter === opt.id;
+                      return (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => {
-                            setSortBy(opt.id);
+                            setSelectedAutoFilter(opt.id);
                             playInventorySound('toggle', isSoundEnabled);
                           }}
-                          className={getFilterRowClass(sortBy === opt.id)}
+                          className={getFilterRowClass(isActive)}
                         >
                           <span className="truncate">{opt.label}</span>
+                          <span className={getFilterCountClass(isActive)}>
+                            {opt.count}
+                          </span>
                         </button>
-                      ))}
-                    </div>
-                  </div>
+                      );
+                    })}
+                  </SalonFilterDisclosureSection>
 
-                  {/* 6. Quick Operations */}
+                  {/* 6. Sort */}
                   <SalonFilterDisclosureSection
-                    title="Quick Operations"
-                    isOpen={openRailSections.operations}
-                    onToggle={() => toggleRailSection('operations')}
+                    title="Sort"
+                    isOpen={openRailSections.sort}
+                    onToggle={() => toggleRailSection('sort')}
+                    summary={
+                      sortBy === 'stock_asc'
+                        ? 'Lowest Stock'
+                        : sortBy === 'value_desc'
+                        ? 'Highest Value'
+                        : 'Name (A–Z)'
+                    }
                   >
-                    <button
-                      type="button"
-                      disabled={products.length === 0}
-                      onClick={() => handleOpenAdjustModal()}
-                      className="w-full min-h-[30px] px-2.5 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/65 dark:hover:bg-white/[0.08] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="truncate">Adjust / Restock Stock</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={products.length === 0}
-                      onClick={() => {
-                        closeAllInventoryPanels();
-                        setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                        setIsBulkThresholdModalOpen(true);
-                      }}
-                      className="w-full min-h-[30px] px-2.5 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/65 dark:hover:bg-white/[0.08] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="truncate">Set Low Stock Limit</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={products.length === 0 || actionLoading}
-                      onClick={handleRunAutoRestockCheck}
-                      className="w-full min-h-[30px] px-2.5 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/65 dark:hover:bg-white/[0.08] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
-                    >
-                      <Zap className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-300 shrink-0" />
-                      <span className="truncate">Run Auto-Restock Check</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={products.length === 0}
-                      onClick={handleExportCSV}
-                      className="w-full min-h-[30px] px-2.5 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/65 dark:hover:bg-white/[0.08] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition"
-                    >
-                      <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="truncate">Export Inventory CSV</span>
-                    </button>
+                    {[
+                      { id: 'name' as const, label: 'Name (A–Z)' },
+                      { id: 'stock_asc' as const, label: 'Lowest Stock First' },
+                      { id: 'value_desc' as const, label: 'Highest Stock Value' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSortBy(opt.id);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(sortBy === opt.id)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    ))}
                   </SalonFilterDisclosureSection>
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
         {/* Column B: Main Catalog Column */}
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
               <SalonFiltersToggleButton
                 isOpen={filterController.isFilterVisible}
                 onClick={() => {
@@ -2608,167 +2584,86 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   playInventorySound('toggle', isSoundEnabled);
                 }}
                 activeCount={activeFilterCount + (selectedCategory !== 'all' ? 1 : 0)}
+                compact={filterController.isToolbarCompact}
               />
 
               {/* Inline Search when Left Rail is collapsed, in overlay, or on mobile */}
               {!filterController.isInlineDocked && (
-                <div className="relative w-36 @[560px]:w-44 @[760px]:w-56 max-w-full shrink-0">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    ref={!filterController.isFilterVisible || filterController.mode === 'mobile' ? searchInputRef : undefined}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search SKU, product..."
-                    className={`w-full h-8 pl-8 ${
-                      searchQuery ? 'pr-7' : 'pr-3'
-                    } rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400`}
-                  />
-                  {searchQuery && (
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          playInventorySound('close', isSoundEnabled);
-                        }}
-                        className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                        title="Clear search"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                filterController.isToolbarCompact && !isInlineSearchExpanded && !searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsInlineSearchExpanded(true);
+                      window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                    }}
+                    aria-label="Search SKU, product"
+                    title="Search SKU, product..."
+                    className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 shrink-0" />
+                  </button>
+                ) : (
+                  <div className="relative w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      ref={!filterController.isFilterVisible || filterController.mode === 'mobile' ? searchInputRef : undefined}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onBlur={() => {
+                        if (!searchQuery) setIsInlineSearchExpanded(false);
+                      }}
+                      placeholder="Search SKU, product..."
+                      className={`w-full h-8 pl-8 ${
+                        searchQuery ? 'pr-7' : 'pr-3'
+                      } rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400`}
+                    />
+                    {searchQuery && (
+                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setIsInlineSearchExpanded(false);
+                            playInventorySound('close', isSoundEnabled);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          title="Clear search"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
               )}
 
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                 {filteredProducts.length} SKU{filteredProducts.length === 1 ? '' : 's'}
               </span>
 
               {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
-                <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                  {searchQuery.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear search"
-                    >
-                      <span>&quot;{searchQuery}&quot;</span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  {selectedCategory !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory('all');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear channel filter"
-                    >
-                      <span>{selectedCategory === 'Retail' ? (channelSettings.retailLabel || 'Retail') : (channelSettings.backbarLabel || 'Backbar')}</span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  {selectedSubCategory !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSubCategory('all');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear category filter"
-                    >
-                      <span>{selectedSubCategory}</span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  {selectedStockFilter !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedStockFilter('all');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear stock filter"
-                    >
-                      <span>
-                        {selectedStockFilter === 'critical'
-                          ? 'Low & Out'
-                          : selectedStockFilter === 'low_stock'
-                          ? 'Low Stock'
-                          : selectedStockFilter === 'out_of_stock'
-                          ? 'Out of Stock'
-                          : 'Healthy'}
-                      </span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  {selectedAutoFilter !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedAutoFilter('all');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear automation filter"
-                    >
-                      <span>{selectedAutoFilter === 'auto' ? 'Auto Restock' : 'Manual Restock'}</span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  {selectedBrand !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedBrand('all');
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition"
-                      title="Clear brand filter"
-                    >
-                      <span>{selectedBrand}</span>
-                      <X className="w-3 h-3 text-slate-400" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSelectedCategory('all');
-                      setSelectedSubCategory('all');
-                      setSelectedStockFilter('all');
-                      setSelectedAutoFilter('all');
-                      setSelectedBrand('all');
-                      setSortBy('name');
-                      playInventorySound('close', isSoundEnabled);
-                    }}
-                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    Clear all
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('all');
+                    setSelectedSubCategory('all');
+                    setSelectedStockFilter('all');
+                    setSelectedAutoFilter('all');
+                    setSelectedBrand('all');
+                    setSortBy('name');
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                >
+                  Clear
+                </button>
               )}
             </div>
 
-            {/* Right Controls: Borderless Icon Actions + Unified CTA */}
-            <div className="flex items-center gap-1 shrink-0 ml-auto">
-              <SalonListPagination
-                totalItems={filteredProducts.length}
-                currentPage={safeInventoryPage}
-                pageSize={dynamicPageSize}
-                onPageChange={setCurrentPage}
-                className="mr-1"
-              />
+            {/* Right Controls: [Alerts] -> [Tools] -> [Pagination] -> [Refresh] -> [Table | Grid] -> [+ Add Product] */}
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
 
               {/* Alerts Watchlist Popover / Sheet Trigger */}
               <div className="relative" ref={alertPopoverRef}>
@@ -2984,25 +2879,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
-              {/* Refresh Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  fetchInventory();
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                aria-label="Refresh Inventory"
-                title="Refresh Inventory"
-                className="h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 group shrink-0"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                />
-                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[72px] group-hover:opacity-100 group-hover:ml-1.5">
-                  Refresh
-                </span>
-              </button>
-
               {/* Consolidated Tools Menu */}
               <div className="relative" ref={headerMenuRef}>
                 <button
@@ -3092,6 +2968,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <span>Channels &amp; Categories</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeaderMenuOpen(false);
+                        handleOpenAddCategoryModal();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Add New Category</span>
+                    </button>
+
                     <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                     <button
                       type="button"
@@ -3118,6 +3006,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 )}
               </div>
 
+              {/* Pagination */}
+              <SalonListPagination
+                totalItems={filteredProducts.length}
+                currentPage={safeInventoryPage}
+                pageSize={dynamicPageSize}
+                onPageChange={setCurrentPage}
+              />
+
+              {/* Refresh Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  fetchInventory();
+                  playInventorySound('toggle', isSoundEnabled);
+                }}
+                aria-label="Refresh Inventory"
+                title="Refresh Inventory"
+                className="h-8 px-2 rounded-lg inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 group shrink-0"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                />
+                <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[72px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Refresh
+                </span>
+              </button>
+
               {/* Table / Grid Switcher */}
               <div className="hidden md:block">
                 <SalonViewModeToggle
@@ -3127,15 +3042,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 />
               </div>
 
-              {!filterController.isInlineDocked && (
-                <SalonToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Add Product"
-                  mobileLabel="Add"
-                  onClick={handleOpenCreateModal}
-                  isActive={isProductModalOpen && !editingProduct}
-                />
-              )}
+              <SalonToolbarPrimaryButton
+                icon={<Plus className="w-3.5 h-3.5" />}
+                label="Add Product"
+                mobileLabel="Add"
+                compact={filterController.isToolbarCompact}
+                onClick={handleOpenCreateModal}
+                isActive={isProductModalOpen && !editingProduct}
+              />
             </div>
           </SalonToolbarBar>
 
@@ -3978,8 +3892,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </>
       )}
 
-      {/* Close Main Catalog Column (Column B) & 2-Column Workspace */}
-      </div>
+      {/* Close Main Catalog Column (Column B) */}
       </div>
 
       {/* ── MOBILE / TABLET BOTTOM SHEET: Reorder Watchlist (Alerts) ── */}
@@ -4289,9 +4202,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         </div>
       )}
 
-      {/* Close Left Main Workspace Container */}
-      </div>
-
       {/* ── RIGHT DESKTOP SPLIT INSPECTOR (lg+) / APPLE HIG BOTTOM SHEET (< lg) ── */}
       <InventoryPanelContainer
         isOpen={isAnyModalActive}
@@ -4300,6 +4210,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         isMounted={isMounted}
         fontClass={activeFontClass}
         fontFamily={activeFontFamily}
+        size={
+          isBulkDeleteModalOpen || isBulkThresholdModalOpen || isCategorySettingsModalOpen
+            ? 'compact'
+            : isAdjustModalOpen || isAddCategoryModalOpen
+            ? 'wide'
+            : 'standard'
+        }
         onClose={() => {
           closeAllInventoryPanels();
           playInventorySound('close', isSoundEnabled);
@@ -4480,12 +4397,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </div>
                           <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
                             <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                              {inspectProduct.category === 'Retail' ? 'Margin' : 'Comm.'}
+                              {inspectProduct.category === 'Retail' ? 'Margin' : 'Channel'}
                             </span>
                             <span className="text-xs sm:text-sm font-extrabold font-mono text-slate-900 dark:text-white block mt-0.5 truncate">
                               {inspectProduct.category === 'Retail'
                                 ? `+₹${Math.max(0, inspectProduct.price - (inspectProduct.costPrice || 0)).toLocaleString('en-IN')}`
-                                : `${inspectProduct.commissionRate || 0}%`}
+                                : channelSettings.backbarLabel || 'Backbar'}
                             </span>
                           </div>
                         </div>
@@ -4702,400 +4619,412 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </button>
           </div>
 
-          <form onSubmit={handleSaveProduct} className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <div className="p-4 space-y-3 overflow-y-auto overscroll-contain flex-1">
-              {/* Row 1: Product Name */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Product Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={productForm.name}
-                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                  placeholder="e.g. Kerastase Bain Satin Hydrating Shampoo (250ml)"
-                  className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-              </div>
-
-              {/* Row 2: Channel & Category */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Channel *
-                  </label>
-                  <SalonSelect
-                    value={productForm.category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value as 'Retail' | 'Professional_Supply';
-                      setProductForm((prev) => ({
-                        ...prev,
-                        category: nextCat,
-                        price: !editingProduct && nextCat === 'Professional_Supply' ? 0 : prev.price,
-                        commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
-                      }));
-                    }}
-                    className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                  >
-                    <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
-                    <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
-                  </SalonSelect>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Category *
-                  </label>
-                  <SalonSelect
-                    value={productForm.subCategory}
-                    onChange={(e) => {
-                      if (e.target.value === '__add_new__') {
-                        handleOpenAddCategoryModal('');
-                      } else {
-                        setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
-                      }
-                    }}
-                    className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                  >
-                    {availableSubCategories.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                    <option value="__add_new__">+ Create New Category...</option>
-                  </SalonSelect>
-                </div>
-              </div>
-
-              {/* Row 3: Brand & Supplier */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Brand / Manufacturer
-                  </label>
-                  <input
-                    type="text"
-                    value={productForm.brand}
-                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                    placeholder="e.g. Moroccanoil, Olaplex"
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Supplier / Distributor
-                  </label>
-                  <input
-                    type="text"
-                    value={productForm.supplierName}
-                    onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
-                    placeholder="e.g. Nykaa Pro India"
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Row 4: SKU Code & Volume */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setProductForm({ ...productForm, sku: `SKU-${Date.now().toString().slice(-6)}` })
-                      }
-                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                    >
-                      Generate
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={productForm.sku}
-                    onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
-                    placeholder="KER-SAT-250"
-                    className="w-full h-9 font-mono px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Volume / Pack Size
-                  </label>
-                  <input
-                    type="text"
-                    value={productForm.volume}
-                    onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
-                    placeholder="e.g. 250ml, 500g"
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Row 5: Stock & Threshold */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Current Stock Level
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={productForm.stockLevel}
-                    onChange={(e) => setProductForm({ ...productForm, stockLevel: parseInt(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Low Stock Alert Limit
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={productForm.lowStockThreshold}
-                    onChange={(e) =>
-                      setProductForm({ ...productForm, lowStockThreshold: parseInt(e.target.value) || 0 })
-                    }
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Row 6: Selling Price & Cost Price */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    {productForm.category === 'Retail' ? 'Selling Price (₹) *' : 'Reference Value (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required={productForm.category === 'Retail'}
-                    value={productForm.price}
-                    onChange={(e) => setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Cost Price (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={productForm.costPrice}
-                    onChange={(e) => setProductForm({ ...productForm, costPrice: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* Row 7: Commission & Unit Margin Readout */}
-              <div className="grid grid-cols-2 gap-3 items-end">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    {productForm.category === 'Retail' ? 'Staff Commission (%)' : 'Commission (Retail Only)'}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    disabled={productForm.category === 'Professional_Supply'}
-                    value={productForm.category === 'Professional_Supply' ? 0 : productForm.commissionRate}
-                    onChange={(e) =>
-                      setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
-                    }
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-50"
-                  />
-                </div>
-
-                {productForm.category === 'Retail' ? (
-                  <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Unit Margin</span>
-                    <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
-                      +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center text-[11px] text-slate-500 dark:text-slate-400">
-                    Internal salon supply item
-                  </div>
-                )}
-              </div>
-
-              {/* Row 8: Replenishment Mode & Batch Configuration */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
-                      {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Restock Mode'}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
-                      {productForm.autoRestockEnabled
-                        ? 'Auto-adds batch when stock reaches threshold'
-                        : '1-click restock batch from Alerts & Watchlist'}
-                    </div>
-                  </div>
-
-                  {/* Toggle Mode: Manual vs Auto */}
-                  <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setProductForm({ ...productForm, autoRestockEnabled: false })}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                        !productForm.autoRestockEnabled
-                          ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                      }`}
-                    >
-                      Manual
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setProductForm({ ...productForm, autoRestockEnabled: true })}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                        productForm.autoRestockEnabled
-                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                      }`}
-                    >
-                      Auto
-                    </button>
-                  </div>
-                </div>
-
-                {/* Batch / Set Limit Quantity */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      Restock Batch
+          <SalonPagedForm
+            resetKey={`product-${editingProduct?._id || 'new'}-${isProductModalOpen}`}
+            onSubmit={handleSaveProduct}
+            onCancel={() => {
+              setIsProductModalOpen(false);
+              playInventorySound('close', isSoundEnabled);
+            }}
+            submitLabel={editingProduct ? 'Save Changes' : 'Add to Inventory'}
+            submittingLabel="Saving..."
+            isSubmitting={actionLoading}
+            submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+            blocks={[
+              {
+                id: 'product-name',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Product Name *
                     </label>
                     <input
-                      type="number"
-                      min="1"
+                      type="text"
                       required
-                      value={productForm.autoRestockQuantity}
-                      onChange={(e) =>
-                        setProductForm({
-                          ...productForm,
-                          autoRestockQuantity: Math.max(1, parseInt(e.target.value) || 1)
-                        })
-                      }
-                      className="w-16 h-7 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold text-center focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      value={productForm.name}
+                      onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                      placeholder="e.g. Kerastase Bain Satin Hydrating Shampoo (250ml)"
+                      className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
-                  <div className="flex items-center gap-1">
-                    {[3, 5, 10, 20].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                          productForm.autoRestockQuantity === preset
-                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                        }`}
-                      >
-                        +{preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Optional Scheduled Auto-Restock Date */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      Scheduled Restock Date <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
-                    </label>
-                    {productForm.autoRestockDate && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProductForm({
-                            ...productForm,
-                            autoRestockDate: '',
-                            autoRestockInterval: 'none'
-                          })
-                        }
-                        className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <SalonDatePicker
-                      value={productForm.autoRestockDate}
-                      onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
-                      className="w-full h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                    />
-                    {productForm.autoRestockDate && (
+                ),
+              },
+              {
+                id: 'product-channel-cat',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Channel *
+                      </label>
                       <SalonSelect
-                        value={productForm.autoRestockInterval}
-                        onChange={(e) =>
-                          setProductForm({
-                            ...productForm,
-                            autoRestockInterval: e.target.value as any
-                          })
-                        }
-                        className="w-full h-8 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        value={productForm.category}
+                        onChange={(e) => {
+                          const nextCat = e.target.value as 'Retail' | 'Professional_Supply';
+                          setProductForm((prev) => ({
+                            ...prev,
+                            category: nextCat,
+                            price: !editingProduct && nextCat === 'Professional_Supply' ? 0 : prev.price,
+                            commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
+                          }));
+                        }}
+                        className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
                       >
-                        <option value="none">One-time</option>
-                        <option value="weekly">Weekly</option>
-                        <option value="biweekly">Every 2 weeks</option>
-                        <option value="monthly">Monthly</option>
+                        <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
+                        <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
                       </SalonSelect>
-                    )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Category *
+                      </label>
+                      <SalonSelect
+                        value={productForm.subCategory}
+                        onChange={(e) => {
+                          if (e.target.value === '__add_new__') {
+                            handleOpenAddCategoryModal('');
+                          } else {
+                            setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
+                          }
+                        }}
+                        className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                      >
+                        {availableSubCategories.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                        <option value="__add_new__">+ Create New Category...</option>
+                      </SalonSelect>
+                    </div>
                   </div>
-                </div>
-              </div>
+                ),
+              },
+              {
+                id: 'product-brand-supplier',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Brand / Manufacturer
+                      </label>
+                      <input
+                        type="text"
+                        value={productForm.brand}
+                        onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                        placeholder="e.g. Moroccanoil, Olaplex"
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
 
-              {/* Row 9: Description & Usage Notes */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Description & Usage Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={productForm.description}
-                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
-                  placeholder="Usage instructions, ingredient notes, or retail pitch"
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
-                />
-              </div>
-            </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Supplier / Distributor
+                      </label>
+                      <input
+                        type="text"
+                        value={productForm.supplierName}
+                        onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
+                        placeholder="e.g. Nykaa Pro India"
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'product-sku-volume',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProductForm({ ...productForm, sku: `SKU-${Date.now().toString().slice(-6)}` })
+                          }
+                          className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                        >
+                          Generate
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={productForm.sku}
+                        onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                        placeholder="KER-SAT-250"
+                        className="w-full h-9 font-mono px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
 
-            {/* Pinned Equal-Height Footer */}
-            <div className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 bg-slate-50/90 dark:bg-slate-900/80">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsProductModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="h-9 px-4 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={actionLoading}
-                className="h-9 px-4 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                <span>{editingProduct ? 'Save Changes' : 'Add to Inventory'}</span>
-              </button>
-            </div>
-          </form>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Volume / Pack Size
+                      </label>
+                      <input
+                        type="text"
+                        value={productForm.volume}
+                        onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
+                        placeholder="e.g. 250ml, 500g"
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'product-stock-threshold',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Current Stock Level
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.stockLevel}
+                        onChange={(e) => setProductForm({ ...productForm, stockLevel: parseInt(e.target.value) || 0 })}
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Low Stock Alert Limit
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.lowStockThreshold}
+                        onChange={(e) =>
+                          setProductForm({ ...productForm, lowStockThreshold: parseInt(e.target.value) || 0 })
+                        }
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'product-pricing',
+                content: (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        {productForm.category === 'Retail' ? 'Selling Price (₹) *' : 'Reference Value (₹)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        required={productForm.category === 'Retail'}
+                        value={productForm.price}
+                        onChange={(e) => setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })}
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                        Cost Price (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={productForm.costPrice}
+                        onChange={(e) => setProductForm({ ...productForm, costPrice: parseFloat(e.target.value) || 0 })}
+                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'product-commission-or-channel-note',
+                content:
+                  productForm.category === 'Retail' ? (
+                    <div className="grid grid-cols-2 gap-3 items-end">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                          Retail POS Commission (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={productForm.commissionRate}
+                          onChange={(e) =>
+                            setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
+                          }
+                          className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+
+                      <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Unit Margin</span>
+                        <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
+                          +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>{channelSettings.backbarLabel || 'Backbar'} Supply</span>
+                      <span>Excluded from POS retail commission</span>
+                    </div>
+                  ),
+              },
+              {
+                id: 'product-replenishment',
+                content: (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                          {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Restock Mode'}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                          {productForm.autoRestockEnabled
+                            ? 'Auto-adds batch when stock reaches threshold'
+                            : '1-click restock batch from Alerts & Watchlist'}
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setProductForm({ ...productForm, autoRestockEnabled: false })}
+                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                            !productForm.autoRestockEnabled
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
+                        >
+                          Manual
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProductForm({ ...productForm, autoRestockEnabled: true })}
+                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                            productForm.autoRestockEnabled
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
+                        >
+                          Auto
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Restock Batch
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          required
+                          value={productForm.autoRestockQuantity}
+                          onChange={(e) =>
+                            setProductForm({
+                              ...productForm,
+                              autoRestockQuantity: Math.max(1, parseInt(e.target.value) || 1)
+                            })
+                          }
+                          className="w-16 h-7 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold text-center focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[3, 5, 10, 20].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              productForm.autoRestockQuantity === preset
+                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                            }`}
+                          >
+                            +{preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Scheduled Restock Date <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+                        </label>
+                        {productForm.autoRestockDate && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm({
+                                ...productForm,
+                                autoRestockDate: '',
+                                autoRestockInterval: 'none'
+                              })
+                            }
+                            className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <SalonDatePicker
+                          value={productForm.autoRestockDate}
+                          onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
+                          className="w-full h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        />
+                        {productForm.autoRestockDate && (
+                          <SalonSelect
+                            value={productForm.autoRestockInterval}
+                            onChange={(e) =>
+                              setProductForm({
+                                ...productForm,
+                                autoRestockInterval: e.target.value as any
+                              })
+                            }
+                            className="w-full h-8 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          >
+                            <option value="none">One-time</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="biweekly">Every 2 weeks</option>
+                            <option value="monthly">Monthly</option>
+                          </SalonSelect>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'product-notes',
+                content: (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Description &amp; Usage Notes
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={productForm.description}
+                      onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                      placeholder="Usage instructions, ingredient notes, or retail pitch"
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                    />
+                  </div>
+                ),
+              },
+            ] satisfies SalonPagedFormBlock[]}
+          />
         </div>
       )}
 
@@ -5138,469 +5067,386 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 </button>
               </div>
 
-              <form onSubmit={handleSubmitStockAdjustment} className="flex-1 overflow-hidden flex flex-col min-h-0">
-                <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
-                {/* Clean stacked sections inside Split Inspector */}
-                <div className="grid grid-cols-1 gap-3.5">
-                  {/* Left Column: Product Selection & Setup */}
-                  <div className="space-y-3.5">
-                    {/* 1. Quick Barcode Scan / Search */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Find / Scan Product
-                      </label>
-                      <div className="relative">
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={adjustSearchQuery}
-                          onChange={(e) => {
-                            const q = e.target.value;
-                            setAdjustSearchQuery(q);
-                            const exactMatch = products.find(
-                              (p) =>
-                                p.sku.toLowerCase() === q.trim().toLowerCase() ||
-                                p.barcode?.toLowerCase() === q.trim().toLowerCase()
-                            );
-                            if (exactMatch) {
-                              setAdjustTargetProduct(exactMatch);
-                              setAdjustUnitCost(exactMatch.costPrice || 0);
-                              setAdjustSupplier(exactMatch.supplierName || exactMatch.brand || '');
-                              setAdjustQuantity(exactMatch.autoRestockQuantity || 5);
-                            }
-                          }}
-                          placeholder="Scan barcode or type SKU / product name..."
-                          className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
-                        />
-                        {adjustSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setAdjustSearchQuery('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer text-xs p-1"
-                            aria-label="Clear search"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 2. Filtered Target Product Dropdown */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Target Product SKU
-                        </label>
-                        {adjustSearchQuery && (
-                          <span className="text-[10px] text-teal-700 dark:text-teal-400 font-semibold">
-                            {filteredAdjustProducts.length} match{filteredAdjustProducts.length === 1 ? '' : 'es'}
-                          </span>
-                        )}
-                      </div>
-                      <SalonSelect
-                        value={adjustTargetProduct._id}
-                        onChange={(e) => {
-                          const found = products.find((p) => p._id === e.target.value);
-                          if (found) {
-                            setAdjustTargetProduct(found);
-                            setAdjustUnitCost(found.costPrice || 0);
-                            setAdjustSupplier(found.supplierName || found.brand || '');
-                            setAdjustQuantity(found.autoRestockQuantity || 5);
-                          }
-                        }}
-                        className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                      >
-                        {(filteredAdjustProducts.some((p) => p._id === adjustTargetProduct._id)
-                          ? filteredAdjustProducts
-                          : [adjustTargetProduct, ...filteredAdjustProducts]
-                        ).map((p) => (
-                          <option key={p._id} value={p._id}>
-                            {p.name} ({p.sku}) — Current: {p.stockLevel} units
-                          </option>
-                        ))}
-                      </SalonSelect>
-                    </div>
-
-                    {/* 3. Target Product Context & Quick Set Card */}
-                    <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                            {adjustTargetProduct.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {adjustTargetProduct.sku} • {adjustTargetProduct.brand || 'Product'} • {adjustTargetProduct.category === 'Retail' ? 'Retail Resale' : 'Backbar Supply'}
-                          </div>
-                        </div>
-                        <span className={`text-[11px] font-bold shrink-0 tabular-nums ${getStockVisualState(adjustTargetProduct.stockLevel, adjustTargetProduct.lowStockThreshold).textCls}`}>
-                          {adjustTargetProduct.stockLevel} units
-                        </span>
-                      </div>
-
-                      {/* Stock threshold progress indicator */}
-                      <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            adjustTargetProduct.stockLevel <= 0
-                              ? 'bg-rose-500'
-                              : adjustTargetProduct.stockLevel <= adjustTargetProduct.lowStockThreshold
-                              ? 'bg-amber-500'
-                              : 'bg-teal-600 dark:bg-teal-500'
-                          }`}
-                          style={{
-                            width: `${Math.min(100, Math.max(8, Math.round((adjustTargetProduct.stockLevel / Math.max(30, adjustTargetProduct.lowStockThreshold * 3)) * 100)))}%`
-                          }}
-                        />
-                      </div>
-
-                      {/* Mode & Toggle */}
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                        <div className="flex items-center gap-1.5 text-xs">
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400">Mode:</span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1 text-[11px] tabular-nums">
-                            {adjustTargetProduct.autoRestockEnabled ? (
-                              <span className="text-teal-700 dark:text-teal-300">Auto-Restock (+{adjustTargetProduct.autoRestockQuantity || 5})</span>
-                            ) : (
-                              <span>Manual (+{adjustTargetProduct.autoRestockQuantity || 5})</span>
-                            )}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAutoRestock(adjustTargetProduct, !adjustTargetProduct.autoRestockEnabled)}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer"
-                        >
-                          {adjustTargetProduct.autoRestockEnabled ? 'Switch to Manual' : 'Switch to Auto'}
-                        </button>
-                      </div>
-
-                      {/* Configured Batch & 1-Click Apply */}
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Set Batch: <strong className="tabular-nums text-slate-900 dark:text-white">+{adjustTargetProduct.autoRestockQuantity || 5} units</strong>
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              handleOpenBatchModal(adjustTargetProduct, e);
-                            }}
-                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer flex items-center gap-1"
-                            title="Configure batch quantity limit and auto-restock schedule date"
-                          >
-                            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-                            <span>Edit Batch / Date</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustMode('add');
-                              setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5);
-                            }}
-                            className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer flex items-center gap-1.5"
-                          >
-                            <PlusCircle className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-                            <span>Apply Set (+{adjustTargetProduct.autoRestockQuantity || 5})</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Adjustment Action & Preview */}
-                  <div className="space-y-3.5">
-                    {/* Adjustment Type Tabs */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                        Adjustment Type
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustMode('add');
-                            setAdjustReason('Shipment Received / PO Restock');
-                          }}
-                          className={`p-2.5 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                            adjustMode === 'add'
-                              ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-extrabold shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold'
-                          }`}
-                        >
-                          <PlusCircle className="w-4 h-4" />
-                          <span>Restock (+)</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustMode('subtract');
-                            setAdjustReason('Backbar Service Consumption');
-                            setRecordPurchaseExpense(false);
-                          }}
-                          className={`p-2.5 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                            adjustMode === 'subtract'
-                              ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-extrabold shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold'
-                          }`}
-                        >
-                          <MinusCircle className="w-4 h-4" />
-                          <span>Deduct (-)</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustMode('set');
-                            setAdjustReason('Physical Inventory Audit Correction');
-                            setRecordPurchaseExpense(false);
-                          }}
-                          className={`p-2.5 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                            adjustMode === 'set'
-                              ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-extrabold shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold'
-                          }`}
-                        >
-                          <Boxes className="w-4 h-4" />
-                          <span>Set Exact (=)</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Quantity & Presets */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {adjustMode === 'set' ? 'New Target Stock Level' : 'Quantity to Adjust'}
-                        </label>
-                        {adjustMode !== 'set' && (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {adjustMode === 'add' && adjustTargetProduct && (
+              <SalonPagedForm
+                resetKey={`adjust-${adjustTargetProduct._id}-${isAdjustModalOpen}`}
+                onSubmit={handleSubmitStockAdjustment}
+                onCancel={() => {
+                  setIsAdjustModalOpen(false);
+                  playInventorySound('close', isSoundEnabled);
+                }}
+                submitLabel="Confirm Adjustment"
+                submittingLabel="Updating..."
+                isSubmitting={actionLoading}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                blocks={[
+                  {
+                    id: 'adjust-target-search',
+                    content: (
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Find / Scan Product
+                          </label>
+                          <div className="relative">
+                            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={adjustSearchQuery}
+                              onChange={(e) => {
+                                const q = e.target.value;
+                                setAdjustSearchQuery(q);
+                                const exactMatch = products.find(
+                                  (p) =>
+                                    p.sku.toLowerCase() === q.trim().toLowerCase() ||
+                                    p.barcode?.toLowerCase() === q.trim().toLowerCase()
+                                );
+                                if (exactMatch) {
+                                  setAdjustTargetProduct(exactMatch);
+                                  setAdjustUnitCost(exactMatch.costPrice || 0);
+                                  setAdjustSupplier(exactMatch.supplierName || exactMatch.brand || '');
+                                  setAdjustQuantity(exactMatch.autoRestockQuantity || 5);
+                                }
+                              }}
+                              placeholder="Scan barcode or type SKU / product name..."
+                              className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                            />
+                            {adjustSearchQuery && (
                               <button
                                 type="button"
-                                onClick={() => setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5)}
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer flex items-center gap-1 ${
-                                  adjustQuantity === (adjustTargetProduct.autoRestockQuantity || 5)
-                                    ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'
-                                }`}
+                                onClick={() => setAdjustSearchQuery('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer text-xs p-1"
+                                aria-label="Clear search"
                               >
-                                <span>+{adjustTargetProduct.autoRestockQuantity || 5} (Set)</span>
+                                ✕
                               </button>
                             )}
-                            {(adjustMode === 'add' ? [3, 5, 10, 20] : [1, 2, 5, 10])
-                              .filter((q) => adjustMode !== 'add' || q !== (adjustTargetProduct?.autoRestockQuantity || 5))
-                              .map((qtyPreset) => (
-                                <button
-                                  key={qtyPreset}
-                                  type="button"
-                                  onClick={() => setAdjustQuantity(qtyPreset)}
-                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                                    adjustQuantity === qtyPreset
-                                      ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
-                                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'
-                                  }`}
-                                >
-                                  {adjustMode === 'add' ? `+${qtyPreset}` : `-${qtyPreset}`}
-                                </button>
-                              ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Stepper with - and + container buttons */}
-                      <div className="flex items-center h-12 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => setAdjustQuantity((prev) => Math.max(0, prev - 1))}
-                          className="w-12 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer text-xl font-bold select-none shrink-0"
-                          aria-label="Decrease quantity"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min="0"
-                          required
-                          value={adjustQuantity}
-                          onChange={(e) => setAdjustQuantity(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="w-full text-center py-2 text-xl font-black font-mono bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setAdjustQuantity((prev) => prev + 1)}
-                          className="w-12 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer text-xl font-bold select-none shrink-0"
-                          aria-label="Increase quantity"
-                        >
-                          +
-                        </button>
-                      </div>
-
-                      {/* Live Calculation Preview Card */}
-                      <div className="mt-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                          <span>Current Stock: <strong className="text-slate-800 dark:text-slate-200 font-mono">{adjustTargetProduct.stockLevel} units</strong></span>
-                          <span>
-                            {adjustMode === 'add' ? 'Restocking' : adjustMode === 'subtract' ? 'Deducting' : 'Setting to'}:{' '}
-                            <strong className="text-slate-800 dark:text-slate-200 font-mono">
-                              {adjustMode === 'add' ? `+${adjustQuantity}` : adjustMode === 'subtract' ? `-${adjustQuantity}` : `=${adjustQuantity}`} units
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">Resulting Stock:</span>
-                          <div className="flex items-center gap-2">
-                            <span className={`font-mono text-base font-extrabold ${resultingStockState.textCls}`}>
-                              {resultingStock} units
-                            </span>
-                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${resultingStockState.badgeCls}`}>
-                              {resultingStockState.label}
-                            </span>
                           </div>
                         </div>
-                      </div>
-                    </div>
 
-                    {/* Adjustment Reason */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Adjustment Reason
-                      </label>
-                      <SalonSelect
-                        value={adjustReason}
-                        onChange={(e) => setAdjustReason(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                      >
-                        <option value="Shipment Received / PO Restock">Shipment Received / PO Restock</option>
-                        <option value="Backbar Service Consumption">Backbar Service Consumption</option>
-                        <option value="Damaged / Broken / Spilled">Damaged / Broken / Spilled</option>
-                        <option value="Expired / Past Shelf Life">Expired / Past Shelf Life</option>
-                        <option value="Physical Inventory Audit Correction">Physical Inventory Audit Correction</option>
-                        <option value="Client Return / Exchange">Client Return / Exchange</option>
-                      </SalonSelect>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Purchase Expense Section (Restock mode - spans full width) */}
-                {adjustMode === 'add' && (
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                    <div
-                      onClick={() => setRecordPurchaseExpense(!recordPurchaseExpense)}
-                      className="flex items-center justify-between gap-3 cursor-pointer select-none"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
-                          <Receipt className="w-4 h-4" />
-                        </div>
                         <div>
-                          <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                            Record Purchase in Salon Expenses
-                          </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                            Automatically log this restock shipment as a salon inventory expense.
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Clean Switch Toggle */}
-                      <div className={`w-10 h-6 rounded-full transition-colors p-0.5 flex items-center ${
-                        recordPurchaseExpense ? 'bg-slate-900 dark:bg-white justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                      }`}>
-                        <div className={`w-5 h-5 rounded-full bg-white dark:bg-slate-900 shadow-2xs transition-all`} />
-                      </div>
-                    </div>
-
-                    {recordPurchaseExpense && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800 animate-in fade-in duration-150">
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                            Unit Cost (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={adjustUnitCost}
-                            onChange={(e) => setAdjustUnitCost(parseFloat(e.target.value) || 0)}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-semibold"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                            Vendor / Supplier
-                          </label>
-                          <input
-                            type="text"
-                            value={adjustSupplier}
-                            onChange={(e) => setAdjustSupplier(e.target.value)}
-                            placeholder="Supplier or Brand"
-                            className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                            Payment Mode
-                          </label>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              Target Product SKU
+                            </label>
+                            {adjustSearchQuery && (
+                              <span className="text-[10px] text-teal-700 dark:text-teal-400 font-semibold">
+                                {filteredAdjustProducts.length} match{filteredAdjustProducts.length === 1 ? '' : 'es'}
+                              </span>
+                            )}
+                          </div>
                           <SalonSelect
-                            value={adjustPaymentMethod}
-                            onChange={(e) => setAdjustPaymentMethod(e.target.value as any)}
-                            className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer font-medium"
+                            value={adjustTargetProduct._id}
+                            onChange={(e) => {
+                              const found = products.find((p) => p._id === e.target.value);
+                              if (found) {
+                                setAdjustTargetProduct(found);
+                                setAdjustUnitCost(found.costPrice || 0);
+                                setAdjustSupplier(found.supplierName || found.brand || '');
+                                setAdjustQuantity(found.autoRestockQuantity || 5);
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
                           >
-                            <option value="bank_transfer">Bank Transfer</option>
-                            <option value="upi">UPI</option>
-                            <option value="cash">Cash</option>
-                            <option value="card">Card</option>
+                            {(filteredAdjustProducts.some((p) => p._id === adjustTargetProduct._id)
+                              ? filteredAdjustProducts
+                              : [adjustTargetProduct, ...filteredAdjustProducts]
+                            ).map((p) => (
+                              <option key={p._id} value={p._id}>
+                                {p.name} ({p.sku}) · Current: {p.stockLevel} units
+                              </option>
+                            ))}
                           </SalonSelect>
                         </div>
-                        <div className="sm:col-span-3 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                          <span>Total Invoice Amount:</span>
-                          <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
-                            ₹{(Math.abs(adjustQuantity) * (adjustUnitCost || 0)).toLocaleString('en-IN')}
-                          </span>
+
+                        <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                                {adjustTargetProduct.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                {adjustTargetProduct.sku} · {adjustTargetProduct.brand || 'Product'}
+                              </div>
+                            </div>
+                            <span className={`text-[11px] font-bold shrink-0 tabular-nums ${getStockVisualState(adjustTargetProduct.stockLevel, adjustTargetProduct.lowStockThreshold).textCls}`}>
+                              {adjustTargetProduct.stockLevel} units
+                            </span>
+                          </div>
+
+                          <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                adjustTargetProduct.stockLevel <= 0
+                                  ? 'bg-rose-500'
+                                  : adjustTargetProduct.stockLevel <= adjustTargetProduct.lowStockThreshold
+                                  ? 'bg-amber-500'
+                                  : 'bg-teal-600 dark:bg-teal-500'
+                              }`}
+                              style={{
+                                width: `${Math.min(100, Math.max(8, Math.round((adjustTargetProduct.stockLevel / Math.max(30, adjustTargetProduct.lowStockThreshold * 3)) * 100)))}%`
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAutoRestock(adjustTargetProduct, !adjustTargetProduct.autoRestockEnabled)}
+                              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                            >
+                              {adjustTargetProduct.autoRestockEnabled ? 'Auto-Restock On (Switch Manual)' : 'Manual (Switch Auto)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustMode('add');
+                                setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5);
+                              }}
+                              className="px-2.5 py-1 rounded-lg font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
+                            >
+                              Apply +{adjustTargetProduct.autoRestockQuantity || 5}
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    )}
-                  </div>
-                )}
+                    ),
+                  },
+                  {
+                    id: 'adjust-action-and-qty',
+                    content: (
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            Adjustment Type
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustMode('add');
+                                setAdjustReason('Shipment Received / PO Restock');
+                              }}
+                              className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
+                                adjustMode === 'add'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <PlusCircle className="w-4 h-4" />
+                              <span>Restock (+)</span>
+                            </button>
 
-                {/* Optional Notes / PO Reference */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Optional Reference Notes / PO Number
-                  </label>
-                  <input
-                    type="text"
-                    value={adjustNotes}
-                    onChange={(e) => setAdjustNotes(e.target.value)}
-                    placeholder="e.g. PO-8891 from Wholesale Distributor"
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustMode('subtract');
+                                setAdjustReason('Backbar Service Consumption');
+                                setRecordPurchaseExpense(false);
+                              }}
+                              className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
+                                adjustMode === 'subtract'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <MinusCircle className="w-4 h-4" />
+                              <span>Deduct (-)</span>
+                            </button>
 
-              {/* Action Buttons (Pinned Footer) */}
-              <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 bg-slate-50/90 dark:bg-slate-900/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAdjustModalOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer shadow-2xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-300" />}
-                  <span>Confirm Adjustment</span>
-                </button>
-              </div>
-            </form>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustMode('set');
+                                setAdjustReason('Physical Inventory Audit Correction');
+                                setRecordPurchaseExpense(false);
+                              }}
+                              className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
+                                adjustMode === 'set'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <Boxes className="w-4 h-4" />
+                              <span>Set Exact (=)</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              {adjustMode === 'set' ? 'New Target Stock Level' : 'Quantity to Adjust'}
+                            </label>
+                            {adjustMode !== 'set' && (
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {(adjustMode === 'add' ? [3, 5, 10, 20] : [1, 2, 5, 10]).map((qtyPreset) => (
+                                  <button
+                                    key={qtyPreset}
+                                    type="button"
+                                    onClick={() => setAdjustQuantity(qtyPreset)}
+                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                      adjustQuantity === qtyPreset
+                                        ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    {adjustMode === 'add' ? `+${qtyPreset}` : `-${qtyPreset}`}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center h-11 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setAdjustQuantity((prev) => Math.max(0, prev - 1))}
+                              className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                              aria-label="Decrease quantity"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min="0"
+                              required
+                              value={adjustQuantity}
+                              onChange={(e) => setAdjustQuantity(Math.max(0, parseInt(e.target.value) || 0))}
+                              className="w-full text-center py-2 text-lg font-black font-mono bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setAdjustQuantity((prev) => prev + 1)}
+                              className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                              aria-label="Increase quantity"
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          <div className="mt-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">Resulting Stock</span>
+                            <span className={`font-mono text-sm font-extrabold ${resultingStockState.textCls}`}>
+                              {resultingStock} units · {resultingStockState.label}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'adjust-reason',
+                    content: (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Adjustment Reason
+                        </label>
+                        <SalonSelect
+                          value={adjustReason}
+                          onChange={(e) => setAdjustReason(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        >
+                          <option value="Shipment Received / PO Restock">Shipment Received / PO Restock</option>
+                          <option value="Backbar Service Consumption">Backbar Service Consumption</option>
+                          <option value="Damaged / Broken / Spilled">Damaged / Broken / Spilled</option>
+                          <option value="Expired / Past Shelf Life">Expired / Past Shelf Life</option>
+                          <option value="Physical Inventory Audit Correction">Physical Inventory Audit Correction</option>
+                          <option value="Client Return / Exchange">Client Return / Exchange</option>
+                        </SalonSelect>
+                      </div>
+                    ),
+                  },
+                  ...(adjustMode === 'add'
+                    ? [
+                        {
+                          id: 'adjust-purchase-expense',
+                          content: (
+                            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                              <div
+                                onClick={() => setRecordPurchaseExpense(!recordPurchaseExpense)}
+                                className="flex items-center justify-between gap-3 cursor-pointer select-none"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Receipt className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                                      Record Purchase in Expenses
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                                      Log shipment as salon expense
+                                    </span>
+                                  </div>
+                                </div>
+                                <div
+                                  className={`w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${
+                                    recordPurchaseExpense ? 'bg-slate-900 dark:bg-white justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                                  }`}
+                                >
+                                  <div className="w-4 h-4 rounded-full bg-white dark:bg-slate-900 shadow-2xs" />
+                                </div>
+                              </div>
+
+                              {recordPurchaseExpense && (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Unit Cost (₹)</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={adjustUnitCost}
+                                      onChange={(e) => setAdjustUnitCost(parseFloat(e.target.value) || 0)}
+                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Vendor</label>
+                                    <input
+                                      type="text"
+                                      value={adjustSupplier}
+                                      onChange={(e) => setAdjustSupplier(e.target.value)}
+                                      placeholder="Supplier"
+                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Payment</label>
+                                    <SalonSelect
+                                      value={adjustPaymentMethod}
+                                      onChange={(e) => setAdjustPaymentMethod(e.target.value as any)}
+                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                    >
+                                      <option value="bank_transfer">Bank Transfer</option>
+                                      <option value="upi">UPI</option>
+                                      <option value="cash">Cash</option>
+                                      <option value="card">Card</option>
+                                    </SalonSelect>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'adjust-notes',
+                    content: (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Reference Notes / PO Number
+                        </label>
+                        <input
+                          type="text"
+                          value={adjustNotes}
+                          onChange={(e) => setAdjustNotes(e.target.value)}
+                          placeholder="e.g. PO-8891 from Wholesale Distributor"
+                          className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                      </div>
+                    ),
+                  },
+                ] satisfies SalonPagedFormBlock[]}
+              />
           </div>
         );
       })()}
@@ -6614,7 +6460,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </div>
 
             {/* Scrollable Form Body */}
-            <form onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <form noValidate onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
               <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
                 {/* Section 1: Operational Channel Display Names */}
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
@@ -6824,294 +6670,185 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </button>
             </div>
 
-            {/* Modal Body */}
-            <form onSubmit={handleCreateCategoryWithProducts} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-                {/* 1. Category Name Input & Suggestions */}
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
-                    <span>Category Name</span>
-                    <span className="text-[11px] font-normal text-slate-400">
-                      Auto-detects matching salon products
-                    </span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={newCategoryModalName}
-                      onChange={(e) => handleCategoryNameChange(e.target.value)}
-                      placeholder="e.g. Skin & Facial, Hair Care, Hair Color, Waxing, Spa & Body..."
-                      className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 transition font-medium"
-                    />
-                    {newCategoryModalName && (
-                      <button
-                        type="button"
-                        onClick={() => handleCategoryNameChange('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+            <SalonPagedForm
+              resetKey={`add-category-${isAddCategoryModalOpen}`}
+              onSubmit={handleCreateCategoryWithProducts}
+              onCancel={() => {
+                setIsAddCategoryModalOpen(false);
+                playInventorySound('close', isSoundEnabled);
+              }}
+              submitLabel={`Create Category (${categoryModalSelectedProductIds.length})`}
+              submittingLabel="Creating..."
+              isSubmitting={isCreatingCategory}
+              submitDisabled={isCreatingCategory || !newCategoryModalName.trim()}
+              submitIcon={<Plus className="w-3.5 h-3.5" />}
+              blocks={[
+                {
+                  id: 'cat-name-and-presets',
+                  content: (
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                          <span>Category Name *</span>
+                          <span className="text-[11px] font-normal text-slate-400">Auto-detects products</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            required
+                            value={newCategoryModalName}
+                            onChange={(e) => handleCategoryNameChange(e.target.value)}
+                            placeholder="e.g. Skin & Facial, Hair Care, Hair Color..."
+                            className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                          />
+                          {newCategoryModalName && (
+                            <button
+                              type="button"
+                              onClick={() => handleCategoryNameChange('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          <span className="text-[10.5px] font-medium text-slate-400 mr-1">Suggestions:</span>
+                          {SUGGESTED_CATEGORY_PRESETS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => handleApplyPresetCategory(preset)}
+                              className={`text-[11px] px-2 py-0.5 rounded-lg border transition cursor-pointer ${
+                                newCategoryModalName.toLowerCase() === preset.toLowerCase()
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300 font-bold'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
 
-                  {/* Preset Suggestions Pills */}
-                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
-                      Suggestions:
-                    </span>
-                    {SUGGESTED_CATEGORY_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => handleApplyPresetCategory(preset)}
-                        className={`text-[11px] px-2.5 py-1 rounded-lg border transition cursor-pointer ${
-                          newCategoryModalName.toLowerCase() === preset.toLowerCase()
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300 font-bold'
-                            : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-emerald-300 hover:text-[#008069]'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 2. Smart Auto-Detect Recommendation Banner */}
-                {newCategoryModalName.trim().length >= 2 && (
-                  <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-3 animate-in fade-in duration-150">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Sparkles className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-                      <div className="text-xs text-slate-800 dark:text-slate-200 truncate">
-                        <span className="font-bold text-[#008069] dark:text-emerald-400">
-                          Smart Auto-Detect:
-                        </span>{' '}
-                        {matchedProductIds.length > 0 ? (
-                          <span>
-                            Found <b>{matchedProductIds.length}</b> product(s) matching{' '}
-                            <span className="font-semibold text-slate-900 dark:text-white">
-                              "{newCategoryModalName}"
+                      {newCategoryModalName.trim().length >= 2 && (
+                        <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0 text-xs text-slate-800 dark:text-slate-200 truncate">
+                            <Sparkles className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                            <span className="truncate">
+                              {matchedProductIds.length > 0
+                                ? `Matched ${matchedProductIds.length} products`
+                                : 'No keyword match yet'}
                             </span>
-                          </span>
+                          </div>
+                          {matchedProductIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleSelectAllMatched}
+                              className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                            >
+                              Select ({matchedProductIds.length})
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'cat-product-checklist',
+                  content: (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          Assign Products ({categoryModalSelectedProductIds.length}/{products.length})
+                        </span>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={handleSelectAllFiltered}
+                            className="font-semibold text-[#008069] hover:underline cursor-pointer"
+                          >
+                            Select Filtered
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeselectAll}
+                            className="text-slate-500 hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            value={categoryModalSearch}
+                            onChange={(e) => setCategoryModalSearch(e.target.value)}
+                            placeholder="Filter products..."
+                            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-medium shrink-0">
+                          {(['all', 'matched', 'selected'] as const).map((tab) => (
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => setCategoryModalFilterTab(tab)}
+                              className={`px-2 py-1 rounded-lg capitalize cursor-pointer ${
+                                categoryModalFilterTab === tab
+                                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-2xs'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              {tab}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="max-h-44 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
+                        {modalFilteredProducts.length === 0 ? (
+                          <div className="py-5 text-center text-xs text-slate-400">No products match your search.</div>
                         ) : (
-                          <span className="text-slate-500">
-                            No keyword match yet — check products below to assign manually.
-                          </span>
+                          modalFilteredProducts.map((p) => {
+                            const isChecked = categoryModalSelectedProductIds.includes(p._id);
+                            return (
+                              <div
+                                key={p._id}
+                                onClick={() => handleToggleProductSelection(p._id)}
+                                className={`p-2 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                                  isChecked
+                                    ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div
+                                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                      isChecked ? 'bg-[#008069] border-[#008069] text-white' : 'border-slate-300 dark:border-slate-600'
+                                    }`}
+                                  >
+                                    {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</div>
+                                    <div className="text-[10px] text-slate-500 truncate">{p.sku} · {p.subCategory || 'Hair Care'}</div>
+                                  </div>
+                                </div>
+                                <span className="text-[10.5px] text-slate-500 tabular-nums shrink-0">{p.stockLevel}u</span>
+                              </div>
+                            );
+                          })
                         )}
                       </div>
                     </div>
-                    {matchedProductIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleSelectAllMatched}
-                        className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#00705c] text-white text-[11px] font-bold shrink-0 transition active:scale-95 shadow-2xs cursor-pointer"
-                      >
-                        Auto-Select All ({matchedProductIds.length})
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* 3. Interactive Product Checklist ("What all things the category has") */}
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                        <span>Select Products to Assign</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#008069]/10 text-[#008069] dark:bg-emerald-950 dark:text-emerald-400 border border-[#008069]/20">
-                          {categoryModalSelectedProductIds.length} of {products.length} Selected
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Check all items that belong to this category department
-                      </p>
-                    </div>
-
-                    {/* Quick Select / Deselect actions */}
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleSelectAllFiltered}
-                        className="text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline px-1.5 py-0.5 cursor-pointer"
-                      >
-                        Select Filtered
-                      </button>
-                      <span className="text-slate-300 dark:text-slate-700">•</span>
-                      <button
-                        type="button"
-                        onClick={handleDeselectAll}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:underline px-1.5 py-0.5 cursor-pointer"
-                      >
-                        Deselect All
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Filter Tabs & Search Bar */}
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={categoryModalSearch}
-                        onChange={(e) => setCategoryModalSearch(e.target.value)}
-                        placeholder="Search products by name, brand, SKU..."
-                        className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                      {categoryModalSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setCategoryModalSearch('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-medium shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setCategoryModalFilterTab('all')}
-                        className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                          categoryModalFilterTab === 'all'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-                        }`}
-                      >
-                        All ({products.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCategoryModalFilterTab('matched')}
-                        className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                          categoryModalFilterTab === 'matched'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-                        }`}
-                      >
-                        Matched ({matchedProductIds.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCategoryModalFilterTab('selected')}
-                        className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                          categoryModalFilterTab === 'selected'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-                        }`}
-                      >
-                        Selected ({categoryModalSelectedProductIds.length})
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Scrollable Products Checklist */}
-                  <div className="max-h-56 sm:max-h-64 overflow-y-auto space-y-1.5 p-1 rounded-xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
-                    {modalFilteredProducts.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-slate-400">
-                        No products match your filter search.
-                      </div>
-                    ) : (
-                      modalFilteredProducts.map((p) => {
-                        const isChecked = categoryModalSelectedProductIds.includes(p._id);
-                        const isMatched = matchedProductIds.includes(p._id);
-                        return (
-                          <div
-                            key={p._id}
-                            onClick={() => handleToggleProductSelection(p._id)}
-                            className={`p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${
-                              isChecked
-                                ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
-                                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center transition shrink-0 ${
-                                  isChecked
-                                    ? 'bg-[#008069] border-[#008069] text-white'
-                                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
-                                }`}
-                              >
-                                {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                                  <span className="truncate">{p.name}</span>
-                                  {isMatched && (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
-                                      Auto-Match
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
-                                  <span>{p.brand || 'No Brand'}</span>
-                                  <span>•</span>
-                                  <span className="font-mono">{p.sku}</span>
-                                  <span>•</span>
-                                  <span className="text-slate-400">
-                                    Current:{' '}
-                                    <span className="font-medium text-slate-600 dark:text-slate-300">
-                                      {p.subCategory || 'Hair Care'}
-                                    </span>
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  p.category === 'Retail'
-                                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
-                                    : 'bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                                }`}
-                              >
-                                {p.category === 'Retail'
-                                  ? channelSettings.retailLabel || 'Retail'
-                                  : channelSettings.backbarLabel || 'Backbar'}
-                              </span>
-                              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                                {p.stockLevel} {p.volume || 'units'}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddCategoryModalOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingCategory || !newCategoryModalName.trim()}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00705c] text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isCreatingCategory ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    Create Category ({categoryModalSelectedProductIds.length} Products)
-                  </span>
-                </button>
-              </div>
-            </form>
+                  ),
+                },
+              ] satisfies SalonPagedFormBlock[]}
+            />
         </div>
       )}
       </InventoryPanelContainer>
