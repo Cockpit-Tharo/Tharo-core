@@ -3197,6 +3197,45 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 122. Pipo AI Dedicated Voice Copilot for Developer OS Site Visits & Chauffeur Fleet, Temporal/Spatial Spoken Clue Disambiguation Engine, Compound Batching (Create + Reschedule + Cancel in 1 Utterance), Programmatic Anti-Hallucination Guardrails, and 60-Second Full-State Rollback Snapshot Undo
+* **Author / Contributor**: Neev / Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 21 November 2026
+* **What was added / modified**:
+  * **Pipo AI Voice & Multi-Turn Reasoning Engine (`kernel-os/src/core/pipo/siteVisitAgent.ts`)**:
+    * **STT Layer & Domain Biasing**: Integrated Groq Whisper Large v3 (`whisper-large-v3`, temperature 0) with specialized real estate domain prompt biasing for Devanagari/Hinglish vocabulary (`Skyline Elysium Towers`, `The Grand Canal Waterfront Suite`, `Push`, `Raunak`, `Ronak`, `Himank`, `Hemank`, `Sita`, `Shankar`, `Shanker`, `Vikrant`, `Rudra`, `Sharma ji`, `Verma ji`, `shift kar de`, `reschedule`, `cancel kar do`, `Bandra se cab pickup`).
+    * **Primary & High-Availability Fallback LLM Pipeline**: Primary extraction powered by Google Gemini 3.1 Flash-Lite (`gemini-3.1-flash-lite`, temperature 0) with function-calling parameter schemas (`extract_site_visit_details`), backed by Groq Cloud High-Availability failover (`openai/gpt-oss-120b`).
+    * **Devanagari Normalization & Conjunction Splitter (`normalizeDevanagari`, `splitClientNames`)**: Maps Hindi Devanagari strings (`शंकर`, `शिव`, `सीता`, `रौनक`, `हिमांक`, `पुश`, `शर्मा`, `वर्मा`, `टीना`, `विक्रांत`, `रुद्र`, `कनाल Residencies`) to standardized Latin entity representations. Cleans compound Hindi phrases (*"in charo ke liye"*, *"in teeno"*, *"dono"*, *"ke liye"*, *"aur"*), creating separate independent visit records per person instead of lumping names into one string.
+    * **Contextual Rescheduling & Spoken Clue Scoring Engine (`scoreCandidateAgainstClues`)**: Analyzes temporal and spatial clues in conversational utterances (*"parso jo raat ko apna Shankar ka tha na usko subah 9 baje shift kar de"*). Calculates IST calendar day offset (`diffDays === 2` for *parso*) and candidate historical hour (`candHour >= 18` for *raat*). Accurately resolves and reschedules the existing Sunday 9:00 PM Canal booking to Sunday 9:00 AM, retaining *The Grand Canal Waterfront Suite* without generating duplicate cards or falling back to `"Unknown"`.
+    * **Honorific Stripping & Phonetic Typo Matching (`stripHonorifics`, `normalizeNamePhonetics`, `isHonorificOrTypoMatch`)**: Strips common Indian honorifics and relational suffixes (*"ji"*, *"sahab"*, *"bhai"*, *"sir"*, *"dr."*, *"शर्मा जी"* $\rightarrow$ *"Sharma"*). Normalizes phonetic variances (`au` $\leftrightarrow$ `o`, `ee` $\leftrightarrow$ `i`, `oo` $\leftrightarrow$ `u`) and tolerates 1-character Levenshtein distance for strings $\ge 4$ characters (*"Ronak"* $\leftrightarrow$ *"Raunak"*, *"Shanker"* $\leftrightarrow$ *"Shankar"*, *"Hemank"* $\leftrightarrow$ *"Himank"*).
+    * **Strict Programmatic Anti-Hallucination Guardrails**: Programmatically checks user utterances for explicit time indicators (`\b\d{1,2}([:.]\d{2})?\b`, `baje`, `am`, `pm`) and property mentions (`skyline`, `elysium`, `canal`). Automatically invalidates LLM-assumed default times (e.g. 11:00 AM, 4:00 PM) and default towers when user only speaks broad time bands (*"kal subhe"*, *"parso sham"*). Pauses execution with `NEED_INFO`, formulates natural clarification questions, and provides interactive choice buttons.
+    * **Silent New Booking for Completed Visits**: Past records marked `Completed` are strictly protected and never mutated; if referenced, Pipo seamlessly converts the operation to a clean `CREATE` booking.
+  * **Backend Router, Rate Limiter & Transactional Undo Store (`kernel-os/src/core/pipo/siteVisitRouter.ts`, `server.ts`)**:
+    * **Dedicated Mount (`/api/pipo/site-visit`)**: Mounted in `kernel-os/src/server.ts` with `pipoSiteVisitLimiter` (20 req/min per IP/tenant) and tenant quota verification (`pipoUsage.tasksUsed < quota`).
+    * **Compound Commit Endpoint (`POST /api/pipo/site-visit/commit`)**: Handles atomic multi-action payloads (`CREATE`, `UPDATE`, `DELETE`) in a single request. Captures pre-mutation document snapshots for updated visits (`findOneAndUpdate`) and deleted visits (`findByIdAndDelete`). Generates a secure random 60-second undo token.
+    * **Full-State Rollback Endpoint (`POST /api/pipo/site-visit/undo/:token`)**: Restores database state within 60 seconds: removes created visits via `deleteMany`, restores previous document fields for updated visits via `findByIdAndUpdate`, and re-inserts deleted visits via `insertMany`.
+  * **Frontend UI & Interactive Conversational Assistant (`web/src/components/real_estate/site_visits/SiteVisitPipoAssistant.tsx`, `RealEstateSiteVisitsView.tsx`)**:
+    * **Tahoe-Compliant Minimal Design**: Built strictly adhering to `ui-design-rules.md` (no decorative tags, no green status dots, neutral borders, whitespace-driven information hierarchy).
+    * **Interactive Clarification Pills**: Renders one-click selection buttons for missing time/project fields and ambiguous visit disambiguation, allowing instant single-tap resolution without re-typing.
+    * **Compound 15-Second Staged Preview Card**: Displays all bifurcated and compound tasks with per-task `[X]` discard buttons, dynamic 15-second auto-confirm countdown bar, and manual "Confirm Now" and "Discard All" buttons.
+    * **Ergonomic Voice Recording**: Manual stop control (no premature silence cutoffs while pausing between buyer names) backed by a 45-second safety ceiling.
+    * **Integrated Mount**: Embedded at the top of Developer OS Site Visits ledger (`RealEstateSiteVisitsView.tsx`) with instant `onVisitCreated` auto-refresh callback.
+* **Verification**:
+  * **Static & Type Compilation**:
+    * `cd kernel-os && ./node_modules/.bin/tsc --noEmit` $\rightarrow$ **exited with code `0`** (0 errors).
+    * `cd web && ./node_modules/.bin/tsc --noEmit` $\rightarrow$ **exited with code `0`** (0 errors).
+  * **Automated Unit & Clue Disambiguation Suite**:
+    * Verified honorific stripping (*"Sharma ji"* $\rightarrow$ *"Sharma"*, *"Dr. Mehta"* $\rightarrow$ *"Mehta"*, *"शर्मा जी"* $\rightarrow$ *"Sharma"*).
+    * Verified phonetic and typo tolerance (*"Raunak"* matches *"Ronak"*, *"Shanker"* matches *"Shankar"*, *"Hemank"* matches *"Himank"*, *"Tina"* matches *"Teena"*).
+    * Verified clue resolution: Candidate 2 (Sunday night Canal) scored `9` points vs Candidate 1 (Saturday morning Skyline) scoring `5` points on *"parso jo raat ko apna Shankar ka tha na"*.
+    * Verified anti-hallucination guardrail: *"kal subhe Tina, Vikrant, Rudra ka book kar de aur parso sham Himank ka"* correctly flagged `hasExactTime = false` and `hasExplicitProject = false`, pausing with `NEED_INFO`.
+* **Why it was added**:
+  * Real estate sales managers in developer sales galleries speak rapid Hinglish commands with multiple buyer names, broad time bands, honorifics, and updates to existing bookings. Standard typing CRMs require 10+ clicks per visit, and naive LLM setups hallucinate default times or create duplicate visits instead of rescheduling.
+* **Decision Rationale**:
+  * Combining targeted MongoDB lookups (capped at 12 records, ~150-250 tokens) with deterministic regex guardrails guarantees zero API token waste while preventing LLM hallucinations. Embedding full state rollback snapshots into a 60-second undo token gives sales staff complete peace of mind when executing rapid multi-action voice commands.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -41,6 +41,7 @@ import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
 import realEstateRouter from './core/real_estate/realEstateRouter';
+import siteVisitRouter from './core/pipo/siteVisitRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant from './core/tenant/Tenant';
@@ -182,6 +183,7 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/workflows', tenantApiLimiter, workflowRouter);
 
 // ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT ──────────────────────────────
+app.use('/api/pipo/site-visit', tenantApiLimiter, siteVisitRouter);
 app.use('/api/pipo', tenantApiLimiter, pipoRouter);
 
 // ── 17C. DENTAL CLINIC OPERATING ENGINE & PRACTICE ERP ────────────────────────

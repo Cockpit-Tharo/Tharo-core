@@ -33,6 +33,7 @@ import {
   useReToast
 } from '../shared/RealEstatePrimitives';
 import { exportSafeCsv, extractErrorMessage } from '../shared/realEstateUtils';
+import { SiteVisitPipoAssistant } from './SiteVisitPipoAssistant';
 
 export const RealEstateSiteVisitsView: React.FC = () => {
   const { toast, showToast, clearToast } = useReToast();
@@ -259,6 +260,9 @@ export const RealEstateSiteVisitsView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Pipo Dedicated Voice & Conversational Assistant */}
+      <SiteVisitPipoAssistant onVisitCreated={() => fetchData(false)} />
 
       {/* Filters */}
       <div className={`${RE_SURFACE} p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3`}>
